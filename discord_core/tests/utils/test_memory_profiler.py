@@ -4,7 +4,8 @@ Tests for memory profiling utilities
   # pylint: disable=protected-access
 from unittest.mock import Mock, patch
 
-from discord_core.tests.utils.profiler_suite import wait_until_logged
+from discord_core.tests.utils.profiler_suite import (assert_stop_does_not_wait_out_the_interval,
+                                                      wait_until_logged)
 from discord_core.utils.memory_profiler import MemoryProfiler
 
 
@@ -35,6 +36,10 @@ class TestMemoryProfiler:
         # Stop the tracker
         tracker.stop()
         assert tracker._running is False
+
+    def test_stop_does_not_wait_out_the_interval(self):
+        """stop() wakes a thread sleeping out a long interval"""
+        assert_stop_does_not_wait_out_the_interval(MemoryProfiler, 'discord_core.utils.memory_profiler.logger')
 
     def test_start_already_running(self):
         """Test starting tracker when already running"""
@@ -176,12 +181,12 @@ class TestMemoryProfiler:
         tracker._running = True
         mock_logger = Mock()
 
-        def stop_after_sleep(_seconds):
+        def stop_after_wait(_seconds):
             tracker._running = False
 
         with patch('discord_core.utils.memory_profiler.logger', mock_logger), \
                 patch.object(tracker, 'get_snapshot_summary', side_effect=RuntimeError('boom')), \
-                patch('discord_core.utils.memory_profiler.time.sleep', side_effect=stop_after_sleep):
+                patch.object(tracker._stop_event, 'wait', side_effect=stop_after_wait):
             tracker._profiling_loop()
 
         mock_logger.warning.assert_called_once()

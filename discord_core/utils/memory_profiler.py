@@ -5,8 +5,7 @@ Tracks memory allocations by location using tracemalloc and reports via logging
 import linecache
 import logging
 import tracemalloc
-from threading import Thread
-import time
+from threading import Event, Thread
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +19,7 @@ class MemoryProfiler:
         self.top_n_lines = top_n_lines
         self._running = False
         self._thread = None
+        self._stop_event = Event()
         self._snapshot = None  # Store previous snapshot for comparison
 
     def get_top_allocations(self, n=None):
@@ -121,7 +121,8 @@ class MemoryProfiler:
             except Exception as e:
                 logger.warning(f"Error in memory profiling loop: {e}", exc_info=True)
 
-            time.sleep(self.interval_seconds)
+            # An event rather than a sleep: stop() sets it, so the thread wakes at once instead of finishing the interval.
+            self._stop_event.wait(self.interval_seconds)
 
     def start(self):
         """Start the background profiling thread and tracemalloc"""
@@ -134,6 +135,7 @@ class MemoryProfiler:
             tracemalloc.start()
 
         self._running = True
+        self._stop_event.clear()
         self._thread = Thread(target=self._profiling_loop, daemon=True, name="MemoryProfiler")
         self._thread.start()
         logger.info(f"Memory profiler started (interval: {self.interval_seconds}s, top {self.top_n_lines} lines)")
@@ -141,6 +143,7 @@ class MemoryProfiler:
     def stop(self):
         """Stop the background profiling thread and tracemalloc"""
         self._running = False
+        self._stop_event.set()
         if self._thread:
             self._thread.join(timeout=5)
 

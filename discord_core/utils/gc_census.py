@@ -17,9 +17,8 @@ always containers/instances accumulating, which this does catch.
 """
 import gc
 import logging
-import time
 from collections import Counter
-from threading import Thread
+from threading import Event, Thread
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +35,7 @@ class GcCensusProfiler:
         self.top_n = top_n
         self._running = False
         self._thread = None
+        self._stop_event = Event()
         self._last_census = None
 
     def get_census(self):
@@ -106,7 +106,8 @@ class GcCensusProfiler:
             except Exception as e:
                 logger.warning(f"Error in GC census loop: {e}", exc_info=True)
 
-            time.sleep(self.interval_seconds)
+            # An event rather than a sleep: stop() sets it, so the thread wakes at once instead of finishing the interval.
+            self._stop_event.wait(self.interval_seconds)
 
     def start(self):
         """Start the background census thread"""
@@ -115,6 +116,7 @@ class GcCensusProfiler:
             return
 
         self._running = True
+        self._stop_event.clear()
         self._thread = Thread(target=self._profiling_loop, daemon=True, name="GcCensus")
         self._thread.start()
         logger.info(f"GC census profiler started (interval: {self.interval_seconds}s)")
@@ -122,6 +124,7 @@ class GcCensusProfiler:
     def stop(self):
         """Stop the background census thread"""
         self._running = False
+        self._stop_event.set()
         if self._thread:
             self._thread.join(timeout=5)
 
