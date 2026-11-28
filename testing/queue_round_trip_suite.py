@@ -60,8 +60,9 @@ class QueueRoundTripSuite(QueueSuiteBase):
         assert worker.submit.await_count == 1
 
     @pytest.mark.asyncio
-    async def test_a_genuine_fault_still_raises_and_is_retried(self):
+    async def test_a_genuine_fault_still_raises_and_is_retried(self, mocker):
         '''Only the two refusals are translated. Anything else is a real server fault: a 500, retried, surfacing raw.'''
+        mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())  # the 1s, 2s, 4s backoff is not the point
         worker, tc = self.make_pod()
         worker.submit = AsyncMock(side_effect=RuntimeError('boom'))
         async with tc:

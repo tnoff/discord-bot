@@ -2,9 +2,9 @@
 Tests for memory profiling utilities
 """
   # pylint: disable=protected-access
-import time
 from unittest.mock import Mock, patch
 
+from discord_core.tests.utils.profiler_suite import wait_until_logged
 from discord_core.utils.memory_profiler import MemoryProfiler
 
 
@@ -131,7 +131,7 @@ class TestMemoryProfiler:
         with patch('discord_core.utils.memory_profiler.logger', mock_logger):
             # Start tracker and wait for snapshot
             tracker.start()
-            time.sleep(1.5)  # Wait for one snapshot
+            wait_until_logged(mock_logger)
             tracker.stop()
 
         # Verify logger was called

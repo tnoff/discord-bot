@@ -34,7 +34,7 @@ from testing.helpers import (
 def make_dispatcher(channels=None, settings=None, delete_schedule=None):
     '''Return a fresh MessageDispatcher backed by the Asyncio bundle store, work queue and delete schedule.'''
     bot = fake_bot_yielder(channels=channels or [])()
-    return MessageDispatcher(bot, settings or {}, AsyncioBundleStore(), AsyncioWorkQueue(),
+    return MessageDispatcher(bot, settings or {}, AsyncioBundleStore(), AsyncioWorkQueue(idle_wait=0.02),
                              delete_schedule or AsyncioDeleteSchedule())
 
 
