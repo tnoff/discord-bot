@@ -7,9 +7,6 @@ interfaces.database_protocols.VideoCacheStore that VideoCacheClient does, so the
 broker -- which annotates against the Protocol -- selects one or the other with
 a constructor change and nothing else.
 
-**Inert.** Nothing constructs this yet; the broker still builds the in-process
-client, and will until MR 4's cutover.
-
 **Its own module**, for the reason the three stores before it established: the
 in-process client imports SQLAlchemy models at module scope, so co-locating them
 would pull SQLAlchemy into whichever process imported this one.
