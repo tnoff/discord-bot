@@ -237,6 +237,7 @@ async def test_create_source_youtube_item_reserves_via_per_exit_claim(mocker):
     '''A YouTube item leases with the per-exit reserve so rate-limited/flaky exits
     (whose window is claimed) are skipped.'''
     x = make_download_client()
+    mocker.patch.object(download_protocols, 'sleep', AsyncMock())  # the idle-poll backoff is not what is tested
     acquire = mocker.patch.object(x._egress, 'acquire', AsyncMock(return_value=None))
     await x.create_source(fake_source_dict(generate_fake_context()), 3)
     assert acquire.call_args[0][0].__name__ == '_reserve_youtube_exit'
@@ -254,6 +255,7 @@ async def test_create_source_direct_item_bypasses_per_exit_backoff(mocker):
     '''A DIRECT item isn't YouTube-rate-limited, so it leases with the direct reserve
     (always claims) rather than the per-exit YouTube reserve.'''
     x = make_download_client()
+    mocker.patch.object(download_protocols, 'sleep', AsyncMock())  # the idle-poll backoff is not what is tested
     acquire = mocker.patch.object(x._egress, 'acquire', AsyncMock(return_value=None))
     await x.create_source(fake_source_dict(generate_fake_context(), is_direct_search=True), 3)
     assert acquire.call_args[0][0].__name__ == '_reserve_direct_exit'
@@ -1852,8 +1854,9 @@ async def test_run_terminal_error_reports_result_to_broker():
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_run_empty_queue_returns_immediately():
+async def test_run_empty_queue_returns_immediately(mocker):
     '''run() returns immediately when input queue is empty'''
+    mocker.patch.object(download_protocols, 'sleep', AsyncMock())  # the idle-poll backoff is not what is tested
     mock_broker = AsyncMock()
     client = make_download_client(broker=mock_broker)
     shutdown = asyncio.Event()
@@ -2117,8 +2120,9 @@ async def test_get_input_nowait_raises_when_both_empty():
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_run_backoff_expires_empty_queue_returns_without_processing():
+async def test_run_backoff_expires_empty_queue_returns_without_processing(mocker):
     '''When backoff expires naturally but both queues are empty, run() returns without error'''
+    mocker.patch.object(download_protocols, 'sleep', AsyncMock())  # the idle-poll backoff is not what is tested
     mock_broker = AsyncMock()
     client = make_download_client(broker=mock_broker)
     client.wait_timestamp = datetime.now(timezone.utc).timestamp() + 9999

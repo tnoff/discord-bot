@@ -11,6 +11,13 @@ import time
 from unittest.mock import Mock, patch
 
 
+def wait_until_logged(logger: Mock, timeout: float = 5.0) -> None:
+    '''Block until the profiler thread has logged something: it logs once on starting, before its first sleep.'''
+    deadline = time.monotonic() + timeout
+    while not logger.info.called and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
 class ProfilerThreadSuite:
     '''Cases every profiler thread must pass. Not collected itself.'''
     # The profiler class under test; called with ``interval_seconds=``.
@@ -54,7 +61,7 @@ class ProfilerThreadSuite:
         profiler = self.profiler_cls(interval_seconds=1)
         with patch(self.logger_path, mock_logger):
             profiler.start()
-            time.sleep(1.5)  # wait for at least one snapshot
+            wait_until_logged(mock_logger)
             profiler.stop()
 
         assert mock_logger.info.called

@@ -581,8 +581,9 @@ class TestHttpBrokerClientPlayerSessionsPeerSkew:
             hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
             await hc.delete_player_session(1)
 
-    async def test_non_404_error_still_raises(self):
+    async def test_non_404_error_still_raises(self, mocker):
         '''Only the peer-skew 404 is tolerated; a real server error propagates.'''
+        mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())  # three calls would wait out 7s of backoff each
         async def _boom(_request):
             raise web.HTTPInternalServerError()
 

@@ -56,7 +56,12 @@ class AsyncioWorkQueue(WorkQueue):
     for fetch result delivery.
     '''
 
-    def __init__(self):
+    def __init__(self, idle_wait: float | None = None):
+        '''
+        idle_wait : Longest an empty `dequeue` blocks, whatever timeout it was given. A worker loop polls with a
+            1s timeout, so a test that stops one waits out that second; a small value makes the stop prompt.
+        '''
+        self._idle_wait = idle_wait
         self._queue: asyncio.PriorityQueue = asyncio.PriorityQueue()
         self._seq = itertools.count()
         self._dedup: set[str] = set()
@@ -85,7 +90,7 @@ class AsyncioWorkQueue(WorkQueue):
     async def dequeue(self, timeout: float = 1.0) -> tuple[str, dict] | None:
         try:
             _priority, _seq, member, payload = await asyncio.wait_for(
-                self._queue.get(), timeout=timeout
+                self._queue.get(), timeout=timeout if self._idle_wait is None else min(timeout, self._idle_wait)
             )
             self._dedup.discard(member)
             # Unique members store the live payload separately so coalesced updates
