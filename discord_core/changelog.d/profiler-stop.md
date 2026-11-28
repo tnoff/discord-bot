@@ -1,1 +1,0 @@
-The memory, GC-census and process-metrics profiler threads now wake as soon as `stop()` is called. They slept the whole sampling interval between samples, so stopping one waited out the interval or the 5s join timeout, up to 5s per profiler on shutdown.
