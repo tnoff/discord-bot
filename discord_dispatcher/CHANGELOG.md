@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.22] - 2026-11-28
+
+### Changed
+
+- Bumped tnoff/discord-bot to v3.33.1
+
 ## [3.2.20] - 2026-11-28
 
 ### Changed
