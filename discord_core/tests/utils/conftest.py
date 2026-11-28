@@ -1,6 +1,3 @@
-import time as real_time
-from types import SimpleNamespace
-
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -30,27 +27,3 @@ def recording_tracer():
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     return provider.get_tracer('test'), exporter
-
-
-#: The three profiler threads sleep `interval_seconds` between samples and `stop()` joins them, so a test that
-#: leaves the interval at its default (15 to 60s) waits out the join's 5s timeout every time it stops one.
-_PROFILER_MODULES = ('discord_core.utils.memory_profiler', 'discord_core.utils.gc_census',
-                     'discord_core.utils.process_metrics')
-_PROFILER_TICK_SECONDS = 0.02
-
-
-@pytest.fixture(autouse=True)
-def prompt_profiler_threads(mocker):
-    '''
-    Cap the profiler loops' sleep, so `stop()` returns at the next tick instead of after a full interval.
-
-    Only the profiler modules see the shim: it replaces the `time` name inside each of them, leaving the real `time`
-    module (and the tests' own `time.sleep`) alone. A test that patches `time.sleep` itself still wins.
-    '''
-    def _tick(seconds):
-        real_time.sleep(min(seconds, _PROFILER_TICK_SECONDS))
-
-    shim = SimpleNamespace(**{name: getattr(real_time, name) for name in dir(real_time) if not name.startswith('_')})
-    shim.sleep = _tick
-    for module in _PROFILER_MODULES:
-        mocker.patch(f'{module}.time', shim)

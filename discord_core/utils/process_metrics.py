@@ -4,8 +4,7 @@ Tracks process-level metrics (memory, CPU, etc.) using psutil and reports via lo
 """
 import ctypes
 import logging
-import time
-from threading import Thread
+from threading import Event, Thread
 
 import psutil
 
@@ -68,6 +67,7 @@ class ProcessMetricsProfiler:
         self.interval_seconds = interval_seconds
         self._running = False
         self._thread = None
+        self._stop_event = Event()
         self.process = psutil.Process()
         self._last_metrics = None
 
@@ -226,7 +226,8 @@ class ProcessMetricsProfiler:
             except Exception as e:
                 logger.warning(f"Error in process metrics loop: {e}", exc_info=True)
 
-            time.sleep(self.interval_seconds)
+            # An event rather than a sleep: stop() sets it, so the thread wakes at once instead of finishing the interval.
+            self._stop_event.wait(self.interval_seconds)
 
     def start(self):
         """Start the background profiling thread"""
@@ -235,6 +236,7 @@ class ProcessMetricsProfiler:
             return
 
         self._running = True
+        self._stop_event.clear()
         self._thread = Thread(target=self._profiling_loop, daemon=True, name="ProcessMetrics")
         self._thread.start()
         logger.info(f"Process metrics profiler started (interval: {self.interval_seconds}s)")
@@ -242,6 +244,7 @@ class ProcessMetricsProfiler:
     def stop(self):
         """Stop the background profiling thread"""
         self._running = False
+        self._stop_event.set()
         if self._thread:
             self._thread.join(timeout=5)
 

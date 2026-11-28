@@ -18,6 +18,20 @@ def wait_until_logged(logger: Mock, timeout: float = 5.0) -> None:
         time.sleep(0.01)
 
 
+def assert_stop_does_not_wait_out_the_interval(profiler_cls, logger_path: str) -> None:
+    '''A profiler on a long interval stops at once: stop() wakes the thread instead of waiting for its next sample.'''
+    mock_logger = Mock()
+    profiler = profiler_cls(interval_seconds=600)
+    with patch(logger_path, mock_logger):
+        profiler.start()
+        wait_until_logged(mock_logger)
+        started = time.monotonic()
+        profiler.stop()
+        elapsed = time.monotonic() - started
+    assert not profiler._thread.is_alive()
+    assert elapsed < 2, f'stop() took {elapsed:.1f}s with a 600s interval'
+
+
 class ProfilerThreadSuite:
     '''Cases every profiler thread must pass. Not collected itself.'''
     # The profiler class under test; called with ``interval_seconds=``.
@@ -67,6 +81,10 @@ class ProfilerThreadSuite:
         assert mock_logger.info.called
         calls = mock_logger.info.call_args_list
         assert any(self.logged_marker in str(call) for call in calls), self.logged_marker
+
+    def test_stop_does_not_wait_out_the_interval(self):
+        """stop() wakes a thread sleeping out a long interval"""
+        assert_stop_does_not_wait_out_the_interval(self.profiler_cls, self.logger_path)
 
     def test_profiling_loop_logs_exception_and_continues(self):
         """Exceptions inside the loop are caught, logged, and do not kill the thread"""
