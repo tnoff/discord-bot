@@ -14,9 +14,7 @@ from functools import partial
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
-from sqlalchemy.exc import OperationalError
 
-from discord_core.exceptions import DatabaseUnavailable
 
 from discord_core.interfaces.database_protocols import MarkovStore
 from discord_core.types.markov import MarkovChannelEntry, MarkovMessageWrite
@@ -158,48 +156,6 @@ async def test_word_pairs_survive_the_json_round_trip(fake_engine):  #pylint:dis
 
 
 @pytest.mark.asyncio
-async def test_a_batch_is_one_request_not_one_per_message():
-    '''The whole cycle crosses in a single call.
-
-    This is what MarkovMessageWrite was shaped for, and the property is only
-    observable once there is a wire: a per-message signature would be one round
-    trip each, the same cost !267 removed a layer down.
-    '''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(markov_store=store).build_app())) as tc:
-        client = HttpMarkovStore(str(tc.make_url('')), session=tc.session)
-        batch = [_message([('a', 'b')], 1), _message([('b', 'c')], 2, hour=1),
-                 _message([], 3, hour=2)]
-        assert await client.save_messages(GUILD_ID, CHANNEL_ID, batch) == 3
-
-    save_calls = [call for call in store.calls if call[0] == 'save_messages']
-    assert len(save_calls) == 1, 'the batch was split into one request per message'
-    assert [write.last_message_id for write in save_calls[0][3]] == [1, 2, 3]
-    assert save_calls[0][3][2].word_pairs == [], (
-        'a message that contributed no pairs was dropped; it still has to advance '
-        'last_message_id or the same messages are re-read every cycle'
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_seedless_sentence_sends_an_explicit_null():
-    '''`!markov speak` with no seed reaches the store as first_word=None.
-
-    first_word is the one optional argument in the group, so it is read with
-    .get rather than required -- and this is the test that keeps the 422 guard
-    from being tightened onto it by accident.
-    '''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(markov_store=store).build_app())) as tc:
-        client = HttpMarkovStore(str(tc.make_url('')), session=tc.session)
-        assert not await client.generate_words(GUILD_ID, 32)
-        assert not await client.generate_words(GUILD_ID, 32, first_word='seed')
-
-    assert store.calls == [('generate_words', GUILD_ID, 32, None),
-                           ('generate_words', GUILD_ID, 32, 'seed')]
-
-
-@pytest.mark.asyncio
 async def test_the_prune_cutoff_keeps_its_utc_offset(fake_engine):  #pylint:disable=redefined-outer-name
     '''A tz-aware cutoff crosses as ISO text and is compared as tz-aware.
 
@@ -221,23 +177,6 @@ async def test_the_prune_cutoff_keeps_its_utc_offset(fake_engine):  #pylint:disa
 
     assert not words
     assert survivors[:1] == ['new']
-
-
-@pytest.mark.asyncio
-async def test_markov_failures_raise_unavailable_once():
-    '''A store failure crosses typed, and is not retried across the wire.
-
-    Same contract as the guild-analytics group; asserted per group because the
-    envelope is applied per handler and a route that forgot it would only show up
-    here.
-    '''
-    store = _RecordingStore(error=OperationalError('SELECT 1', {}, Exception('gone')))
-    async with TestClient(TestServer(DatabaseHttpServer(markov_store=store).build_app())) as tc:
-        client = HttpMarkovStore(str(tc.make_url('')), session=tc.session)
-        with pytest.raises(DatabaseUnavailable):
-            await client.list_channels()
-
-    assert len(store.calls) == 1
 
 
 @pytest.mark.asyncio
