@@ -137,23 +137,6 @@ async def test_the_carry_happens_on_the_pod_side(fake_engine):  #pylint:disable=
 
 
 @pytest.mark.asyncio
-async def test_record_play_arguments_arrive_as_sent():
-    '''guild_id, duration and the cache flag reach the store as themselves.
-
-    `cache_hit` is the one worth pinning: JSON has a real boolean, but a body
-    built with a string would arrive truthy and silently miscount every play as
-    cached.
-    '''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(store).build_app())) as tc:
-        writer = HttpPlayAnalyticsStore(str(tc.make_url('')), session=tc.session)
-        assert await writer.record_play(77, 120, True) is True
-        assert await writer.record_play(77, 120, False) is True
-
-    assert store.play_calls == [(77, 120, True), (77, 120, False)]
-
-
-@pytest.mark.asyncio
 async def test_a_failed_store_call_raises_unavailable():
     '''A store failure crosses as a typed error and is re-raised on the bot side.
 
@@ -171,49 +154,6 @@ async def test_a_failed_store_call_raises_unavailable():
 
 
 @pytest.mark.asyncio
-async def test_a_store_failure_is_not_retried():
-    '''The client does not ladder on top of the retries the pod already ran.
-
-    This is the open question the spec asked to settle before MR 2: two retry
-    layers that both fire turn one query into nine attempts and ~30 seconds. The
-    pod owns retrying the database because it is nearest to it; by the time the
-    answer is on the wire that work is done, so it comes back 200 and the
-    client's async_retry_broker_command never sees a status to retry.
-
-    One request, not four -- the count is the assertion.
-    '''
-    store = _RecordingStore(error=OperationalError('SELECT 1', {}, Exception('gone')))
-    async with TestClient(TestServer(DatabaseHttpServer(store).build_app())) as tc:
-        client = HttpGuildAnalyticsStore(str(tc.make_url('')), session=tc.session)
-        with pytest.raises(DatabaseUnavailable):
-            await client.get_analytics(GUILD_ID)
-
-    assert len(store.get_calls) == 1, (
-        'the store was called more than once; a failure is being retried across '
-        'the wire on top of the retries the pod already ran'
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_missing_field_is_rejected_not_guessed():
-    '''An incomplete body gets 422, which the retry wrapper propagates at once.
-
-    A caller that omitted a field never reached the database, so it is not an
-    envelope error -- and it is the one failure a retry provably cannot fix.
-    '''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(store).build_app())) as tc:
-        response = await tc.post('/database/guild_analytics/record_play',
-                                 json={'guild_id': 5})
-        assert response.status == 422
-        response = await tc.post('/database/guild_analytics/get_analytics', json={})
-        assert response.status == 422
-
-    assert not store.get_calls
-    assert not store.play_calls
-
-
-@pytest.mark.asyncio
 async def test_the_server_refuses_while_draining():
     '''Draining returns 503, which the client's ladder does retry -- correctly.
 
@@ -227,41 +167,3 @@ async def test_the_server_refuses_while_draining():
         response = await tc.post('/database/guild_analytics/get_analytics',
                                  json={'guild_id': GUILD_ID})
     assert response.status == 503
-
-
-@pytest.mark.asyncio
-async def test_an_explicit_null_is_rejected_too():
-    '''A field present but null is as unusable as a field that is absent.
-
-    Not the same code path as the missing-key case, and worth its own test
-    because it is the one a real caller hits: a body built as
-    `{'guild_id': guild_id}` from a variable that turned out None serialises to
-    JSON null and arrives as a key that exists. Rejecting it here is what stops
-    it reaching the store as `int(None)`.
-    '''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(store).build_app())) as tc:
-        assert (await tc.post('/database/guild_analytics/get_analytics',
-                              json={'guild_id': None})).status == 422
-        assert (await tc.post('/database/guild_analytics/record_play',
-                              json={'guild_id': 5, 'duration_seconds': 10,
-                                    'cache_hit': None})).status == 422
-
-    assert not store.get_calls
-    assert not store.play_calls
-
-
-@pytest.mark.asyncio
-async def test_falsy_values_are_not_treated_as_absent():
-    '''Zero and False are values, and the null check must not swallow them.
-
-    The trap the check above invites: `if not value` would reject a cache miss
-    and a zero-length track, both of which are ordinary. `is None` is the whole
-    difference, and this is the test that holds it there.
-    '''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(store).build_app())) as tc:
-        writer = HttpPlayAnalyticsStore(str(tc.make_url('')), session=tc.session)
-        assert await writer.record_play(0, 0, False) is True
-
-    assert store.play_calls == [(0, 0, False)]

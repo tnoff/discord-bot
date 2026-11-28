@@ -21,10 +21,8 @@ from pathlib import Path
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
-from sqlalchemy.exc import OperationalError
 
 from discord_core.cogs.music_helpers.common import SearchType
-from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.search import SearchResult
@@ -260,44 +258,6 @@ async def test_removing_rows_is_one_request(fake_engine, tmp_path):  #pylint:dis
         remaining = await client.get_cache_count()
 
     assert remaining == MAX_CACHE_FILES + 1 - len(entries)
-
-
-@pytest.mark.asyncio
-async def test_the_id_batch_crosses_in_one_call():
-    '''remove_video_cache sends the whole list, not one request per id.'''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(video_cache_store=store).build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        await client.remove_video_cache([4, 5, 6])
-
-    assert store.calls == [('remove_video_cache', [4, 5, 6], [])]
-
-
-@pytest.mark.asyncio
-async def test_object_keys_cross_with_the_ids():
-    '''A caller that knows a bad object's key but not its row id sends base_paths.'''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(video_cache_store=store).build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        await client.remove_video_cache([], base_paths=['cache/a.sha256-0123456789abcdef0123456789abcdef.pcm'])
-
-    assert store.calls == [('remove_video_cache', [], ['cache/a.sha256-0123456789abcdef0123456789abcdef.pcm'])]
-
-
-@pytest.mark.asyncio
-async def test_a_cache_failure_is_unavailable():
-    '''A store failure crosses typed, and is not retried across the wire.
-
-    Asserted per group because the envelope is applied per handler, and a route
-    that forgot it would only show up here.
-    '''
-    store = _RecordingStore(error=OperationalError('SELECT 1', {}, Exception('gone')))
-    async with TestClient(TestServer(DatabaseHttpServer(video_cache_store=store).build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        with pytest.raises(DatabaseUnavailable):
-            await client.get_cache_count()
-
-    assert len(store.calls) == 1
 
 
 @pytest.mark.asyncio

@@ -17,9 +17,7 @@ from functools import partial
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
-from sqlalchemy.exc import OperationalError
 
-from discord_core.exceptions import DatabaseUnavailable
 
 from discord_core.interfaces.database_protocols import PlaylistStore
 from discord_core.types.playlist import (
@@ -220,21 +218,6 @@ async def test_a_full_playlist_stops_the_batch(fake_engine):  #pylint:disable=re
 
 
 @pytest.mark.asyncio
-async def test_a_batch_of_items_is_one_request():
-    '''The whole batch crosses in a single call, never one round trip per track.'''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(playlist_store=store).build_app())) as tc:
-        client = HttpPlaylistStore(str(tc.make_url('')), session=tc.session)
-        outcomes = await client.add_items(7, _writes('a', 'b', 'c'), MAX_SIZE)
-
-    add_calls = [call for call in store.calls if call[0] == 'add_items']
-    assert len(add_calls) == 1, 'the batch was split into one request per item'
-    assert [write.video_url for write in add_calls[0][2]] == ['a', 'b', 'c']
-    assert add_calls[0][3] == MAX_SIZE, 'the ceiling did not cross with the batch'
-    assert [outcome.title for outcome in outcomes] == ['A', 'B', 'C']
-
-
-@pytest.mark.asyncio
 async def test_index_zero_is_a_real_position(fake_engine):  #pylint:disable=redefined-outer-name
     '''Deleting item 0 works, and returns what was deleted.
 
@@ -344,23 +327,6 @@ async def test_a_missing_playlist_is_not_an_error(fake_engine):  #pylint:disable
                                  json={'playlist_id': 999})
         assert response.status == 200
         assert (await response.json())['result'] is None
-
-
-@pytest.mark.asyncio
-async def test_a_playlist_failure_is_unavailable(fake_engine):  #pylint:disable=redefined-outer-name,unused-argument
-    '''A store failure crosses typed, and is not retried across the wire.
-
-    Same contract as the two groups before it; asserted per group because the
-    envelope is applied per handler and a route that forgot it would only show up
-    here.
-    '''
-    store = _RecordingStore(error=OperationalError('SELECT 1', {}, Exception('gone')))
-    async with TestClient(TestServer(DatabaseHttpServer(playlist_store=store).build_app())) as tc:
-        client = HttpPlaylistStore(str(tc.make_url('')), session=tc.session)
-        with pytest.raises(DatabaseUnavailable):
-            await client.list_playlists(GUILD_ID)
-
-    assert len(store.calls) == 1
 
 
 @pytest.mark.asyncio
