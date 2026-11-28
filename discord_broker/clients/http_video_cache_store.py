@@ -7,9 +7,6 @@ interfaces.database_protocols.VideoCacheStore that VideoCacheClient does, so the
 broker -- which annotates against the Protocol -- selects one or the other with
 a constructor change and nothing else.
 
-**Inert.** Nothing constructs this yet; the broker still builds the in-process
-client, and will until MR 4's cutover.
-
 **Its own module**, for the reason the three stores before it established: the
 in-process client imports SQLAlchemy models at module scope, so co-locating them
 would pull SQLAlchemy into whichever process imported this one.
@@ -39,6 +36,9 @@ owns. Sending them would let two callers disagree about one catalog's policy.
 import logging
 from typing import List
 
+from discord_core.types.database_requests import (GetWebpageUrlItemRequest, IterateFileRequest,
+                                                  MediaDownloadPayload, ReadyRemoveRequest,
+                                                  RemoveVideoCacheRequest)
 from discord_core.types.media_download import (MediaDownload, media_download_from_dict,
                                               media_download_to_dict)
 from discord_core.types.media_request import MediaRequest
@@ -65,8 +65,8 @@ class HttpVideoCacheStore(HttpStoreBase):
         '''
         async with self._span('iterate_file',
                               {MusicMediaDownloadNaming.VIDEO_URL.value: media_download.webpage_url}):
-            return await self._call('iterate_file',
-                                    {'media_download': media_download_to_dict(media_download)})
+            request = IterateFileRequest(media_download=MediaDownloadPayload(**media_download_to_dict(media_download)))
+            return await self._call('iterate_file', request.model_dump(mode='json'))
 
     async def get_webpage_url_item(self, media_request: MediaRequest) -> MediaDownload | None:
         '''
@@ -83,8 +83,8 @@ class HttpVideoCacheStore(HttpStoreBase):
         async with self._span('get_webpage_url_item',
                               {MusicMediaDownloadNaming.VIDEO_URL.value:
                                media_request.search_result.resolved_search_string}):
-            result = await self._call('get_webpage_url_item',
-                                      {'media_request': media_request.model_dump(mode='json')})
+            result = await self._call(
+                'get_webpage_url_item', GetWebpageUrlItemRequest(media_request=media_request).model_dump(mode='json'))
             if result is None:
                 return None
             return media_download_from_dict(result, media_request)
@@ -100,12 +100,10 @@ class HttpVideoCacheStore(HttpStoreBase):
         video_cache_ids : Row ids to delete
         base_paths : Object keys whose rows to delete (a bad object's key, without its row id)
         '''
-        body = {'video_cache_ids': list(video_cache_ids)}
-        if base_paths:
-            body['base_paths'] = list(base_paths)
+        request = RemoveVideoCacheRequest(video_cache_ids=video_cache_ids, base_paths=base_paths or [])
         async with self._span('remove_video_cache',
                               {'video_cache.count': len(video_cache_ids) + len(base_paths or [])}):
-            return await self._call('remove_video_cache', body)
+            return await self._call('remove_video_cache', request.model_dump(mode='json'))
 
     async def ready_remove(self, evict_all: bool = False) -> bool:
         '''
@@ -120,7 +118,7 @@ class HttpVideoCacheStore(HttpStoreBase):
         a count that is already wrong.
         '''
         async with self._span('ready_remove'):
-            return await self._call('ready_remove', {'evict_all': True} if evict_all else None)
+            return await self._call('ready_remove', ReadyRemoveRequest(evict_all=evict_all).model_dump(mode='json'))
 
     async def get_deletable_entries(self) -> List[VideoCacheEntry]:
         '''Return the rows currently flagged `ready_for_deletion`.'''

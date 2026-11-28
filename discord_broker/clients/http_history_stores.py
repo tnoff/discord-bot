@@ -11,6 +11,7 @@ failed record must be kept and tried again.
 '''
 from discord_core.clients.http_store_base import HttpStoreBase
 from discord_core.routes import database as database_routes
+from discord_core.types.database_requests import GuildRequest, RecordHistoryItemRequest, RecordPlayRequest
 from discord_core.types.playlist import PlaylistItemWrite
 from discord_core.utils.discord_context import DiscordContextNaming
 
@@ -30,7 +31,7 @@ class HttpHistoryPlaylistStore(HttpStoreBase):
         guild_id : Discord guild id
         '''
         async with self._span('ensure_history_playlist', {DiscordContextNaming.GUILD.value: guild_id}):
-            return await self._call('ensure_history_playlist', {'guild_id': guild_id})
+            return await self._call('ensure_history_playlist', GuildRequest(guild_id=guild_id).model_dump(mode='json'))
 
     async def record_history_item(self, playlist_id: int, item: PlaylistItemWrite, max_size: int) -> bool:
         '''
@@ -43,8 +44,8 @@ class HttpHistoryPlaylistStore(HttpStoreBase):
         max_size : Ceiling on the playlist's item count, enforced on the db side in one transaction
         '''
         async with self._span('record_history_item', {'playlist.id': playlist_id}):
-            return await self._call('record_history_item', {
-                'playlist_id': playlist_id, 'item': item.model_dump(mode='json'), 'max_size': max_size})
+            return await self._call('record_history_item', RecordHistoryItemRequest(
+                playlist_id=playlist_id, item=item, max_size=max_size).model_dump(mode='json'))
 
 
 class HttpPlayAnalyticsStore(HttpStoreBase):
@@ -62,5 +63,5 @@ class HttpPlayAnalyticsStore(HttpStoreBase):
         cache_hit : True when the download was served from cache
         '''
         async with self._span('record_play', {DiscordContextNaming.GUILD.value: guild_id}):
-            return await self._call('record_play', {
-                'guild_id': guild_id, 'duration_seconds': duration_seconds, 'cache_hit': cache_hit})
+            return await self._call('record_play', RecordPlayRequest(
+                guild_id=guild_id, duration_seconds=duration_seconds, cache_hit=cache_hit).model_dump(mode='json'))

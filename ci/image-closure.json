@@ -73,6 +73,7 @@
         "discord_core.types",
         "discord_core.types.broker_responses",
         "discord_core.types.checkout_result",
+        "discord_core.types.database_requests",
         "discord_core.types.database_wire",
         "discord_core.types.dispatch_request",
         "discord_core.types.dispatch_responses",
