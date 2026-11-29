@@ -27,8 +27,6 @@ PODS = frozenset(SERVICE_ROOTS.values())
 #: longer holds (delete it). Empty is the goal, and what every other package already is.
 KNOWN_COUPLED_THROUGH_SHARED_TESTS = {
     'discord_gateway': frozenset({'discord_broker', 'discord_db', 'discord_downloader', 'discord_search'}),
-    'discord_commands': frozenset({'discord_broker', 'discord_db', 'discord_downloader', 'discord_gateway',
-                                   'discord_search'}),
 }
 
 
