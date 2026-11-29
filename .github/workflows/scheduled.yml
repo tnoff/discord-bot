@@ -19,7 +19,7 @@ permissions:
 jobs:
   renovate:
     name: Renovate
-    uses: tnoff/github-workflows/.github/workflows/renovate.yml@3aba10f49a8c9f204e7df89c11ad0604a46e3496  # renovate-v1.1.9
+    uses: tnoff/github-workflows/.github/workflows/renovate.yml@4389ae80dffba0abcaffe8fb6c15f3683ace1b7d  # renovate-v1.1.10
     secrets:
       app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
       app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
