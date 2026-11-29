@@ -9,6 +9,7 @@ safe while that stays true. The guard reads every test source, finds each path
 built from REPO_ROOT, and fails if one of them is a file the list would skip.
 '''
 import ast
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -292,6 +293,7 @@ def _operands(node):
     return [node]
 
 
+@cache
 def _paths_built_from_repo_root():
     '''Every maximal `REPO_ROOT / 'a' / 'b'` a test source builds, as 'a/b'.
 
@@ -318,7 +320,7 @@ def _paths_built_from_repo_root():
                 segments.append(operand.value)
             if segments:
                 paths.add('/'.join(segments))
-    return paths
+    return frozenset(paths)
 
 
 def _probe(path):

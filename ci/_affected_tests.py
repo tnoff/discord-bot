@@ -102,6 +102,7 @@ where it used to run everything. The packages that import `discord_db` never loo
 import ast
 import re
 import sys
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -198,7 +199,17 @@ def referenced_modules(source: str, package: str, literals: bool = True) -> set:
     `from a.b import c` yields both `a.b` and `a.b.c`: `c` may be a submodule, and
     the resolver keeps only the candidates that exist on disk. `literals=False`
     skips string constants, for tooling whose strings are data.
+
+    Answered from a cache keyed on the arguments: the central tests rebuild the whole import graph many
+    times over the same files, and parsing them dominated their run. A fresh set each call, so no caller
+    can change another's answer.
     '''
+    return set(_referenced_modules(source, package, literals))
+
+
+@cache
+def _referenced_modules(source: str, package: str, literals: bool) -> frozenset:
+    '''`referenced_modules`, once per distinct input.'''
     names = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -215,7 +226,7 @@ def referenced_modules(source: str, package: str, literals: bool = True) -> set:
         elif (literals and isinstance(node, ast.Constant) and isinstance(node.value, str)
               and _DOTTED.fullmatch(node.value)):
             names.add(node.value)
-    return names
+    return frozenset(names)
 
 
 def repo_reads(source: str) -> set:
@@ -223,7 +234,15 @@ def repo_reads(source: str) -> set:
 
     Empty means "nothing here a changed file could affect except through an import". The
     labels are only for messages; the callers just test for emptiness.
+
+    Cached on the source, like `referenced_modules`, and a fresh set each call.
     '''
+    return set(_repo_reads(source))
+
+
+@cache
+def _repo_reads(source: str) -> frozenset:
+    '''`repo_reads`, once per distinct source.'''
     found = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Name) and node.id in ('REPO_ROOT', '__file__'):
@@ -239,7 +258,7 @@ def repo_reads(source: str) -> set:
         elif (isinstance(node, ast.Constant) and isinstance(node.value, str)
               and len(node.value) < 200 and _REPO_PATH.search(node.value)):
             found.add(f'path {node.value[:40]!r}')
-    return found
+    return frozenset(found)
 
 
 def package_input_owner(path: str):

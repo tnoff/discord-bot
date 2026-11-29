@@ -40,6 +40,7 @@ Disambiguation, where a seam is served by more than one pod, is by prefix --
 carry a ``ROUTES`` group whose prefix matches the client's exactly.
 '''
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 from ci._doc_blocks import replace_block
 from ci._image_deps import IMAGE_NAMES, REPO_ROOT, run_probe
@@ -130,16 +131,27 @@ def measure_servers(entrypoint: str) -> dict:
     return {name: info for name, info in found.items() if info['seams']}
 
 
+def _per_entrypoint(measurer) -> dict:
+    '''`measurer(entrypoint)` for every image, as {entrypoint: result}, the probes running side by side.
+
+    Each is a fresh interpreter importing one pod, ~0.4s of waiting that the others need not queue behind.
+    '''
+    with ThreadPoolExecutor(max_workers=len(IMAGE_NAMES)) as pool:
+        return dict(zip(IMAGE_NAMES, pool.map(measurer, IMAGE_NAMES)))
+
+
 def measure_all() -> dict:
     '''{image name: {client class: {seam, module, prefix, routes}}} for every image.'''
-    return {image: measure(entrypoint) for entrypoint, image in IMAGE_NAMES.items()}
+    measured = _per_entrypoint(measure)
+    return {image: measured[entrypoint] for entrypoint, image in IMAGE_NAMES.items()}
 
 
 def serving_images() -> dict:
     '''{seam: {image: prefix}} -- which pod answers each seam.'''
     serving = {}
+    measured = _per_entrypoint(measure_servers)
     for entrypoint, image in IMAGE_NAMES.items():
-        for info in measure_servers(entrypoint).values():
+        for info in measured[entrypoint].values():
             for seam in info['seams']:
                 serving.setdefault(seam, {})[image] = info['prefix']
     return serving
