@@ -226,12 +226,13 @@ reach changed, and so does each file of the central `tests/` tree, one at a time
   fails if another package's tests start reading one.
 - **Anything else it cannot classify runs everything**: the root `pyproject.toml` (a test-dependency bump can change test behavior), `tox.ini`,
   a data file under `tests/`, a deleted or moved file. So does every run that is not a
-  pull request: local `tox`, the weekly job.
+  pull request: local `tox`, or a manual run of `scheduled.yml` with `run_tests`.
 
 Coverage is gated at 100% on the whole tree for a full run. A narrowed run gates each package
 whose *source* changed, which is exact because every test that can execute it is in the run. A
-test-only edit is not gated; the weekly full run in `scheduled.yml` is what would catch a
-coverage drop from one.
+test-only edit is not gated, and nothing runs the full suite on a schedule any more: a coverage drop from
+one shows up in the next pull request that runs everything, or in a manual run of `scheduled.yml` with
+`run_tests`.
 
 **Locally** a plain `venv/bin/pytest` uses whichever core your venv has, normally an editable install of this
 checkout, which is convenient for development. CI uses the pin. A change to a pod that needs core code

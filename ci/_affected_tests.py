@@ -175,8 +175,8 @@ class Selection(NamedTuple):
         applies. When a package's source changed, every test that can execute it is in
         `packages` (that is what the closure means), so its coverage equals what a full
         run would report. When only its tests changed that is not true -- another
-        package's tests may cover it -- so it is not gated, and the weekly full run
-        in scheduled.yml is what catches a coverage drop from a test-only edit.
+        package's tests may cover it -- so it is not gated, and a coverage drop from a
+        test-only edit shows up in the next run that is not narrowed.
     reason: one line saying why, for the CI log.
     central: the central test FILES to run (repo-relative), sorted: every one that reads the
         repo, plus every one whose reach contains something that changed.
