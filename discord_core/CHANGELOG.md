@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.34.0] - 2026-11-29
+
+### Changed
+
+- The commands client moved to the gateway, the only pod that uses it. `clients/http_commands_client.py` and `interfaces/commands_client.py` (`HttpCommandsClient`, `CommandsClient`, `CommandsUnavailable`) are removed from core; the gateway now owns them under `discord_gateway.clients` and `discord_gateway.interfaces`. The routes and the request and response types they use stay in core, since the commands pod serves them. A pod pinned to an earlier core release still has the old modules until its pin moves.
+
 ## [3.33.1] - 2026-11-28
 
 ### Changed
