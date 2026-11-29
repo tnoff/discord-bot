@@ -1,8 +1,16 @@
-'''
-HttpCommandsClient against a stub commands pod.
+'''HttpCommandsClient, tested against the commands seam's contract and a pod that misbehaves.
 
-The stub registers the real route from the registry and records what the client sent, so both
-directions of the contract are checked; the server itself is the commands pod's own tests.
+Two halves, because a contract only describes what a healthy pod may say:
+
+  * what the client SENDS and how it reads the answers the contract declares go through a `ContractStub`
+    built from `testing/contracts/commands.py`, the same description the commands pod's real server is proved
+    against (tests/routes/specs/commands.py). The stub fails the test if the client sends a body the contract
+    refuses, and refuses to play a reply the contract does not declare;
+  * what the client does when the pod is down, slow, erroring or answering nonsense is outside any contract,
+    so those tests use a stub pod that plays whatever status they ask for.
+
+That the pod does the right thing with a body it accepts is the pod's own tests, plus the round trips in
+tests/integration/gateway_to_commands/.
 '''
 import asyncio
 import contextlib
@@ -13,16 +21,20 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from pydantic import ValidationError
 
-from discord_core.clients import http_commands_client
 from discord_core.clients.http_client_base import SeamResponseInvalid
-from discord_core.clients.http_commands_client import HttpCommandsClient
-from discord_core.interfaces.commands_client import CommandsClient, CommandsUnavailable
 from discord_core.routes import commands as command_routes
 from discord_core.routes import guild_teardown
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import CommandAcceptedResponse
 from discord_core.types.guild_teardown import GuildTeardownAccepted
 from discord_core.utils.circuit_breaker import CircuitBreaker, CircuitState
+
+from discord_gateway.clients import http_commands_client
+from discord_gateway.clients.http_commands_client import HttpCommandsClient
+from discord_gateway.interfaces.commands_client import CommandsClient, CommandsUnavailable
+
+from testing.contracts.commands import CONTRACTS
+from testing.contracts.stub import ContractStub, serving
 
 ENVELOPE = CommandEnvelope(guild_id=1, channel_id=2, author_id=3, author_display_name='tyler',
                            author_role_ids=(9,))
@@ -36,6 +48,134 @@ def fresh_breaker(monkeypatch):
     return breaker
 
 
+def _client(tc) -> HttpCommandsClient:
+    return HttpCommandsClient(str(tc.make_url('')), session=tc.session)
+
+
+def test_the_client_calls_the_commands_seam():
+    """The gateway's peer route check is only live if the client names its seam and its routes."""
+    assert HttpCommandsClient.SEAM == 'commands'
+    assert HttpCommandsClient.ROUTES_CALLED == command_routes.ALL
+    assert command_routes.FORWARD_COMMAND in HttpCommandsClient.ROUTES_CALLED
+
+
+def test_the_client_implements_the_protocol():
+    assert callable(getattr(HttpCommandsClient, 'forward'))
+    assert set(CommandsClient.__dict__) >= {'forward', 'teardown_guild'}
+    assert callable(getattr(HttpCommandsClient, 'teardown_guild'))
+
+
+def test_the_teardown_route_is_part_of_the_commands_seam():
+    """So the gateway's peer route check demands it of the pod, which has served it since #1160."""
+    assert guild_teardown.TEARDOWN_GUILD in HttpCommandsClient.ROUTES_CALLED
+    assert guild_teardown.ALL == (guild_teardown.TEARDOWN_GUILD,)
+
+
+def test_the_contract_describes_every_route_the_client_calls():
+    """A route the client calls but the contract does not describe would be untested from both ends."""
+    assert set(CONTRACTS) == set(HttpCommandsClient.ROUTES_CALLED)
+
+
+def test_the_base_url_loses_its_trailing_slash():
+    assert HttpCommandsClient('http://pod:8080/')._base_url == 'http://pod:8080'  # pylint: disable=protected-access
+
+
+# ---------------------------------------------------------------------------
+# What the contract describes
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_forward_sends_the_envelope_args_and_id():
+    stub = ContractStub(CONTRACTS)
+    stub.script(command_routes.FORWARD_COMMAND, CommandAcceptedResponse(status='ok', duplicate=False), 202)
+    async with serving(stub) as tc:
+        reply = await _client(tc).forward('play', ENVELOPE, {'search': 'a song'}, request_id='r-1',
+                                          span_context={'trace_id': 'x'})
+    assert reply == CommandAcceptedResponse(status='ok', duplicate=False)
+    assert stub.paths_to(command_routes.FORWARD_COMMAND) == [{'command': 'play'}]
+    body, = stub.calls_to(command_routes.FORWARD_COMMAND)
+    assert body['request_id'] == 'r-1'
+    assert body['args'] == {'search': 'a song'}
+    assert body['span_context'] == {'trace_id': 'x'}
+    assert body['envelope']['author_role_ids'] == [9]
+    assert body['envelope']['guild_id'] == 1
+
+
+@pytest.mark.asyncio
+async def test_forward_fills_in_a_request_id_and_default_args():
+    stub = ContractStub(CONTRACTS)
+    stub.script(command_routes.FORWARD_COMMAND, CommandAcceptedResponse(), 202)
+    async with serving(stub) as tc:
+        await _client(tc).forward('markov.speak', ENVELOPE)
+    body, = stub.calls_to(command_routes.FORWARD_COMMAND)
+    assert len(body['request_id']) == 32
+    assert body['args'] == {'first_word': '', 'sentence_length': 32}
+
+
+@pytest.mark.asyncio
+async def test_forward_reports_a_duplicate():
+    stub = ContractStub(CONTRACTS)
+    stub.script(command_routes.FORWARD_COMMAND, CommandAcceptedResponse(status='ok', duplicate=True), 202)
+    async with serving(stub) as tc:
+        assert (await _client(tc).forward('skip', ENVELOPE)).duplicate is True
+
+
+@pytest.mark.asyncio
+async def test_forward_refuses_bad_args_before_sending():
+    stub = ContractStub(CONTRACTS)
+    async with serving(stub) as tc:
+        with pytest.raises(ValidationError):
+            await _client(tc).forward('play', ENVELOPE, {})
+    assert not stub.calls
+
+
+@pytest.mark.asyncio
+async def test_a_command_the_pod_has_no_handler_for_is_unavailable():
+    """A gateway rolled ahead of the commands pod gets 'commands unavailable', not a dropped command."""
+    stub = ContractStub(CONTRACTS)
+    stub.script(command_routes.FORWARD_COMMAND, status=501)
+    async with serving(stub) as tc:
+        with pytest.raises(CommandsUnavailable):
+            await _client(tc).forward('skip', ENVELOPE)
+
+
+@pytest.mark.asyncio
+async def test_a_422_is_the_senders_bug_and_does_not_count_against_the_pod(breaker):
+    stub = ContractStub(CONTRACTS)
+    stub.script(command_routes.FORWARD_COMMAND, status=422)
+    async with serving(stub) as tc:
+        client = _client(tc)
+        for _ in range(3):
+            with pytest.raises(aiohttp.ClientResponseError) as caught:
+                await client.forward('skip', ENVELOPE)
+            assert caught.value.status == 422
+    assert breaker.state is CircuitState.CLOSED
+
+
+@pytest.mark.asyncio
+async def test_teardown_guild_posts_to_the_guild():
+    stub = ContractStub(CONTRACTS)
+    stub.script(guild_teardown.TEARDOWN_GUILD, GuildTeardownAccepted(), 202)
+    async with serving(stub) as tc:
+        assert await _client(tc).teardown_guild(589886587953741824) == GuildTeardownAccepted()
+    assert stub.paths_to(guild_teardown.TEARDOWN_GUILD) == [{'guild_id': '589886587953741824'}]
+
+
+@pytest.mark.asyncio
+async def test_teardown_guild_422_is_the_senders_bug(breaker):
+    stub = ContractStub(CONTRACTS)
+    stub.script(guild_teardown.TEARDOWN_GUILD, status=422)
+    async with serving(stub) as tc:
+        with pytest.raises(aiohttp.ClientResponseError) as caught:
+            await _client(tc).teardown_guild(7)
+    assert caught.value.status == 422
+    assert breaker.state is CircuitState.CLOSED
+
+
+# ---------------------------------------------------------------------------
+# What the contract does not describe: a pod that is down, slow, failing or wrong
+# ---------------------------------------------------------------------------
+
 class StubPod:
     '''A commands pod that remembers every request and answers with a canned status and body.'''
 
@@ -45,8 +185,7 @@ class StubPod:
         self.calls = []
 
     async def handle(self, request: web.Request) -> web.StreamResponse:
-        self.calls.append({'match': dict(request.match_info), 'body': await request.json(),
-                           'traceparent': request.headers.get('traceparent')})
+        self.calls.append({'match': dict(request.match_info), 'body': await request.json()})
         return web.json_response(self.body, status=self.status)
 
     def build_app(self) -> web.Application:
@@ -63,61 +202,6 @@ async def _connected(pod: StubPod):
             yield HttpCommandsClient(str(server.make_url('')), session=session)
 
 
-def test_the_client_calls_the_commands_seam():
-    """The gateway's peer route check is only live if the client names its seam and its routes."""
-    assert HttpCommandsClient.SEAM == 'commands'
-    assert HttpCommandsClient.ROUTES_CALLED == command_routes.ALL
-    assert command_routes.FORWARD_COMMAND in HttpCommandsClient.ROUTES_CALLED
-
-
-def test_the_client_implements_the_protocol():
-    assert callable(getattr(HttpCommandsClient, 'forward'))
-    assert set(CommandsClient.__dict__) >= {'forward', 'teardown_guild'}
-    assert callable(getattr(HttpCommandsClient, 'teardown_guild'))
-
-
-@pytest.mark.asyncio
-async def test_forward_sends_the_envelope_args_and_id():
-    pod = StubPod()
-    async with _connected(pod) as client:
-        reply = await client.forward('play', ENVELOPE, {'search': 'a song'}, request_id='r-1',
-                                     span_context={'trace_id': 'x'})
-    assert reply == CommandAcceptedResponse(status='ok', duplicate=False)
-    call = pod.calls[0]
-    assert call['match'] == {'command': 'play'}
-    assert call['body']['request_id'] == 'r-1'
-    assert call['body']['args'] == {'search': 'a song'}
-    assert call['body']['span_context'] == {'trace_id': 'x'}
-    assert call['body']['envelope']['author_role_ids'] == [9]
-    assert call['body']['envelope']['guild_id'] == 1
-
-
-@pytest.mark.asyncio
-async def test_forward_fills_in_a_request_id_and_default_args():
-    pod = StubPod()
-    async with _connected(pod) as client:
-        await client.forward('markov.speak', ENVELOPE)
-    body = pod.calls[0]['body']
-    assert len(body['request_id']) == 32
-    assert body['args'] == {'first_word': '', 'sentence_length': 32}
-
-
-@pytest.mark.asyncio
-async def test_forward_reports_a_duplicate():
-    pod = StubPod(body={'status': 'ok', 'duplicate': True})
-    async with _connected(pod) as client:
-        assert (await client.forward('skip', ENVELOPE)).duplicate is True
-
-
-@pytest.mark.asyncio
-async def test_forward_refuses_bad_args_before_sending():
-    pod = StubPod()
-    async with _connected(pod) as client:
-        with pytest.raises(ValidationError):
-            await client.forward('play', ENVELOPE, {})
-    assert not pod.calls
-
-
 @pytest.mark.asyncio
 async def test_a_5xx_is_unavailable_and_is_not_retried():
     pod = StubPod(status=503, body={'error': 'busy'})
@@ -125,17 +209,6 @@ async def test_a_5xx_is_unavailable_and_is_not_retried():
         with pytest.raises(CommandsUnavailable):
             await client.forward('skip', ENVELOPE)
     assert len(pod.calls) == 1
-
-
-@pytest.mark.asyncio
-async def test_a_4xx_is_the_senders_bug_and_does_not_count_against_the_pod(breaker):
-    pod = StubPod(status=422, body={'error': 'bad'})
-    async with _connected(pod) as client:
-        for _ in range(3):
-            with pytest.raises(aiohttp.ClientResponseError) as caught:
-                await client.forward('skip', ENVELOPE)
-            assert caught.value.status == 422
-    assert breaker.state is CircuitState.CLOSED
 
 
 @pytest.mark.asyncio
@@ -183,10 +256,6 @@ async def test_a_reply_that_does_not_fit_the_model_names_the_peer():
             await client.forward('skip', ENVELOPE)
 
 
-def test_the_base_url_loses_its_trailing_slash():
-    assert HttpCommandsClient('http://pod:8080/')._base_url == 'http://pod:8080'  # pylint: disable=protected-access
-
-
 class StubTeardownPod:
     '''A commands pod serving only the teardown route, recording the guild it was asked about.'''
 
@@ -213,20 +282,6 @@ async def _connected_teardown(pod: StubTeardownPod):
             yield HttpCommandsClient(str(server.make_url('')), session=session)
 
 
-def test_the_teardown_route_is_part_of_the_commands_seam():
-    """So the gateway's peer route check demands it of the pod, which has served it since #1160."""
-    assert guild_teardown.TEARDOWN_GUILD in HttpCommandsClient.ROUTES_CALLED
-    assert guild_teardown.ALL == (guild_teardown.TEARDOWN_GUILD,)
-
-
-@pytest.mark.asyncio
-async def test_teardown_guild_posts_to_the_guild():
-    pod = StubTeardownPod()
-    async with _connected_teardown(pod) as client:
-        assert await client.teardown_guild(589886587953741824) == GuildTeardownAccepted()
-    assert pod.guild_ids == ['589886587953741824']
-
-
 @pytest.mark.asyncio
 async def test_teardown_guild_with_a_5xx_is_unavailable_and_is_not_retried():
     pod = StubTeardownPod(status=503, body={'error': 'busy'})
@@ -234,16 +289,6 @@ async def test_teardown_guild_with_a_5xx_is_unavailable_and_is_not_retried():
         with pytest.raises(CommandsUnavailable, match='teardown of guild 7'):
             await client.teardown_guild(7)
     assert len(pod.guild_ids) == 1
-
-
-@pytest.mark.asyncio
-async def test_teardown_guild_with_a_4xx_is_the_senders_bug(breaker):
-    pod = StubTeardownPod(status=422, body={'error': 'bad'})
-    async with _connected_teardown(pod) as client:
-        with pytest.raises(aiohttp.ClientResponseError) as caught:
-            await client.teardown_guild(7)
-    assert caught.value.status == 422
-    assert breaker.state is CircuitState.CLOSED
 
 
 @pytest.mark.asyncio

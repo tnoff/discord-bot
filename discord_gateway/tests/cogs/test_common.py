@@ -4,15 +4,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import BaseModel
 
-from discord_core.clients.http_commands_client import HttpCommandsClient
 from discord_core.exceptions import CogMissingRequiredArg, DiscordBotException
-from discord_core.interfaces.commands_client import CommandsUnavailable
 
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
 
+from discord_gateway.clients.http_commands_client import HttpCommandsClient
 from discord_gateway.cogs.common import (
     COMMANDS_UNAVAILABLE_MESSAGE, CogHelperBase, build_commands_client, envelope_from_ctx,
 )
+from discord_gateway.interfaces.commands_client import CommandsUnavailable
 
 from testing.helpers import fake_context  #pylint:disable=unused-import
 from testing.helpers import FakeMessage, FakeMessageDispatcher

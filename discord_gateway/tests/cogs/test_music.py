@@ -12,8 +12,8 @@ from discord_core.utils.common import is_peer_unavailable
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import loop_heartbeat_observations
 from discord_core.clients.http_broker_client import HttpBrokerClient
-from discord_core.clients.http_commands_client import HttpCommandsClient
 
+from discord_gateway.clients.http_commands_client import HttpCommandsClient
 from discord_gateway.cogs import music as music_module
 from discord_gateway.cogs.music import Music, LOOP_CLEANUP_PLAYERS, LOOP_PROCESS_GATEWAY_INTENTS
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer

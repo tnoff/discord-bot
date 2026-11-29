@@ -20,7 +20,7 @@ from ci._affected_images import (
 )
 from ci._affected_tests import Selection
 from ci._image_deps import CLOSURE_DOC, REPO_ROOT
-from ci._roots import LEGACY_ROOT, ROOTS, SHIPS_AHEAD_OF_CONSUMER
+from ci._roots import LEGACY_ROOT, ROOTS
 
 
 NOT_PACKAGES = frozenset({'ci', 'testing'})
@@ -157,13 +157,15 @@ def test_unclaimed_module_is_an_orphan_not_an_empty_answer():
     assert images == set()
 
 
-def test_a_core_contract_waiting_for_its_consumer_builds_no_image_and_is_no_orphan():
+def test_a_core_module_builds_no_image_and_is_no_orphan():
     '''
-    A module on the ships-ahead list is reached by no image yet, so it would be an orphan; it is core,
-    and core reaches an image only through a pod's pin (_roots.SHIPS_AHEAD_OF_CONSUMER), so it builds nothing.
+    A core module is not an orphan and builds nothing, whether or not an image reaches it today: core reaches an
+    image only through a pod's pin, which is a pyproject.toml change in that pod.
+
+    That is what lets a core contract ship ahead of its consumer (_roots.SHIPS_AHEAD_OF_CONSUMER, empty when
+    nothing is waiting): the module is released first, and a pod adopts it by moving its pin.
     '''
-    module = sorted(SHIPS_AHEAD_OF_CONSUMER)[0]
-    images, orphans = _affected([module.replace('.', '/') + '.py'])
+    images, orphans = _affected(['discord_core/types/command_wire.py'])
     assert not orphans
     assert images == set()
 
