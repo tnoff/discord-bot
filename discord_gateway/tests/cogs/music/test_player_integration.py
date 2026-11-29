@@ -5,17 +5,16 @@ import pytest
 from discord_gateway.cogs.music import Music
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
 
-from discord_gateway.tests.cogs.test_music import BASE_MUSIC_CONFIG
+from testing.gateway_music_config import BASE_MUSIC_CONFIG
 from testing.helpers import fake_context  # pylint: disable=unused-import
-from testing.db_helpers import fake_engine  # pylint: disable=unused-import
-from testing.fakes.in_process_stack import attach_in_process_broker  # pylint: disable=unused-import
+from testing.fakes.stub_cog_clients import attach_stub_broker
 
 
 @pytest.mark.asyncio
 async def test_get_player(mocker, fake_context):  # pylint: disable=redefined-outer-name
     """Test basic player creation"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     mocker.patch.object(MusicPlayer, 'start_tasks')
     await cog.get_player(fake_context['guild'].id, ctx=fake_context['context'])
     assert fake_context['guild'].id in cog.players
@@ -25,7 +24,7 @@ async def test_get_player(mocker, fake_context):  # pylint: disable=redefined-ou
 async def test_get_player_join_channel(mocker, fake_context):  # pylint: disable=redefined-outer-name
     """Test player creation with join channel"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     mocker.patch.object(MusicPlayer, 'start_tasks')
     await cog.get_player(fake_context['guild'].id, ctx=fake_context['context'], join_channel=fake_context['channel'])
     assert fake_context['guild'].id in cog.players

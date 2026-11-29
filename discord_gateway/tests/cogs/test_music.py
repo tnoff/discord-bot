@@ -13,7 +13,6 @@ from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import loop_heartbeat_observations
 from discord_core.clients.http_broker_client import HttpBrokerClient
 
-from discord_gateway.clients.http_commands_client import HttpCommandsClient
 from discord_gateway.cogs import music as music_module
 from discord_gateway.cogs.music import Music, LOOP_CLEANUP_PLAYERS, LOOP_PROCESS_GATEWAY_INTENTS
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
@@ -21,73 +20,17 @@ from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
 from discord_gateway.types.cleanup_reason import CleanupReason
 from discord_gateway.utils.bot_metrics import BotMetricNaming
 
-from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
-from testing.helpers import downloaded_from_context
 from testing.helpers import fake_context  #pylint:disable=unused-import
-from testing.db_helpers import fake_engine, async_mock_session  #pylint:disable=unused-import
 from testing.helpers import FakeChannel
-from testing.helpers import merge_config_blocks
-from testing.fakes.in_process_stack import attach_in_process_broker, attach_in_process_download, queue_in_broker, patch_download_ytdl
+from testing.gateway_music_config import BASE_MUSIC_CONFIG, LEGACY_CLIENT_BLOCKS, music_config, music_download_config
+from testing.gateway_music_config import fixture_teardown_guild  #pylint:disable=unused-import
+from testing.fakes.stub_cog_clients import attach_stub_broker
 
-
-BASE_MUSIC_CONFIG = {
-    'general': {
-        'commands_http_url': 'http://commands:8086',
-        'include': {
-            'music': True
-        }
-    },
-    'music': {
-        'broker_client': {'url': 'http://broker-host:8081'},
-    },
-}
-
-# The blocks the gateway used to need for the downloader and the search pod. The commands pod reads
-# them now; a deployed gateway config may still carry them, and must still load.
-LEGACY_CLIENT_BLOCKS = {
-    'download_client': {'url': 'http://downloader-host:8083'},
-    'youtube_music_search_client': {'url': 'http://search-host:8084'},
-    'media_search_client': {'url': 'http://search-host:8084'},
-}
-
-
-def music_config(*overrides: dict) -> dict:
-    '''
-    Deep-merge test overrides onto BASE_MUSIC_CONFIG.
-
-    Call sites used to write `override | BASE_MUSIC_CONFIG`, which was safe only
-    because the base had no 'music' key. It has one now — broker_client is required
-    config — and a shallow merge would silently drop either the override's music
-    settings or the required broker url, depending on operand order. Two levels of merge is all this config shape needs.
-    '''
-    return merge_config_blocks(BASE_MUSIC_CONFIG, *overrides)
-
-@pytest.fixture(autouse=True)
-def fixture_teardown_guild(mocker):
-    '''The commands pod, which cleanup asks to clear the guild's queued work.'''
-    return mocker.patch.object(HttpCommandsClient, 'teardown_guild', new_callable=AsyncMock)
-
-
-@pytest.mark.asyncio
-async def test_guild_cleanup(mocker, fake_context):  #pylint:disable=redefined-outer-name
-    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
-    cog.dispatcher = Mock()
-    mocker.patch('discord_gateway.cogs.music.sleep', return_value=True)
-    mocker.patch.object(MusicPlayer, 'start_tasks')
-    await cog.get_player(fake_context['guild'].id, ctx=fake_context['context'])
-    with downloaded_from_context(fake_context) as sd:
-        await queue_in_broker(cog, sd)
-        await cog.cleanup(fake_context['guild'], reason=CleanupReason.BOT_SHUTDOWN)
-        assert fake_context['guild'].id not in cog.players
-        # A restart leaves the queue for the next gateway
-        assert [str(i.media_request.uuid) for i in (await cog.broker_client.get_guild_queue(fake_context['guild'].id)).items] == [
-            str(sd.media_request.uuid)]
 
 @pytest.mark.asyncio
 async def test_get_player_join_voice_timeout(mocker, fake_context):  #pylint:disable=redefined-outer-name
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     cog.dispatcher = Mock()
     mocker.patch('discord_gateway.cogs.music.sleep', return_value=True)
     mocker.patch.object(MusicPlayer, 'start_tasks')
@@ -209,7 +152,7 @@ def test_every_loop_the_cog_registers_has_a_heartbeat_gauge(mocker, fake_context
 def test_music_heartbeat_callbacks_report_loop_health(fake_context):  #pylint:disable=redefined-outer-name
     """Heartbeats follow LoopHealth (successful iterations), not task liveness."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
 
     # Nothing has started yet: no series at all, rather than a 0 that would read
     # as "the loop died" for a loop that simply isn't running in this process.
@@ -405,53 +348,10 @@ async def test_cog_unload_with_players(mocker, fake_context):  #pylint:disable=r
 
 def test_music_init_with_backup_storage_options(fake_context):  #pylint:disable=redefined-outer-name
     """Test Music initialization with backup storage options"""
-    config = music_config({
-        'general': {
-            'include': {
-                'music': True
-            }
-        },
-        'music': {
-            'download': {
-                'storage': {
-                    'bucket_name': 'test-bucket'
-                }
-            }
-        }
-    })
+    config = music_download_config({'storage': {'bucket_name': 'test-bucket'}})
 
     cog = Music(fake_context['bot'], config, fake_context['dispatcher'])
     assert cog.config.download.storage.bucket_name == 'test-bucket'
-
-def test_music_init_with_custom_ytdl_options(fake_context):  #pylint:disable=redefined-outer-name
-    """Test ytdlp options merging - covers line 378"""
-    config = music_config({
-        'general': {
-            'include': {
-                'music': True
-            }
-        },
-        'music': {
-            'download': {
-                'extra_ytdlp_options': {
-                    'custom_option': 'custom_value',
-                    'format': 'worst'  # Should override default
-                }
-            }
-        }
-    })
-
-    with patch_download_ytdl() as mock_ytdl:
-        cog = Music(fake_context['bot'], config, fake_context['dispatcher'])
-        # The cog builds no worker any more, so the merge happens where the
-        # downloader pod does it. attach_in_process_download stands in for the pod
-        # and feeds it the same config the cog was given.
-        attach_in_process_download(cog)
-
-        # Check that custom options were merged
-        call_args = mock_ytdl.call_args[0][0]  # First positional arg (options dict)
-        assert call_args['custom_option'] == 'custom_value'
-        assert call_args['format'] == 'worst'  # Should override default 'bestaudio/best'
 
 
 def test_music_backoff_status_enum_usage():
@@ -613,7 +513,7 @@ async def test_voice_client_disconnected_without_manual_cleanup(fake_context, mo
     voice_client.cleanup() — calling cleanup() first detaches the socket and can
     suppress the gateway leave, stranding the bot in the channel."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     cog.dispatcher = Mock()
     mocker.patch('discord_gateway.cogs.music.sleep')
     mocker.patch.object(MusicPlayer, 'start_tasks')
@@ -642,7 +542,7 @@ async def test_voice_client_disconnected_without_manual_cleanup(fake_context, mo
 async def test_voice_client_cleanup_handles_none(fake_context, mocker):  #pylint:disable=redefined-outer-name
     """Test that cleanup handles case when voice_client is None"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     cog.dispatcher = Mock()
     mocker.patch('discord_gateway.cogs.music.sleep')
     mocker.patch.object(MusicPlayer, 'start_tasks')
@@ -664,7 +564,7 @@ async def test_voice_client_cleanup_handles_none(fake_context, mocker):  #pylint
 async def test_voice_client_cleanup_with_bot_shutdown(fake_context, mocker):  #pylint:disable=redefined-outer-name
     """Test that cleanup handles CleanupReason.BOT_SHUTDOWN correctly"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     cog.dispatcher = Mock()
     mocker.patch('discord_gateway.cogs.music.sleep')
     mocker.patch.object(MusicPlayer, 'start_tasks')
@@ -698,7 +598,7 @@ async def test_voice_client_cleanup_with_bot_shutdown(fake_context, mocker):  #p
 async def test_voice_client_cleanup_without_bot_shutdown(fake_context, mocker):  #pylint:disable=redefined-outer-name
     """Test that cleanup with a non-BOT_SHUTDOWN reason does not send a message"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     cog.dispatcher = Mock()
     mocker.patch('discord_gateway.cogs.music.sleep')
     mocker.patch.object(MusicPlayer, 'start_tasks')
@@ -732,7 +632,7 @@ async def test_voice_client_cleanup_bot_shutdown_awaits_disconnect(fake_context,
     """BOT_SHUTDOWN awaits the voice disconnect to completion (the disconnect is
     no longer a fire-and-forget task that a later error could skip)."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     cog.dispatcher = Mock()
     mocker.patch('discord_gateway.cogs.music.sleep')
     mocker.patch.object(MusicPlayer, 'start_tasks')
@@ -766,7 +666,7 @@ async def test_voice_client_cleanup_bot_shutdown_awaits_disconnect(fake_context,
 async def test_voice_client_cleanup_when_player_does_not_exist(fake_context, mocker):  #pylint:disable=redefined-outer-name
     """Test that cleanup continues when player doesn't exist in self.players"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     mocker.patch('discord_gateway.cogs.music.sleep')
     mocker.patch.object(MusicPlayer, 'start_tasks')
 
@@ -794,7 +694,7 @@ async def test_voice_client_cleanup_when_player_does_not_exist(fake_context, moc
 async def test_voice_client_cleanup_player_removed_externally(fake_context, mocker):  #pylint:disable=redefined-outer-name
     """Test cleanup when player was already removed from cog.players"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     mocker.patch('discord_gateway.cogs.music.sleep')
     mocker.patch.object(MusicPlayer, 'start_tasks')
 
@@ -977,7 +877,6 @@ def test_cog_builds_no_in_process_broker_stack(fake_context):  #pylint:disable=r
     })
     cog = Music(fake_context['bot'], config, fake_context['dispatcher'])
     assert isinstance(cog.broker_client, HttpBrokerClient)
-    assert not isinstance(cog.broker_client, AsyncioBrokerClient)
     assert not hasattr(cog, 'media_broker')
     assert not hasattr(cog, 'video_cache')
     for symbol in ('AsyncioBrokerClient', 'AsyncioBroker', 'RedisBroker',

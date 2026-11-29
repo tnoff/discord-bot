@@ -22,12 +22,10 @@ from ci._roots import CORE_ROOT, SERVICE_ROOTS
 
 PODS = frozenset(SERVICE_ROOTS.values())
 
-#: The pods whose own tests still run another pod's production code through the shared `testing/` fakes, mapped
-#: to the pods they reach. It may only shrink: a new entry or a wider set fails, and so does an entry that no
-#: longer holds (delete it). Empty is the goal, and what every other package already is.
-KNOWN_COUPLED_THROUGH_SHARED_TESTS = {
-    'discord_gateway': frozenset({'discord_broker', 'discord_db', 'discord_downloader', 'discord_search'}),
-}
+#: The pods whose own tests run another pod's production code through the shared `testing/` fakes, mapped to the
+#: pods they reach. Empty, as it should stay: a test that needs two pods goes in tests/integration/. The mapping is
+#: kept so a deliberate exception has somewhere to be written down, and a stale one fails.
+KNOWN_COUPLED_THROUGH_SHARED_TESTS: dict = {}
 
 
 def cross_pod_imports(repo_root=REPO_ROOT) -> dict:
