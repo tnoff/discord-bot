@@ -28,7 +28,7 @@ from discord_core.utils.loop_health import LoopHealth
 from discord_core.clients.http_broker_client import HttpBrokerClient
 
 from discord_broker.servers.broker_server import BrokerHttpServer
-from testing.fakes.asyncio_queues import make_broker_http_server
+from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_queues import AsyncioSearchResultQueue
 
 from testing.fakes.asyncio_broker import AsyncioBroker as MediaBroker

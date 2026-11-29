@@ -18,7 +18,7 @@ from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
 
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
-from testing.fakes.asyncio_queues import make_guild_queue_for
+from testing.fakes.broker_servers import make_guild_queue_for
 from testing.helpers import fake_context, fake_media_download, FakeVoiceClient #pylint:disable=unused-import
 
 GET_FILE = 'discord_gateway.cogs.music_helpers.music_player.get_file_async'

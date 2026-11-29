@@ -17,7 +17,7 @@ from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_broker.servers.broker_server import BrokerHttpServer
 
 from testing.tracing_support import record_spans
-from testing.fakes.asyncio_queues import make_broker_http_server
+from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker as MediaBroker
 from testing.fakes.broker_setup import broker_and_request, broker_with_result_queue
 from testing.net_support import cancel_task, wait_for_port

@@ -2,7 +2,7 @@
 import asyncio
 
 from testing.fakes.asyncio_broker import AsyncioBroker
-from testing.fakes.asyncio_queues import make_broker_http_server
+from testing.fakes.broker_servers import make_broker_http_server
 from testing.helpers import fake_source_dict, generate_fake_context
 
 

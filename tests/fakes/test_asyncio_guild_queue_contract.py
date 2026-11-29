@@ -20,9 +20,7 @@ from discord_core.interfaces.guild_queue_client import GuildQueueClient
 
 from testing.fakes.worker_requests import register_track
 from testing.fakes.asyncio_broker import AsyncioBroker
-from testing.fakes.asyncio_queues import (
-    make_broker_http_server, make_guild_queue_broker, make_guild_queue_for,
-)
+from testing.fakes.broker_servers import make_broker_http_server, make_guild_queue_broker, make_guild_queue_for
 from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
 
 GUILD = 77
