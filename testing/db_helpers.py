@@ -5,12 +5,16 @@ Split out of testing/helpers.py so that the pure helpers there -- and the root c
 which every package's test run imports -- do not pull in `discord_db`. See
 ci/_affected_tests.py for why that coupling mattered.
 '''
+import shutil
+import tempfile
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
+from pathlib import Path
 from typing import Any, AsyncGenerator
 
 import pytest_asyncio
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, AsyncEngine
 
 from discord_core.utils.common import GeneralConfig
@@ -21,16 +25,39 @@ from discord_db.clients.playlist_client import PlaylistClient
 from discord_db.database import BASE, MarkovChannel, MarkovRelation, Playlist, PlaylistItem, VideoCache
 
 
+_SQLITE_PREFIX = 'sqlite:///'
+
+
+@cache
+def _template_directory() -> tempfile.TemporaryDirectory:
+    '''The scratch directory for `_schema_template`; cached so it lives, and is removed, with the process.'''
+    return tempfile.TemporaryDirectory()  # pylint:disable=consider-using-with
+
+
+@cache
+def _schema_template() -> Path:
+    '''A SQLite file holding the bot schema, built once per process.
+
+    `create_all` over aiosqlite cost ~0.18s a test, for a thousand tests, every one waiting on the driver
+    thread for the same DDL. Copying a finished file is ~1ms.
+    '''
+    path = Path(_template_directory().name) / 'schema.db'
+    engine = create_engine(f'{_SQLITE_PREFIX}{path}')
+    BASE.metadata.create_all(engine)
+    engine.dispose()
+    return path
+
+
 @pytest_asyncio.fixture(scope="function")
 async def fake_engine(fake_db_dsn) -> AsyncGenerator[AsyncEngine, None]:
     '''Async SQLite engine with the bot schema, fresh for each test.
 
     Built by `setup_db`, so the engine under test is the one the db pod builds,
-    pragmas and all.
+    pragmas and all. The file starts as a copy of the schema built once (`_schema_template`), so each
+    test still gets its own empty database.
     '''
+    shutil.copyfile(_schema_template(), fake_db_dsn.removeprefix(_SQLITE_PREFIX))
     engine = setup_db(GeneralConfig(sql_connection_statement=fake_db_dsn))
-    async with engine.begin() as conn:
-        await conn.run_sync(BASE.metadata.create_all)
     try:
         yield engine
     finally:

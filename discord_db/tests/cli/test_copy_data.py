@@ -6,7 +6,11 @@ verification, cleanup -- because it reads and writes only through SQLAlchemy and
 the models. The PostgreSQL-specific part is the driver, and the type round trip
 that matters (timezone-aware datetimes) goes through UTCDateTime on both sides.
 '''
+import shutil
+import tempfile
 from datetime import datetime, timedelta, timezone
+from functools import cache
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -23,15 +27,25 @@ REVISION = 'abc123def456'
 NOW = datetime(2026, 10, 2, 12, 30, 45, 123456, tzinfo=timezone.utc)
 
 
-def _build_source(tmp_path, revision_rows=(REVISION,)):
-    '''A SQLite stand-in for the production source, with a row in every table.'''
-    path = tmp_path / 'source.db'
+@cache
+def _source_directory() -> tempfile.TemporaryDirectory:
+    '''Where the source is built once; cached so it lives, and is removed, with the process.'''
+    return tempfile.TemporaryDirectory()  # pylint:disable=consider-using-with
+
+
+@cache
+def _source_template() -> Path:
+    '''A SQLite stand-in for the production source, with a row in every table, built once.
+
+    Twelve thousand relation rows are most of the cost, and fifty tests needed a fresh copy of them each.
+    Copying the finished file is what makes the tests independent; none of them writes to the template.
+    '''
+    path = Path(_source_directory().name) / 'source.db'
     engine = create_engine(f'sqlite:///{path}')
     BASE.metadata.create_all(engine)
     with engine.begin() as conn:
         copy_data.VERSION_METADATA.create_all(conn)
-        for revision in revision_rows:
-            conn.execute(text('INSERT INTO alembic_version VALUES (:r)'), {'r': revision})
+        conn.execute(text('INSERT INTO alembic_version VALUES (:r)'), {'r': REVISION})
         conn.execute(MarkovChannel.__table__.insert(), [
             {'id': 1, 'channel_id': 2 ** 40, 'server_id': 2 ** 41, 'last_message_id': 7},
             {'id': 2, 'channel_id': 5, 'server_id': 6, 'last_message_id': None},
@@ -64,6 +78,20 @@ def _build_source(tmp_path, revision_rows=(REVISION,)):
              'created_at': NOW, 'updated_at': NOW},
         ])
     engine.dispose()
+    return path
+
+
+def _build_source(tmp_path, revision_rows=(REVISION,)):
+    '''A private copy of the source in `tmp_path`, its alembic_version rows as given.'''
+    path = tmp_path / 'source.db'
+    shutil.copyfile(_source_template(), path)
+    if tuple(revision_rows) != (REVISION,):
+        engine = create_engine(f'sqlite:///{path}')
+        with engine.begin() as conn:
+            conn.execute(text('DELETE FROM alembic_version'))
+            for revision in revision_rows:
+                conn.execute(text('INSERT INTO alembic_version VALUES (:r)'), {'r': revision})
+        engine.dispose()
     return path
 
 
