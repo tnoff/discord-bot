@@ -47,14 +47,14 @@ import tomllib
 import pytest
 
 from ci._image_deps import (
-    ALL_IMAGES, CLOSURE_DOC, IMAGE_DOCKERFILES, IMAGE_IMPORTS, IMAGE_NAMES, NOT_YET_SPLIT,
-    REPO_ROOT, PACKAGE, VOCABULARY,
+    ALL_IMAGES, CLOSURE_DOC, IMAGE_DOCKERFILES, IMAGE_IMPORTS, IMAGE_NAMES,
+    REPO_ROOT, VOCABULARY,
     codeless_inits, declared_home, declared_scripts, dockerfile_copy_roots, layout_violations,
     measure, measured_owners, render_closure,
 )
 from ci._roots import (
-    CORE_ROOT, LEGACY_ROOT, ROOTS, SERVICE_ROOTS, SHIPS_AHEAD_OF_CONSUMER,
-    canonical, home_of, source_files,
+    CORE_ROOT, ROOTS, SERVICE_ROOTS, SHIPS_AHEAD_OF_CONSUMER,
+    home_of, source_files,
 )
 
 
@@ -184,7 +184,7 @@ def test_a_misplaced_module_is_actually_caught():
     A rule whose whole purpose is to be able to fail has to be shown failing,
     and against a constructed closure rather than the real one -- the real one
     passes, which is the outcome that proves nothing. Each case below is one of
-    the three rules, with the violation built by hand.
+    the rules, with the violation built by hand.
 
     This test is the reason ``layout_violations`` takes its owner map as an
     argument instead of measuring one itself. A check that can only be run
@@ -199,10 +199,8 @@ def test_a_misplaced_module_is_actually_caught():
     # ALL_IMAGES is what guards the fanout instead. See
     # test_the_all_images_set_is_exactly_declared.
     cases = {
-        f'{PACKAGE}.core.thing': {'bot'},
-        f'{PACKAGE}.services.bot.thing': {'bot', 'downloader'},
-        f'{PACKAGE}.seams.database.thing': all_six,
-        f'{PACKAGE}.seams.database.other': {'bot'},
+        f'{CORE_ROOT}.thing': {'gateway'},
+        f'{SERVICE_ROOTS["gateway"]}.thing': {'gateway', 'downloader'},
     }
     for module, reached in cases.items():
         found = layout_violations({module: reached})
@@ -212,38 +210,11 @@ def test_a_misplaced_module_is_actually_caught():
     # And the same modules, placed consistently, produce nothing -- otherwise the
     # check above would pass by reporting everything.
     clean = {
-        f'{PACKAGE}.core.thing': all_six,
-        f'{PACKAGE}.core.subset_shared': set(images[:4]),   # legal under the new rule
-        f'{PACKAGE}.services.bot.thing': {'bot'},
-        f'{PACKAGE}.seams.database.thing': {'bot', 'db'},
-        f'{PACKAGE}.unsplit.thing': {'bot', 'db'},
+        f'{CORE_ROOT}.thing': all_six,
+        f'{CORE_ROOT}.subset_shared': set(images[:4]),   # legal: core means shared, not all-six
+        f'{SERVICE_ROOTS["gateway"]}.thing': {'gateway'},
     }
     assert not layout_violations(clean)
-
-
-def test_the_unsplit_packages_are_exactly_declared():
-    """
-    ``NOT_YET_SPLIT`` names every top-level package criterion 7 has not homed.
-
-    Equality, not containment, and for the same reason the import boundaries
-    above are equality: containment catches a new flat package arriving but not a
-    finished one still listed. The second is how a list stops meaning anything --
-    it reads as remaining work long after the work is done, and nothing says so.
-
-    The check is at package granularity on purpose. A new module under ``utils/``
-    is honest, because ``utils/`` has no home yet either. A new top-level package
-    is the split running backwards, and that is what this fails on.
-    """
-    owners = measured_owners()
-    exempt = codeless_inits(owners)
-    unsplit = {m.split('.')[1] for m in owners
-               if m not in exempt and declared_home(m) is None}
-    assert unsplit == set(NOT_YET_SPLIT), (
-        f'NOT_YET_SPLIT and the tree disagree: {sorted(unsplit ^ set(NOT_YET_SPLIT))}. '
-        f'Added a top-level package under {PACKAGE}/? Give it a home instead. '
-        f'Finished emptying one? Drop it from NOT_YET_SPLIT, so the list keeps '
-        f'shrinking rather than carrying an entry nothing is left in.'
-    )
 
 
 def test_every_published_image_has_a_boundary():
@@ -475,7 +446,7 @@ def test_the_all_images_set_is_exactly_declared():
     '''
     owners = measured_owners()
     exempt = codeless_inits(owners)
-    measured = {canonical(m) for m, images in owners.items()
+    measured = {m for m, images in owners.items()
                 if len(images) == len(IMAGE_NAMES) and m not in exempt}
     assert measured, 'nothing is reached by all six -- the measurement is broken, not the tree'
     assert measured == set(ALL_IMAGES), (
@@ -503,94 +474,18 @@ def test_the_all_images_set_is_exactly_declared():
 
 
 @pytest.mark.parametrize('module, home', [
-    # Criterion 7, on disk today.
-    (f'{LEGACY_ROOT}.core.utils.otel', ('core', None)),
-    (f'{LEGACY_ROOT}.seams.dispatch.clients.http_dispatch_client', ('seams', 'dispatch')),
-    (f'{LEGACY_ROOT}.services.bot.cogs.music', ('services', 'bot')),
-    # Criterion 8, not on disk yet. Same homes, different spelling -- which is
-    # the whole claim step 1 makes: the layout rules do not care which root a
-    # module sits under, so they keep working through a half-moved tree.
-    #
-    # No `SEAM_ROOTS[...]` case here any more: all five seams have folded
-    # into `discord_core` (criterion 8's seam-fold reversal), so SEAM_ROOTS
-    # is empty and there is no criterion-8-spelled seam path left to build
-    # one from. The case this line tested -- home_of() resolving a hoisted
-    # seam to ('seams', <name>) -- is not broken, it is out of population.
     (f'{CORE_ROOT}.utils.otel', ('core', None)),
-    (f'{SERVICE_ROOTS["gateway"]}.cogs.music', ('services', 'gateway')),
     (CORE_ROOT, ('core', None)),
-    # No home: the umbrella package, the aggregating folders that do not survive
-    # the move, and anything outside a declared root.
-    (LEGACY_ROOT, None),
-    (f'{LEGACY_ROOT}.seams', None),
+    (f'{SERVICE_ROOTS["gateway"]}.cogs.music', ('services', 'gateway')),
+    (SERVICE_ROOTS['db'], ('services', 'db')),
+    # No home: anything outside a declared root, the retired umbrella package included.
+    ('discord_bot', None),
+    ('discord_bot.core.utils.otel', None),
     ('testing.helpers', None),
 ])
-def test_home_of_reads_both_spellings(module, home):
-    '''A module's folder is readable before and after its root is hoisted.'''
+def test_home_of_reads_a_modules_folder(module, home):
+    '''A module's folder is read from its dotted path.'''
     assert home_of(module) == home
-
-
-def test_canonical_maps_every_measured_module_onto_a_criterion_8_root():
-    '''Canonicalisation is total over the real tree, and stable.
-
-    Total, because `ALL_IMAGES` is written in the criterion 8 spelling and compared
-    against canonicalised measurements -- a module that failed to map would be
-    silently absent from that comparison rather than loudly wrong. Stable,
-    because half the tree will already be in the target spelling partway through
-    the migration and canonicalising twice must not move it again.
-    '''
-    owners = measured_owners()
-    assert owners, 'nothing measured -- this test stopped checking anything'
-    mapped = 0
-    for module in owners:
-        once = canonical(module)
-        assert canonical(once) == once, f'{module} -> {once} is not stable'
-        if home_of(module) is not None:
-            assert once.split('.')[0] != LEGACY_ROOT, (
-                f'{module} has a home but does not canonicalise off the legacy root'
-            )
-            assert once.split('.')[0] in ROOTS, f'{once} is not under a declared root'
-            mapped += 1
-    assert mapped > 100, f'only {mapped} modules canonicalised -- the mapping stopped matching'
-
-
-def test_the_layout_rules_fail_the_same_way_under_the_criterion_8_spelling():
-    '''The three rules catch the same contradictions after the roots are hoisted.
-
-    The same constructed cases as test_a_misplaced_module_is_actually_caught,
-    respelled. Run against a hand-built owner map rather than the tree, because
-    no file has moved yet and a rule that can only be exercised against the live
-    tree can only be observed passing -- which here would mean "passes because
-    the spelling it was given does not exist".
-    '''
-    images = sorted(short for short in (n.replace('discord-', '') for n in IMAGE_NAMES.values()))
-    all_six = set(images)
-
-    # No SEAM_ROOTS[...] case here any more, for the same reason
-    # test_home_of_reads_both_spellings dropped one: all five seams have
-    # folded and SEAM_ROOTS is empty, so there is no real criterion-8
-    # seam root left to build a "seam reached by too many/too few images"
-    # case from. A fictional discord_seam_<name> string would not resolve
-    # to a seam home any more -- it would be undeclared, which is a
-    # different case than this test exists to check.
-    cases = {
-        f'{CORE_ROOT}.thing': {'gateway'},
-        f'{SERVICE_ROOTS["gateway"]}.thing': {'gateway', 'downloader'},
-    }
-    for module, reached in cases.items():
-        found = layout_violations({module: reached})
-        assert len(found) == 1, f'{module} reached by {sorted(reached)} produced {found}'
-        assert module in found[0]
-        assert LEGACY_ROOT not in found[0], (
-            f'the diagnostic still names the legacy root: {found[0]}'
-        )
-
-    clean = {
-        f'{CORE_ROOT}.thing': all_six,
-        f'{CORE_ROOT}.subset_shared': set(images[:4]),
-        f'{SERVICE_ROOTS["gateway"]}.thing': {'gateway'},
-    }
-    assert not layout_violations(clean), 'the respelled rules report a clean map as broken'
 
 
 def test_every_dockerfile_copies_the_roots_its_image_reaches():

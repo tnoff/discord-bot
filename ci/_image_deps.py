@@ -18,7 +18,7 @@ import tomllib
 from pathlib import Path
 
 from ci._roots import (
-    CORE_DIR, LEGACY_ROOT, MODULE_PREFIXES, ROOTS, SEAMS_DIR, SERVICES_DIR,
+    CORE_DIR, MODULE_PREFIXES, ROOTS, SERVICES_DIR,
     folder_of, home_of,
 )
 
@@ -264,21 +264,6 @@ def route_leaf(module: str) -> str | None:
     parts = module.split('.')
     return parts[-1] if len(parts) > 1 and parts[-2] == ROUTE_PACKAGE else None
 
-# CRITERION 7 kept `discord_bot` as the single import root and put the layout
-# INSIDE it, rather than hoisting libs/ and services/ to the repo root. That is
-# what made the move invisible to everything keyed on a path: the CI filter's
-# `discord_bot/` prefix, every Dockerfile COPY, and setuptools' packages.find
-# all kept working through a half-moved tree, and no part of the package became
-# an __init__-less directory that setuptools would treat as a namespace package
-# -- the trap pyproject.toml already documents for alembic/.
-#
-# CRITERION 8 hoists them after all, so each folder can be published on its own,
-# and buys back the namespace-package trap by giving each one a DISTINCT root
-# rather than making `discord_bot` a namespace. The roots live in _roots.py,
-# which `_affected_images` can also import; this name survives only as the
-# legacy spelling used in diagnostics.
-PACKAGE = LEGACY_ROOT
-
 
 def _roots_reached(measurement: dict) -> set:
     """The bare import roots an image's measured modules sit under.
@@ -303,13 +288,6 @@ def _owner_sets(measured):
     owners = {}
     for image, modules in module_sets.items():
         for module in modules:
-            # A bare root with no home is excluded deliberately: `discord_bot`
-            # is the umbrella package itself, and under criterion 7's layout it
-            # has no folder to be assigned. A bare criterion 8 root DOES have
-            # one -- `discord_core` is the core -- so it is checked normally and
-            # exempted, if at all, for being a codeless init like any other.
-            if home_of(module) is None and module in ROOTS:
-                continue
             owners.setdefault(module, set()).add(image)
     return owners
 
@@ -347,28 +325,6 @@ def _is_scaffolding(module: str) -> bool:
 # its path on disk -- and checks the closure against it. That check can fail,
 # which is the entire point of it.
 # ---------------------------------------------------------------------------
-
-# Top-level packages under discord_bot/ that criterion 7 has not split yet.
-# DECLARED, not derived, and checked for equality rather than containment: a
-# derived version of this set is the same tautology step 6 exists to escape,
-# and containment would let the set quietly stop shrinking.
-#
-# Equality buys both directions. A brand new flat package -- the most likely way
-# the split gets walked back, one plausible file at a time -- is not in here and
-# fails. A package that has been fully emptied by a move is still in here and
-# also fails, so finishing a package forces the list to shrink rather than
-# leaving a spent entry behind to be read as work remaining.
-#
-# The granularity is the package, not the module, and that is deliberate. A new
-# module under utils/ is honest: utils/ genuinely has no home yet, and making
-# every such PR edit a list here would be friction with no signal in it. What is
-# NOT honest is a new top-level package, because that is the split going
-# backwards.
-#: EMPTY as of 2026-09-22 -- all 25 were placed and the seven flat packages
-#: they lived in are retired. Kept as an equality-checked constant rather
-#: than deleted: a NEW top-level package under discord_bot/ now fails the
-#: suite instead of quietly reopening the flat tree.
-NOT_YET_SPLIT = frozenset()
 
 
 #: Every module reached by EVERY image (all seven, since the commands pod), excluding codeless package inits.
@@ -415,13 +371,10 @@ ALL_IMAGES = frozenset({
 
 
 def declared_home(module: str) -> tuple | None:
-    """The folder a module actually lives in: `('core', None)`, `('seams', 'database')`.
+    """The folder a module actually lives in: `('core', None)`, `('services', 'gateway')`.
 
     Read from the dotted path, so this is a fact about the tree rather than about
-    the closure -- which is what lets the two be compared at all. Delegates to
-    `_roots.home_of`, which answers for BOTH the criterion 7 spelling
-    (`discord_bot.core.x`) and the criterion 8 one (`discord_core.x`), so the
-    layout rules keep working through a half-moved tree.
+    the closure -- which is what lets the two be compared at all.
     """
     return home_of(module)
 
@@ -451,7 +404,6 @@ def layout_violations(owners, exempt=()) -> list:
     a measured one -- see test_a_misplaced_module_is_actually_caught, which is
     the guard against this returning [] because it stopped looking.
     """
-    total = len(IMAGE_NAMES)
     exempt = set(exempt)
     violations = []
     for module in sorted(owners):
@@ -478,14 +430,6 @@ def layout_violations(owners, exempt=()) -> list:
                 f'an in-process tier came back, or something annotated against a '
                 f'concrete type where the client Protocol was meant -- which is how '
                 f'interfaces/broker_protocols kept reaching music_player. Move the '
-                f'shared part to a seam; do not widen the folder.'
-            )
-        elif kind == SEAMS_DIR and (len(images) < 2 or len(images) == total):
-            reached = sorted(images)
-            violations.append(
-                f'{module} is in {folder_of(module)}/ but is reached by '
-                f'{reached}. A seam carries a contract between tiers: reached by '
-                f'one, it is that service\'s private code; reached by all {total}, '
-                f'nothing about it is tier-specific and it belongs in the core.'
+                f'shared part to the core; do not widen the folder.'
             )
     return violations
