@@ -1,8 +1,8 @@
-'''Tests for the queue-worker, media-search, database and contract route registries.'''
+'''Tests for the queue-worker, media-search, commands, guild-teardown, database and contract route registries.'''
 import pytest
 from aiohttp import web
 
-from discord_core.routes import contract, media_search, queue_worker
+from discord_core.routes import commands, contract, guild_teardown, media_search, queue_worker
 from discord_core.routes.database import DatabaseGroup, GROUPS, MARKOV, ROUTE_PREFIX
 from discord_core.routes.route import Route
 
@@ -36,6 +36,14 @@ def test_media_search_registry_lists_the_two_provider_routes():
 def test_media_search_routes_do_not_collide_with_ytmusic():
     '''Both seams share the search pod, so no route may appear in both'''
     assert not set(media_search.ALL) & set(queue_worker.ALL)
+
+
+def test_commands_registry_forwards_every_command_through_one_route():
+    '''One POST carries every command by name, and the teardown route rides in the same registry'''
+    assert commands.FORWARD_COMMAND == Route('POST', '/commands/{command}')
+    assert guild_teardown.TEARDOWN_GUILD == Route('POST', '/guilds/{guild_id}/teardown')
+    assert guild_teardown.ALL == (guild_teardown.TEARDOWN_GUILD,)
+    assert commands.ALL == (commands.FORWARD_COMMAND, guild_teardown.TEARDOWN_GUILD)
 
 
 def test_database_group_prefix_and_routes():

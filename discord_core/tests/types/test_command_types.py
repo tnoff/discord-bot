@@ -8,6 +8,7 @@ from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import (
     CommandAcceptedResponse, CommandRequestBody, UnknownCommand, parse_args,
 )
+from discord_core.types.guild_teardown import GuildTeardownAccepted
 
 FULL = CommandEnvelope(
     guild_id=1, channel_id=2, author_id=3, author_display_name='tyler', channel_name='music',
@@ -105,3 +106,11 @@ def test_playlist_queue_carries_the_rest_of_the_line():
     assert isinstance(queue, PlaylistQueueArgs)
     assert queue.args == ['shuffle', '16']
     assert parse_args('playlist.queue', {'playlist_index': 3}).args == []
+
+
+def test_a_teardown_answer_says_ok_and_nothing_else():
+    '''The pod only ever answers that it took the job, so any other status is not this answer.'''
+    assert GuildTeardownAccepted().status == 'ok'
+    assert GuildTeardownAccepted.model_validate({'status': 'ok'}) == GuildTeardownAccepted()
+    with pytest.raises(ValidationError):
+        GuildTeardownAccepted.model_validate({'status': 'nope'})

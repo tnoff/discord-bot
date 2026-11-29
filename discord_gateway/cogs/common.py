@@ -3,9 +3,7 @@ import asyncio
 from discord.ext.commands import Cog, Bot, Context
 from pydantic import BaseModel, ValidationError as PydanticValidationError
 
-from discord_core.clients.http_commands_client import HttpCommandsClient
 from discord_core.exceptions import CogMissingRequiredArg, DiscordBotException
-from discord_core.interfaces.commands_client import CommandsClient, CommandsUnavailable
 from discord_core.utils.common import get_logger, LoggingConfig, seam_contract_from_settings
 from discord_core.utils.otel import capture_span_context
 
@@ -18,6 +16,9 @@ from discord_core.types.dispatch_request import (
 )
 
 from discord_core.types.command_envelope import CommandEnvelope
+
+from discord_gateway.clients.http_commands_client import HttpCommandsClient
+from discord_gateway.interfaces.commands_client import CommandsClient, CommandsUnavailable
 
 _UNSET = object()
 

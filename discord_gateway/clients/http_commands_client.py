@@ -22,7 +22,6 @@ from uuid import uuid4
 import aiohttp
 
 from discord_core.clients.http_client_base import HttpClientMixin
-from discord_core.interfaces.commands_client import CommandsUnavailable
 from discord_core.routes import commands as command_routes
 from discord_core.routes import guild_teardown
 from discord_core.routes.route import Route
@@ -30,6 +29,8 @@ from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import CommandAcceptedResponse, CommandRequestBody, parse_args
 from discord_core.types.guild_teardown import GuildTeardownAccepted
 from discord_core.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
+
+from discord_gateway.interfaces.commands_client import CommandsUnavailable
 
 logger = logging.getLogger(__name__)
 

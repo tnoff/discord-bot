@@ -28,11 +28,11 @@ from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import async_otel_span_wrapper, AttributeNaming, MetricNaming, METER_PROVIDER, create_observable_gauge, loop_heartbeat_observations
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.interfaces.broker_client_protocol import BrokerClient
-from discord_core.interfaces.commands_client import CommandsUnavailable
 from discord_core.types.player_session import PlayerSession
 from discord_core.clients.dispatch_client_base import DispatchClientBase
 
 from discord_gateway.cogs.common import CogHelperBase, build_commands_client
+from discord_gateway.interfaces.commands_client import CommandsUnavailable
 from discord_gateway.loop_logic.gateway_intents import GatewayIntentsLoop
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
 from discord_gateway.cogs.music_helpers.player_gateway import CogPlayerGateway

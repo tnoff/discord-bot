@@ -5,13 +5,13 @@ from unittest.mock import AsyncMock, MagicMock, call
 import pytest
 
 from discord_core.cogs.music_helpers.common import MultipleMutableType
-from discord_core.clients.http_commands_client import HttpCommandsClient
 from discord_core.exceptions import ExitEarlyException
-from discord_core.interfaces.commands_client import CommandsUnavailable
 from discord_core.utils.discord_context import DiscordContextNaming
 
+from discord_gateway.clients.http_commands_client import HttpCommandsClient
 from discord_gateway.cogs.music import Music
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
+from discord_gateway.interfaces.commands_client import CommandsUnavailable
 from discord_gateway.types.cleanup_reason import CleanupReason
 
 from discord_gateway.tests.cogs.music_cog_support import prepared_cog
