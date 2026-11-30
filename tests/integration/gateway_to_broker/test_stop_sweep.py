@@ -23,7 +23,7 @@ from discord_core.utils.common import return_loop_runner
 from discord_gateway.cogs.music_helpers import music_player
 from discord_gateway.types.cleanup_reason import CleanupReason
 
-from discord_gateway.tests.cogs.music.test_resume_sessions import (
+from tests.integration.gateway_to_broker.test_resume_sessions import (
     _FakeMember, _StopsOnDisconnect, _lapse_heartbeat, _queued_track, _resumable_cog)
 from testing.helpers import FakeChannel, FakeGuild, FakeVoiceClient, fake_context, fake_media_download  #pylint:disable=unused-import
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
