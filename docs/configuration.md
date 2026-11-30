@@ -416,3 +416,21 @@ general:
   rejectlist_guilds:
     - 123450501850  # Guild ID as integer (unquoted)
 ```
+
+## Smoke Test Driver
+
+Gateway pod only. discord.py ignores every command sent by a bot account, so a smoke test that drives
+the bot from a second bot account needs the gateway told to listen to it. `smoke_driver` names that
+account and the channels it may command in. Both lists are required and must not be empty; a message is
+obeyed only when its author is in `user_ids` **and** its channel is in `channel_ids`. Unset (the
+default) leaves discord.py's behaviour unchanged. The setting does not give the account any rights
+beyond running commands in those channels.
+
+```yaml
+general:
+  smoke_driver:
+    user_ids:
+      - 123450501850     # the driver bot's user ID, as integers (unquoted)
+    channel_ids:
+      - 123450501851     # the smoke test channel
+```
