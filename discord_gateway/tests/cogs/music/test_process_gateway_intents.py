@@ -5,10 +5,9 @@ import pytest
 from discord_core.exceptions import ExitEarlyException
 
 from discord_gateway.cogs.music import Music
-from discord_gateway.tests.cogs.test_music import BASE_MUSIC_CONFIG
+from testing.gateway_music_config import BASE_MUSIC_CONFIG
 
 from testing.helpers import fake_context  #pylint:disable=unused-import
-from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 
 
 @pytest.mark.asyncio()

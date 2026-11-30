@@ -4,11 +4,10 @@ import pytest
 from discord_gateway.cogs.music import Music
 from discord_gateway.cogs.common import envelope_from_ctx
 from discord_gateway.tests.cogs.music_cog_support import forwarding_cog
-from discord_gateway.tests.cogs.test_music import BASE_MUSIC_CONFIG
+from testing.gateway_music_config import BASE_MUSIC_CONFIG
 
 from testing.helpers import fake_context  #pylint:disable=unused-import
-from testing.db_helpers import fake_engine  #pylint:disable=unused-import
-from testing.fakes.in_process_stack import attach_in_process_broker
+from testing.fakes.stub_cog_clients import attach_stub_broker
 
 
 # ---------------------------------------------------------------------------
@@ -19,7 +18,7 @@ from testing.fakes.in_process_stack import attach_in_process_broker
 async def test_playlist_group_no_subcommand(fake_context):  #pylint:disable=redefined-outer-name
     """playlist group fires 'Invalid sub command' when invoked without a subcommand"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     cog.dispatcher = MagicMock()
     fake_context['context'].invoked_subcommand = None
     await cog.playlist.callback(cog, fake_context['context'])

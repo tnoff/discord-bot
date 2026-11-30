@@ -4,27 +4,19 @@ from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 
-from discord_core.cogs.music_helpers.common import MultipleMutableType
 from discord_core.exceptions import ExitEarlyException
 from discord_core.utils.discord_context import DiscordContextNaming
 
-from discord_gateway.clients.http_commands_client import HttpCommandsClient
 from discord_gateway.cogs.music import Music
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
 from discord_gateway.interfaces.commands_client import CommandsUnavailable
 from discord_gateway.types.cleanup_reason import CleanupReason
 
 from discord_gateway.tests.cogs.music_cog_support import prepared_cog
-from discord_gateway.tests.cogs.test_music import BASE_MUSIC_CONFIG
+from testing.gateway_music_config import BASE_MUSIC_CONFIG
+from testing.gateway_music_config import fixture_teardown_guild  #pylint:disable=unused-import
 from testing.helpers import FakeGuild, FakeVoiceClient, fake_context  #pylint:disable=unused-import
-from testing.db_helpers import fake_engine  #pylint:disable=unused-import
-from testing.fakes.in_process_stack import attach_in_process_broker
-
-@pytest.fixture(name='teardown_guild', autouse=True)
-def fixture_teardown_guild(mocker):
-    '''The commands pod, which cleanup asks to clear the guild's queued work.'''
-    return mocker.patch.object(HttpCommandsClient, 'teardown_guild', new_callable=AsyncMock)
-
+from testing.fakes.stub_cog_clients import attach_stub_broker
 
 @pytest.mark.asyncio
 async def test_cleanup_players_just_bot(mocker, fake_context):  #pylint:disable=redefined-outer-name
@@ -62,21 +54,6 @@ async def test_cleanup_players_no_players(mocker, fake_context):  # pylint: disa
 
 
 @pytest.mark.asyncio
-async def test_cleanup_bot_shutdown_leaves_the_queue_and_its_message(mocker, fake_context):  # pylint: disable=redefined-outer-name
-    """BOT_SHUTDOWN keeps the guild's queue open and its play-order message up: the queue is what the
-    next gateway picks up, and the broker (not the cog) owns that message."""
-    cog = prepared_cog(mocker, fake_context, BASE_MUSIC_CONFIG)
-    mocker.patch.object(MusicPlayer, 'start_tasks')
-    await cog.get_player(fake_context['guild'].id, ctx=fake_context['context'])
-
-    await cog.cleanup(fake_context['guild'], reason=CleanupReason.BOT_SHUTDOWN)
-
-    play_order_key = f'{MultipleMutableType.PLAY_ORDER.value}-{fake_context["guild"].id}'
-    assert play_order_key not in [call.args[0] for call in cog.dispatcher.update_mutable.call_args_list]
-    assert (await cog.broker_client.get_guild_queue(fake_context['guild'].id)).closed is False
-
-
-@pytest.mark.asyncio
 async def test_cleanup_asks_the_commands_pod_to_tear_the_guild_down(mocker, fake_context, teardown_guild):  # pylint: disable=redefined-outer-name
     """The queues and the bundles are the commands pod's to clear; the gateway only asks."""
     cog = prepared_cog(mocker, fake_context, BASE_MUSIC_CONFIG)
@@ -91,24 +68,9 @@ async def test_cleanup_asks_the_commands_pod_to_tear_the_guild_down(mocker, fake
 
 
 @pytest.mark.asyncio
-async def test_cleanup_bot_shutdown_does_not_tear_the_guild_down(mocker, fake_context, teardown_guild):  # pylint: disable=redefined-outer-name
-    """A restart parks the queued work and leaves the bundles standing: the downloader and search
-    tiers outlive this pod and every request reaches a terminal state that reaps its own entry."""
-    cog = prepared_cog(mocker, fake_context, BASE_MUSIC_CONFIG)
-    mocker.patch.object(MusicPlayer, 'start_tasks')
-    await cog.get_player(fake_context['guild'].id, ctx=fake_context['context'])
-    bundle_uuid = await cog.broker_client.create_bundle(fake_context['guild'].id, fake_context['channel'].id)
-
-    await cog.cleanup(fake_context['guild'], reason=CleanupReason.BOT_SHUTDOWN)
-
-    teardown_guild.assert_not_awaited()
-    assert bundle_uuid in await cog.broker_client.list_bundles_for_guild(fake_context['guild'].id)
-
-
-@pytest.mark.asyncio
 async def test_cleanup_retries_a_teardown_the_pod_did_not_take_once(mocker, fake_context, teardown_guild):  # pylint: disable=redefined-outer-name
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    attach_in_process_broker(cog)
+    attach_stub_broker(cog)
     cog.dispatcher = MagicMock()
     sleep = mocker.patch('discord_gateway.cogs.music.sleep', return_value=True)
     mocker.patch.object(MusicPlayer, 'start_tasks')

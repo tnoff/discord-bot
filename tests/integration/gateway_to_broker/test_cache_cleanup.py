@@ -6,7 +6,7 @@ from sqlalchemy.sql.functions import count as sql_count
 
 from discord_gateway.cogs.music import Music
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
-from discord_gateway.tests.cogs.test_music import music_config
+from testing.gateway_music_config import music_config
 
 from testing.helpers import downloaded_from_context
 from testing.db_helpers import async_mock_session, VideoCache
