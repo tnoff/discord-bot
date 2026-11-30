@@ -15,8 +15,8 @@ It runs EVERYTHING, exactly the commands tox.ini used to carry, unless it is cer
 it can narrow:
 
   * not a pull request (no GITHUB_BASE_REF, no --base): everything. Local `tox` runs,
-    pushes and the weekly run in scheduled.yml are all full runs, which is also what
-    makes that weekly run the backstop for the one thing a narrowed run cannot see.
+    pushes and a manual run of scheduled.yml are all full runs. (A weekly run used to be the
+    backstop for the one thing a narrowed run cannot see; it was retired.)
   * the diff could not be read for any reason: everything.
   * `_affected_tests.select` says everything: everything.
 

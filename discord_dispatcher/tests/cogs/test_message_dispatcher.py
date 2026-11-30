@@ -24,7 +24,8 @@ from discord_dispatcher.workers.message_dispatcher import (
     LOOP_MESSAGE_DISPATCHER,
 )
 
-from testing.fakes.asyncio_queues import AsyncioBundleStore, AsyncioDeleteSchedule, AsyncioWorkQueue
+from testing.fakes.asyncio_queues import AsyncioBundleStore, AsyncioWorkQueue
+from testing.fakes.asyncio_delete_schedule import AsyncioDeleteSchedule
 from testing.helpers import (
     fake_bot_yielder, FakeChannel, FakeGuild, FakeMessage, FakeResponse,
     generate_fake_context,

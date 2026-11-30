@@ -34,7 +34,7 @@ from discord_core.routes import guild_queue as guild_queue_routes
 
 from discord_broker.servers.broker_server import BrokerHttpServer
 
-from testing.fakes.asyncio_queues import make_broker_http_server
+from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker
 
 

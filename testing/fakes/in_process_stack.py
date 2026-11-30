@@ -22,7 +22,7 @@ from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
 from testing.fakes.asyncio_download_client import AsyncioDownloadClient
 from testing.fakes.asyncio_download_worker import AsyncioDownloadWorker
-from testing.fakes.asyncio_queues import make_guild_queue_for
+from testing.fakes.broker_servers import make_guild_queue_for
 from testing.fakes.asyncio_youtube_music_search_client import AsyncioYoutubeMusicSearchClient
 from testing.fakes.asyncio_youtube_music_search_worker import AsyncioYoutubeMusicSearchWorker
 from testing.fakes.pod_music_config import pod_music_config

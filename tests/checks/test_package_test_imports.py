@@ -22,6 +22,15 @@ from ci._roots import CORE_ROOT, SERVICE_ROOTS
 
 PODS = frozenset(SERVICE_ROOTS.values())
 
+#: The pods whose own tests still run another pod's production code through the shared `testing/` fakes, mapped
+#: to the pods they reach. It may only shrink: a new entry or a wider set fails, and so does an entry that no
+#: longer holds (delete it). Empty is the goal, and what every other package already is.
+KNOWN_COUPLED_THROUGH_SHARED_TESTS = {
+    'discord_gateway': frozenset({'discord_broker', 'discord_db', 'discord_downloader', 'discord_search'}),
+    'discord_commands': frozenset({'discord_broker', 'discord_db', 'discord_downloader', 'discord_gateway',
+                                   'discord_search'}),
+}
+
 
 def cross_pod_imports(repo_root=REPO_ROOT) -> dict:
     '''Every test file under a package's own tests/ that names another pod, mapped to the pods it names.'''
@@ -49,6 +58,77 @@ def test_core_tests_import_no_pod():
     depend on.'''
     found = {path: pods for path, pods in cross_pod_imports().items() if path.startswith(f'{CORE_ROOT}/')}
     assert not found, f'discord_core tests must not import a pod: {found}'
+
+
+def _module_names(path, repo_root):
+    relative = path.relative_to(repo_root).as_posix()
+    return referenced_modules(path.read_text(encoding='utf-8'), '.'.join(relative.split('/')[:-1]))
+
+
+def _shared_test_file(module, repo_root):
+    '''The file a `testing.*` module name stands for, or None.'''
+    base = repo_root / module.replace('.', '/')
+    for candidate in (base.with_suffix('.py'), base / '__init__.py'):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _pods_named_by_shared_fakes(test_file, repo_root) -> set:
+    '''The pods named by the `testing/` modules `test_file` imports, and by what those import in turn.'''
+    named, seen, stack = set(), set(), [test_file]
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        for module in _module_names(current, repo_root):
+            root = module.split('.')[0]
+            shared = _shared_test_file(module, repo_root) if root == 'testing' else None
+            if shared is not None:
+                stack.append(shared)
+            elif root in PODS and current != test_file:
+                named.add(root)
+    return named
+
+
+def pods_reached_through_shared_tests(repo_root=REPO_ROOT) -> dict:
+    '''For each package, the other pods its tests reach by way of `testing/`. A direct import is
+    `cross_pod_imports`' business and is not counted here.'''
+    found = {}
+    for package in (CORE_ROOT, *sorted(PODS)):
+        reached = set()
+        for path in sorted((repo_root / package / 'tests').rglob('*.py')):
+            reached |= _pods_named_by_shared_fakes(path, repo_root)
+        reached.discard(package)
+        if reached:
+            found[package] = frozenset(reached)
+    return found
+
+
+def test_package_tests_reach_no_other_pod_through_the_shared_fakes():
+    '''The rule above, followed through `testing/`. A fake built on a pod's real classes carries that pod into every
+    test tree that uses it, which is what made a change to the broker select the gateway's and commands' tests
+    even though neither imports it. Break the dependency (a contract stub, or a fake that needs only core) rather
+    than add to the list.'''
+    found = pods_reached_through_shared_tests()
+    assert found == KNOWN_COUPLED_THROUGH_SHARED_TESTS, (
+        f'reached through testing/: {found}; expected {KNOWN_COUPLED_THROUGH_SHARED_TESTS}. A package may reach '
+        f'fewer pods than listed (then shrink the list) but never more.')
+
+
+def test_the_shared_fake_scan_follows_testing_modules(tmp_path):
+    '''A pod's test that imports a shared fake which imports another pod reaches that pod; a fake of its own does not.'''
+    _write(tmp_path, 'testing/fakes/uses_db.py', 'from discord_db.database import BASE\n')
+    _write(tmp_path, 'testing/fakes/chain.py', 'from testing.fakes.uses_db import BASE\n')
+    _write(tmp_path, 'testing/fakes/own.py', 'from discord_gateway.cogs.music import Music\n')
+    _write(tmp_path, 'discord_gateway/tests/test_a.py', 'from testing.fakes.chain import BASE\n')
+    _write(tmp_path, 'discord_gateway/tests/test_b.py', 'from testing.fakes.own import Music\n')
+    _write(tmp_path, 'discord_search/tests/test_c.py', 'from testing.fakes.own import Music\n')
+    assert pods_reached_through_shared_tests(tmp_path) == {
+        'discord_gateway': frozenset({'discord_db'}),
+        'discord_search': frozenset({'discord_gateway'}),
+    }
 
 
 def _write(root, relative, text):
