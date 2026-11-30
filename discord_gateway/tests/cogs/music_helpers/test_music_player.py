@@ -19,7 +19,7 @@ from discord_gateway.types.cleanup_reason import CleanupReason
 
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
-from testing.fakes.asyncio_queues import make_guild_queue_for
+from testing.fakes.broker_servers import make_guild_queue_for
 from testing.helpers import FakeChannel, fake_context, fake_media_download, FakeVoiceClient #pylint:disable=unused-import
 
 GATEWAY_ID = 'gw-test'

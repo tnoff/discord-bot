@@ -21,7 +21,7 @@ from discord_core.types.gateway_intents import IntentKind
 
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
-from testing.fakes.asyncio_queues import make_broker_http_server, make_gateway_intents
+from testing.fakes.broker_servers import make_broker_http_server, make_gateway_intents
 
 GUILD = 77
 OTHER = 78

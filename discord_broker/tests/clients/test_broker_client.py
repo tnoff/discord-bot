@@ -27,7 +27,7 @@ from discord_core.types.player_session import PlayerSession
 # above and every other test here are unchanged.
 
 from discord_broker.interfaces.broker_protocols import Zone
-from testing.fakes.asyncio_queues import make_broker_http_server
+from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_queues import AsyncioDownloadResultQueue, AsyncioSearchResultQueue
 
 from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
