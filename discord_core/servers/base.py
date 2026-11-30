@@ -6,7 +6,7 @@ from aiohttp import web
 from opentelemetry.metrics import Observation
 from opentelemetry.propagate import extract
 
-from discord_core.routes import contract
+from discord_core.routes import contract, versions
 from discord_core.utils.otel import AttributeNaming
 
 logger = logging.getLogger(__name__)
@@ -52,10 +52,32 @@ class AiohttpServerBase:
         using add_route uniformly would silently narrow what every server answers.
         """
         for route, handler in handlers.items():
-            if route.method == 'GET':
-                app.router.add_get(route.template, handler)
-            else:
-                app.router.add_route(route.method, route.template, handler)
+            for template in self._served_templates(route.template):
+                if route.method == 'GET':
+                    app.router.add_get(template, handler)
+                else:
+                    app.router.add_route(route.method, template, handler)
+
+    @property
+    def api_pod(self) -> str:
+        '''The package this server belongs to (`discord_broker`), read off its module.
+
+        Not a class attribute each server sets, so a pod's server needs no edit, and so the
+        queue-worker base, which two pods subclass, reports whichever pod the subclass is in.
+        A server defined outside a pod package (a test double) gets a name no pod has, which
+        is the right answer: it has no API version.
+        '''
+        return type(self).__module__.split('.', maxsplit=1)[0]
+
+    def _served_templates(self, template: str) -> list[str]:
+        '''The paths one route is registered at: its own, plus the unversioned spelling while
+        this pod is still migrating (routes/versions.py).'''
+        served = [template]
+        if versions.serves_legacy(self.api_pod):
+            legacy = versions.legacy_template(self.api_pod, template)
+            if legacy is not None:
+                served.append(legacy)
+        return served
 
     def add_contract_route(self, app: web.Application) -> None:
         """Register the route-contract endpoint on `app`.
