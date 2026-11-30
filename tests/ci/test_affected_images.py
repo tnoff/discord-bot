@@ -20,16 +20,16 @@ from ci._affected_images import (
 )
 from ci._affected_tests import Selection
 from ci._image_deps import CLOSURE_DOC, REPO_ROOT
-from ci._roots import LEGACY_ROOT, ROOTS
+from ci._roots import ROOTS
 
 
 NOT_PACKAGES = frozenset({'ci', 'testing'})
 
 CLOSURE = {'images': [
-    {'image': 'bot', 'entrypoint': 'discord_bot.cli.bot', 'dockerfile': 'docker/Dockerfile.gateway',
-     'modules': ['discord_bot', 'discord_bot.cogs.music', 'discord_bot.shared']},
-    {'image': 'db', 'entrypoint': 'discord_bot.cli.database', 'dockerfile': 'docker/Dockerfile.db',
-     'modules': ['discord_bot', 'discord_bot.shared', 'discord_bot.store']},
+    {'image': 'bot', 'entrypoint': 'discord_gateway.cli.bot', 'dockerfile': 'docker/Dockerfile.gateway',
+     'modules': ['discord_gateway', 'discord_gateway.cogs.music', 'discord_gateway.shared']},
+    {'image': 'db', 'entrypoint': 'discord_db.cli.database', 'dockerfile': 'docker/Dockerfile.db',
+     'modules': ['discord_db', 'discord_gateway.shared', 'discord_db.store']},
 ]}
 
 
@@ -38,39 +38,28 @@ def _affected(files, base_closure=None, deleted=()):
 
 
 @pytest.mark.parametrize('path, expected', [
-    ('discord_bot/cogs/music.py', 'discord_bot.cogs.music'),
-    ('discord_bot/__init__.py', 'discord_bot'),
-    ('discord_bot/cogs/__init__.py', 'discord_bot.cogs'),
+    ('discord_gateway/cogs/music.py', 'discord_gateway.cogs.music'),
+    ('discord_gateway/__init__.py', 'discord_gateway'),
+    ('discord_gateway/cogs/__init__.py', 'discord_gateway.cogs'),
     ('testing/helpers.py', None),
-    ('discord_bot/data.txt', None),
+    ('discord_gateway/data.txt', None),
     ('README.md', None),
-    # The post-split layout (criterion 7). These are not hypothetical spellings:
-    # the folder classes are enforced by test_every_module_lives_where_its_closure_says
-    # in test_import_boundaries.py (no longer documented in a generated prose doc,
-    # just checked), and keeping `discord_bot` as the import root is what lets one
-    # rule serve both layouts while the tree is half-moved.
-    ('discord_bot/core/utils/otel.py', 'discord_bot.core.utils.otel'),
-    ('discord_bot/core/__init__.py', 'discord_bot.core'),
-    ('discord_bot/seams/database/routes.py', 'discord_bot.seams.database.routes'),
-    ('discord_bot/services/bot/cogs/music.py', 'discord_bot.services.bot.cogs.music'),
-    ('discord_bot/services/downloader/__init__.py', 'discord_bot.services.downloader'),
-    # The criterion 8 roots, which nothing on disk uses yet. They are here
-    # BEFORE the move for the reason step 1 exists: a path this does not
-    # recognise contributes no images, so the first moved file would build
-    # nothing and say nothing. Both spellings answer for the whole migration.
+    # Every declared root answers, so a moved file never builds nothing silently.
     ('discord_core/utils/otel.py', 'discord_core.utils.otel'),
     ('discord_core/__init__.py', 'discord_core'),
-    ('discord_gateway/cogs/music.py', 'discord_gateway.cogs.music'),
     ('discord_db/database.py', 'discord_db.database'),
     ('discord_downloader/__init__.py', 'discord_downloader'),
     # An UNDECLARED root is not first-party. Recognising any `*/**.py` would
     # make scripts/foo.py an orphan and fail CI on a file that builds nothing.
     ('discord_notathing/x.py', None),
     ('discord_bot.py', None),
+    # The criterion 7 umbrella root, retired from disk and from ROOTS: a path under it is undeclared too.
+    ('discord_bot/cogs/music.py', None),
+    ('discord_bot/core/utils/otel.py', None),
+    ('discord_bot/services/bot/cogs/music.py', None),
     # All five seams folded into `discord_core` (criterion 8's seam-fold
-    # reversal) and, unlike LEGACY_ROOT, were fully retired from ROOTS
-    # rather than kept for dual-spelling -- a path under any of them is now
-    # exactly as undeclared as discord_notathing above.
+    # reversal) and were fully retired from ROOTS -- a path under any of
+    # them is now exactly as undeclared as discord_notathing above.
     ('discord_seam_queue_worker/workers/redis_guild_queue.py', None),
     ('discord_seam_dispatch/clients/http_dispatch_client.py', None),
     # Criterion 8 step 5 nested each package's own test tree inside its own
@@ -96,17 +85,16 @@ def test_a_move_without_a_regenerated_closure_fails_loudly():
     test rather than an argument. A filter that did not recognise the new path
     would contribute no images for it and the move would build NOTHING -- the
     silent under-build criterion 3 exists to stop, arriving through the back
-    door. Because the layout keeps `discord_bot` as the import root, the new
-    path maps to a module name like any other; it is simply a name the stale
-    closure does not claim, so it lands in the orphan list and CI stops.
+    door. The new path maps to a module name like any other; it is simply a name
+    the stale closure does not claim, so it lands in the orphan list and CI stops.
 
     The old path is attributed by the base closure, which is what tells a move
     apart from a deletion.
     """
     images, orphans = _affected(
-        ['discord_bot/cogs/music.py', 'discord_bot/services/bot/cogs/music.py'],
-        base_closure=CLOSURE, deleted=['discord_bot/cogs/music.py'])
-    assert orphans == ['discord_bot/services/bot/cogs/music.py']
+        ['discord_gateway/cogs/music.py', 'discord_gateway/cogs/player/music.py'],
+        base_closure=CLOSURE, deleted=['discord_gateway/cogs/music.py'])
+    assert orphans == ['discord_gateway/cogs/player/music.py']
     assert images == {'bot'}
 
 
@@ -114,27 +102,27 @@ def test_a_move_with_a_regenerated_closure_builds_only_the_owning_image():
     """The same move, done properly, is an ordinary one-image change."""
     moved = {'images': [
         {**image,
-         'modules': ['discord_bot.services.bot.cogs.music' if m == 'discord_bot.cogs.music' else m
+         'modules': ['discord_gateway.cogs.player.music' if m == 'discord_gateway.cogs.music' else m
                      for m in image['modules']]}
         for image in CLOSURE['images']
     ]}
     images, orphans = affected(
-        ['discord_bot/cogs/music.py', 'discord_bot/services/bot/cogs/music.py'],
-        ['discord_bot/cogs/music.py'], moved, CLOSURE)
+        ['discord_gateway/cogs/music.py', 'discord_gateway/cogs/player/music.py'],
+        ['discord_gateway/cogs/music.py'], moved, CLOSURE)
     assert not orphans
     assert images == {'bot'}
 
 
 def test_a_bot_only_module_builds_only_the_bot():
     '''The whole point: a change one image can reach does not build the others.'''
-    images, orphans = _affected(['discord_bot/cogs/music.py'])
+    images, orphans = _affected(['discord_gateway/cogs/music.py'])
     assert images == {'bot'}
     assert not orphans
 
 
 def test_a_shared_module_builds_every_image_that_claims_it():
     '''Fanout is read from the closure, not guessed from the path.'''
-    images, _ = _affected(['discord_bot/shared.py'])
+    images, _ = _affected(['discord_gateway/shared.py'])
     assert images == {'bot', 'db'}
 
 
@@ -152,8 +140,8 @@ def test_unclaimed_module_is_an_orphan_not_an_empty_answer():
     This is the 2026-09-04 shape: "no image needs this" and "the graph has not
     caught up" look identical from here, and only one is safe to skip.
     '''
-    images, orphans = _affected(['discord_bot/nowhere.py'])
-    assert orphans == ['discord_bot/nowhere.py']
+    images, orphans = _affected(['discord_gateway/nowhere.py'])
+    assert orphans == ['discord_gateway/nowhere.py']
     assert images == set()
 
 
@@ -178,13 +166,13 @@ def test_a_deleted_module_is_attributed_to_its_old_owners():
     image claims. The base closure is what tells them apart.
     '''
     base = {'images': [
-        {'image': 'bot', 'entrypoint': 'discord_bot.cli.bot', 'dockerfile': 'docker/Dockerfile.gateway',
-         'modules': ['discord_bot', 'discord_bot.gone']},
-        {'image': 'db', 'entrypoint': 'discord_bot.cli.database', 'dockerfile': 'docker/Dockerfile.db',
-         'modules': ['discord_bot']},
+        {'image': 'bot', 'entrypoint': 'discord_gateway.cli.bot', 'dockerfile': 'docker/Dockerfile.gateway',
+         'modules': ['discord_gateway', 'discord_gateway.gone']},
+        {'image': 'db', 'entrypoint': 'discord_db.cli.database', 'dockerfile': 'docker/Dockerfile.db',
+         'modules': ['discord_db']},
     ]}
-    images, orphans = _affected(['discord_bot/gone.py'], base_closure=base,
-                                deleted=['discord_bot/gone.py'])
+    images, orphans = _affected(['discord_gateway/gone.py'], base_closure=base,
+                                deleted=['discord_gateway/gone.py'])
     assert not orphans, 'a deletion must not be reported as an unreachable module'
     assert images == {'bot'}
 
@@ -315,11 +303,7 @@ def test_generated_closure_covers_every_image_the_matrix_needs():
         assert image['image'], image
         assert image['dockerfile'], image
         assert image['modules'], f'{image["image"]} claims no modules'
-        # Not `LEGACY_ROOT in image['modules']`: that held while every pod's code
-        # still lived under it, and criterion 8 step 4 is what makes it stop
-        # holding for the first image (dispatcher moved out entirely). The
-        # invariant that survives the hoist is that every claimed module sits
-        # under SOME declared root.
+        # Every claimed module sits under SOME declared root.
         assert all(module.split('.')[0] in ROOTS for module in image['modules']), (
             f'{image["image"]} claims a module under an undeclared root: '
             f'{[m for m in image["modules"] if m.split(".")[0] not in ROOTS]}'
@@ -353,19 +337,10 @@ def test_the_declared_roots_are_exactly_the_packages_on_disk():
     and build nothing. Equality in the on-disk direction is the check that
     cannot be satisfied by the migration quietly not happening.
 
-    The other direction was deliberately NOT equality while the migration ran:
-    most of the thirteen roots did not exist yet, which was the point of
-    declaring them a step early. Criterion 8 step 4 finished the last pod move
-    (the gateway, formerly `discord_bot/services/bot/`) and `LEGACY_ROOT`
-    vanished from disk with it -- this test used to assert it was still there,
-    specifically so this exact moment would be caught rather than pass
-    quietly. It was caught. `LEGACY_ROOT` stays declared in `ROOTS` for now: it
-    costs nothing (`package_dirs()` already skips a root with no
-    `__init__.py`), and retiring the dual-spelling machinery in `canonical()`,
-    `home_of()` and `folder_of()` is a real but separate decision -- nothing in
-    the current tree needs the legacy spelling recognised any more, but
-    removing the recognition itself is not required by any move, only by a
-    choice to stop supporting it.
+    The other direction was deliberately NOT equality while the migration ran: most
+    roots did not exist yet, which was the point of declaring them a step early. Every
+    declared root exists now, so `test_the_tox_gates_cover_every_root_on_disk` and the
+    Dockerfile checks hold against the roots that do.
     """
     # `ci/` (the CI tooling) and `testing/` (the shared test infrastructure) are importable but are not packages that ship.
     on_disk = {entry.name for entry in REPO_ROOT.iterdir()
@@ -377,10 +352,6 @@ def test_the_declared_roots_are_exactly_the_packages_on_disk():
         f'{sorted(undeclared)}\n'
         'module_for() does not recognise them, so a change to a file inside one '
         'builds no images and reports nothing. Add them to ROOTS.'
-    )
-    assert LEGACY_ROOT not in on_disk, (
-        'the legacy root is back on disk -- something reintroduced '
-        'discord_bot/, which criterion 8 step 4 retired'
     )
 
 
