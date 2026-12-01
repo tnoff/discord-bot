@@ -19,43 +19,47 @@ broker seam, and filing it by name rather than by peer is a mistake that has
 already been made once while scoping this work.
 '''
 from discord_core.routes import cache_corrupt, gateway_intents, guild_queue
+from discord_core.routes import versions
 from discord_core.routes.route import Route, collect
 
+#: This pod's API prefix (routes/versions.py); every route here sits under it.
+_API = versions.prefix('discord_broker')
+
 # Request lifecycle.
-REGISTER_REQUEST = Route('POST', '/requests/{uuid}')
-UPDATE_STATUS = Route('PUT', '/requests/{uuid}/status')
-CHECKOUT = Route('POST', '/requests/{uuid}/checkout')
-RELEASE = Route('POST', '/requests/{uuid}/release')
-REMOVE = Route('POST', '/requests/{uuid}/remove')
-DISCARD = Route('POST', '/requests/{uuid}/discard')
+REGISTER_REQUEST = Route('POST', _API + '/requests/{uuid}')
+UPDATE_STATUS = Route('PUT', _API + '/requests/{uuid}/status')
+CHECKOUT = Route('POST', _API + '/requests/{uuid}/checkout')
+RELEASE = Route('POST', _API + '/requests/{uuid}/release')
+REMOVE = Route('POST', _API + '/requests/{uuid}/remove')
+DISCARD = Route('POST', _API + '/requests/{uuid}/discard')
 
 # Download results.
-REGISTER_DOWNLOAD = Route('POST', '/downloads')
-REGISTER_DOWNLOAD_DIRECT = Route('POST', '/downloads/register')
-NEXT_RESULT = Route('GET', '/results/next')
+REGISTER_DOWNLOAD = Route('POST', _API + '/downloads')
+REGISTER_DOWNLOAD_DIRECT = Route('POST', _API + '/downloads/register')
+NEXT_RESULT = Route('GET', _API + '/results/next')
 
 # Search results. The two routes MR2 added, and the ones both incidents were
 # about — NEXT_SEARCH_RESULT is what 404'd for ~20 seconds, then ~9.5 hours.
-REGISTER_SEARCH_RESULT = Route('POST', '/search-results')
-NEXT_SEARCH_RESULT = Route('GET', '/search-results/next')
+REGISTER_SEARCH_RESULT = Route('POST', _API + '/search-results')
+NEXT_SEARCH_RESULT = Route('GET', _API + '/search-results/next')
 
 # The video cache.
-CHECK_CACHE = Route('POST', '/cache/check')
-CACHE_CLEANUP = Route('POST', '/cache/cleanup')
-CACHE_COUNT = Route('GET', '/cache/count')
+CHECK_CACHE = Route('POST', _API + '/cache/check')
+CACHE_CLEANUP = Route('POST', _API + '/cache/cleanup')
+CACHE_COUNT = Route('GET', _API + '/cache/count')
 
 # Bundles. LIST_BUNDLES is called with a `?guild_id=` query string the server
 # reads from the query, not the path — the template stays bare, and the client
 # appends. A query string is not part of the route.
-LIST_BUNDLES = Route('GET', '/bundles')
-CREATE_BUNDLE = Route('POST', '/bundles')
-FINALIZE_BUNDLE = Route('POST', '/bundles/{uuid}/finalize')
-DELETE_BUNDLE = Route('DELETE', '/bundles/{uuid}')
+LIST_BUNDLES = Route('GET', _API + '/bundles')
+CREATE_BUNDLE = Route('POST', _API + '/bundles')
+FINALIZE_BUNDLE = Route('POST', _API + '/bundles/{uuid}/finalize')
+DELETE_BUNDLE = Route('DELETE', _API + '/bundles/{uuid}')
 
 # Player sessions, served by the broker. See the module docstring.
-LIST_SESSIONS = Route('GET', '/sessions')
-SAVE_SESSION = Route('PUT', '/sessions/{guild_id}')
-DELETE_SESSION = Route('DELETE', '/sessions/{guild_id}')
+LIST_SESSIONS = Route('GET', _API + '/sessions')
+SAVE_SESSION = Route('PUT', _API + '/sessions/{guild_id}')
+DELETE_SESSION = Route('DELETE', _API + '/sessions/{guild_id}')
 
 # The guild-queue, gateway-intent and corrupt-cache-object routes are part of this seam but defined in
 # routes/guild_queue.py, routes/gateway_intents.py and routes/cache_corrupt.py; see there.

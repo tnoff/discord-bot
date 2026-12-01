@@ -25,6 +25,7 @@ lesser one.
 '''
 from dataclasses import dataclass
 
+from discord_core.routes import versions
 from discord_core.routes.route import Route
 
 
@@ -63,10 +64,10 @@ def at_prefix(prefix: str) -> QueueWorkerRoutes:
 
 
 #: The downloader pod's set.
-DOWNLOADS = at_prefix('/downloads')
+DOWNLOADS = at_prefix(versions.versioned('discord_downloader', '/downloads'))
 #: The search pod's set. Shares the search pod with the media-search seam's
 #: /search/spotify and /search/youtube, which live in routes/media_search.py.
-YTMUSIC = at_prefix('/search/ytmusic')
+YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'))
 
 #: Both groups, for a test that wants every route this seam serves anywhere.
 ALL = DOWNLOADS.all + YTMUSIC.all

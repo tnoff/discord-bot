@@ -14,11 +14,12 @@ routes from two registries. Adding a route here that starts `/search/ytmusic`
 would collide at startup rather than quietly shadow, which is the behaviour worth
 having.
 '''
+from discord_core.routes import versions
 from discord_core.routes.route import Route, collect
 
 # Kept as a named constant because both sides derive route names from it, and the
 # client's public methods are named after the suffixes.
-ROUTE_PREFIX = '/search'
+ROUTE_PREFIX = versions.versioned('discord_search', '/search')
 
 SPOTIFY = Route('POST', f'{ROUTE_PREFIX}/spotify')
 YOUTUBE = Route('POST', f'{ROUTE_PREFIX}/youtube')

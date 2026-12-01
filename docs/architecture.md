@@ -156,19 +156,19 @@ composite app.
 
 | caller | peer | seam | prefix | client | routes |
 |---|---|---|---|---|---|
-| `discord-broker` | `discord-db` | database | `/database/playlist` | `HttpHistoryPlaylistStore` | 16 |
-| `discord-broker` | `discord-db` | database | `/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
-| `discord-broker` | `discord-db` | database | `/database/video_cache` | `HttpVideoCacheStore` | 6 |
+| `discord-broker` | `discord-db` | database | `/v1/database/playlist` | `HttpHistoryPlaylistStore` | 16 |
+| `discord-broker` | `discord-db` | database | `/v1/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
+| `discord-broker` | `discord-db` | database | `/v1/database/video_cache` | `HttpVideoCacheStore` | 6 |
 | `discord-broker` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
-| `discord-commands` | `discord-db` | database | `/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
-| `discord-commands` | `discord-db` | database | `/database/markov` | `HttpMarkovStore` | 9 |
-| `discord-commands` | `discord-db` | database | `/database/playlist` | `HttpPlaylistStore` | 16 |
+| `discord-commands` | `discord-db` | database | `/v1/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
+| `discord-commands` | `discord-db` | database | `/v1/database/markov` | `HttpMarkovStore` | 9 |
+| `discord-commands` | `discord-db` | database | `/v1/database/playlist` | `HttpPlaylistStore` | 16 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpGuildRolesClient` | 12 |
 | `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 2 |
-| `discord-commands` | `discord-downloader` | queue_worker | `/downloads` | `HttpDownloadClient` | 4 |
-| `discord-commands` | `discord-search` | queue_worker | `/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 4 |
+| `discord-commands` | `discord-downloader` | queue_worker | `/v1/downloads` | `HttpDownloadClient` | 4 |
+| `discord-commands` | `discord-search` | queue_worker | `/v1/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 4 |
 | `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
 | `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
 | `discord-gateway` | `discord-commands` | commands | — | `HttpCommandsClient` | 2 |
@@ -194,12 +194,12 @@ moved may still answer the old paths until the core release in the last column.
 
 | pod | API | unversioned paths served until core |
 |---|---|---|
-| `discord-broker` | unversioned | — |
-| `discord-commands` | unversioned | — |
-| `discord-db` | unversioned | — |
-| `discord-dispatcher` | unversioned | — |
-| `discord-downloader` | unversioned | — |
-| `discord-search` | unversioned | — |
+| `discord-broker` | v1 | 3.38.0 |
+| `discord-commands` | v1 | 3.38.0 |
+| `discord-db` | v1 | 3.38.0 |
+| `discord-dispatcher` | v1 | 3.38.0 |
+| `discord-downloader` | v1 | 3.38.0 |
+| `discord-search` | v1 | 3.38.0 |
 
 #### Images that call no seam
 

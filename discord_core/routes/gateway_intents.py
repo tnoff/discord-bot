@@ -25,11 +25,15 @@ registry, so HttpBrokerClient.ROUTES_CALLED does and the peer route check covers
 as a separate module first, for the deploy-order reason routes/guild_queue.py records: the broker
 image pins a released discord_core, so the symbols ship before the change that serves them.
 '''
+from discord_core.routes import versions
 from discord_core.routes.route import Route, collect
 
-SUBMIT_INTENT = Route('POST', '/guilds/{guild_id}/intents')
-CLAIM_INTENTS = Route('POST', '/gateways/{gateway_id}/intents/claim')
-COMPLETE_INTENT = Route('POST', '/intents/{intent_id}/result')
-GET_INTENT_RESULT = Route('GET', '/intents/{intent_id}/result')
+#: This pod's API prefix (routes/versions.py); every route here sits under it.
+_API = versions.prefix('discord_broker')
+
+SUBMIT_INTENT = Route('POST', _API + '/guilds/{guild_id}/intents')
+CLAIM_INTENTS = Route('POST', _API + '/gateways/{gateway_id}/intents/claim')
+COMPLETE_INTENT = Route('POST', _API + '/intents/{intent_id}/result')
+GET_INTENT_RESULT = Route('GET', _API + '/intents/{intent_id}/result')
 
 ALL = collect(globals())

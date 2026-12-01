@@ -6,6 +6,8 @@ from discord_core.routes import commands, contract, guild_teardown, media_search
 from discord_core.routes.database import DatabaseGroup, GROUPS, MARKOV, ROUTE_PREFIX
 from discord_core.routes.route import Route
 
+from testing.api_paths import under
+
 
 def test_queue_worker_prefixes_build_the_four_routes():
     '''at_prefix hangs submit, clear, block and status off one prefix'''
@@ -20,16 +22,16 @@ def test_queue_worker_prefixes_build_the_four_routes():
 
 def test_queue_worker_serves_downloads_and_ytmusic_prefixes():
     '''The registry lists eight routes across the two pods, with no overlap'''
-    assert queue_worker.DOWNLOADS.prefix == '/downloads'
-    assert queue_worker.YTMUSIC.prefix == '/search/ytmusic'
+    assert queue_worker.DOWNLOADS.prefix == under('discord_downloader', '/downloads')
+    assert queue_worker.YTMUSIC.prefix == under('discord_search', '/search/ytmusic')
     assert len(queue_worker.ALL) == 8
     assert len(set(queue_worker.ALL)) == 8
 
 
 def test_media_search_registry_lists_the_two_provider_routes():
     '''Spotify and YouTube expansion are POSTs under /search, collected in order'''
-    assert media_search.SPOTIFY == Route('POST', '/search/spotify')
-    assert media_search.YOUTUBE == Route('POST', '/search/youtube')
+    assert media_search.SPOTIFY == Route('POST', under('discord_search', '/search/spotify'))
+    assert media_search.YOUTUBE == Route('POST', under('discord_search', '/search/youtube'))
     assert media_search.ALL == (media_search.SPOTIFY, media_search.YOUTUBE)
 
 
@@ -40,8 +42,8 @@ def test_media_search_routes_do_not_collide_with_ytmusic():
 
 def test_commands_registry_forwards_every_command_through_one_route():
     '''One POST carries every command by name, and the teardown route rides in the same registry'''
-    assert commands.FORWARD_COMMAND == Route('POST', '/commands/{command}')
-    assert guild_teardown.TEARDOWN_GUILD == Route('POST', '/guilds/{guild_id}/teardown')
+    assert commands.FORWARD_COMMAND == Route('POST', under('discord_commands', '/commands/{command}'))
+    assert guild_teardown.TEARDOWN_GUILD == Route('POST', under('discord_commands', '/guilds/{guild_id}/teardown'))
     assert guild_teardown.ALL == (guild_teardown.TEARDOWN_GUILD,)
     assert commands.ALL == (commands.FORWARD_COMMAND, guild_teardown.TEARDOWN_GUILD)
 
@@ -49,7 +51,7 @@ def test_commands_registry_forwards_every_command_through_one_route():
 def test_database_group_prefix_and_routes():
     '''A group exposes its prefix and its routes in definition order'''
     assert MARKOV.prefix == f'{ROUTE_PREFIX}/markov'
-    assert MARKOV.all[0] == Route('POST', '/database/markov/list_channels')
+    assert MARKOV.all[0] == Route('POST', under('discord_db', '/database/markov/list_channels'))
     assert [group.name for group in GROUPS] == ['guild_analytics', 'markov', 'playlist', 'video_cache']
 
 

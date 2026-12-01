@@ -545,6 +545,7 @@
         "discord_core.routes.guild_roles",
         "discord_core.routes.guild_teardown",
         "discord_core.routes.route",
+        "discord_core.routes.versions",
         "discord_core.servers",
         "discord_core.servers.health_server_base",
         "discord_core.types",

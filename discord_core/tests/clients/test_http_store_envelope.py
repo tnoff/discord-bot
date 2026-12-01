@@ -10,6 +10,7 @@ from discord_core.exceptions import DatabaseUnavailable
 from discord_core.routes import database as database_routes
 from discord_core.tests.clients.stub_broker import serve
 from discord_core.tests.clients.stub_http import ScriptedServer, ok, plain, recording_tracer
+from testing.api_paths import under
 
 LIST_CHANNELS = database_routes.MARKOV.routes['list_channels']
 ADD_CHANNEL = database_routes.MARKOV.routes['add_channel']
@@ -41,7 +42,7 @@ def fixture_no_sleep(mocker):
 
 def test_group_derives_the_prefix_and_the_routes_called():
     '''A subclass naming a group gets that group's prefix and exactly its routes.'''
-    assert _MarkovStore.ROUTE_PREFIX == '/database/markov'
+    assert _MarkovStore.ROUTE_PREFIX == under('discord_db', '/database/markov')
     assert _MarkovStore.ROUTES_CALLED == database_routes.MARKOV.all
     assert _MarkovStore.SEAM == 'database'
 
@@ -59,7 +60,7 @@ async def test_trailing_slashes_are_stripped_from_the_base_url():
     server.script(LIST_CHANNELS, ok({'result': []}))
     async with serve(server) as (url, session):
         await _MarkovStore(url.rstrip('/') + '///', session=session).run('list_channels')
-    assert server.calls_to(LIST_CHANNELS)[0]['path'] == '/database/markov/list_channels'
+    assert server.calls_to(LIST_CHANNELS)[0]['path'] == under('discord_db', '/database/markov/list_channels')
 
 
 @pytest.mark.asyncio
@@ -71,7 +72,7 @@ async def test_call_posts_the_body_and_returns_the_result():
         result = await _MarkovStore(url, session=session).run('add_channel', {'channel_id': 7})
     assert result == {'channel_id': 7}
     call = server.calls_to(ADD_CHANNEL)[0]
-    assert (call['method'], call['path'], call['body']) == ('POST', '/database/markov/add_channel', {'channel_id': 7})
+    assert (call['method'], call['path'], call['body']) == ('POST', under('discord_db', '/database/markov/add_channel'), {'channel_id': 7})
 
 
 @pytest.mark.asyncio
@@ -114,7 +115,7 @@ async def test_a_malformed_envelope_names_the_sender():
         with pytest.raises(SeamResponseInvalid) as caught:
             await _MarkovStore(url, session=session).run('list_channels')
     assert 'database' in str(caught.value)
-    assert '/database/markov' in str(caught.value)
+    assert under('discord_db', '/database/markov') in str(caught.value)
 
 
 @pytest.mark.asyncio

@@ -26,9 +26,10 @@ producing a 404 against a route that never existed.
 '''
 from dataclasses import dataclass
 
+from discord_core.routes import versions
 from discord_core.routes.route import Route
 
-ROUTE_PREFIX = '/database'
+ROUTE_PREFIX = versions.versioned('discord_db', '/database')
 
 
 @dataclass(frozen=True)
