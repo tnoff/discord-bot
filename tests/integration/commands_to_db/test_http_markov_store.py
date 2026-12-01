@@ -26,6 +26,7 @@ from discord_db.servers.database_server import DatabaseHttpServer
 from testing.fakes.recording_store import RecordingStoreBase
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 from testing.db_helpers import async_mock_session
+from testing.api_paths import under
 
 GUILD_ID = 606
 CHANNEL_ID = 707
@@ -127,7 +128,7 @@ async def test_an_untracked_channel_is_none_not_an_error(fake_engine):  #pylint:
         assert await client.save_messages(GUILD_ID, CHANNEL_ID, []) is None
         assert not await client.list_channels()
 
-        response = await tc.post('/database/markov/get_channel',
+        response = await tc.post(under('discord_db', '/database/markov/get_channel'),
                                  json={'guild_id': GUILD_ID, 'channel_id': CHANNEL_ID})
         assert response.status == 200
         assert (await response.json())['result'] is None
@@ -188,11 +189,11 @@ async def test_a_malformed_batch_is_rejected_up_front():
     '''
     store = _RecordingStore()
     async with TestClient(TestServer(DatabaseHttpServer(markov_store=store).build_app())) as tc:
-        response = await tc.post('/database/markov/save_messages', json={
+        response = await tc.post(under('discord_db', '/database/markov/save_messages'), json={
             'guild_id': GUILD_ID, 'channel_id': CHANNEL_ID,
             'messages': [{'word_pairs': [['a', 'b']]}]})
         assert response.status == 422
-        response = await tc.post('/database/markov/prune_relations_before',
+        response = await tc.post(under('discord_db', '/database/markov/prune_relations_before'),
                                  json={'cutoff': 'not-a-timestamp'})
         assert response.status == 422
 
@@ -209,6 +210,6 @@ async def test_an_unconfigured_group_serves_no_routes():
     for seven seconds per call.
     '''
     async with TestClient(TestServer(DatabaseHttpServer(markov_store=_RecordingStore()).build_app())) as tc:
-        assert (await tc.post('/database/markov/list_channels', json={})).status == 200
-        assert (await tc.post('/database/guild_analytics/get_analytics',
+        assert (await tc.post(under('discord_db', '/database/markov/list_channels'), json={})).status == 200
+        assert (await tc.post(under('discord_db', '/database/guild_analytics/get_analytics'),
                               json={'guild_id': 1})).status == 404

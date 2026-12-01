@@ -33,6 +33,7 @@ from discord_search.servers.youtube_music_search_server import YoutubeMusicSearc
 from discord_db.servers.database_server import DatabaseHttpServer
 
 from tests.routes._seam_servers import SEAMS, served as _served
+from testing.api_paths import under
 
 
 
@@ -100,7 +101,7 @@ def test_seams_are_separate_url_spaces_not_one():
     '''
     broker_paths = {(r.method, r.template) for r in broker_routes.ALL}
     downloads_paths = {(r.method, r.template) for r in queue_worker_routes.DOWNLOADS.all}
-    assert broker_paths & downloads_paths == {('POST', '/downloads')}
+    assert broker_paths & downloads_paths == {('POST', under('discord_broker', '/downloads'))}
 
 
 def test_co_hosted_seams_do_not_collide():
@@ -198,6 +199,22 @@ EXPECTED_WIRE_PATHS = {
 }
 
 
+_POD_OF_SEAM = {'broker': 'discord_broker', 'dispatch': 'discord_dispatcher',
+                'media_search': 'discord_search', 'commands': 'discord_commands'}
+
+
+def _on_the_wire(seam: str, entry: str) -> str:
+    '''`METHOD /path` as the installed core serves it: the path under its pod's API version.
+
+    The expectations above are written as the unversioned paths a route was first given, so the
+    list reads as the protocol and not as a prefix; the queue-worker seam is two pods, told apart
+    by the path.'''
+    method, path = entry.split(' ', 1)
+    pod = _POD_OF_SEAM.get(seam) or ('discord_downloader' if path.startswith('/downloads')
+                                     else 'discord_search')
+    return f'{method} {under(pod, path)}'
+
+
 @pytest.mark.parametrize('seam,registry', [
     ('broker', broker_routes), ('dispatch', dispatch_routes),
     ('media_search', media_search_routes), ('queue_worker', queue_worker_routes),
@@ -205,14 +222,15 @@ EXPECTED_WIRE_PATHS = {
 def test_wire_paths_are_unchanged(seam, registry):
     '''A rename here is a cross-pod protocol change, not a refactor.'''
     actual = {f'{r.method} {r.template}' for r in registry.ALL}
-    assert actual == EXPECTED_WIRE_PATHS[seam]
+    assert actual == {_on_the_wire(seam, entry) for entry in EXPECTED_WIRE_PATHS[seam]}
 
 
 def test_the_commands_seam_is_one_parameterised_post_and_the_teardown():
     '''One route for every command, so a new command is not a seam change (routes/commands.py), and
     the guild teardown the gateway asks of the same pod.'''
     assert [f'{r.method} {r.template}' for r in command_routes.ALL] == [
-        'POST /commands/{command}', 'POST /guilds/{guild_id}/teardown']
+        _on_the_wire('commands', 'POST /commands/{command}'),
+        _on_the_wire('commands', 'POST /guilds/{guild_id}/teardown')]
 
 
 def test_database_wire_paths_are_unchanged():
@@ -225,7 +243,7 @@ def test_database_wire_paths_are_unchanged():
     for group in database_routes.GROUPS:
         for name, route in group.routes.items():
             assert route.method == 'POST'
-            assert route.template == f'/database/{group.name}/{name}'
+            assert route.template == under('discord_db', f'/database/{group.name}/{name}')
 
 
 @pytest.mark.parametrize('client_cls,group', [

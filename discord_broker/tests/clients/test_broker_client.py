@@ -34,6 +34,7 @@ from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
 from testing.fakes.asyncio_broker import AsyncioBroker as MediaBroker
 from testing.fakes.broker_setup import broker_and_request, broker_with_result_queue
 from testing.helpers import downloaded_request, successful_download_result, fake_source_dict, generate_fake_context
+from testing.api_paths import under
 
 
 
@@ -588,9 +589,9 @@ class TestHttpBrokerClientPlayerSessionsPeerSkew:
             raise web.HTTPInternalServerError()
 
         app = web.Application()
-        app.router.add_get('/sessions', _boom)
-        app.router.add_put('/sessions/{guild_id}', _boom)
-        app.router.add_delete('/sessions/{guild_id}', _boom)
+        app.router.add_get(under('discord_broker', '/sessions'), _boom)
+        app.router.add_put(under('discord_broker', '/sessions/{guild_id}'), _boom)
+        app.router.add_delete(under('discord_broker', '/sessions/{guild_id}'), _boom)
         async with TestClient(TestServer(app)) as tc:
             hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
             with pytest.raises(aiohttp.ClientResponseError):

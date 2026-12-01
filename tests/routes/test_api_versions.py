@@ -8,7 +8,7 @@ import pytest
 from ci._image_deps import REPO_ROOT
 from discord_core.routes import versions
 
-from tests.routes._seam_servers import SEAMS, served
+from tests.routes._seam_servers import SEAMS, served_every_spelling
 
 CORE_VERSION_FILE = 'discord_core/VERSION'
 
@@ -36,7 +36,7 @@ def test_a_moved_pod_serves_only_paths_under_its_prefix(name, factory, _expected
     if pod in versions.PENDING_VERSIONING:
         pytest.skip(f'{pod} has not moved under its prefix yet')
     start = f'{versions.prefix(pod)}/'
-    paths = {path for _method, path in served(factory().build_app())}
+    paths = {path for _method, path in served_every_spelling(factory().build_app())}
     # While migrating, the unversioned spelling of a prefixed path is also served.
     allowed_legacy = {versions.legacy_template(pod, path) for path in paths}
     unversioned = {path for path in paths if not path.startswith(start) and path not in allowed_legacy}
@@ -48,7 +48,7 @@ def test_a_migrating_pod_serves_every_path_both_ways(name, factory, _expected, i
     pod = _pod(image)
     if not versions.serves_legacy(pod):
         pytest.skip(f'{pod} is not migrating')
-    routes = served(factory().build_app())
+    routes = served_every_spelling(factory().build_app())
     for method, path in routes:
         legacy = versions.legacy_template(pod, path)
         if legacy is not None:

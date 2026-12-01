@@ -10,6 +10,7 @@ from discord_search.servers.youtube_music_search_server import YoutubeMusicSearc
 
 from testing.queue_server_suite import QueueServerSuite
 from testing.queue_worker_support import FakeQueueWorker
+from testing.api_paths import under
 
 
 class TestYoutubeMusicSearchHttpServer(QueueServerSuite):
@@ -19,7 +20,7 @@ class TestYoutubeMusicSearchHttpServer(QueueServerSuite):
     already publishes.
     '''
     server_cls = YoutubeMusicSearchHttpServer
-    prefix = '/search/ytmusic'
+    prefix = under('discord_search', '/search/ytmusic')
     request_search_type = SearchType.SEARCH
     request_search_string = 'some song name'
     heartbeat_job = 'youtube_music_search_server'
@@ -30,7 +31,7 @@ def test_routes_sit_under_a_per_provider_segment():
     (Spotify, the YouTube Data API) in the same pod, so /search stays the pod namespace and /search/spotify +
     /search/youtube stay free. Renaming this route once the pod ships would be a cross-pod protocol change, the
     skew-sensitive kind that broke this seam twice.'''
-    assert YoutubeMusicSearchHttpServer.ROUTE_PREFIX == '/search/ytmusic'
+    assert YoutubeMusicSearchHttpServer.ROUTE_PREFIX == under('discord_search', '/search/ytmusic')
 
 
 def test_default_port_is_8084():

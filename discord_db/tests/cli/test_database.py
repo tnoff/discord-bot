@@ -28,6 +28,7 @@ from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 
 from testing.db_helpers import fake_engine  # pylint: disable=unused-import
 from testing.signal_support import capture_signals, fire_sigterm
+from testing.api_paths import under
 
 GUILD_ID = 8675
 
@@ -107,9 +108,9 @@ async def test_run_builds_stores_that_serve(mocker, fake_engine):  # pylint: dis
     server = run_database.call_args.args[0]
 
     async with TestClient(TestServer(server.build_app())) as client:
-        created = await client.post('/database/playlist/create_playlist',
+        created = await client.post(under('discord_db', '/database/playlist/create_playlist'),
                                     json={'guild_id': GUILD_ID, 'name': 'road trip'})
-        listed = await client.post('/database/playlist/list_playlists',
+        listed = await client.post(under('discord_db', '/database/playlist/list_playlists'),
                                    json={'guild_id': GUILD_ID})
         assert created.status == 200
         assert listed.status == 200
@@ -133,7 +134,7 @@ async def test_disabled_cache_leaves_routes_off(mocker, fake_engine):  # pylint:
     assert server._video_cache_store is None  # pylint: disable=protected-access
 
     async with TestClient(TestServer(server.build_app())) as client:
-        response = await client.post('/database/video_cache/get_cache_count', json={})
+        response = await client.post(under('discord_db', '/database/video_cache/get_cache_count'), json={})
 
     assert response.status == 404
 

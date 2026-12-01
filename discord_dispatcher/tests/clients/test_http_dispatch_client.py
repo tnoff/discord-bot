@@ -24,6 +24,7 @@ from discord_core.types.dispatch_responses import FetchHistoryResponse
 
 from discord_dispatcher.servers.dispatch_server import DispatchHttpServer
 from testing.helpers import FakeDispatchServer, FakeRedisDispatchQueue
+from testing.api_paths import under
 
 # The two label keys the request counter sets. Spelled through the enum rather
 # than as literals so that renaming either fails here, where the assertion is,
@@ -360,7 +361,7 @@ async def test_post_when_breaker_open_does_not_raise_and_skips_call(mocker):
     # Must not raise — fire-and-forget contract
     await client._post(dispatch_routes.SEND, {'guild_id': 1, 'channel_id': 2, 'content': 'hi'})  # pylint: disable=protected-access
     await client.close()
-    counter.add.assert_called_with(1, {OUTCOME: 'breaker_open', PATH: '/dispatch/send'})
+    counter.add.assert_called_with(1, {OUTCOME: 'breaker_open', PATH: under('discord_dispatcher', '/dispatch/send')})
 
 
 @pytest.mark.asyncio
@@ -374,7 +375,7 @@ async def test_submit_fetch_when_breaker_open_propagates(mocker):
         await client._submit_fetch(dispatch_routes.FETCH_HISTORY, {'guild_id': 1},  # pylint: disable=protected-access
                                    FetchHistoryResponse)
     await client.close()
-    counter.add.assert_called_with(1, {OUTCOME: 'breaker_open', PATH: '/dispatch/fetch_history'})
+    counter.add.assert_called_with(1, {OUTCOME: 'breaker_open', PATH: under('discord_dispatcher', '/dispatch/fetch_history')})
 
 
 @pytest.mark.asyncio
@@ -387,7 +388,7 @@ async def test_post_success_records_metric(mocker):
         await client._post(dispatch_routes.SEND, {'guild_id': 1, 'channel_id': 2, 'content': 'hi'})  # pylint: disable=protected-access
     assert any(c[0] == 'send_message' for c in dispatcher.calls)
     # Counter recorded a success
-    assert mocker.call(1, {OUTCOME: 'success', PATH: '/dispatch/send'}) in counter.add.call_args_list
+    assert mocker.call(1, {OUTCOME: 'success', PATH: under('discord_dispatcher', '/dispatch/send')}) in counter.add.call_args_list
 
 
 @pytest.mark.asyncio
@@ -401,7 +402,7 @@ async def test_post_underlying_failure_records_failure_metric(mocker):
     client = HttpDispatchClient('http://localhost:9999')
     await client._post(dispatch_routes.SEND, {'guild_id': 1, 'channel_id': 2, 'content': 'hi'})  # pylint: disable=protected-access
     await client.close()
-    counter.add.assert_called_with(1, {OUTCOME: 'failure', PATH: '/dispatch/send'})
+    counter.add.assert_called_with(1, {OUTCOME: 'failure', PATH: under('discord_dispatcher', '/dispatch/send')})
 
 
 @pytest.mark.asyncio
@@ -417,7 +418,7 @@ async def test_submit_fetch_underlying_failure_records_failure_metric_and_propag
         await client._submit_fetch(dispatch_routes.FETCH_HISTORY, {'guild_id': 1},  # pylint: disable=protected-access
                                    FetchHistoryResponse)
     await client.close()
-    counter.add.assert_called_with(1, {OUTCOME: 'failure', PATH: '/dispatch/fetch_history'})
+    counter.add.assert_called_with(1, {OUTCOME: 'failure', PATH: under('discord_dispatcher', '/dispatch/fetch_history')})
 
 
 @pytest.mark.asyncio
@@ -430,7 +431,7 @@ async def test_poll_result_when_breaker_open_propagates(mocker):
     with pytest.raises(CircuitBreakerOpenError):
         await client._poll_result('any-id')  # pylint: disable=protected-access
     await client.close()
-    counter.add.assert_called_with(1, {OUTCOME: 'breaker_open', PATH: '/dispatch/results'})
+    counter.add.assert_called_with(1, {OUTCOME: 'breaker_open', PATH: under('discord_dispatcher', '/dispatch/results')})
 
 
 @pytest.mark.asyncio
@@ -445,7 +446,7 @@ async def test_poll_result_underlying_failure_records_failure_metric_and_propaga
     with pytest.raises(RuntimeError, match='boom'):
         await client._poll_result('any-id')  # pylint: disable=protected-access
     await client.close()
-    counter.add.assert_called_with(1, {OUTCOME: 'failure', PATH: '/dispatch/results'})
+    counter.add.assert_called_with(1, {OUTCOME: 'failure', PATH: under('discord_dispatcher', '/dispatch/results')})
 
 
 @pytest.mark.asyncio
@@ -464,4 +465,4 @@ async def test_poll_result_timeout_records_timeout_metric(mocker):
         client = HttpDispatchClient(str(tc.make_url('')), session=tc.session)
         with pytest.raises(DispatchRemoteError, match='poll timeout'):
             await client._poll_result('nonexistent-id')  # pylint: disable=protected-access
-    counter.add.assert_called_with(1, {OUTCOME: 'timeout', PATH: '/dispatch/results'})
+    counter.add.assert_called_with(1, {OUTCOME: 'timeout', PATH: under('discord_dispatcher', '/dispatch/results')})

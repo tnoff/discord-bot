@@ -16,6 +16,7 @@ from discord_core.types.command_wire import CommandRequestBody
 from discord_commands.servers.commands_server import CommandsHttpServer
 from discord_commands.workers.command_executor import CommandExecutor
 
+from testing.api_paths import under
 from testing.contracts.commands import CONTRACTS
 from tests.routes.specs._model import Call, operation, serving
 
@@ -44,7 +45,7 @@ def forward(request_id: str = 'r-1') -> dict:
 
 async def already_sent(env) -> dict:
     '''The same request id accepted once already.'''
-    resp = await env.client.post('/commands/hello', json=forward())
+    resp = await env.client.post(under('discord_commands', '/commands/hello'), json=forward())
     assert resp.status == 202
     return {}
 

@@ -36,6 +36,7 @@ from discord_db.servers.database_server import DatabaseHttpServer
 from testing.fakes.recording_store import RecordingStoreBase
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 from testing.db_helpers import async_mock_session
+from testing.api_paths import under
 
 GUILD_ID = 808
 MAX_SIZE = 3
@@ -180,7 +181,7 @@ async def test_items_come_back_oldest_first(fake_engine):  #pylint:disable=redef
         await client.add_items(playlist.id, _writes('a', 'b', 'c'), 10)
         items = await client.list_items(playlist.id)
         # No client calls get_playlist_size any more; the route is served for the db pod's contract.
-        size = await tc.post('/database/playlist/get_playlist_size', json={'playlist_id': playlist.id})
+        size = await tc.post(under('discord_db', '/database/playlist/get_playlist_size'), json={'playlist_id': playlist.id})
         assert (await size.json())['result'] == 3
 
     assert [item.video_url for item in items] == ['a', 'b', 'c']
@@ -318,12 +319,12 @@ async def test_a_missing_playlist_is_not_an_error(fake_engine):  #pylint:disable
         assert await client.delete_playlist(999) is True
         assert await client.delete_item(999) is False
         assert await client.delete_item_by_index(999, 0) is None
-        size = await tc.post('/database/playlist/get_playlist_size', json={'playlist_id': 999})
+        size = await tc.post(under('discord_db', '/database/playlist/get_playlist_size'), json={'playlist_id': 999})
         assert (await size.json())['result'] == 0
         assert not await client.list_items(999)
         assert not await client.list_playlists(GUILD_ID)
 
-        response = await tc.post('/database/playlist/get_playlist',
+        response = await tc.post(under('discord_db', '/database/playlist/get_playlist'),
                                  json={'playlist_id': 999})
         assert response.status == 200
         assert (await response.json())['result'] is None
@@ -340,14 +341,14 @@ async def test_a_malformed_item_is_rejected_up_front():
     '''
     store = _RecordingStore()
     async with TestClient(TestServer(DatabaseHttpServer(playlist_store=store).build_app())) as tc:
-        response = await tc.post('/database/playlist/add_items', json={
+        response = await tc.post(under('discord_db', '/database/playlist/add_items'), json={
             'playlist_id': 1, 'max_size': MAX_SIZE,
             'items': [{'video_url': 'a'}, {'title': 'no url'}]})
         assert response.status == 422
-        response = await tc.post('/database/playlist/record_history_item', json={
+        response = await tc.post(under('discord_db', '/database/playlist/record_history_item'), json={
             'playlist_id': 1, 'max_size': MAX_SIZE, 'item': 'not-an-object'})
         assert response.status == 422
-        response = await tc.post('/database/playlist/delete_item_by_index',
+        response = await tc.post(under('discord_db', '/database/playlist/delete_item_by_index'),
                                  json={'playlist_id': 1})
         assert response.status == 422
 
@@ -364,5 +365,5 @@ async def test_playlist_routes_can_be_left_out():
     for seven seconds per call.
     '''
     async with TestClient(TestServer(DatabaseHttpServer(markov_store=object()).build_app())) as tc:
-        assert (await tc.post('/database/playlist/list_playlists',
+        assert (await tc.post(under('discord_db', '/database/playlist/list_playlists'),
                               json={'guild_id': GUILD_ID})).status == 404
