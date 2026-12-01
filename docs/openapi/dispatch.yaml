@@ -3,14 +3,14 @@
 openapi: 3.1.0
 info:
   title: discord dispatch
-  version: unversioned
+  version: v1
   description: The dispatch seam, generated from the built aiohttp router and the route specs in tests/routes/specs
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.
 paths:
-  /dispatch/change_member_role:
+  /v1/dispatch/change_member_role:
     post:
-      operationId: post-dispatch-change_member_role
+      operationId: post-v1-dispatch-change_member_role
       summary: Add a role to a member or take it away. Poll the result route with the `request_id`.
       requestBody:
         required: true
@@ -27,9 +27,9 @@ paths:
                 $ref: '#/components/schemas/ChangeMemberRoleResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/delete:
+  /v1/dispatch/delete:
     post:
-      operationId: post-dispatch-delete
+      operationId: post-v1-dispatch-delete
       summary: Delete a message.
       requestBody:
         required: true
@@ -46,9 +46,9 @@ paths:
                 $ref: '#/components/schemas/DeleteResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/fetch_emojis:
+  /v1/dispatch/fetch_emojis:
     post:
-      operationId: post-dispatch-fetch_emojis
+      operationId: post-v1-dispatch-fetch_emojis
       summary: Ask for a guild's emoji. Poll the result route with the `request_id`.
       requestBody:
         required: true
@@ -65,9 +65,9 @@ paths:
                 $ref: '#/components/schemas/FetchEmojisResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/fetch_history:
+  /v1/dispatch/fetch_history:
     post:
-      operationId: post-dispatch-fetch_history
+      operationId: post-v1-dispatch-fetch_history
       summary: Ask for a channel's recent messages. Poll the result route with the `request_id`.
       requestBody:
         required: true
@@ -84,9 +84,9 @@ paths:
                 $ref: '#/components/schemas/FetchHistoryResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/fetch_member:
+  /v1/dispatch/fetch_member:
     post:
-      operationId: post-dispatch-fetch_member
+      operationId: post-v1-dispatch-fetch_member
       summary: Ask for one member and their roles. Poll the result route with the `request_id`.
       requestBody:
         required: true
@@ -103,9 +103,9 @@ paths:
                 $ref: '#/components/schemas/FetchMemberResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/fetch_role_members:
+  /v1/dispatch/fetch_role_members:
     post:
-      operationId: post-dispatch-fetch_role_members
+      operationId: post-v1-dispatch-fetch_role_members
       summary: Ask for the members holding a role. Poll the result route with the `request_id`.
       requestBody:
         required: true
@@ -122,9 +122,9 @@ paths:
                 $ref: '#/components/schemas/FetchRoleMembersResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/fetch_roles:
+  /v1/dispatch/fetch_roles:
     post:
-      operationId: post-dispatch-fetch_roles
+      operationId: post-v1-dispatch-fetch_roles
       summary: Ask for a guild's roles. Poll the result route with the `request_id`.
       requestBody:
         required: true
@@ -141,9 +141,9 @@ paths:
                 $ref: '#/components/schemas/FetchRolesResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/remove_mutable:
+  /v1/dispatch/remove_mutable:
     post:
-      operationId: post-dispatch-remove_mutable
+      operationId: post-v1-dispatch-remove_mutable
       summary: Remove the message kept under a key.
       requestBody:
         required: true
@@ -160,9 +160,9 @@ paths:
                 $ref: '#/components/schemas/RemoveMutableResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/results/{request_id}:
+  /v1/dispatch/results/{request_id}:
     get:
-      operationId: get-dispatch-results-by-request_id
+      operationId: get-v1-dispatch-results-by-request_id
       summary: The stored result of a fetch, or 202 while there is none yet.
       parameters:
       - name: request_id
@@ -190,9 +190,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResultPendingResponse'
-  /dispatch/send:
+  /v1/dispatch/send:
     post:
-      operationId: post-dispatch-send
+      operationId: post-v1-dispatch-send
       summary: Send a message.
       requestBody:
         required: true
@@ -209,9 +209,9 @@ paths:
                 $ref: '#/components/schemas/SendResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/update_mutable:
+  /v1/dispatch/update_mutable:
     post:
-      operationId: post-dispatch-update_mutable
+      operationId: post-v1-dispatch-update_mutable
       summary: Create or edit the message kept under a key.
       requestBody:
         required: true
@@ -228,9 +228,9 @@ paths:
                 $ref: '#/components/schemas/UpdateMutableResponse'
         '422':
           description: The body is missing a field or is not JSON.
-  /dispatch/update_mutable_channel:
+  /v1/dispatch/update_mutable_channel:
     post:
-      operationId: post-dispatch-update_mutable_channel
+      operationId: post-v1-dispatch-update_mutable_channel
       summary: Move the message kept under a key to another channel.
       requestBody:
         required: true
