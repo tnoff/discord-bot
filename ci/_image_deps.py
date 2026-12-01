@@ -349,6 +349,9 @@ def _is_scaffolding(module: str) -> bool:
 #: new all-six dependency and should be argued for. One LEAVING is usually good
 #: news -- but drifting in unnoticed is exactly how `utils/otel.py` became a
 #: six-image rebuild trigger, and it took criterion 5 to get it back out.
+#: utils.api_requests arrived with #1297: every client and every server counts its pod-to-pod requests
+#: through it. It is a counter and one function with no route or seam knowledge in it, so its churn is
+#: near zero, which is the condition route.py and contract.py are in this set on.
 ALL_IMAGES = frozenset({
     'discord_core.cli._lib.common',
     'discord_core.cogs.music_helpers.common',
@@ -359,6 +362,7 @@ ALL_IMAGES = frozenset({
     'discord_core.servers.health_server_base',
     'discord_core.types.media_request',
     'discord_core.types.search',
+    'discord_core.utils.api_requests',
     'discord_core.utils.circuit_breaker',
     'discord_core.utils.common',
     'discord_core.utils.discord_utils',

@@ -3,12 +3,14 @@ import logging
 import weakref
 
 import aiohttp
+from opentelemetry import trace
 from opentelemetry.propagate import inject
 from pydantic import ValidationError
 
 from discord_core.clients.seam_contract import SeamContractCheck
 from discord_core.exceptions import SeamResponseInvalid
-from discord_core.routes.route import Route
+from discord_core.routes.route import Route, template_version
+from discord_core.utils.api_requests import CALLED, count_api_request
 from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, MetricNaming, unsampled_context
 from discord_core.utils.retry import async_retry_broker_command
 
@@ -260,7 +262,12 @@ class HttpClientMixin:
         shared `routes/<seam>.py` symbol, never a path literal, so the string
         the client requests and the string the server registered come from one
         definition.
+
+        Counts the call (api_requests, `called`) here for the same reason: several clients build
+        their own request from this URL rather than going through `_call_route`, and this is the one
+        step they all take.
         '''
+        count_api_request(CALLED, route.template)
         return f'{self._base_url}{route.path(**params)}'
 
     async def _call_route(self, route: Route, body: dict | None = None,
@@ -277,17 +284,19 @@ class HttpClientMixin:
         same way a path does. `**params` fills the route template, so a template
         placeholder may not be named `body` or `traced`; none is.
         '''
-        return await self._http(route.method, self._route_url(route, **params),
-                                body, traced=traced)
+        return await self._http(route.method, self._route_url(route, **params), body, traced=traced,
+                                api_version=template_version(route.template))
 
     async def _http(self, method: str, url: str, body: dict | None = None,
-                    traced: bool = True):
+                    traced: bool = True, api_version: str | None = None):
         '''Execute an HTTP request with retry; returns parsed JSON or None.
 
         traced=False suppresses the retry wrapper's span; see
-        async_retry_broker_command.'''
+        async_retry_broker_command. api_version, when the caller knows it, goes on that span.'''
         session = self._get_session()
         async def _call():
+            if api_version:
+                trace.get_current_span().set_attribute(AttributeNaming.API_VERSION.value, api_version)
             async with session.request(
                 method, url,
                 headers=self._trace_headers(traced),

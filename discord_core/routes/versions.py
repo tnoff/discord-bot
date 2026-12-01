@@ -24,6 +24,8 @@ each prefixed route a second time without the prefix, so a client still on the p
 keeps working while servers are deployed first. Each entry carries the core version by which it
 must be gone, and tests/routes/test_api_versions.py fails once core reaches it.
 '''
+from discord_core.routes.route import UNVERSIONED
+
 SERVING_PODS = (
     'discord_broker',
     'discord_commands',
@@ -69,3 +71,9 @@ def legacy_template(pod: str, template: str) -> str | None:
 def serves_legacy(pod: str) -> bool:
     '''True while `pod` still answers its unversioned paths.'''
     return pod in LEGACY_UNVERSIONED
+
+
+
+def label(pod: str) -> str:
+    '''How `pod`'s API is named in docs and metrics: `v1`, or `unversioned` while it has not moved.'''
+    return UNVERSIONED if pod in PENDING_VERSIONING else prefix(pod).lstrip('/')
