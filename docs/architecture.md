@@ -186,6 +186,21 @@ composite app.
 | media_search | `discord-search` | `discord-commands` | 2 |
 | queue_worker | `discord-downloader`, `discord-search` | `discord-commands` | 8 |
 
+#### API versions
+
+The version each pod serves its routes under (`/v<major>/...`), from core's
+`routes/versions.py`. `unversioned` is a pod that has not moved yet. A pod that has
+moved may still answer the old paths until the core release in the last column.
+
+| pod | API | unversioned paths served until core |
+|---|---|---|
+| `discord-broker` | unversioned | — |
+| `discord-commands` | unversioned | — |
+| `discord-db` | unversioned | — |
+| `discord-dispatcher` | unversioned | — |
+| `discord-downloader` | unversioned | — |
+| `discord-search` | unversioned | — |
+
 #### Images that call no seam
 
 `discord-db`, `discord-dispatcher`.

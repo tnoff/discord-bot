@@ -27,6 +27,7 @@ import re
 import yaml
 from pydantic.json_schema import models_json_schema
 
+from discord_core.routes import versions
 from discord_core.routes.route import Route
 
 from ci._image_deps import REPO_ROOT
@@ -35,13 +36,14 @@ from tests.routes.specs import SURFACES
 
 OPENAPI_DIR = REPO_ROOT / 'docs' / 'openapi'
 
-#: OpenAPI requires info.version, and acceptance criterion nine forbids
-#: hand-maintained version integers anywhere in this design. Both hold only if
-#: this is a FROZEN CONSTANT that nothing reads and nobody bumps. The moment it
-#: starts tracking anything it becomes the version handshake criterion nine
-#: rejected -- comparing something that churns faster than the contract does.
-FROZEN_VERSION = '0.0.0'
-
+#: OpenAPI requires info.version. It is the API version the serving pod declares in core's
+#: routes/versions.py -- `v1`, or `unversioned` for a pod that has not moved under its prefix --
+#: the same string the pod's metrics and spans carry as api_version.
+#:
+#: Criterion nine rejected a version integer that is COMPARED at runtime, because one that churns
+#: faster than the contract becomes a handshake nobody trusts. This is not that: it is the major in
+#: the URL (#1297), it moves only when the contract breaks, and nothing compares it. It is read
+#: here and written to a document, and it changes when a pod's `vN` does.
 OPENAPI_VERSION = '3.1.0'
 
 #: aiohttp templates use {name}; so does OpenAPI, so paths pass through verbatim
@@ -100,7 +102,7 @@ def _responses(operation, refs: dict) -> dict:
     return responses
 
 
-def build_document(surface: str, entries: set, operations: dict) -> dict:
+def build_document(surface: str, entries: set, operations: dict, version: str) -> dict:
     '''One OpenAPI document for one served surface.
 
     `operations` is the surface's spec table. A served route with no entry is an error, not a
@@ -131,7 +133,7 @@ def build_document(surface: str, entries: set, operations: dict) -> dict:
         'openapi': OPENAPI_VERSION,
         'info': {
             'title': f'discord {surface}',
-            'version': FROZEN_VERSION,
+            'version': version,
             'description': (
                 f'The {surface} seam, generated from the built aiohttp router and the route '
                 f'specs in tests/routes/specs by {GENERATED_BY}. Do not edit by hand. Every '
@@ -151,11 +153,17 @@ def _operation_id(method: str, template: str) -> str:
     return f'{method.lower()}-{slug}' if slug else method.lower()
 
 
+def api_version(image: str) -> str:
+    '''The API version of the pod behind `image` (`discord-broker`): `v1`, or `unversioned`.'''
+    return versions.label(image.replace('-', '_'))
+
+
 def measure_all() -> dict:
     '''Every served surface's document, keyed by document name.'''
     return {document_name(surface): build_document(surface, served(factory().build_app()),
-                                                   SURFACES[surface].operations)
-            for surface, factory, _expected, _image in SEAMS}
+                                                   SURFACES[surface].operations,
+                                                   api_version(image))
+            for surface, factory, _expected, image in SEAMS}
 
 
 def providers() -> dict:
