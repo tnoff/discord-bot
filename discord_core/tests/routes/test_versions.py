@@ -88,3 +88,11 @@ async def test_a_server_outside_every_pod_never_gets_the_legacy_paths(migrating)
     migrating.setattr(versions, 'LEGACY_UNVERSIONED', {'discord_broker': '99.0.0'})
     async with TestClient(TestServer(GreetingServer().build_app())) as client:
         assert (await client.get('/greet')).status == 404
+
+
+def test_a_pod_is_labelled_by_its_version_once_it_has_moved(migrating):
+    migrating.setattr(versions, 'PENDING_VERSIONING', frozenset({THIS_POD}))
+    assert versions.label(THIS_POD) == 'unversioned'
+    migrating.setattr(versions, 'PENDING_VERSIONING', frozenset())
+    migrating.setitem(versions.API_MAJOR, THIS_POD, 2)
+    assert versions.label(THIS_POD) == 'v2'

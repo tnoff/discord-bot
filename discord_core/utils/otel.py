@@ -1,4 +1,5 @@
 import secrets
+from contextvars import ContextVar
 from enum import Enum
 from contextlib import asynccontextmanager, contextmanager
 from opentelemetry import trace
@@ -8,6 +9,10 @@ from opentelemetry.metrics import get_meter_provider, Observation
 from discord_core.utils.loop_health import heartbeat_observation_value
 
 TRACER = trace.get_tracer(__name__)
+
+#: The API version of the request being handled, set by the server for the length of the
+#: handler so the SERVER span the handler opens can carry it (see tag_api_version).
+SERVED_API_VERSION: ContextVar[str | None] = ContextVar('served_api_version', default=None)
 METER_PROVIDER = get_meter_provider().get_meter(__name__, '0.0.1')
 
 class MetricNaming(Enum):
@@ -81,6 +86,15 @@ class MetricNaming(Enum):
     # a peer that has drifted wholesale.
     SEAM_RESPONSE_INVALID = 'seam_response_invalid'
 
+    # Every pod-to-pod HTTP request, from both ends: `api_side` is `served` for the
+    # pod that handled it and `called` for the pod that made it, `path` the route
+    # template and `api_version` the version it was under (`v1`, or `unversioned`
+    # for a path with no prefix). One name for both ends, as the scheme says --
+    # `job` says which pod, the label says which side of the call. What a retiring
+    # unversioned path is checked against: it is safe to remove when nothing is
+    # served `unversioned` any more (#1297).
+    API_REQUESTS = 'api_requests'
+
     # Outcome of every HttpDispatchClient call -- success, failure, or a call the
     # circuit breaker refused outright. The bot and the broker both speak the
     # dispatch seam through that client, which is what keeps this name here
@@ -137,6 +151,12 @@ class AttributeNaming(Enum):
     # The model that rejected the body. Low cardinality by construction -- it is
     # a class name from this build, not anything the peer controls.
     SEAM_RESPONSE_MODEL = 'seam_response_model'
+    # Which API version a request was under: `v1`, or `unversioned`. A metric label
+    # on api_requests and an attribute on the SERVER span that handled it and the
+    # CLIENT span that made it. Low cardinality: one value per major per pod.
+    API_VERSION = 'api_version'
+    # Which end of a pod-to-pod request api_requests was counted at: `served` or `called`.
+    API_SIDE = 'api_side'
     EGRESS_HOSTNAME = 'egress.hostname'
     EGRESS_IP = 'egress.ip'
     # Why a queue submit was refused (PutsBlocked / QueueFull). Set on the
@@ -228,6 +248,13 @@ def _set_ok_unless_already_set(span) -> None:
     if status is None or status.status_code is StatusCode.UNSET:
         span.set_status(StatusCode.OK)
 
+def tag_api_version(span, kind) -> None:
+    '''Put the served request's API version on a SERVER span, so a trace shows which path version
+    a client reached. Other kinds are left alone: a child span inside the handler is not the request.'''
+    version = SERVED_API_VERSION.get()
+    if version and kind == trace.SpanKind.SERVER:
+        span.set_attribute(AttributeNaming.API_VERSION.value, version)
+
 @contextmanager
 def otel_span_wrapper(span_name: str,
                       kind: trace.SpanKind = trace.SpanKind.INTERNAL,
@@ -238,6 +265,7 @@ def otel_span_wrapper(span_name: str,
     Wrap a generic span
     '''
     with TRACER.start_as_current_span(span_name, kind=kind, context=context, links=links or []) as span:
+        tag_api_version(span, kind)
         if attributes:
             span.set_attributes(attributes)
         try:
@@ -302,6 +330,7 @@ async def async_otel_span_wrapper(span_name: str,
     Wrap a generic span in an async context manager
     '''
     with TRACER.start_as_current_span(span_name, kind=kind, context=context, links=links or []) as span:
+        tag_api_version(span, kind)
         if attributes:
             span.set_attributes(attributes)
         try:

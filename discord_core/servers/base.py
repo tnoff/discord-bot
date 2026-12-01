@@ -1,5 +1,6 @@
 '''Shared base classes for HTTP servers.'''
 import asyncio
+import functools
 import logging
 
 from aiohttp import web
@@ -7,7 +8,9 @@ from opentelemetry.metrics import Observation
 from opentelemetry.propagate import extract
 
 from discord_core.routes import contract, versions
-from discord_core.utils.otel import AttributeNaming
+from discord_core.routes.route import template_version
+from discord_core.utils.api_requests import SERVED, count_api_request
+from discord_core.utils.otel import AttributeNaming, SERVED_API_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +56,29 @@ class AiohttpServerBase:
         """
         for route, handler in handlers.items():
             for template in self._served_templates(route.template):
+                counted = self._counted(handler, route.template, template)
                 if route.method == 'GET':
-                    app.router.add_get(template, handler)
+                    app.router.add_get(template, counted)
                 else:
-                    app.router.add_route(route.method, template, handler)
+                    app.router.add_route(route.method, template, counted)
+
+    @staticmethod
+    def _counted(handler, route_template: str, served_template: str):
+        '''`handler` wrapped to count the request and mark its API version, as the path it was
+        reached by says: `v1` for the prefixed spelling, `unversioned` for the legacy one. The
+        count is keyed by the route's own (prefixed) template so both spellings of one route
+        add up under one path and differ only in the version label.'''
+        version = template_version(served_template)
+
+        @functools.wraps(handler)
+        async def counted(request):
+            count_api_request(SERVED, route_template, version)
+            token = SERVED_API_VERSION.set(version)
+            try:
+                return await handler(request)
+            finally:
+                SERVED_API_VERSION.reset(token)
+        return counted
 
     @property
     def api_pod(self) -> str:

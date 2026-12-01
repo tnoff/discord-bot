@@ -16,7 +16,25 @@ That makes the near-zero churn load-bearing rather than a nicety. If this module
 ever starts changing when routes change, it has grown something that belonged in
 a seam registry, and the exception stops being free.
 '''
+import re
 from dataclasses import dataclass
+
+#: What a path with no version prefix is labelled, in metrics and on spans.
+UNVERSIONED = 'unversioned'
+
+_PREFIXED = re.compile(r'^/v(\d+)(?:/|$)')
+
+
+def template_version(template: str) -> str:
+    '''`v1` for `/v1/requests/{uuid}`, `unversioned` for `/requests/{uuid}`.
+
+    Read off the path itself rather than looked up by pod (routes/versions.py), so a client, which
+    knows the route and not who serves it, labels a call the way the server labels the request.
+    Here, with the Route, because every client and server imports this module already: the helper
+    adds no import to any of them.
+    '''
+    found = _PREFIXED.match(template)
+    return f'v{found.group(1)}' if found else UNVERSIONED
 
 
 @dataclass(frozen=True)
