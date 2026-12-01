@@ -13,6 +13,7 @@ from discord_dispatcher.servers.dispatch_server import DispatchHttpServer
 
 from testing.helpers import FakeDispatchServer, FakeRedisDispatchQueue
 from testing.net_support import cancel_task, wait_for_port
+from testing.api_paths import under
 
 
 # ---------------------------------------------------------------------------
@@ -33,7 +34,7 @@ class TestDrain:
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
             server.start_draining()
-            resp = await client.post('/dispatch/send', json={
+            resp = await client.post(under('discord_dispatcher', '/dispatch/send'), json={
                 'guild_id': 1, 'channel_id': 2, 'content': 'hello',
             })
             assert resp.status == 503
@@ -42,7 +43,7 @@ class TestDrain:
         '''Normal requests pass through when not draining.'''
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/send', json={
+            resp = await client.post(under('discord_dispatcher', '/dispatch/send'), json={
                 'guild_id': 1, 'channel_id': 2, 'content': 'hello',
             })
             assert resp.status == 202
@@ -90,7 +91,7 @@ class TestSend:
     async def test_valid_body_calls_dispatcher(self):
         dispatcher, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/send', json={
+            resp = await client.post(under('discord_dispatcher', '/dispatch/send'), json={
                 'guild_id': 1, 'channel_id': 2, 'content': 'hello',
             })
             assert resp.status == 202
@@ -99,7 +100,7 @@ class TestSend:
     async def test_missing_required_field_returns_422(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/send', json={'guild_id': 1})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/send'), json={'guild_id': 1})
             assert resp.status == 422
 
 
@@ -108,7 +109,7 @@ class TestDelete:
     async def test_valid_body_calls_dispatcher(self):
         dispatcher, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/delete', json={
+            resp = await client.post(under('discord_dispatcher', '/dispatch/delete'), json={
                 'guild_id': 1, 'channel_id': 2, 'message_id': 3,
             })
             assert resp.status == 202
@@ -117,7 +118,7 @@ class TestDelete:
     async def test_missing_required_field_returns_422(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/delete', json={'guild_id': 1})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/delete'), json={'guild_id': 1})
             assert resp.status == 422
 
 
@@ -126,7 +127,7 @@ class TestUpdateMutable:
     async def test_valid_body_calls_dispatcher(self):
         dispatcher, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/update_mutable', json={
+            resp = await client.post(under('discord_dispatcher', '/dispatch/update_mutable'), json={
                 'key': 'k', 'guild_id': 1, 'content': ['msg'], 'channel_id': 2,
             })
             assert resp.status == 202
@@ -135,7 +136,7 @@ class TestUpdateMutable:
     async def test_missing_required_field_returns_422(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/update_mutable', json={'key': 'k'})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/update_mutable'), json={'key': 'k'})
             assert resp.status == 422
 
 
@@ -144,14 +145,14 @@ class TestRemoveMutable:
     async def test_valid_body_calls_dispatcher(self):
         dispatcher, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/remove_mutable', json={'key': 'k'})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/remove_mutable'), json={'key': 'k'})
             assert resp.status == 202
         assert any(c[0] == 'remove_mutable' for c in dispatcher.calls)
 
     async def test_missing_required_field_returns_422(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/remove_mutable', json={})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/remove_mutable'), json={})
             assert resp.status == 422
 
 
@@ -160,7 +161,7 @@ class TestUpdateMutableChannel:
     async def test_valid_body_calls_dispatcher(self):
         dispatcher, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/update_mutable_channel', json={
+            resp = await client.post(under('discord_dispatcher', '/dispatch/update_mutable_channel'), json={
                 'key': 'k', 'guild_id': 1, 'new_channel_id': 99,
             })
             assert resp.status == 202
@@ -169,7 +170,7 @@ class TestUpdateMutableChannel:
     async def test_missing_required_field_returns_422(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/update_mutable_channel', json={'key': 'k'})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/update_mutable_channel'), json={'key': 'k'})
             assert resp.status == 422
 
 
@@ -178,7 +179,7 @@ class TestFetchHistory:
     async def test_valid_body_returns_request_id(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/fetch_history', json={
+            resp = await client.post(under('discord_dispatcher', '/dispatch/fetch_history'), json={
                 'guild_id': 1, 'channel_id': 2, 'limit': 50,
             })
             assert resp.status == 202
@@ -191,8 +192,8 @@ class TestFetchHistory:
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
             body = {'guild_id': 1, 'channel_id': 2, 'limit': 50}
-            resp1 = await client.post('/dispatch/fetch_history', json=body)
-            resp2 = await client.post('/dispatch/fetch_history', json=body)
+            resp1 = await client.post(under('discord_dispatcher', '/dispatch/fetch_history'), json=body)
+            resp2 = await client.post(under('discord_dispatcher', '/dispatch/fetch_history'), json=body)
             data1 = await resp1.json()
             data2 = await resp2.json()
             assert data1['request_id'] == data2['request_id']
@@ -200,7 +201,7 @@ class TestFetchHistory:
     async def test_missing_required_field_returns_422(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/fetch_history', json={'guild_id': 1})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/fetch_history'), json={'guild_id': 1})
             assert resp.status == 422
 
 
@@ -209,7 +210,7 @@ class TestFetchEmojis:
     async def test_valid_body_returns_request_id(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/fetch_emojis', json={'guild_id': 1})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/fetch_emojis'), json={'guild_id': 1})
             assert resp.status == 202
             data = await resp.json()
             assert 'request_id' in data
@@ -217,7 +218,7 @@ class TestFetchEmojis:
     async def test_missing_required_field_returns_422(self):
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/dispatch/fetch_emojis', json={})
+            resp = await client.post(under('discord_dispatcher', '/dispatch/fetch_emojis'), json={})
             assert resp.status == 422
 
 
@@ -227,7 +228,7 @@ class TestGetResult:
         '''No result stored → 202 pending.'''
         _, server = _make_server()
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/dispatch/results/nonexistent')
+            resp = await client.get(under('discord_dispatcher', '/dispatch/results/nonexistent'))
             assert resp.status == 202
             data = await resp.json()
             assert data['status'] == 'pending'
@@ -237,7 +238,7 @@ class TestGetResult:
         result_store = {'req-123': {'guild_id': 1, 'channel_id': 2, 'messages': []}}
         _, server = _make_server(result_store=result_store)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/dispatch/results/req-123')
+            resp = await client.get(under('discord_dispatcher', '/dispatch/results/req-123'))
             assert resp.status == 200
             data = await resp.json()
             assert data['guild_id'] == 1

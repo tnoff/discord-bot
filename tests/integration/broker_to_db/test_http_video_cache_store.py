@@ -37,6 +37,7 @@ from discord_db.servers.database_server import DatabaseHttpServer
 from testing.fakes.recording_store import RecordingStoreBase
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 from testing.db_helpers import async_mock_session
+from testing.api_paths import under
 
 GUILD_ID = 909
 MAX_CACHE_FILES = 2
@@ -265,7 +266,7 @@ async def test_a_malformed_request_is_rejected():
     '''A body that is not request-shaped is 422, propagated without a ladder.'''
     store = _RecordingStore()
     async with TestClient(TestServer(DatabaseHttpServer(video_cache_store=store).build_app())) as tc:
-        resp = await tc.post('/database/video_cache/get_webpage_url_item',
+        resp = await tc.post(under('discord_db', '/database/video_cache/get_webpage_url_item'),
                              json={'media_request': {'guild_id': 'not-an-int'}})
 
     assert resp.status == 422
@@ -276,6 +277,6 @@ async def test_a_malformed_request_is_rejected():
 async def test_video_cache_routes_can_be_left_out():
     '''A server built without the store answers 404 for the group.'''
     async with TestClient(TestServer(DatabaseHttpServer().build_app())) as tc:
-        resp = await tc.post('/database/video_cache/get_cache_count', json={})
+        resp = await tc.post(under('discord_db', '/database/video_cache/get_cache_count'), json={})
 
     assert resp.status == 404

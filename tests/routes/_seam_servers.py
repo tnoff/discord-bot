@@ -17,6 +17,8 @@ here calls a handler; the question is only which routes get registered, and a
 server that needed a real store to answer that would be a server whose route set
 depends on runtime state.
 '''
+import re
+
 from discord_core.routes import contract
 from discord_core.routes import media_search as media_search_routes
 from discord_core.routes import database as database_routes
@@ -70,9 +72,24 @@ SEAMS = [
 ]
 
 
-def served(app) -> set:
-    '''Seam routes `app` serves: the router's real contents, minus the two things
-    that are not seam routes -- HEAD (an add_get affordance) and the contract
-    endpoint (served by every application server, owned by no seam).'''
+_PREFIX = re.compile(r'^/v\d+(?=/)')
+
+
+def served_every_spelling(app) -> set:
+    '''Every seam route `app` answers, the unversioned spelling a migrating pod keeps included:
+    the router's real contents minus HEAD (an add_get affordance) and the contract endpoint
+    (served by every application server, owned by no seam).'''
     entries = {entry for entry in contract.served_routes(app) if entry[0] != 'HEAD'}
     return entries - {CONTRACT_ENTRY}
+
+
+def served(app) -> set:
+    '''The seam routes `app` serves, one spelling each.
+
+    While a pod is moving under `/v<major>/` it answers each route twice, prefixed and bare
+    (core's routes/versions.py). The registry and the documents name the prefixed one, so the bare
+    twin is dropped when its prefixed route is there; `served_every_spelling` is the unfiltered view.
+    '''
+    entries = served_every_spelling(app)
+    twins = {(method, _PREFIX.sub('', path)) for method, path in entries if _PREFIX.match(path)}
+    return entries - twins

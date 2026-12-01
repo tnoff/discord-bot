@@ -33,6 +33,7 @@ from discord_db.servers.database_server import DatabaseHttpServer
 
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 from testing.db_helpers import async_mock_session
+from testing.api_paths import under
 
 GUILD_ID = 4242
 
@@ -164,6 +165,6 @@ async def test_the_server_refuses_while_draining():
     server = DatabaseHttpServer(_RecordingStore())
     server.start_draining()
     async with TestClient(TestServer(server.build_app())) as tc:
-        response = await tc.post('/database/guild_analytics/get_analytics',
+        response = await tc.post(under('discord_db', '/database/guild_analytics/get_analytics'),
                                  json={'guild_id': GUILD_ID})
     assert response.status == 503

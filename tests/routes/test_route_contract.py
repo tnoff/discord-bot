@@ -22,6 +22,7 @@ from discord_search.servers.composite_server import CompositeHttpServer
 
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker
+from testing.api_paths import under
 
 CONTRACT_ENTRY = (contract.CONTRACT_ROUTE.method, contract.CONTRACT_ROUTE.template)
 
@@ -77,7 +78,7 @@ async def test_database_advertises_only_built_groups():
 
     with_playlists = await _advertised(DatabaseHttpServer(playlist_store=object()).build_app())
     assert with_playlists > bare
-    assert all(template.startswith('/database/playlist/')
+    assert all(template.startswith(under('discord_db', '/database/playlist/'))
                for method, template in with_playlists - bare)
 
 

@@ -8,12 +8,13 @@ from aiohttp.test_utils import TestClient, TestServer
 from discord_dispatcher.servers.dispatch_server import DispatchHttpServer
 
 from testing.helpers import FakeDispatchServer, FakeRedisDispatchQueue
+from testing.api_paths import under
 
 BODIES = {
-    '/dispatch/fetch_roles': ('fetch_roles', {'guild_id': 1}),
-    '/dispatch/fetch_member': ('fetch_member', {'guild_id': 1, 'user_id': 2}),
-    '/dispatch/fetch_role_members': ('fetch_role_members', {'guild_id': 1, 'role_id': 3}),
-    '/dispatch/change_member_role': ('change_member_role',
+    under('discord_dispatcher', '/dispatch/fetch_roles'): ('fetch_roles', {'guild_id': 1}),
+    under('discord_dispatcher', '/dispatch/fetch_member'): ('fetch_member', {'guild_id': 1, 'user_id': 2}),
+    under('discord_dispatcher', '/dispatch/fetch_role_members'): ('fetch_role_members', {'guild_id': 1, 'role_id': 3}),
+    under('discord_dispatcher', '/dispatch/change_member_role'): ('change_member_role',
                                      {'guild_id': 1, 'user_id': 2, 'role_id': 3, 'action': 'add'}),
 }
 
@@ -63,7 +64,7 @@ async def test_a_body_without_a_call_id_is_a_422(path):
 async def test_an_unknown_action_is_a_422():
     _, server = _make_server()
     async with TestClient(TestServer(server.build_app())) as client:
-        resp = await client.post('/dispatch/change_member_role', json={
+        resp = await client.post(under('discord_dispatcher', '/dispatch/change_member_role'), json={
             'guild_id': 1, 'user_id': 2, 'role_id': 3, 'action': 'toggle', 'call_id': 'a'})
         assert resp.status == 422
 
@@ -72,6 +73,6 @@ async def test_an_unknown_action_is_a_422():
 async def test_the_same_call_for_a_different_member_is_a_different_request():
     _, server = _make_server()
     async with TestClient(TestServer(server.build_app())) as client:
-        first = await client.post('/dispatch/fetch_member', json={'guild_id': 1, 'user_id': 2, 'call_id': 'a'})
-        second = await client.post('/dispatch/fetch_member', json={'guild_id': 1, 'user_id': 9, 'call_id': 'a'})
+        first = await client.post(under('discord_dispatcher', '/dispatch/fetch_member'), json={'guild_id': 1, 'user_id': 2, 'call_id': 'a'})
+        second = await client.post(under('discord_dispatcher', '/dispatch/fetch_member'), json={'guild_id': 1, 'user_id': 9, 'call_id': 'a'})
         assert (await first.json())['request_id'] != (await second.json())['request_id']

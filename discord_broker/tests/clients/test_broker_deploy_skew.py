@@ -33,6 +33,7 @@ from testing.fakes.asyncio_queues import AsyncioSearchResultQueue
 
 from testing.fakes.asyncio_broker import AsyncioBroker as MediaBroker
 from testing.helpers import fake_bot_yielder, fake_source_dict, generate_fake_context
+from testing.api_paths import under
 
 
 
@@ -54,7 +55,7 @@ def _pre_mr2_app(server: BrokerHttpServer) -> web.Application:
     live = server.build_app()
     app = web.Application(middlewares=live.middlewares)
     for route in live.router.routes():
-        if route.resource.canonical.startswith('/search-results'):
+        if route.resource.canonical.startswith(under('discord_broker', '/search-results')):
             continue
         app.router.add_route(route.method, route.resource.canonical, route.handler)
     return app
@@ -67,16 +68,16 @@ class TestPreMr2BrokerRoutes:
     async def test_old_broker_404s_the_search_result_routes(self):
         server = make_broker_http_server(_make_broker())
         async with TestClient(TestServer(_pre_mr2_app(server))) as tc:
-            assert (await tc.get('/search-results/next')).status == 404
-            assert (await tc.post('/search-results', json={})).status == 404
+            assert (await tc.get(under('discord_broker', '/search-results/next'))).status == 404
+            assert (await tc.post(under('discord_broker', '/search-results'), json={})).status == 404
 
     async def test_current_broker_serves_them(self):
         # 204 (empty queue) and 422 (empty body) — never 404. Confirms the two
         # apps differ only in the routes under test.
         server = make_broker_http_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as tc:
-            assert (await tc.get('/search-results/next')).status == 204
-            assert (await tc.post('/search-results', json={})).status == 422
+            assert (await tc.get(under('discord_broker', '/search-results/next'))).status == 204
+            assert (await tc.post(under('discord_broker', '/search-results'), json={})).status == 422
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -104,7 +105,7 @@ class TestSeamClientToleratesSkew:
         app = server.build_app()
         stripped = web.Application(middlewares=app.middlewares)
         for route in app.router.routes():
-            if route.resource.canonical == '/results/next':
+            if route.resource.canonical == under('discord_broker', '/results/next'):
                 continue
             stripped.router.add_route(route.method, route.resource.canonical, route.handler)
         async with TestClient(TestServer(stripped)) as tc:
@@ -117,7 +118,7 @@ class TestSeamClientToleratesSkew:
         async def _bad_request(_request):
             raise web.HTTPBadRequest()
         app = web.Application()
-        app.router.add_post('/search-results', _bad_request)
+        app.router.add_post(under('discord_broker', '/search-results'), _bad_request)
         async with TestClient(TestServer(app)) as tc:
             hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
             with pytest.raises(ClientResponseError):
@@ -129,7 +130,7 @@ class TestSeamClientToleratesSkew:
         async def _boom(_request):
             raise web.HTTPInternalServerError()
         app = web.Application()
-        app.router.add_get('/search-results/next', _boom)
+        app.router.add_get(under('discord_broker', '/search-results/next'), _boom)
         async with TestClient(TestServer(app)) as tc:
             hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
             with pytest.raises(Exception):
@@ -206,7 +207,7 @@ class TestSearchResultLoopSurvivesSkew:
             raise web.HTTPInternalServerError()
 
         app = web.Application()
-        app.router.add_get('/search-results/next', _boom)
+        app.router.add_get(under('discord_broker', '/search-results/next'), _boom)
         async with TestClient(TestServer(app)) as tc:
             client = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
             calls = [0]

@@ -7,6 +7,7 @@ tests/integration/commands_to_downloader/test_download_round_trip.py.
 from discord_downloader.servers.download_server import DownloadHttpServer
 
 from testing.queue_server_suite import QueueServerSuite
+from testing.api_paths import under
 
 
 class TestDownloadHttpServer(QueueServerSuite):
@@ -18,5 +19,5 @@ class TestDownloadHttpServer(QueueServerSuite):
     cli/_lib/worker_pod.py, and the two must not collide on this label.
     '''
     server_cls = DownloadHttpServer
-    prefix = '/downloads'
+    prefix = under('discord_downloader', '/downloads')
     heartbeat_job = 'downloader_server'

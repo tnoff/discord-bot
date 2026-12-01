@@ -22,6 +22,7 @@ from testing.fakes.asyncio_broker import AsyncioBroker as MediaBroker
 from testing.fakes.broker_setup import broker_and_request, broker_with_result_queue
 from testing.net_support import cancel_task, wait_for_port
 from testing.helpers import downloaded_request, successful_download_result, fake_source_dict, generate_fake_context
+from testing.api_paths import under
 
 
 def _make_broker() -> MediaBroker:
@@ -63,7 +64,7 @@ class TestNextResultCounter:
         queue.get_nowait = AsyncMock(return_value=None)
         server = make_broker_http_server(_make_broker(), result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/results/next')
+            resp = await client.get(under('discord_broker', '/results/next'))
             assert resp.status == 204
         counter.add.assert_called_once_with(1, {'outcome': 'empty', 'result_type': 'download'})
 
@@ -76,7 +77,7 @@ class TestNextResultCounter:
         queue.get_nowait = AsyncMock(return_value=result)
         server = make_broker_http_server(_make_broker(), result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/results/next')
+            resp = await client.get(under('discord_broker', '/results/next'))
             assert resp.status == 200
         counter.add.assert_called_once_with(1, {'outcome': 'hit', 'result_type': 'download'})
 
@@ -88,7 +89,7 @@ class TestNextResultCounter:
         queue.get_nowait = AsyncMock(return_value=None)
         server = make_broker_http_server(_make_broker(), result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/results/next')
+            resp = await client.get(under('discord_broker', '/results/next'))
             assert resp.status == 204
         assert [span.name for span in exporter.get_finished_spans()] == []
 
@@ -102,7 +103,7 @@ class TestNextResultCounter:
         queue.get_nowait = AsyncMock(return_value=result)
         server = make_broker_http_server(_make_broker(), result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/results/next')
+            resp = await client.get(under('discord_broker', '/results/next'))
             assert resp.status == 200
         assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_result']
 
@@ -116,7 +117,7 @@ class TestNextSearchResultCounter:
         queue.get_nowait = AsyncMock(return_value=None)
         server = make_broker_http_server(_make_broker(), search_result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/search-results/next')
+            resp = await client.get(under('discord_broker', '/search-results/next'))
             assert resp.status == 204
         counter.add.assert_called_once_with(1, {'outcome': 'empty', 'result_type': 'search'})
 
@@ -129,7 +130,7 @@ class TestNextSearchResultCounter:
         queue.get_nowait = AsyncMock(return_value=resolution)
         server = make_broker_http_server(_make_broker(), search_result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/search-results/next')
+            resp = await client.get(under('discord_broker', '/search-results/next'))
             assert resp.status == 200
         counter.add.assert_called_once_with(1, {'outcome': 'hit', 'result_type': 'search'})
 
@@ -141,7 +142,7 @@ class TestNextSearchResultCounter:
         queue.get_nowait = AsyncMock(return_value=None)
         server = make_broker_http_server(_make_broker(), search_result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/search-results/next')
+            resp = await client.get(under('discord_broker', '/search-results/next'))
             assert resp.status == 204
         assert [span.name for span in exporter.get_finished_spans()] == []
 
@@ -155,7 +156,7 @@ class TestNextSearchResultCounter:
         queue.get_nowait = AsyncMock(return_value=resolution)
         server = make_broker_http_server(_make_broker(), search_result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/search-results/next')
+            resp = await client.get(under('discord_broker', '/search-results/next'))
             assert resp.status == 200
         assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_search_result']
 
@@ -166,7 +167,7 @@ class TestRegisterSearchResult:
         '''A body that isn't a valid SearchResolution is rejected with 422.'''
         server = _make_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/search-results', json={'not_a': 'resolution'})
+            resp = await client.post(under('discord_broker', '/search-results'), json={'not_a': 'resolution'})
             assert resp.status == 422
 
 
@@ -196,7 +197,7 @@ class TestRegisterRequest:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.post(
-                '/requests/some-uuid',
+                under('discord_broker', '/requests/some-uuid'),
                 json={'not_a': 'valid_media_request'},
             )
             assert resp.status == 422
@@ -208,7 +209,7 @@ class TestRegisterRequest:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.post(
-                '/requests/some-uuid',
+                under('discord_broker', '/requests/some-uuid'),
                 data='this is not json{',
                 headers={'Content-Type': 'application/json'},
             )
@@ -229,7 +230,7 @@ class TestRegisterRequest:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.post(
-                f'/requests/{par.uuid}', json=par.model_dump(mode='json'),
+                under('discord_broker', f'/requests/{par.uuid}'), json=par.model_dump(mode='json'),
             )
             assert resp.status == 201
         # Stored entry preserves the PlaylistAddRequest type and its playlist_id.
@@ -247,7 +248,7 @@ class TestUpdateStatus:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.put(
-                f'/requests/{mr.uuid}/status',
+                under('discord_broker', f'/requests/{mr.uuid}/status'),
                 json={'event': LifecycleEvent.IN_PROGRESS.value},
             )
             assert resp.status == 200
@@ -260,7 +261,7 @@ class TestUpdateStatus:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.put(
-                f'/requests/{mr.uuid}/status',
+                under('discord_broker', f'/requests/{mr.uuid}/status'),
                 json={
                     'event': LifecycleEvent.RETRY.value,
                     'error_detail': 'bot flagged',
@@ -274,7 +275,7 @@ class TestUpdateStatus:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.put(
-                '/requests/some-uuid/status',
+                under('discord_broker', '/requests/some-uuid/status'),
                 json={'event': 'not_a_valid_event'},
             )
             assert resp.status == 422
@@ -285,7 +286,7 @@ class TestUpdateStatus:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.put(
-                '/requests/unknown-uuid/status',
+                under('discord_broker', '/requests/unknown-uuid/status'),
                 json={'event': LifecycleEvent.IN_PROGRESS.value},
             )
             assert resp.status == 200
@@ -301,7 +302,7 @@ class TestRegisterDownload:
             result = successful_download_result(mr, md)
             async with TestClient(TestServer(server.build_app())) as client:
                 resp = await client.post(
-                    '/downloads',
+                    under('discord_broker', '/downloads'),
                     json=result.model_dump(mode='json'),
                 )
                 assert resp.status == 202
@@ -312,7 +313,7 @@ class TestRegisterDownload:
             result = successful_download_result(mr, md)
             async with TestClient(TestServer(server.build_app())) as client:
                 resp = await client.post(
-                    '/downloads',
+                    under('discord_broker', '/downloads'),
                     json=result.model_dump(mode='json'),
                 )
                 assert resp.status == 202
@@ -329,7 +330,7 @@ class TestRegisterDownload:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/downloads', json={'not': 'a download result'})
+            resp = await client.post(under('discord_broker', '/downloads'), json={'not': 'a download result'})
             assert resp.status == 422
 
 
@@ -340,7 +341,7 @@ class TestCheckout:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.post(
-                '/requests/unknown-uuid/checkout',
+                under('discord_broker', '/requests/unknown-uuid/checkout'),
                 json={'guild_id': 123},
             )
             assert resp.status == 200
@@ -355,7 +356,7 @@ class TestCheckout:
             with TemporaryDirectory() as guild_dir:
                 async with TestClient(TestServer(server.build_app())) as client:
                     resp = await client.post(
-                        f'/requests/{mr.uuid}/checkout',
+                        under('discord_broker', f'/requests/{mr.uuid}/checkout'),
                         json={'guild_id': 123, 'guild_path': guild_dir},
                     )
                     assert resp.status == 200
@@ -366,7 +367,7 @@ class TestCheckout:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/requests/some-uuid/checkout', json={})
+            resp = await client.post(under('discord_broker', '/requests/some-uuid/checkout'), json={})
             assert resp.status == 422
 
 
@@ -377,7 +378,7 @@ class TestRelease:
         await broker.register_request(mr)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(f'/requests/{mr.uuid}/release')
+            resp = await client.post(under('discord_broker', f'/requests/{mr.uuid}/release'))
             assert resp.status == 200
             data = await resp.json()
             assert data['status'] == 'ok'
@@ -388,7 +389,7 @@ class TestRelease:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/requests/nonexistent/release')
+            resp = await client.post(under('discord_broker', '/requests/nonexistent/release'))
             assert resp.status == 200
 
 
@@ -399,7 +400,7 @@ class TestRemove:
         await broker.register_request(mr)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(f'/requests/{mr.uuid}/remove')
+            resp = await client.post(under('discord_broker', f'/requests/{mr.uuid}/remove'))
             assert resp.status == 200
             data = await resp.json()
             assert data['status'] == 'ok'
@@ -409,7 +410,7 @@ class TestRemove:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/requests/nonexistent/remove')
+            resp = await client.post(under('discord_broker', '/requests/nonexistent/remove'))
             assert resp.status == 200
 
 
@@ -420,7 +421,7 @@ class TestDiscard:
         await broker.register_request(mr)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(f'/requests/{mr.uuid}/discard')
+            resp = await client.post(under('discord_broker', f'/requests/{mr.uuid}/discard'))
             assert resp.status == 200
         assert await broker.get_entry(str(mr.uuid)) is None
 
@@ -444,7 +445,7 @@ class TestRegisterDownloadDirect:
                 },
             }
             async with TestClient(TestServer(server.build_app())) as client:
-                resp = await client.post('/downloads/register', json=payload)
+                resp = await client.post(under('discord_broker', '/downloads/register'), json=payload)
                 assert resp.status == 200
         entry = await broker.get_entry(str(mr.uuid))
         assert entry is not None
@@ -454,7 +455,7 @@ class TestRegisterDownloadDirect:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/downloads/register', json={'no_request': True})
+            resp = await client.post(under('discord_broker', '/downloads/register'), json={'no_request': True})
             assert resp.status == 422
 
 
@@ -465,7 +466,7 @@ class TestCacheEndpoints:
         mr = _make_request()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/cache/check', json=mr.model_dump(mode='json'))
+            resp = await client.post(under('discord_broker', '/cache/check'), json=mr.model_dump(mode='json'))
             assert resp.status == 200
             assert (await resp.json()) == {'hit': False}
 
@@ -475,7 +476,7 @@ class TestCacheEndpoints:
             broker.check_cache = AsyncMock(return_value=md)
             server = _make_server(broker)
             async with TestClient(TestServer(server.build_app())) as client:
-                resp = await client.post('/cache/check', json=mr.model_dump(mode='json'))
+                resp = await client.post(under('discord_broker', '/cache/check'), json=mr.model_dump(mode='json'))
                 assert resp.status == 200
                 payload = await resp.json()
                 assert payload['hit'] is True
@@ -486,7 +487,7 @@ class TestCacheEndpoints:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/cache/check', json={'not': 'a media request'})
+            resp = await client.post(under('discord_broker', '/cache/check'), json={'not': 'a media request'})
             assert resp.status == 422
 
     async def test_cache_cleanup_returns_removed_flag(self):
@@ -494,7 +495,7 @@ class TestCacheEndpoints:
         broker.cache_cleanup = AsyncMock(return_value=True)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/cache/cleanup')
+            resp = await client.post(under('discord_broker', '/cache/cleanup'))
             assert resp.status == 200
             assert (await resp.json()) == {'removed': True}
 
@@ -505,7 +506,7 @@ class TestCacheEndpoints:
         key = 'cache/a.sha256-0123456789abcdef0123456789abcdef.pcm'
         with patch('discord_broker.servers.broker_server.evict_corrupt_object', AsyncMock(return_value=True)) as evict:
             async with TestClient(TestServer(server.build_app())) as client:
-                resp = await client.post('/cache/report-corrupt',
+                resp = await client.post(under('discord_broker', '/cache/report-corrupt'),
                                          json={'key': key, 'media_request': mr.model_dump(mode='json')})
                 assert resp.status == 200
                 assert (await resp.json()) == {'evicted': True}
@@ -515,7 +516,7 @@ class TestCacheEndpoints:
     async def test_report_corrupt_without_a_key_returns_422(self):
         server = _make_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/cache/report-corrupt', json={'media_request': {}})
+            resp = await client.post(under('discord_broker', '/cache/report-corrupt'), json={'media_request': {}})
             assert resp.status == 422
 
     async def test_get_cache_count_returns_int(self):
@@ -523,7 +524,7 @@ class TestCacheEndpoints:
         broker.get_cache_count = AsyncMock(return_value=7)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/cache/count')
+            resp = await client.get(under('discord_broker', '/cache/count'))
             assert resp.status == 200
             assert (await resp.json()) == {'count': 7}
 
@@ -552,7 +553,7 @@ class TestBundleEndpoints:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/bundles', json={
+            resp = await client.post(under('discord_broker', '/bundles'), json={
                 'guild_id': 100, 'channel_id': 200,
                 'input_string': 'multi-track', 'has_search_banner': True,
             })
@@ -568,7 +569,7 @@ class TestBundleEndpoints:
         bundle_uuid = await broker.create_bundle(100, 200)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(f'/bundles/{bundle_uuid}/finalize')
+            resp = await client.post(under('discord_broker', f'/bundles/{bundle_uuid}/finalize'))
             assert resp.status == 200
         assert broker.get_bundle_state(bundle_uuid).all_requests_enqueued is True
 
@@ -577,7 +578,7 @@ class TestBundleEndpoints:
         bundle_uuid = await broker.create_bundle(100, 200)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.delete(f'/bundles/{bundle_uuid}')
+            resp = await client.delete(under('discord_broker', f'/bundles/{bundle_uuid}'))
             assert resp.status == 200
         assert broker.get_bundle_state(bundle_uuid) is None
 
@@ -585,7 +586,7 @@ class TestBundleEndpoints:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/bundles', json={'no_required_fields': True})
+            resp = await client.post(under('discord_broker', '/bundles'), json={'no_required_fields': True})
             assert resp.status == 422
 
     async def test_list_bundles_for_guild_filters_by_guild(self):
@@ -595,20 +596,20 @@ class TestBundleEndpoints:
         other = await broker.create_bundle(999, 200)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/bundles?guild_id=100')
+            resp = await client.get(under('discord_broker', '/bundles?guild_id=100'))
             assert resp.status == 200
             payload = await resp.json()
             assert set(payload['uuids']) == {a, b}
-            resp = await client.get('/bundles?guild_id=999')
+            resp = await client.get(under('discord_broker', '/bundles?guild_id=999'))
             assert (await resp.json())['uuids'] == [other]
-            resp = await client.get('/bundles?guild_id=4242')
+            resp = await client.get(under('discord_broker', '/bundles?guild_id=4242'))
             assert (await resp.json())['uuids'] == []
 
     async def test_list_bundles_for_guild_missing_param_returns_422(self):
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/bundles')
+            resp = await client.get(under('discord_broker', '/bundles'))
             assert resp.status == 422
 
 
@@ -631,7 +632,7 @@ class TestPlayerSessionEndpoints:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.put('/sessions/100', json=self._payload())
+            resp = await client.put(under('discord_broker', '/sessions/100'), json=self._payload())
             assert resp.status == 201
         stored = await broker.list_player_sessions()
         assert [s.guild_id for s in stored] == [100]
@@ -641,9 +642,9 @@ class TestPlayerSessionEndpoints:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            await client.put('/sessions/100', json=self._payload())
-            await client.put('/sessions/101', json=self._payload(guild_id=101))
-            resp = await client.get('/sessions')
+            await client.put(under('discord_broker', '/sessions/100'), json=self._payload())
+            await client.put(under('discord_broker', '/sessions/101'), json=self._payload(guild_id=101))
+            resp = await client.get(under('discord_broker', '/sessions'))
             assert resp.status == 200
             payload = await resp.json()
         assert sorted(s['guild_id'] for s in payload['sessions']) == [100, 101]
@@ -651,7 +652,7 @@ class TestPlayerSessionEndpoints:
     async def test_list_empty_returns_empty_list(self):
         server = _make_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/sessions')
+            resp = await client.get(under('discord_broker', '/sessions'))
             assert resp.status == 200
             assert (await resp.json())['sessions'] == []
 
@@ -659,15 +660,15 @@ class TestPlayerSessionEndpoints:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            await client.put('/sessions/100', json=self._payload())
-            resp = await client.delete('/sessions/100')
+            await client.put(under('discord_broker', '/sessions/100'), json=self._payload())
+            resp = await client.delete(under('discord_broker', '/sessions/100'))
             assert resp.status == 200
         assert await broker.list_player_sessions() == []
 
     async def test_save_invalid_body_returns_422(self):
         server = _make_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.put('/sessions/100', json={'no_required_fields': True})
+            resp = await client.put(under('discord_broker', '/sessions/100'), json={'no_required_fields': True})
             assert resp.status == 422
 
     async def test_save_guild_id_mismatch_returns_422(self):
@@ -676,12 +677,12 @@ class TestPlayerSessionEndpoints:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.put('/sessions/100', json=self._payload(guild_id=999))
+            resp = await client.put(under('discord_broker', '/sessions/100'), json=self._payload(guild_id=999))
             assert resp.status == 422
         assert await broker.list_player_sessions() == []
 
     async def test_non_integer_guild_id_returns_422(self):
         server = _make_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as client:
-            assert (await client.put('/sessions/abc', json=self._payload())).status == 422
-            assert (await client.delete('/sessions/abc')).status == 422
+            assert (await client.put(under('discord_broker', '/sessions/abc'), json=self._payload())).status == 422
+            assert (await client.delete(under('discord_broker', '/sessions/abc'))).status == 422

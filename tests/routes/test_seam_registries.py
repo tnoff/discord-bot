@@ -33,6 +33,7 @@ from discord_search.servers.youtube_music_search_server import YoutubeMusicSearc
 from discord_db.servers.database_server import DatabaseHttpServer
 
 from tests.routes._seam_servers import SEAMS, served as _served
+from testing.api_paths import under
 
 
 
@@ -100,7 +101,7 @@ def test_seams_are_separate_url_spaces_not_one():
     '''
     broker_paths = {(r.method, r.template) for r in broker_routes.ALL}
     downloads_paths = {(r.method, r.template) for r in queue_worker_routes.DOWNLOADS.all}
-    assert broker_paths & downloads_paths == {('POST', '/downloads')}
+    assert broker_paths & downloads_paths == {('POST', under('discord_broker', '/downloads'))}
 
 
 def test_co_hosted_seams_do_not_collide():
@@ -225,7 +226,7 @@ def test_database_wire_paths_are_unchanged():
     for group in database_routes.GROUPS:
         for name, route in group.routes.items():
             assert route.method == 'POST'
-            assert route.template == f'/database/{group.name}/{name}'
+            assert route.template == under('discord_db', f'/database/{group.name}/{name}')
 
 
 @pytest.mark.parametrize('client_cls,group', [

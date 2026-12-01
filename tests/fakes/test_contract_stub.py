@@ -12,6 +12,7 @@ from discord_core.types.dispatch_responses import ResultPendingResponse
 
 from testing.contracts.dispatch_fetches import CONTRACTS
 from testing.contracts.stub import ContractStub, serving
+from testing.api_paths import under
 
 ACCEPTED = bodies.FetchRolesResponse(request_id='r-1')
 VALID = {'guild_id': 1, 'call_id': 'c'}
@@ -70,7 +71,7 @@ async def test_a_sequence_plays_in_order_and_the_last_reply_repeats():
     async with serving(stub) as tc:
         seen = []
         for _ in range(3):
-            async with tc.get('/dispatch/results/r-1') as resp:
+            async with tc.get(under('discord_dispatcher', '/dispatch/results/r-1')) as resp:
                 seen.append(resp.status)
     assert seen == [202, 200, 200]
     assert stub.paths_to(dispatch_routes.GET_RESULT) == [{'request_id': 'r-1'}] * 3

@@ -36,6 +36,7 @@ from discord_broker.servers.broker_server import BrokerHttpServer
 
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker
+from testing.api_paths import under
 
 
 def _server() -> BrokerHttpServer:
@@ -149,8 +150,8 @@ def test_get_routes_still_answer_head():
 
 
 def test_route_path_fills_its_placeholders():
-    assert broker_routes.CHECKOUT.path(uuid='abc') == '/requests/abc/checkout'
-    assert broker_routes.NEXT_RESULT.path() == '/results/next'
+    assert broker_routes.CHECKOUT.path(uuid='abc') == under('discord_broker', '/requests/abc/checkout')
+    assert broker_routes.NEXT_RESULT.path() == under('discord_broker', '/results/next')
 
 
 def test_route_path_rejects_a_missing_param():

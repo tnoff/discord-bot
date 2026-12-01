@@ -24,6 +24,7 @@ from discord_commands.clients.http_media_search_client import HttpMediaSearchCli
 from ci._image_deps import measure
 from testing.contracts.media_search import CONTRACTS
 from testing.contracts.stub import ContractStub, serving
+from testing.api_paths import under
 
 CATALOG = CatalogResponse(items=[CatalogItem(search_string='a track an artist', title='a track')],
                           collection_name='A Collection')
@@ -144,7 +145,7 @@ async def test_the_stub_flags_a_body_the_contract_refuses():
     stub.script(routes.SPOTIFY, MediaSearchResponse(catalog=CATALOG))
     with pytest.raises(AssertionError, match='broke the contract'):
         async with serving(stub) as tc:
-            await tc.post('/search/spotify', json={'album_id': 'a', 'track_id': 'b'})
+            await tc.post(under('discord_search', '/search/spotify'), json={'album_id': 'a', 'track_id': 'b'})
 
 
 def test_http_client_pulls_in_no_provider_sdk():
