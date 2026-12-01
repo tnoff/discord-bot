@@ -17,7 +17,7 @@ dependencies = [
     # checkout path -- criterion 8 step 7. Every pod pins the IDENTICAL tag
     # string; tests/checks/test_package_pins.py enforces that they never drift
     # apart.
-    "discord-core @ https://github.com/tnoff/discord-bot/archive/refs/tags/core-v3.35.0.tar.gz#subdirectory=discord_core",
+    "discord-core @ https://github.com/tnoff/discord-bot/archive/refs/tags/core-v3.36.0.tar.gz#subdirectory=discord_core",
     "yt-dlp==2026.11.23",
     # Dont pin, let yt-dlp install
     "yt-dlp-ejs",
