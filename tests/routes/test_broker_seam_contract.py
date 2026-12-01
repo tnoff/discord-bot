@@ -20,7 +20,6 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 
-from discord_core.routes import contract
 from discord_core.routes.route import Route, collect
 from discord_core.clients import (
     http_broker_client, http_cache_corrupt, http_gateway_intents, http_guild_queue, http_player_session,
@@ -37,6 +36,7 @@ from discord_broker.servers.broker_server import BrokerHttpServer
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.api_paths import under
+from tests.routes._seam_servers import served as seam_served
 
 
 def _server() -> BrokerHttpServer:
@@ -57,8 +57,7 @@ def _served(app: web.Application) -> set[tuple[str, str]]:
     # contract endpoint is served by every application server but belongs to no
     # seam. Both are excluded HERE rather than inside served_routes(), because a
     # client asking what its peer serves should get the honest answer.
-    served = {entry for entry in contract.served_routes(app) if entry[0] != 'HEAD'}
-    return served - {(contract.CONTRACT_ROUTE.method, contract.CONTRACT_ROUTE.template)}
+    return seam_served(app)
 
 
 def _declared() -> set[tuple[str, str]]:

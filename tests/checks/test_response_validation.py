@@ -24,6 +24,8 @@ from discord_core.exceptions import SeamResponseInvalid
 
 from discord_commands.clients.http_markov_store import HttpMarkovStore
 
+from testing.api_paths import under
+
 #: Every `clients` package in the tree, not one hard-coded directory. The
 #: per-image-code-split moved the helper and two more clients into
 #: `seams/*/clients/`, and a scan pinned to `discord_bot/clients/` silently
@@ -175,4 +177,4 @@ async def test_a_drifted_row_is_blamed_on_the_db_peer(monkeypatch):
     with pytest.raises(SeamResponseInvalid) as caught:
         await store.get_channel(1, 2)
     assert caught.value.seam == 'database'
-    assert caught.value.prefix == '/database/markov'
+    assert caught.value.prefix == under('discord_db', '/database/markov')

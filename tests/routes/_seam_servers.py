@@ -75,6 +75,11 @@ SEAMS = [
 _PREFIX = re.compile(r'^/v\d+(?=/)')
 
 
+def bare(path: str) -> str:
+    '''`path` without its `/v<major>` prefix: the unversioned spelling, or the path itself.'''
+    return _PREFIX.sub('', path)
+
+
 def served_every_spelling(app) -> set:
     '''Every seam route `app` answers, the unversioned spelling a migrating pod keeps included:
     the router's real contents minus HEAD (an add_get affordance) and the contract endpoint
