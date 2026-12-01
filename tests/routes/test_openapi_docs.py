@@ -17,7 +17,7 @@ import re
 import pytest
 from openapi_spec_validator import validate
 
-from tests.routes._openapi import (FROZEN_VERSION, OPENAPI_DIR, OPENAPI_VERSION,
+from tests.routes._openapi import (OPENAPI_DIR, OPENAPI_VERSION, api_version,
                                    document_name, measure_all, providers, render,
                                    write_all)
 from tests.routes._seam_servers import SEAMS, served
@@ -97,16 +97,14 @@ def test_templated_paths_declare_their_parameters():
                 assert declared == set(re.findall(r'\{([^}/]+)\}', template))
 
 
-def test_the_version_is_frozen():
-    """OpenAPI requires info.version; criterion nine forbids maintaining one.
+def test_each_document_carries_its_pods_api_version():
+    """info.version is the version the pod serves under, the one its metrics and spans label.
 
-    Both hold only while this is a constant nothing reads. If it ever starts
-    tracking the route set or a build, it becomes the version handshake the
-    project rejected -- something that churns faster than the contract and gets
-    muted within a week.
+    Not the handshake criterion nine rejected: it moves only when a pod's contract breaks, it is
+    in the URL, and nothing compares it at runtime. See the note on api_version in _openapi.py.
     """
-    assert FROZEN_VERSION == '0.0.0'
-    assert {document['info']['version'] for document in MEASURED.values()} == {FROZEN_VERSION}
+    for name, image in providers().items():
+        assert MEASURED[name]['info']['version'] == api_version(image), name
     assert {document['openapi'] for document in MEASURED.values()} == {OPENAPI_VERSION}
 
 

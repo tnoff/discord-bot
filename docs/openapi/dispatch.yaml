@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: discord dispatch
-  version: 0.0.0
+  version: unversioned
   description: The dispatch seam, generated from the built aiohttp router and the route specs in tests/routes/specs
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.

@@ -113,6 +113,24 @@ _SERVER_PROBE = (
 )
 
 
+# The API version each serving pod declares (core's routes/versions.py), read in the same clean
+# interpreter as the rest so this table and the registries it sits beside cannot be measured
+# against different cores.
+_VERSIONS_PROBE = (
+    'import json; '
+    'from discord_core.routes import versions; '
+    'print(json.dumps({pod: {"api": versions.label(pod), '
+    '"legacy_until": versions.LEGACY_UNVERSIONED.get(pod, "")} '
+    'for pod in versions.SERVING_PODS}))'
+)
+
+
+def measure_api_versions() -> dict:
+    '''{image: {"api": "v1" | "unversioned", "legacy_until": core version or ""}} per serving pod.'''
+    found = json.loads(run_probe(_VERSIONS_PROBE))
+    return {pod.replace('_', '-'): info for pod, info in found.items()}
+
+
 def measure(entrypoint: str) -> dict:
     '''Seam-speaking clients reachable from `entrypoint`, keyed by class name.'''
     return json.loads(run_probe(_PROBE.format(entrypoint=entrypoint, roots=MODULE_PREFIXES)))
@@ -248,6 +266,14 @@ def render_block() -> str:
         callers = ', '.join(f'`{i}`' for i in sorted(seams[seam]['images']))
         lines.append(f'| {seam} | {servers or "—"} | {callers} | '
                      f'{len(seams[seam]["routes"])} |')
+
+    lines += ['', '#### API versions', '',
+              'The version each pod serves its routes under (`/v<major>/...`), from core\'s',
+              '`routes/versions.py`. `unversioned` is a pod that has not moved yet. A pod that has',
+              'moved may still answer the old paths until the core release in the last column.',
+              '', '| pod | API | unversioned paths served until core |', '|---|---|---|']
+    for image, info in sorted(measure_api_versions().items()):
+        lines.append(f'| `{image}` | {info["api"]} | {info["legacy_until"] or "—"} |')
 
     silent = sorted(image for image, clients in topology.items() if not clients)
     lines += ['', '#### Images that call no seam', '']
