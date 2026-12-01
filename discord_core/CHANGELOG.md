@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.37.0] - 2026-12-01
+
+### Changed
+
+- Every pod's routes now sit under `/v1/` (#1297): the broker's (`/v1/requests/{uuid}`, `/v1/bundles`, ...), the commands pod's, the database's (`/v1/database/<store>/<route>`), the dispatcher's, the media-search routes and the two queue-worker prefixes (`/v1/downloads`, `/v1/search/ytmusic`). Clients call the `/v1` paths. Each server also still answers the old unversioned spelling of every route, one handler for both, so a client on the previous release keeps working while the servers are rolled out first. That ends in core 3.38.0, when `LEGACY_UNVERSIONED` is emptied and the unversioned paths go; a test fails the build at that version if they are still there. The route-contract endpoint and the health endpoints are not versioned. The `path` and `seam_prefix` metric labels now carry the `/v1/...` spelling. Roll the servers out before the clients.
+
 ## [3.36.0] - 2026-12-01
 
 ### Changed
