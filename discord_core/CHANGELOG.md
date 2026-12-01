@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.36.0] - 2026-12-01
+
+### Changed
+
+- Pod-to-pod requests are now counted and labelled by API version (#1297). A new counter, `api_requests`, is incremented by every server for each request it handles (`api_side=served`) and by every client for each call it builds a URL for (`api_side=called`), labelled with the route template (`path`) and `api_version`: `v1`, or `unversioned` for a path with no prefix. The SERVER span a handler opens, and the CLIENT span of a `_call_route` call, carry the same `api_version` attribute. `routes.route` gains `template_version`, and `routes.versions` gains `label`. Nothing is versioned yet, so every request is `unversioned` until the pods move; the legacy-path count is what shows when a path is safe to retire.
+
 ## [3.35.0] - 2026-11-30
 
 ### Changed
