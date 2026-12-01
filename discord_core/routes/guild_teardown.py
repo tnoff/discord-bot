@@ -15,8 +15,12 @@ Declared in its own module, and part of `routes/commands.py`'s ALL (so `HttpComm
 shipped ahead of the commands pod for the deploy-order reason routes/gateway_intents.py records, and the
 pod has served it since #1160.
 '''
+from discord_core.routes import versions
 from discord_core.routes.route import Route, collect
 
-TEARDOWN_GUILD = Route('POST', '/guilds/{guild_id}/teardown')
+#: This pod's API prefix (routes/versions.py); every route here sits under it.
+_API = versions.prefix('discord_commands')
+
+TEARDOWN_GUILD = Route('POST', _API + '/guilds/{guild_id}/teardown')
 
 ALL = collect(globals())

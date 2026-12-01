@@ -15,6 +15,7 @@ from discord_core.types.download import DownloadResult, DownloadStatus, Lifecycl
 from discord_core.types.media_download import MediaDownload, media_download_to_dict
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.search_resolution import SearchResolution
+from testing.api_paths import under
 
 R = broker_routes
 REQUEST_UUID = 'request.11111111'
@@ -66,7 +67,7 @@ async def test_register_request_puts_the_request_under_its_uuid():
     async with serve(server) as (url, session):
         assert await HttpBrokerClient(url, session=session).register_request(request) is None
     call = server.calls_to(R.REGISTER_REQUEST)[0]
-    assert (call['method'], call['path']) == ('POST', f'/requests/{REQUEST_UUID}')
+    assert (call['method'], call['path']) == ('POST', under('discord_broker', f'/requests/{REQUEST_UUID}'))
     assert call['body'] == request.model_dump(mode='json')
 
 
@@ -79,7 +80,7 @@ async def test_update_request_status_sends_the_event():
     async with serve(server) as (url, session):
         await HttpBrokerClient(url, session=session).update_request_status(REQUEST_UUID, update)
     call = server.calls_to(R.UPDATE_STATUS)[0]
-    assert (call['method'], call['path']) == ('PUT', f'/requests/{REQUEST_UUID}/status')
+    assert (call['method'], call['path']) == ('PUT', under('discord_broker', f'/requests/{REQUEST_UUID}/status'))
     assert call['body']['event'] == 'backoff'
     assert call['body']['backoff_seconds'] == 12
 
@@ -107,7 +108,7 @@ async def test_uuid_only_calls_post_to_their_own_route(method_name):
     async with serve(server) as (url, session):
         await getattr(HttpBrokerClient(url, session=session), method_name)(REQUEST_UUID)
     call = server.calls_to(route)[0]
-    assert (call['method'], call['path']) == ('POST', f'/requests/{REQUEST_UUID}/{method_name}')
+    assert (call['method'], call['path']) == ('POST', under('discord_broker', f'/requests/{REQUEST_UUID}/{method_name}'))
     assert call['body'] is None
     assert len(server.calls) == 1
 
@@ -121,7 +122,7 @@ async def test_register_download_sends_the_serialised_download():
     async with serve(server) as (url, session):
         await HttpBrokerClient(url, session=session).register_download(download)
     call = server.calls_to(R.REGISTER_DOWNLOAD_DIRECT)[0]
-    assert call['path'] == '/downloads/register'
+    assert call['path'] == under('discord_broker', '/downloads/register')
     assert call['body'] == media_download_to_dict(download)
     assert call['body']['ytdl_data']['title'] == 'Track One'
 
@@ -162,7 +163,7 @@ async def test_next_result_parses_a_ready_result():
         result = await HttpBrokerClient(url, session=session).next_result()
     assert isinstance(result, DownloadResult)
     assert result.media_request.uuid == REQUEST_UUID
-    assert (server.calls[0]['method'], server.calls[0]['path']) == ('GET', '/results/next')
+    assert (server.calls[0]['method'], server.calls[0]['path']) == ('GET', under('discord_broker', '/results/next'))
 
 
 @pytest.mark.asyncio
@@ -395,7 +396,7 @@ async def test_cache_cleanup_reports_whether_anything_was_removed():
         assert await client.cache_cleanup() is True
         assert await client.cache_cleanup() is False
         assert await client.cache_cleanup() is False
-    assert server.calls[0]['path'] == '/cache/cleanup'
+    assert server.calls[0]['path'] == under('discord_broker', '/cache/cleanup')
 
 
 @pytest.mark.asyncio
@@ -479,7 +480,7 @@ async def test_finalize_and_delete_bundle_use_their_own_verbs():
         await client.finalize_bundle('bundle.9')
         await client.delete_bundle('bundle.9')
     assert [(c['method'], c['path']) for c in server.calls] == [
-        ('POST', '/bundles/bundle.9/finalize'), ('DELETE', '/bundles/bundle.9')]
+        ('POST', under('discord_broker', '/bundles/bundle.9/finalize')), ('DELETE', under('discord_broker', '/bundles/bundle.9'))]
 
 
 @pytest.mark.asyncio
@@ -534,4 +535,4 @@ async def test_the_client_builds_its_own_session_when_none_is_given():
         client = HttpBrokerClient(url + '/')
         assert await client.get_cache_count() == 1
         await client.close()
-    assert server.calls[0]['path'] == '/cache/count'
+    assert server.calls[0]['path'] == under('discord_broker', '/cache/count')

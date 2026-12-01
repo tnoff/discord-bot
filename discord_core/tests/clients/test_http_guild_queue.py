@@ -30,6 +30,7 @@ from discord_core.types.media_request import MediaRequest
 from discord_core.types.search import SearchResult
 
 from discord_core.tests.clients.stub_broker import StubBrokerBase, connected
+from testing.api_paths import under
 
 GUILD = 42
 BUCKET = 'media-bucket'
@@ -100,7 +101,7 @@ def test_the_registry_is_well_formed():
     '''Fourteen distinct routes, all under one guild.'''
     assert len(GUILD_ROUTES) == 14
     assert len(set(GUILD_ROUTES)) == 14
-    assert all(route.template.startswith('/guilds/{guild_id}/') for route in GUILD_ROUTES)
+    assert all(route.template.startswith(under('discord_broker', '/guilds/{guild_id}/')) for route in GUILD_ROUTES)
 
 
 def test_the_guild_routes_are_part_of_the_broker_seam():

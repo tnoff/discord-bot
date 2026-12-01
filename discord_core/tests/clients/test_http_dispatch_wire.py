@@ -19,6 +19,7 @@ from discord_core.types.dispatch_request import (
 from discord_core.types.dispatch_result import is_not_found_error
 from discord_core.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
 from discord_core.utils.otel import AttributeNaming
+from testing.api_paths import under
 
 D = dispatch_routes
 MESSAGE = {'id': 900, 'content': 'hello there', 'created_at': '2026-01-02T03:04:05+00:00', 'author_bot': False}
@@ -116,10 +117,10 @@ async def test_send_message_posts_the_full_body(spawned, counter):
         await asyncio.gather(*spawned())
     assert len(server.calls) == 1
     call = server.calls[0]
-    assert (call['method'], call['path']) == ('POST', '/dispatch/send')
+    assert (call['method'], call['path']) == ('POST', under('discord_dispatcher', '/dispatch/send'))
     assert call['body'] == {'guild_id': 1, 'channel_id': 2, 'content': 'hi', 'delete_after': 30,
                             'allow_404': True, 'span_context': {'k': 'v'}}
-    assert _outcomes(counter) == [('success', '/dispatch/send')]
+    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
@@ -130,7 +131,7 @@ async def test_delete_message_posts_the_target(spawned):
     async with serve(server) as (url, session):
         HttpDispatchClient(url, session=session).delete_message(1, 2, 3)
         await asyncio.gather(*spawned())
-    assert server.calls[0]['path'] == '/dispatch/delete'
+    assert server.calls[0]['path'] == under('discord_dispatcher', '/dispatch/delete')
     assert server.calls[0]['body'] == {'guild_id': 1, 'channel_id': 2, 'message_id': 3, 'span_context': None}
 
 
@@ -161,7 +162,7 @@ async def test_update_mutable_returns_a_request_id_and_posts(spawned):
             'queue', 8, ['line one', 'line two'], 9, sticky=False, delete_after=60)
         await asyncio.gather(*spawned())
     assert isinstance(request_id, str) and request_id
-    assert server.calls[0]['path'] == '/dispatch/update_mutable'
+    assert server.calls[0]['path'] == under('discord_dispatcher', '/dispatch/update_mutable')
     assert server.calls[0]['body'] == {'key': 'queue', 'guild_id': 8, 'content': ['line one', 'line two'],
                                        'channel_id': 9, 'sticky': False, 'delete_after': 60}
 
@@ -175,7 +176,7 @@ async def test_update_mutable_with_no_content_removes_the_mutable(spawned):
         assert HttpDispatchClient(url, session=session).update_mutable('queue', 8, [], 9) is None
         await asyncio.gather(*spawned())
     assert not server.calls_to(D.UPDATE_MUTABLE)
-    assert server.calls[0]['path'] == '/dispatch/remove_mutable'
+    assert server.calls[0]['path'] == under('discord_dispatcher', '/dispatch/remove_mutable')
     assert server.calls[0]['body'] == {'key': 'queue'}
 
 
@@ -187,7 +188,7 @@ async def test_update_mutable_channel_posts_the_new_channel(spawned):
     async with serve(server) as (url, session):
         HttpDispatchClient(url, session=session).update_mutable_channel('queue', 8, 77)
         await asyncio.gather(*spawned())
-    assert server.calls[0]['path'] == '/dispatch/update_mutable_channel'
+    assert server.calls[0]['path'] == under('discord_dispatcher', '/dispatch/update_mutable_channel')
     assert server.calls[0]['body'] == {'key': 'queue', 'guild_id': 8, 'new_channel_id': 77}
 
 
@@ -199,8 +200,8 @@ async def test_a_failed_post_is_logged_and_swallowed(spawned, counter, caplog):
     async with serve(server) as (url, session):
         HttpDispatchClient(url, session=session).send_message(1, 2, 'hi')
         await asyncio.gather(*spawned())
-    assert 'POST /dispatch/send failed' in caplog.text
-    assert _outcomes(counter) == [('failure', '/dispatch/send')]
+    assert f"POST {under('discord_dispatcher', '/dispatch/send')} failed" in caplog.text
+    assert _outcomes(counter) == [('failure', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
@@ -213,7 +214,7 @@ async def test_a_post_is_retried_through_a_server_error(spawned, no_sleep, count
         await asyncio.gather(*spawned())
     assert len(server.calls) == 2
     assert no_sleep.await_count == 1
-    assert _outcomes(counter) == [('success', '/dispatch/send')]
+    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
@@ -225,8 +226,8 @@ async def test_an_open_breaker_drops_the_post_without_a_request(mocker, spawned,
         HttpDispatchClient(url, session=session).send_message(1, 2, 'hi')
         await asyncio.gather(*spawned())
     assert not server.calls
-    assert 'breaker open, dropping POST /dispatch/send' in caplog.text
-    assert _outcomes(counter) == [('breaker_open', '/dispatch/send')]
+    assert f"breaker open, dropping POST {under('discord_dispatcher', '/dispatch/send')}" in caplog.text
+    assert _outcomes(counter) == [('breaker_open', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
@@ -288,8 +289,8 @@ async def test_history_fetch_polls_until_the_result_is_ready(spawned, counter):
                          'after_message_id': 50, 'oldest_first': False, 'span_context': {'trace': 'x'}}
     polls = server.calls_to(D.GET_RESULT)
     assert len(polls) == 3
-    assert {call['path'] for call in polls} == {'/dispatch/results/req-1'}
-    assert _outcomes(counter) == [('success', '/dispatch/fetch_history'), ('success', '/dispatch/results')]
+    assert {call['path'] for call in polls} == {under('discord_dispatcher', '/dispatch/results/req-1')}
+    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/fetch_history')), ('success', under('discord_dispatcher', '/dispatch/results'))]
 
 
 @pytest.mark.asyncio
@@ -365,7 +366,7 @@ async def test_polling_gives_up_after_the_timeout(spawned, counter):
     result = queue.get_nowait()
     assert str(result.error) == 'poll timeout for request_id=req-5'
     assert len(server.calls_to(D.GET_RESULT)) >= 3
-    assert _outcomes(counter)[-1] == ('timeout', '/dispatch/results')
+    assert _outcomes(counter)[-1] == ('timeout', under('discord_dispatcher', '/dispatch/results'))
 
 
 @pytest.mark.asyncio
@@ -384,7 +385,7 @@ async def test_a_failed_submit_is_raised_after_retries(spawned, counter):
     assert caught.value.status == 500
     assert len(server.calls) == 4
     assert queue.empty()
-    assert _outcomes(counter) == [('failure', '/dispatch/fetch_history')]
+    assert _outcomes(counter) == [('failure', under('discord_dispatcher', '/dispatch/fetch_history'))]
 
 
 @pytest.mark.asyncio
@@ -415,7 +416,7 @@ async def test_a_submit_is_refused_while_the_breaker_is_open(mocker, spawned, co
         with pytest.raises(CircuitBreakerOpenError):
             await task
     assert not server.calls
-    assert _outcomes(counter) == [('breaker_open', '/dispatch/fetch_history')]
+    assert _outcomes(counter) == [('breaker_open', under('discord_dispatcher', '/dispatch/fetch_history'))]
 
 
 @pytest.mark.asyncio
@@ -433,7 +434,7 @@ async def test_a_poll_failure_is_raised_and_counted(spawned, counter, no_sleep):
         with pytest.raises(aiohttp.ClientResponseError) as caught:
             await task
     assert caught.value.status == 502
-    assert _outcomes(counter)[-1] == ('failure', '/dispatch/results')
+    assert _outcomes(counter)[-1] == ('failure', under('discord_dispatcher', '/dispatch/results'))
     assert no_sleep.await_count == 3
 
 
@@ -451,7 +452,7 @@ async def test_the_breaker_opening_mid_poll_is_raised(mocker, spawned, counter):
         task = spawned()[0]
         with pytest.raises(CircuitBreakerOpenError):
             await task
-    assert _outcomes(counter) == [('success', '/dispatch/fetch_emojis'), ('breaker_open', '/dispatch/results')]
+    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/fetch_emojis')), ('breaker_open', under('discord_dispatcher', '/dispatch/results'))]
 
 
 @pytest.mark.asyncio

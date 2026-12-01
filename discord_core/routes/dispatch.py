@@ -11,10 +11,10 @@ polls this route for the outcome. So a client that can submit but cannot poll is
 functional right up to the point it needs an answer — which is exactly the shape
 the subset check exists to catch before a user does.
 '''
-from discord_core.routes import guild_roles
+from discord_core.routes import guild_roles, versions
 from discord_core.routes.route import Route, collect
 
-ROUTE_PREFIX = '/dispatch'
+ROUTE_PREFIX = versions.versioned('discord_dispatcher', '/dispatch')
 
 SEND = Route('POST', f'{ROUTE_PREFIX}/send')
 DELETE = Route('POST', f'{ROUTE_PREFIX}/delete')

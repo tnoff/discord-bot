@@ -17,9 +17,13 @@ released discord_core, so the symbols went first and the commands pod served the
 has served the route since #1116.
 '''
 from discord_core.routes import guild_teardown
+from discord_core.routes import versions
 from discord_core.routes.route import Route, collect
 
-FORWARD_COMMAND = Route('POST', '/commands/{command}')
+#: This pod's API prefix (routes/versions.py); every route here sits under it.
+_API = versions.prefix('discord_commands')
+
+FORWARD_COMMAND = Route('POST', _API + '/commands/{command}')
 
 # The teardown route is declared in routes/guild_teardown.py; the commands pod has served it since
 # #1160, so it is part of what the gateway's peer route check demands of the pod.

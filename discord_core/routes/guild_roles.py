@@ -22,9 +22,10 @@ dispatcher for the deploy-order reason routes/gateway_intents.py records (every 
 demands everything in `dispatch.ALL` of its peer, so they could not join it before the dispatcher
 served them), and the dispatcher has served them since #1166.
 '''
+from discord_core.routes import versions
 from discord_core.routes.route import Route, collect
 
-ROUTE_PREFIX = '/dispatch'
+ROUTE_PREFIX = versions.versioned('discord_dispatcher', '/dispatch')
 
 FETCH_ROLES = Route('POST', f'{ROUTE_PREFIX}/fetch_roles')
 FETCH_MEMBER = Route('POST', f'{ROUTE_PREFIX}/fetch_member')

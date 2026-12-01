@@ -39,11 +39,11 @@ SERVING_PODS = (
 API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS}
 
 #: Pods whose routes are still unversioned.
-PENDING_VERSIONING: frozenset[str] = frozenset(SERVING_PODS)
+PENDING_VERSIONING: frozenset[str] = frozenset()
 
 #: Versioned pods that still also answer the unversioned paths -> the core version
 #: ("3.40.0") by which that must have ended.
-LEGACY_UNVERSIONED: dict[str, str] = {}
+LEGACY_UNVERSIONED: dict[str, str] = {pod: '3.38.0' for pod in SERVING_PODS}
 
 
 def prefix(pod: str) -> str:

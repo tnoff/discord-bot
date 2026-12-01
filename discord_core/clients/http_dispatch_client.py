@@ -29,6 +29,8 @@ from discord_core.types.results import (
 )
 from discord_core.utils.dispatch_queue import dispatch_request_id
 
+_RESULTS_LABEL = f'{dispatch_routes.ROUTE_PREFIX}/results'
+
 logger = logging.getLogger(__name__)
 
 _POLL_INTERVAL_BASE = 0.5   # seconds — first poll delay
@@ -275,18 +277,19 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
                     return resp.status, await resp.json()
             try:
                 status, data = await _BREAKER.call(lambda: async_retry_broker_command(_call))
-            # These four keep the bare '/dispatch/results' label rather than the
-            # route template. The template carries {request_id}, so switching to it
-            # would change an existing series' label value and orphan the old one
-            # for no gain -- the URL comes from the registry either way.
+            # These four keep the bare results label rather than the route template.
+            # The template carries {request_id}, so switching to it would change an
+            # existing series' label value and orphan the old one for no gain -- the
+            # URL comes from the registry either way. It follows the registry's
+            # prefix, so it moves to /v1/dispatch/results with the rest of the seam.
             except CircuitBreakerOpenError:
-                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: '/dispatch/results'})
+                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: _RESULTS_LABEL})
                 raise
             except Exception:
-                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'failure', AttributeNaming.PATH.value: '/dispatch/results'})
+                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'failure', AttributeNaming.PATH.value: _RESULTS_LABEL})
                 raise
             if status == 200:
-                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'success', AttributeNaming.PATH.value: '/dispatch/results'})
+                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'success', AttributeNaming.PATH.value: _RESULTS_LABEL})
                 return data
             # 202 means still pending -- back off and retry. Deliberately keyed on
             # the STATUS CODE, not on validating the body as ResultPendingResponse:
@@ -294,7 +297,7 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
             # would turn it into a raise. The model documents that body; it does
             # not gate the loop.
             if asyncio.get_running_loop().time() >= deadline:
-                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'timeout', AttributeNaming.PATH.value: '/dispatch/results'})
+                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'timeout', AttributeNaming.PATH.value: _RESULTS_LABEL})
                 raise DispatchRemoteError(f'poll timeout for request_id={request_id}')
             await asyncio.sleep(interval)
             interval = min(interval * 2, _POLL_INTERVAL_MAX)

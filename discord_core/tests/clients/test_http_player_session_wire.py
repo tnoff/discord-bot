@@ -8,6 +8,7 @@ from discord_core.routes import broker as broker_routes
 from discord_core.tests.clients.stub_broker import serve
 from discord_core.tests.clients.stub_http import ScriptedServer, ok
 from discord_core.types.player_session import PlayerSession
+from testing.api_paths import under
 
 SESSIONS = (broker_routes.LIST_SESSIONS, broker_routes.SAVE_SESSION, broker_routes.DELETE_SESSION)
 
@@ -26,7 +27,7 @@ async def test_save_puts_the_session_under_its_guild():
         await HttpBrokerClient(url, session=http).save_player_session(_session())
     assert len(server.calls) == 1
     call = server.calls[0]
-    assert (call['method'], call['path']) == ('PUT', '/sessions/31')
+    assert (call['method'], call['path']) == ('PUT', under('discord_broker', '/sessions/31'))
     assert call['body'] == {'guild_id': 31, 'voice_channel_id': 32,
                             'text_channel_id': 33, 'was_playing': True}
 
@@ -38,7 +39,7 @@ async def test_save_swallows_a_missing_route(caplog):
     server.script(broker_routes.SAVE_SESSION, ok(None, status=404))
     async with serve(server) as (url, http):
         assert await HttpBrokerClient(url, session=http).save_player_session(_session()) is None
-    assert '/sessions/{guild_id}' in caplog.text
+    assert under('discord_broker', '/sessions/{guild_id}') in caplog.text
 
 
 @pytest.mark.asyncio
@@ -62,7 +63,7 @@ async def test_list_parses_every_stored_session():
     async with serve(server) as (url, http):
         sessions = await HttpBrokerClient(url, session=http).list_player_sessions()
     assert sessions == [_session(1), _session(2)]
-    assert (server.calls[0]['method'], server.calls[0]['path']) == ('GET', '/sessions')
+    assert (server.calls[0]['method'], server.calls[0]['path']) == ('GET', under('discord_broker', '/sessions'))
 
 
 @pytest.mark.asyncio
@@ -125,7 +126,7 @@ async def test_delete_issues_a_delete_for_the_guild():
         await HttpBrokerClient(url, session=http).delete_player_session(31)
     assert len(server.calls) == 1
     call = server.calls[0]
-    assert (call['method'], call['path'], call['body']) == ('DELETE', '/sessions/31', None)
+    assert (call['method'], call['path'], call['body']) == ('DELETE', under('discord_broker', '/sessions/31'), None)
 
 
 @pytest.mark.asyncio
