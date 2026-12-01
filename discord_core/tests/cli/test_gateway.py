@@ -2,11 +2,12 @@ import asyncio
 import signal
 from unittest.mock import AsyncMock, MagicMock
 
+import pydantic
 import pytest
 from discord.ext.commands import Bot
 
 from discord_core.cli._lib import gateway
-from discord_core.utils.common import GeneralConfig
+from discord_core.utils.common import GeneralConfig, SmokeDriverConfig
 
 
 def _fake_bot(closed=False):
@@ -42,6 +43,84 @@ def test_build_bot_defaults_leave_privileged_intents_off():
     bot = gateway.build_bot(GeneralConfig())
     assert bot.intents.members is False
     assert bot.intents.message_content is False
+
+
+DRIVER_ID = 111
+DRIVER_CHANNEL = 222
+
+
+def _smoke_bot():
+    '''A SmokeDriverBot whose command dispatch is replaced by recorders.'''
+    bot = gateway.build_bot(GeneralConfig(smoke_driver=SmokeDriverConfig(
+        user_ids=[DRIVER_ID], channel_ids=[DRIVER_CHANNEL])))
+    bot.get_context = AsyncMock(return_value='ctx')
+    bot.invoke = AsyncMock()
+    return bot
+
+
+def _message(author_id=DRIVER_ID, channel_id=DRIVER_CHANNEL, is_bot=True):
+    message = MagicMock()
+    message.author.id = author_id
+    message.author.bot = is_bot
+    message.channel.id = channel_id
+    return message
+
+
+def test_build_bot_without_smoke_driver_is_a_plain_bot():
+    '''Unset by default: the stock discord.py Bot, which ignores commands from bots.'''
+    assert not isinstance(gateway.build_bot(GeneralConfig()), gateway.SmokeDriverBot)
+
+
+def test_build_bot_with_smoke_driver_builds_the_subclass():
+    '''Configured: the subclass, with the prefix and intents of the plain bot.'''
+    bot = gateway.build_bot(GeneralConfig(intents=['message_content'], smoke_driver=SmokeDriverConfig(
+        user_ids=[DRIVER_ID], channel_ids=[DRIVER_CHANNEL])))
+    assert isinstance(bot, gateway.SmokeDriverBot)
+    assert bot.intents.message_content is True
+    assert bot.description == 'Discord bot'
+
+
+@pytest.mark.asyncio
+async def test_smoke_driver_command_in_its_channel_is_invoked():
+    '''The allowlisted account, in an allowlisted channel, gets its command run.'''
+    bot = _smoke_bot()
+    message = _message()
+    await bot.process_commands(message)
+    bot.get_context.assert_awaited_once_with(message)
+    bot.invoke.assert_awaited_once_with('ctx')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('author_id,channel_id', [
+    (DRIVER_ID, 999),       # the driver, in a channel that is not a smoke channel
+    (999, DRIVER_CHANNEL),  # another bot, in the smoke channel
+])
+async def test_smoke_driver_is_ignored_outside_its_allowlist(author_id, channel_id):
+    '''Both halves are required: right account in the wrong channel, or a stranger in the right one.'''
+    bot = _smoke_bot()
+    await bot.process_commands(_message(author_id=author_id, channel_id=channel_id))
+    bot.get_context.assert_not_awaited()
+    bot.invoke.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_smoke_bot_still_processes_human_commands():
+    '''A human's message goes through discord.py's normal path, unchanged.'''
+    bot = _smoke_bot()
+    await bot.process_commands(_message(author_id=5, channel_id=999, is_bot=False))
+    bot.get_context.assert_awaited_once()
+    bot.invoke.assert_awaited_once_with('ctx')
+
+
+@pytest.mark.parametrize('kwargs', [
+    {'user_ids': [], 'channel_ids': [1]},
+    {'user_ids': [1], 'channel_ids': []},
+    {'user_ids': [1]},
+])
+def test_smoke_driver_config_needs_both_lists_non_empty(kwargs):
+    '''An account allowlist with no channel limit (or the reverse) is refused.'''
+    with pytest.raises(pydantic.ValidationError):
+        SmokeDriverConfig(**kwargs)
 
 
 def test_shutdown_state_truthiness_follows_flag():

@@ -1,0 +1,1 @@
+- `general.smoke_driver` (new, optional): a bot account and channels whose commands the gateway obeys, so a second bot can drive it in a smoke test. Unset leaves discord.py's behaviour unchanged. `build_bot` returns a `SmokeDriverBot` when it is set.

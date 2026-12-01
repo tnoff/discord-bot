@@ -258,6 +258,18 @@ class RedisSentinelConfig(BaseModel):
             addrs.append((host, int(port)))
         return addrs
 
+class SmokeDriverConfig(BaseModel):
+    '''
+    A bot account whose commands the gateway obeys, in named channels only.
+
+    discord.py drops every command from a bot author. The smoke test drives the bot from a second bot
+    account, so the gateway has to be told which account and where. Both lists are required and
+    non-empty: an allowlist of accounts with no channel limit, or the reverse, is not accepted.
+    '''
+    user_ids: list[int] = Field(min_length=1)
+    channel_ids: list[int] = Field(min_length=1)
+
+
 class GeneralConfig(BaseModel):
     '''General bot configuration'''
     # Optional in the shared schema: gateway-less processes (broker, downloader)
@@ -271,6 +283,8 @@ class GeneralConfig(BaseModel):
     include: IncludeConfig = Field(default_factory=IncludeConfig)
     intents: list[str] = Field(default_factory=list)
     rejectlist_guilds: list[int] = Field(default_factory=list)
+    # Unset (the default): commands from bots are ignored, as discord.py does. See SmokeDriverConfig.
+    smoke_driver: Optional[SmokeDriverConfig] = None
     redis_url: Optional[str] = None
     redis_sentinel: Optional[RedisSentinelConfig] = None
     dispatch_cross_process: bool = False

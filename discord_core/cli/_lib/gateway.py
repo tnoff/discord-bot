@@ -17,10 +17,38 @@ from asyncio import get_running_loop
 from contextlib import asynccontextmanager
 from typing import Callable, Iterator
 
-from discord import Intents
+from discord import Intents, Message
 from discord.ext.commands import Bot, when_mentioned_or
 
-from discord_core.utils.common import GeneralConfig
+from discord_core.utils.common import GeneralConfig, SmokeDriverConfig
+
+
+class SmokeDriverBot(Bot):
+    '''
+    A Bot that also obeys commands from the smoke driver account, in the smoke channels only.
+
+    discord.py's ``process_commands`` returns early for any message whose author is a bot. This lets
+    exactly the configured accounts through, and only in the configured channels: the same account in
+    any other channel, or any other bot anywhere, is still ignored. Everything else is unchanged.
+    '''
+
+    def __init__(self, *args, smoke_driver: SmokeDriverConfig, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._smoke_user_ids = frozenset(smoke_driver.user_ids)
+        self._smoke_channel_ids = frozenset(smoke_driver.channel_ids)
+
+    def _is_smoke_driver_message(self, message: Message) -> bool:
+        '''True for a message from an allowlisted account in an allowlisted channel.'''
+        return (message.author.bot
+                and message.author.id in self._smoke_user_ids
+                and message.channel.id in self._smoke_channel_ids)
+
+    async def process_commands(self, message: Message, /) -> None:
+        if self._is_smoke_driver_message(message):
+            ctx = await self.get_context(message)
+            await self.invoke(ctx)
+            return
+        await super().process_commands(message)
 
 
 def build_bot(general_config: GeneralConfig) -> Bot:
@@ -32,6 +60,14 @@ def build_bot(general_config: GeneralConfig) -> Bot:
         logger.debug(f'Main :: Adding extra intents: {intent}')
         setattr(intents, intent, True)
 
+    if general_config.smoke_driver:
+        logger.info('Main :: Obeying the smoke driver in %d channel(s)', len(general_config.smoke_driver.channel_ids))
+        return SmokeDriverBot(
+            command_prefix=when_mentioned_or('!'),
+            description='Discord bot',
+            intents=intents,
+            smoke_driver=general_config.smoke_driver,
+        )
     return Bot(
         command_prefix=when_mentioned_or('!'),
         description='Discord bot',
