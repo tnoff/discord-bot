@@ -3,14 +3,14 @@
 openapi: 3.1.0
 info:
   title: discord broker
-  version: v1
+  version: unversioned
   description: The broker seam, generated from the built aiohttp router and the route specs in tests/routes/specs
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.
 paths:
-  /v1/bundles:
+  /bundles:
     get:
-      operationId: get-v1-bundles
+      operationId: get-bundles
       summary: List the bundles a guild has.
       parameters:
       - name: guild_id
@@ -28,7 +28,7 @@ paths:
         '422':
           description: guild_id missing or not an integer.
     post:
-      operationId: post-v1-bundles
+      operationId: post-bundles
       summary: Open a bundle for a guild.
       requestBody:
         required: true
@@ -45,9 +45,9 @@ paths:
                 $ref: '#/components/schemas/CreateBundleResponse'
         '422':
           description: guild_id or channel_id missing.
-  /v1/bundles/{uuid}:
+  /bundles/{uuid}:
     delete:
-      operationId: delete-v1-bundles-by-uuid
+      operationId: delete-bundles-by-uuid
       summary: Delete a bundle.
       parameters:
       - name: uuid
@@ -62,9 +62,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeleteBundleResponse'
-  /v1/bundles/{uuid}/finalize:
+  /bundles/{uuid}/finalize:
     post:
-      operationId: post-v1-bundles-by-uuid-finalize
+      operationId: post-bundles-by-uuid-finalize
       summary: Close a bundle to new requests.
       parameters:
       - name: uuid
@@ -79,9 +79,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FinalizeBundleResponse'
-  /v1/cache/check:
+  /cache/check:
     post:
-      operationId: post-v1-cache-check
+      operationId: post-cache-check
       summary: Ask whether the video cache already holds a request.
       requestBody:
         required: true
@@ -100,9 +100,9 @@ paths:
                 - $ref: '#/components/schemas/CheckCacheMissResponse'
         '422':
           description: Not a media request.
-  /v1/cache/cleanup:
+  /cache/cleanup:
     post:
-      operationId: post-v1-cache-cleanup
+      operationId: post-cache-cleanup
       summary: Evict cache entries nothing is using.
       responses:
         '200':
@@ -111,9 +111,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CacheCleanupResponse'
-  /v1/cache/count:
+  /cache/count:
     get:
-      operationId: get-v1-cache-count
+      operationId: get-cache-count
       summary: Count the cache entries.
       responses:
         '200':
@@ -122,9 +122,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetCacheCountResponse'
-  /v1/cache/report-corrupt:
+  /cache/report-corrupt:
     post:
-      operationId: post-v1-cache-report-corrupt
+      operationId: post-cache-report-corrupt
       summary: Report a cached object whose bytes failed their digest; the broker re-reads it before evicting.
       requestBody:
         required: true
@@ -141,9 +141,9 @@ paths:
                 $ref: '#/components/schemas/ReportCorruptCacheObjectResponse'
         '422':
           description: key or media_request missing, or not a media request.
-  /v1/downloads:
+  /downloads:
     post:
-      operationId: post-v1-downloads
+      operationId: post-downloads
       summary: Report a finished download.
       requestBody:
         required: true
@@ -160,9 +160,9 @@ paths:
                 $ref: '#/components/schemas/RegisterDownloadResponse'
         '422':
           description: Not a download result.
-  /v1/downloads/register:
+  /downloads/register:
     post:
-      operationId: post-v1-downloads-register
+      operationId: post-downloads-register
       summary: Register a download the gateway built itself.
       requestBody:
         required: true
@@ -179,9 +179,9 @@ paths:
                 $ref: '#/components/schemas/RegisterDownloadDirectResponse'
         '422':
           description: No request in the body.
-  /v1/gateways/{gateway_id}/intents/claim:
+  /gateways/{gateway_id}/intents/claim:
     post:
-      operationId: post-v1-gateways-by-gateway_id-intents-claim
+      operationId: post-gateways-by-gateway_id-intents-claim
       summary: Take the intents waiting for this gateway.
       parameters:
       - name: gateway_id
@@ -198,9 +198,9 @@ paths:
                 $ref: '#/components/schemas/ClaimIntentsResponse'
         '204':
           description: Nothing is waiting.
-  /v1/guilds/{guild_id}/claim:
+  /guilds/{guild_id}/claim:
     post:
-      operationId: post-v1-guilds-by-guild_id-claim
+      operationId: post-guilds-by-guild_id-claim
       summary: Take the next queued track as the one playing.
       parameters:
       - name: guild_id
@@ -225,9 +225,9 @@ paths:
                 - $ref: '#/components/schemas/ClaimTrackMissResponse'
         '422':
           description: No gateway_id, or guild_id is not an integer.
-  /v1/guilds/{guild_id}/close:
+  /guilds/{guild_id}/close:
     post:
-      operationId: post-v1-guilds-by-guild_id-close
+      operationId: post-guilds-by-guild_id-close
       summary: Shut down a guild's player state.
       parameters:
       - name: guild_id
@@ -244,9 +244,9 @@ paths:
                 $ref: '#/components/schemas/CloseGuildResponse'
         '422':
           description: guild_id is not an integer.
-  /v1/guilds/{guild_id}/finish:
+  /guilds/{guild_id}/finish:
     post:
-      operationId: post-v1-guilds-by-guild_id-finish
+      operationId: post-guilds-by-guild_id-finish
       summary: Record that the playing track ended.
       parameters:
       - name: guild_id
@@ -269,9 +269,9 @@ paths:
                 $ref: '#/components/schemas/FinishTrackResponse'
         '422':
           description: A field is missing, or guild_id is not an integer.
-  /v1/guilds/{guild_id}/history:
+  /guilds/{guild_id}/history:
     get:
-      operationId: get-v1-guilds-by-guild_id-history
+      operationId: get-guilds-by-guild_id-history
       summary: The tracks that played to the end.
       parameters:
       - name: guild_id
@@ -288,9 +288,9 @@ paths:
                 $ref: '#/components/schemas/GuildHistoryResponse'
         '422':
           description: guild_id is not an integer.
-  /v1/guilds/{guild_id}/intents:
+  /guilds/{guild_id}/intents:
     post:
-      operationId: post-v1-guilds-by-guild_id-intents
+      operationId: post-guilds-by-guild_id-intents
       summary: Ask the gateway to do something in a guild.
       parameters:
       - name: guild_id
@@ -313,9 +313,9 @@ paths:
                 $ref: '#/components/schemas/SubmitIntentResponse'
         '422':
           description: Unknown kind, or guild_id is not an integer.
-  /v1/guilds/{guild_id}/open:
+  /guilds/{guild_id}/open:
     post:
-      operationId: post-v1-guilds-by-guild_id-open
+      operationId: post-guilds-by-guild_id-open
       summary: Open a guild's player state, recovering a track the last owner left unfinished.
       parameters:
       - name: guild_id
@@ -338,9 +338,9 @@ paths:
                 $ref: '#/components/schemas/OpenGuildResponse'
         '422':
           description: No text_channel_id, or guild_id is not an integer.
-  /v1/guilds/{guild_id}/playing/heartbeat:
+  /guilds/{guild_id}/playing/heartbeat:
     post:
-      operationId: post-v1-guilds-by-guild_id-playing-heartbeat
+      operationId: post-guilds-by-guild_id-playing-heartbeat
       summary: Say the playing track is still playing.
       parameters:
       - name: guild_id
@@ -363,9 +363,9 @@ paths:
                 $ref: '#/components/schemas/PlayingHeartbeatResponse'
         '422':
           description: No uuid, or guild_id is not an integer.
-  /v1/guilds/{guild_id}/queue:
+  /guilds/{guild_id}/queue:
     get:
-      operationId: get-v1-guilds-by-guild_id-queue
+      operationId: get-guilds-by-guild_id-queue
       summary: Read a guild's queue, what is playing, and the markers a poller watches.
       parameters:
       - name: guild_id
@@ -383,7 +383,7 @@ paths:
         '422':
           description: guild_id is not an integer.
     post:
-      operationId: post-v1-guilds-by-guild_id-queue
+      operationId: post-guilds-by-guild_id-queue
       summary: Add a downloaded track to a guild's queue.
       parameters:
       - name: guild_id
@@ -406,9 +406,9 @@ paths:
                 $ref: '#/components/schemas/EnqueueTrackResponse'
         '422':
           description: No uuid, or guild_id is not an integer.
-  /v1/guilds/{guild_id}/queue/bump:
+  /guilds/{guild_id}/queue/bump:
     post:
-      operationId: post-v1-guilds-by-guild_id-queue-bump
+      operationId: post-guilds-by-guild_id-queue-bump
       summary: Move a queued track to the front.
       parameters:
       - name: guild_id
@@ -431,9 +431,9 @@ paths:
                 $ref: '#/components/schemas/BumpQueuedTrackResponse'
         '422':
           description: No uuid, or guild_id is not an integer.
-  /v1/guilds/{guild_id}/queue/clear:
+  /guilds/{guild_id}/queue/clear:
     post:
-      operationId: post-v1-guilds-by-guild_id-queue-clear
+      operationId: post-guilds-by-guild_id-queue-clear
       summary: Drop every queued track for a guild.
       parameters:
       - name: guild_id
@@ -450,9 +450,9 @@ paths:
                 $ref: '#/components/schemas/ClearQueueResponse'
         '422':
           description: guild_id is not an integer.
-  /v1/guilds/{guild_id}/queue/remove:
+  /guilds/{guild_id}/queue/remove:
     post:
-      operationId: post-v1-guilds-by-guild_id-queue-remove
+      operationId: post-guilds-by-guild_id-queue-remove
       summary: Take a track out of the queue.
       parameters:
       - name: guild_id
@@ -475,9 +475,9 @@ paths:
                 $ref: '#/components/schemas/RemoveQueuedTrackResponse'
         '422':
           description: No uuid, or guild_id is not an integer.
-  /v1/guilds/{guild_id}/queue/shuffle:
+  /guilds/{guild_id}/queue/shuffle:
     post:
-      operationId: post-v1-guilds-by-guild_id-queue-shuffle
+      operationId: post-guilds-by-guild_id-queue-shuffle
       summary: Shuffle a guild's queue.
       parameters:
       - name: guild_id
@@ -494,9 +494,9 @@ paths:
                 $ref: '#/components/schemas/ShuffleQueueResponse'
         '422':
           description: guild_id is not an integer.
-  /v1/guilds/{guild_id}/queue/state:
+  /guilds/{guild_id}/queue/state:
     get:
-      operationId: get-v1-guilds-by-guild_id-queue-state
+      operationId: get-guilds-by-guild_id-queue-state
       summary: 'The cheap change check: the queue version and any pending skip.'
       parameters:
       - name: guild_id
@@ -521,9 +521,9 @@ paths:
           description: The queue is still at `since` and no skip is pending.
         '422':
           description: guild_id or since is not an integer.
-  /v1/guilds/{guild_id}/skip:
+  /guilds/{guild_id}/skip:
     post:
-      operationId: post-v1-guilds-by-guild_id-skip
+      operationId: post-guilds-by-guild_id-skip
       summary: Mark the playing track to be skipped.
       parameters:
       - name: guild_id
@@ -546,9 +546,9 @@ paths:
                 $ref: '#/components/schemas/SkipTrackResponse'
         '422':
           description: No uuid, or guild_id is not an integer.
-  /v1/intents/{intent_id}/result:
+  /intents/{intent_id}/result:
     get:
-      operationId: get-v1-intents-by-intent_id-result
+      operationId: get-intents-by-intent_id-result
       summary: Read an intent's outcome.
       parameters:
       - name: intent_id
@@ -564,7 +564,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/IntentResultResponse'
     post:
-      operationId: post-v1-intents-by-intent_id-result
+      operationId: post-intents-by-intent_id-result
       summary: Report how an intent went.
       parameters:
       - name: intent_id
@@ -587,9 +587,9 @@ paths:
                 $ref: '#/components/schemas/CompleteIntentResponse'
         '422':
           description: ok is missing.
-  /v1/requests/{uuid}:
+  /requests/{uuid}:
     post:
-      operationId: post-v1-requests-by-uuid
+      operationId: post-requests-by-uuid
       summary: Register a media request with the broker.
       parameters:
       - name: uuid
@@ -612,9 +612,9 @@ paths:
                 $ref: '#/components/schemas/RegisterRequestResponse'
         '422':
           description: Not a media request.
-  /v1/requests/{uuid}/checkout:
+  /requests/{uuid}/checkout:
     post:
-      operationId: post-v1-requests-by-uuid-checkout
+      operationId: post-requests-by-uuid-checkout
       summary: Hand a downloaded track to a guild, or answer empty when there is none.
       parameters:
       - name: uuid
@@ -639,9 +639,9 @@ paths:
                 - $ref: '#/components/schemas/CheckoutEmptyResponse'
         '422':
           description: guild_id missing or not an integer.
-  /v1/requests/{uuid}/discard:
+  /requests/{uuid}/discard:
     post:
-      operationId: post-v1-requests-by-uuid-discard
+      operationId: post-requests-by-uuid-discard
       summary: Discard a request that will not be downloaded.
       parameters:
       - name: uuid
@@ -656,9 +656,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DiscardResponse'
-  /v1/requests/{uuid}/release:
+  /requests/{uuid}/release:
     post:
-      operationId: post-v1-requests-by-uuid-release
+      operationId: post-requests-by-uuid-release
       summary: Release a checked-out track.
       parameters:
       - name: uuid
@@ -673,9 +673,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReleaseResponse'
-  /v1/requests/{uuid}/remove:
+  /requests/{uuid}/remove:
     post:
-      operationId: post-v1-requests-by-uuid-remove
+      operationId: post-requests-by-uuid-remove
       summary: Remove a request and its download.
       parameters:
       - name: uuid
@@ -690,9 +690,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RemoveResponse'
-  /v1/requests/{uuid}/status:
+  /requests/{uuid}/status:
     put:
-      operationId: put-v1-requests-by-uuid-status
+      operationId: put-requests-by-uuid-status
       summary: Record a lifecycle event for a request.
       parameters:
       - name: uuid
@@ -715,9 +715,9 @@ paths:
                 $ref: '#/components/schemas/UpdateStatusResponse'
         '422':
           description: Not a status update.
-  /v1/results/next:
+  /results/next:
     get:
-      operationId: get-v1-results-next
+      operationId: get-results-next
       summary: Take the next download result for the gateway, if there is one.
       responses:
         '200':
@@ -728,9 +728,9 @@ paths:
                 $ref: '#/components/schemas/DownloadResult'
         '204':
           description: Nothing is waiting.
-  /v1/search-results:
+  /search-results:
     post:
-      operationId: post-v1-search-results
+      operationId: post-search-results
       summary: Report a resolved search.
       requestBody:
         required: true
@@ -747,9 +747,9 @@ paths:
                 $ref: '#/components/schemas/RegisterSearchResultResponse'
         '422':
           description: Not a search resolution.
-  /v1/search-results/next:
+  /search-results/next:
     get:
-      operationId: get-v1-search-results-next
+      operationId: get-search-results-next
       summary: Take the next resolved search for the gateway, if there is one.
       responses:
         '200':
@@ -760,9 +760,9 @@ paths:
                 $ref: '#/components/schemas/SearchResolution'
         '204':
           description: Nothing is waiting.
-  /v1/sessions:
+  /sessions:
     get:
-      operationId: get-v1-sessions
+      operationId: get-sessions
       summary: List the stored player sessions.
       responses:
         '200':
@@ -771,9 +771,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ListPlayerSessionsResponse'
-  /v1/sessions/{guild_id}:
+  /sessions/{guild_id}:
     delete:
-      operationId: delete-v1-sessions-by-guild_id
+      operationId: delete-sessions-by-guild_id
       summary: Delete a guild's player session.
       parameters:
       - name: guild_id
@@ -791,7 +791,7 @@ paths:
         '422':
           description: guild_id is not an integer.
     put:
-      operationId: put-v1-sessions-by-guild_id
+      operationId: put-sessions-by-guild_id
       summary: Store a guild's player session.
       parameters:
       - name: guild_id

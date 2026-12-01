@@ -3,14 +3,14 @@
 openapi: 3.1.0
 info:
   title: discord media_search
-  version: v1
+  version: unversioned
   description: The media_search seam, generated from the built aiohttp router and the route specs in tests/routes/specs
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.
 paths:
-  /v1/search/spotify:
+  /search/spotify:
     post:
-      operationId: post-v1-search-spotify
+      operationId: post-search-spotify
       summary: Expand a Spotify playlist, album or track.
       requestBody:
         required: true
@@ -27,9 +27,9 @@ paths:
                 $ref: '#/components/schemas/MediaSearchResponse'
         '422':
           description: Not exactly one id.
-  /v1/search/youtube:
+  /search/youtube:
     post:
-      operationId: post-v1-search-youtube
+      operationId: post-search-youtube
       summary: Expand a YouTube playlist.
       requestBody:
         required: true

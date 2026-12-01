@@ -3,14 +3,14 @@
 openapi: 3.1.0
 info:
   title: discord database
-  version: v1
+  version: unversioned
   description: The database seam, generated from the built aiohttp router and the route specs in tests/routes/specs
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.
 paths:
-  /v1/database/guild_analytics/get_analytics:
+  /database/guild_analytics/get_analytics:
     post:
-      operationId: post-v1-database-guild_analytics-get_analytics
+      operationId: post-database-guild_analytics-get_analytics
       summary: A guild's play totals.
       requestBody:
         required: true
@@ -27,9 +27,9 @@ paths:
                 $ref: '#/components/schemas/GuildAnalyticsGetAnalyticsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/guild_analytics/record_play:
+  /database/guild_analytics/record_play:
     post:
-      operationId: post-v1-database-guild_analytics-record_play
+      operationId: post-database-guild_analytics-record_play
       summary: Add one play to the totals.
       requestBody:
         required: true
@@ -46,9 +46,9 @@ paths:
                 $ref: '#/components/schemas/GuildAnalyticsRecordPlayResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/add_channel:
+  /database/markov/add_channel:
     post:
-      operationId: post-v1-database-markov-add_channel
+      operationId: post-database-markov-add_channel
       summary: Start tracking a channel.
       requestBody:
         required: true
@@ -65,9 +65,9 @@ paths:
                 $ref: '#/components/schemas/MarkovAddChannelResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/generate_words:
+  /database/markov/generate_words:
     post:
-      operationId: post-v1-database-markov-generate_words
+      operationId: post-database-markov-generate_words
       summary: Walk the chain for up to `count` words.
       requestBody:
         required: true
@@ -84,9 +84,9 @@ paths:
                 $ref: '#/components/schemas/MarkovGenerateWordsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/get_channel:
+  /database/markov/get_channel:
     post:
-      operationId: post-v1-database-markov-get_channel
+      operationId: post-database-markov-get_channel
       summary: One tracked channel, or null.
       requestBody:
         required: true
@@ -103,9 +103,9 @@ paths:
                 $ref: '#/components/schemas/MarkovGetChannelResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/list_channels:
+  /database/markov/list_channels:
     post:
-      operationId: post-v1-database-markov-list_channels
+      operationId: post-database-markov-list_channels
       summary: Every tracked channel.
       responses:
         '200':
@@ -116,9 +116,9 @@ paths:
                 $ref: '#/components/schemas/MarkovListChannelsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/list_guild_channel_ids:
+  /database/markov/list_guild_channel_ids:
     post:
-      operationId: post-v1-database-markov-list_guild_channel_ids
+      operationId: post-database-markov-list_guild_channel_ids
       summary: A guild's tracked channel ids.
       requestBody:
         required: true
@@ -135,9 +135,9 @@ paths:
                 $ref: '#/components/schemas/MarkovListGuildChannelIdsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/prune_relations_before:
+  /database/markov/prune_relations_before:
     post:
-      operationId: post-v1-database-markov-prune_relations_before
+      operationId: post-database-markov-prune_relations_before
       summary: Drop relations older than the cutoff.
       requestBody:
         required: true
@@ -154,9 +154,9 @@ paths:
                 $ref: '#/components/schemas/MarkovPruneRelationsBeforeResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/remove_channel:
+  /database/markov/remove_channel:
     post:
-      operationId: post-v1-database-markov-remove_channel
+      operationId: post-database-markov-remove_channel
       summary: Stop tracking a channel.
       requestBody:
         required: true
@@ -173,9 +173,9 @@ paths:
                 $ref: '#/components/schemas/MarkovRemoveChannelResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/reset_channel:
+  /database/markov/reset_channel:
     post:
-      operationId: post-v1-database-markov-reset_channel
+      operationId: post-database-markov-reset_channel
       summary: Forget a channel's read position.
       requestBody:
         required: true
@@ -192,9 +192,9 @@ paths:
                 $ref: '#/components/schemas/MarkovResetChannelResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/save_messages:
+  /database/markov/save_messages:
     post:
-      operationId: post-v1-database-markov-save_messages
+      operationId: post-database-markov-save_messages
       summary: Write a batch of messages. The result is how many were written, or null if the channel
         is not tracked.
       requestBody:
@@ -212,9 +212,9 @@ paths:
                 $ref: '#/components/schemas/MarkovSaveMessagesResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/add_items:
+  /database/playlist/add_items:
     post:
-      operationId: post-v1-database-playlist-add_items
+      operationId: post-database-playlist-add_items
       summary: Add items, stopping when the playlist is full. One outcome per item attempted.
       requestBody:
         required: true
@@ -231,9 +231,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistAddItemsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/count_playlists:
+  /database/playlist/count_playlists:
     post:
-      operationId: post-v1-database-playlist-count_playlists
+      operationId: post-database-playlist-count_playlists
       summary: How many playlists a guild has.
       requestBody:
         required: true
@@ -250,9 +250,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistCountPlaylistsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/create_playlist:
+  /database/playlist/create_playlist:
     post:
-      operationId: post-v1-database-playlist-create_playlist
+      operationId: post-database-playlist-create_playlist
       summary: Make a playlist and return it.
       requestBody:
         required: true
@@ -269,9 +269,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistCreatePlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/delete_item:
+  /database/playlist/delete_item:
     post:
-      operationId: post-v1-database-playlist-delete_item
+      operationId: post-database-playlist-delete_item
       summary: Drop one item by id.
       requestBody:
         required: true
@@ -288,9 +288,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistDeleteItemResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/delete_item_by_index:
+  /database/playlist/delete_item_by_index:
     post:
-      operationId: post-v1-database-playlist-delete_item_by_index
+      operationId: post-database-playlist-delete_item_by_index
       summary: Drop the item at a zero-based position and return it, or null if out of range.
       requestBody:
         required: true
@@ -307,9 +307,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistDeleteItemByIndexResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/delete_playlist:
+  /database/playlist/delete_playlist:
     post:
-      operationId: post-v1-database-playlist-delete_playlist
+      operationId: post-database-playlist-delete_playlist
       summary: Drop a playlist and its items.
       requestBody:
         required: true
@@ -326,9 +326,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistDeletePlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/ensure_history_playlist:
+  /database/playlist/ensure_history_playlist:
     post:
-      operationId: post-v1-database-playlist-ensure_history_playlist
+      operationId: post-database-playlist-ensure_history_playlist
       summary: The id of a guild's history playlist, creating it if absent.
       requestBody:
         required: true
@@ -345,9 +345,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistEnsureHistoryPlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/get_history_playlist:
+  /database/playlist/get_history_playlist:
     post:
-      operationId: post-v1-database-playlist-get_history_playlist
+      operationId: post-database-playlist-get_history_playlist
       summary: A guild's history playlist, or null.
       requestBody:
         required: true
@@ -364,9 +364,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistGetHistoryPlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/get_playlist:
+  /database/playlist/get_playlist:
     post:
-      operationId: post-v1-database-playlist-get_playlist
+      operationId: post-database-playlist-get_playlist
       summary: One playlist by id, or null.
       requestBody:
         required: true
@@ -383,9 +383,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistGetPlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/get_playlist_by_name:
+  /database/playlist/get_playlist_by_name:
     post:
-      operationId: post-v1-database-playlist-get_playlist_by_name
+      operationId: post-database-playlist-get_playlist_by_name
       summary: One playlist by name, or null.
       requestBody:
         required: true
@@ -402,9 +402,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistGetPlaylistByNameResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/get_playlist_size:
+  /database/playlist/get_playlist_size:
     post:
-      operationId: post-v1-database-playlist-get_playlist_size
+      operationId: post-database-playlist-get_playlist_size
       summary: How many items a playlist holds.
       requestBody:
         required: true
@@ -421,9 +421,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistGetPlaylistSizeResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/list_items:
+  /database/playlist/list_items:
     post:
-      operationId: post-v1-database-playlist-list_items
+      operationId: post-database-playlist-list_items
       summary: A playlist's items, oldest first.
       requestBody:
         required: true
@@ -440,9 +440,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistListItemsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/list_playlists:
+  /database/playlist/list_playlists:
     post:
-      operationId: post-v1-database-playlist-list_playlists
+      operationId: post-database-playlist-list_playlists
       summary: A guild's playlists, newest first.
       requestBody:
         required: true
@@ -459,9 +459,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistListPlaylistsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/mark_queued:
+  /database/playlist/mark_queued:
     post:
-      operationId: post-v1-database-playlist-mark_queued
+      operationId: post-database-playlist-mark_queued
       summary: Stamp when a playlist was last queued.
       requestBody:
         required: true
@@ -478,9 +478,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistMarkQueuedResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/record_history_item:
+  /database/playlist/record_history_item:
     post:
-      operationId: post-v1-database-playlist-record_history_item
+      operationId: post-database-playlist-record_history_item
       summary: Write one played track to the history playlist, evicting the oldest to make room.
       requestBody:
         required: true
@@ -497,9 +497,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistRecordHistoryItemResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/playlist/rename_playlist:
+  /database/playlist/rename_playlist:
     post:
-      operationId: post-v1-database-playlist-rename_playlist
+      operationId: post-database-playlist-rename_playlist
       summary: Rename a playlist.
       requestBody:
         required: true
@@ -516,9 +516,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistRenamePlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/video_cache/get_cache_count:
+  /database/video_cache/get_cache_count:
     post:
-      operationId: post-v1-database-video_cache-get_cache_count
+      operationId: post-database-video_cache-get_cache_count
       summary: How many rows the catalog holds.
       responses:
         '200':
@@ -529,9 +529,9 @@ paths:
                 $ref: '#/components/schemas/VideoCacheGetCacheCountResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/video_cache/get_deletable_entries:
+  /database/video_cache/get_deletable_entries:
     post:
-      operationId: post-v1-database-video_cache-get_deletable_entries
+      operationId: post-database-video_cache-get_deletable_entries
       summary: The rows flagged for deletion.
       responses:
         '200':
@@ -542,9 +542,9 @@ paths:
                 $ref: '#/components/schemas/VideoCacheGetDeletableEntriesResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/video_cache/get_webpage_url_item:
+  /database/video_cache/get_webpage_url_item:
     post:
-      operationId: post-v1-database-video_cache-get_webpage_url_item
+      operationId: post-database-video_cache-get_webpage_url_item
       summary: Look up a cache hit for a request. A miss is a null result.
       requestBody:
         required: true
@@ -561,9 +561,9 @@ paths:
                 $ref: '#/components/schemas/VideoCacheGetWebpageUrlItemResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/video_cache/iterate_file:
+  /database/video_cache/iterate_file:
     post:
-      operationId: post-v1-database-video_cache-iterate_file
+      operationId: post-database-video_cache-iterate_file
       summary: Catalog a finished download.
       requestBody:
         required: true
@@ -580,9 +580,9 @@ paths:
                 $ref: '#/components/schemas/VideoCacheIterateFileResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/video_cache/ready_remove:
+  /database/video_cache/ready_remove:
     post:
-      operationId: post-v1-database-video_cache-ready_remove
+      operationId: post-database-video_cache-ready_remove
       summary: Apply the eviction policy, or flag every row when `evict_all` is set.
       requestBody:
         required: true
@@ -599,9 +599,9 @@ paths:
                 $ref: '#/components/schemas/VideoCacheReadyRemoveResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/video_cache/remove_video_cache:
+  /database/video_cache/remove_video_cache:
     post:
-      operationId: post-v1-database-video_cache-remove_video_cache
+      operationId: post-database-video_cache-remove_video_cache
       summary: Drop cache rows by id.
       requestBody:
         required: true

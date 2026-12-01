@@ -20,7 +20,7 @@ import os
 from ci._seam_topology import (
     ARCHITECTURE_DOC, measure_all, render_architecture_doc, resolve_peer, serving_images,
 )
-from testing.api_paths import under
+from tests.routes._seam_servers import bare
 
 # The clients each image actually constructs, as a deliberate restatement of the
 # wiring in cli/*.py and cogs/music.py. This is the same device as
@@ -89,11 +89,11 @@ def test_queue_worker_is_called_at_two_prefixes():
     prefix from the seam name would silently merge two real dependencies into one.
     '''
     commands_clients = measure_all()['discord-commands']
-    prefixes = {name: client['prefix'] for name, client in commands_clients.items()
+    prefixes = {name: bare(client['prefix']) for name, client in commands_clients.items()
                 if client['seam'] == 'queue_worker'}
     assert prefixes == {
-        'HttpDownloadClient': under('discord_downloader', '/downloads'),
-        'HttpYoutubeMusicSearchClient': under('discord_search', '/search/ytmusic'),
+        'HttpDownloadClient': '/downloads',
+        'HttpYoutubeMusicSearchClient': '/search/ytmusic',
     }
 
 
@@ -105,15 +105,19 @@ def test_every_seam_resolves_to_a_serving_pod():
     routes/contract.py by name -- both are fanout-6 machinery every server
     imports, and letting either through would make every pod claim every seam.
     '''
-    assert serving_images() == {
+    # The measurement reads the checkout and the pod's own API version is not what this pins, so
+    # the prefixes are compared without their `/vN`.
+    serving = {seam: {image: bare(prefix) for image, prefix in pods.items()}
+               for seam, pods in serving_images().items()}
+    assert serving == {
         'broker': {'discord-broker': ''},
         'commands': {'discord-commands': ''},
         'database': {'discord-db': ''},
         'dispatch': {'discord-dispatcher': ''},
         'media_search': {'discord-search': ''},
         'queue_worker': {
-            'discord-downloader': under('discord_downloader', '/downloads'),
-            'discord-search': under('discord_search', '/search/ytmusic'),
+            'discord-downloader': '/downloads',
+            'discord-search': '/search/ytmusic',
         },
     }
 
@@ -144,8 +148,9 @@ def test_the_two_queue_worker_peers_are_different_pods():
     depends on two, and hide the downloader seam entirely behind the search one.
     '''
     serving = serving_images()
-    assert resolve_peer(serving, 'queue_worker', under('discord_downloader', '/downloads')) == 'discord-downloader'
-    assert resolve_peer(serving, 'queue_worker', under('discord_search', '/search/ytmusic')) == 'discord-search'
+    prefixes = {bare(prefix): prefix for prefix in serving['queue_worker'].values()}
+    assert resolve_peer(serving, 'queue_worker', prefixes['/downloads']) == 'discord-downloader'
+    assert resolve_peer(serving, 'queue_worker', prefixes['/search/ytmusic']) == 'discord-search'
 
 
 def test_topology_doc_is_current():
