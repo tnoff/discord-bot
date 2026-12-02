@@ -50,7 +50,7 @@ jobs:
     name: Tox (full suite)
     # A manual run is usually just to kick Renovate, so it skips this unless asked.
     if: inputs.run_tests
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@9109ce1286f9ffee4db56d9cac949d66b9354223  # tox-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
     with:
       extra_apt: 'ffmpeg'
 
@@ -63,6 +63,6 @@ jobs:
   # refresh it by hand. Same pin as the job above; keep them in step.
   tox-cache:
     name: Tox cache warm-up
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@9109ce1286f9ffee4db56d9cac949d66b9354223  # tox-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
     with:
       warm_only: true
