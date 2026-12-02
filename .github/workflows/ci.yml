@@ -82,7 +82,7 @@ jobs:
     # `tests_skippable` is a superset of `only`, so this also skips on a
     # metadata-only PR.
     if: needs.metadata.outputs.tests_skippable != 'true'
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@9109ce1286f9ffee4db56d9cac949d66b9354223  # tox-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
     with:
       # ffmpeg is NOT optional here, unlike the other repos ported from the same
       # ci-base-images base. Two tests shell out to it directly
