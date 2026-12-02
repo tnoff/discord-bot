@@ -194,12 +194,12 @@ moved may still answer the old paths until the core release in the last column.
 
 | pod | API | unversioned paths served until core |
 |---|---|---|
-| `discord-broker` | v1 | 3.38.0 |
-| `discord-commands` | v1 | 3.38.0 |
-| `discord-db` | v1 | 3.38.0 |
-| `discord-dispatcher` | v1 | 3.38.0 |
-| `discord-downloader` | v1 | 3.38.0 |
-| `discord-search` | v1 | 3.38.0 |
+| `discord-broker` | v1 | — |
+| `discord-commands` | v1 | — |
+| `discord-db` | v1 | — |
+| `discord-dispatcher` | v1 | — |
+| `discord-downloader` | v1 | — |
+| `discord-search` | v1 | — |
 
 #### Images that call no seam
 
