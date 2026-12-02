@@ -3,14 +3,14 @@
 openapi: 3.1.0
 info:
   title: discord queue_worker/downloads
-  version: unversioned
+  version: v1
   description: The queue_worker/downloads seam, generated from the built aiohttp router and the route
     specs in tests/routes/specs by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request
     and response body here is exercised against the real handler by tests/routes/test_openapi_bodies.py.
 paths:
-  /downloads:
+  /v1/downloads:
     post:
-      operationId: post-downloads
+      operationId: post-v1-downloads
       summary: Queue a request for download.
       requestBody:
         required: true
@@ -39,9 +39,9 @@ paths:
                 $ref: '#/components/schemas/SubmitRejectedResponse'
         '422':
           description: guild_id or media_request is missing or invalid.
-  /downloads/block:
+  /v1/downloads/block:
     post:
-      operationId: post-downloads-block
+      operationId: post-v1-downloads-block
       summary: Refuse new requests for a guild.
       requestBody:
         required: true
@@ -58,9 +58,9 @@ paths:
                 $ref: '#/components/schemas/BlockResponse'
         '422':
           description: guild_id is missing.
-  /downloads/clear:
+  /v1/downloads/clear:
     post:
-      operationId: post-downloads-clear
+      operationId: post-v1-downloads-clear
       summary: Drop a guild's pending requests, returning what was dropped.
       requestBody:
         required: true
@@ -77,9 +77,9 @@ paths:
                 $ref: '#/components/schemas/ClearGuildResponse'
         '422':
           description: guild_id is missing.
-  /downloads/status:
+  /v1/downloads/status:
     get:
-      operationId: get-downloads-status
+      operationId: get-v1-downloads-status
       summary: A snapshot of the pod's queues, failures and backoff, for the gateway's poller.
       responses:
         '200':

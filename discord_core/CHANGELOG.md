@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.38.0] - 2026-12-02
+
+### Changed
+
+- The unversioned spelling of every pod's routes is gone (#1297): `LEGACY_UNVERSIONED` is empty, so each server answers only its `/v1/` paths. Clients had moved to `/v1` in 3.37.0, and the servers were rolled out first, so nothing should still call the old paths. A request to one now returns 404. The dual-registration code in `register_seam_routes` stays, for the next time a pod moves to a new major.
+
 ## [3.37.0] - 2026-12-01
 
 ### Changed

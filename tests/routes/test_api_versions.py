@@ -3,14 +3,13 @@ Each serving pod's API versioning is in the state routes/versions.py says it is 
 
 The declarations are the contract; these tests are what makes them true of the built servers.
 '''
+from importlib import metadata
+
 import pytest
 
-from ci._image_deps import REPO_ROOT
 from discord_core.routes import versions
 
 from tests.routes._seam_servers import SEAMS, served_every_spelling
-
-CORE_VERSION_FILE = 'discord_core/VERSION'
 
 
 def _pod(image: str) -> str:
@@ -62,7 +61,10 @@ def test_a_pod_cannot_be_both_unmoved_and_serving_legacy_paths():
 def test_the_legacy_paths_are_gone_by_the_core_version_they_were_promised_for():
     '''The retirement deadline. Reaching it with the entry still there fails the build, which is
     how "removed in the next release" stays true.'''
-    current = _version((REPO_ROOT / CORE_VERSION_FILE).read_text(encoding='utf-8'))
+    # The INSTALLED core, not this checkout's VERSION file: this suite runs against the pinned core,
+    # and the declarations it checks are that copy's. The checkout's own copy is checked by
+    # discord_core/tests, so a release that empties the table does not fail here until it is pinned.
+    current = _version(metadata.version('discord-core'))
     overdue = {pod: due for pod, due in versions.LEGACY_UNVERSIONED.items()
                if current >= _version(due)}
     assert overdue == {}, f'core is {current}; remove these from LEGACY_UNVERSIONED: {overdue}'
