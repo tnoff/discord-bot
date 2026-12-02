@@ -82,13 +82,20 @@ jobs:
     # `tests_skippable` is a superset of `only`, so this also skips on a
     # metadata-only PR.
     if: needs.metadata.outputs.tests_skippable != 'true'
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@fd3bbf52e18c2edfa3d6fe015bed6f7056cfa777  # tox-v1.0.2
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@9109ce1286f9ffee4db56d9cac949d66b9354223  # tox-v1.1.0
     with:
       # ffmpeg is NOT optional here, unlike the other repos ported from the same
       # ci-base-images base. Two tests shell out to it directly
       # (FileNotFoundError: 'ffmpeg'), which is what the first run of this
       # workflow caught: 2 failed, 2184 passed.
       extra_apt: 'ffmpeg'
+      # This workflow only runs on pull_request, and a cache saved by a PR is
+      # readable by that PR alone, so saving here bought nothing past the PR's
+      # own re-runs while every PR added ~330 MB (three interpreters). That
+      # took the repo to 10.7 GB of a 10 GB limit in November 2026, evicting
+      # live entries. scheduled.yml's `tox-cache` job is the one place that
+      # saves; PRs restore from it through the shared restore-keys prefix.
+      cache_save_on_pull_request: false
 
   # Which images this PR can actually change.
   #
