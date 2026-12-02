@@ -51,7 +51,7 @@ dependencies = [
     "aiohttp>=3.9",
     "redis==8.2.0",
     "pydantic==2.14.4",
-    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-sdk==1.45.3",
     "opentelemetry-instrumentation-requests",
     "opentelemetry-instrumentation-redis",
     "opentelemetry-instrumentation-logging",
