@@ -80,7 +80,7 @@ class TestServe:
         await wait_for_port(8082, host='0.0.0.0')
         try:
             async with aiohttp.ClientSession() as session:
-                resp = await session.get('http://0.0.0.0:8082/dispatch/results/nonexistent')
+                resp = await session.get('http://0.0.0.0:8082' + under('discord_dispatcher', '/dispatch/results/nonexistent'))
                 assert resp.status == 202
         finally:
             await cancel_task(task)

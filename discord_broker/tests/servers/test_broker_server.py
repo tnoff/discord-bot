@@ -183,7 +183,7 @@ class TestServe:
         try:
             async with aiohttp.ClientSession() as session:
                 resp = await session.post(
-                    'http://127.0.0.1:19200/requests/unknown/release'
+                    'http://127.0.0.1:19200' + under('discord_broker', '/requests/unknown/release')
                 )
                 assert resp.status == 200
         finally:
