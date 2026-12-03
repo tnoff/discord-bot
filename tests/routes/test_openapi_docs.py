@@ -20,7 +20,7 @@ from openapi_spec_validator import validate
 from tests.routes._openapi import (OPENAPI_DIR, OPENAPI_VERSION, api_version,
                                    document_name, measure_all, providers, render,
                                    write_all)
-from tests.routes._seam_servers import SEAMS, served
+from tests.routes._seam_servers import SEAMS, older_majors, served
 
 MEASURED = measure_all()
 
@@ -68,7 +68,8 @@ def test_every_served_route_reaches_the_document(surface, factory, _expected, _i
     in_document = {(method.upper(), template)
                    for template, operations in document['paths'].items()
                    for method in operations}
-    assert in_document == served(factory().build_app())
+    app = factory().build_app()
+    assert in_document == served(app) | set(older_majors(app))
 
 
 def test_paths_may_carry_several_methods():

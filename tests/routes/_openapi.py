@@ -31,7 +31,7 @@ from discord_core.routes import versions
 from discord_core.routes.route import Route
 
 from ci._image_deps import REPO_ROOT
-from tests.routes._seam_servers import SEAMS, served
+from tests.routes._seam_servers import SEAMS, older_majors, served
 from tests.routes.specs import SURFACES
 
 OPENAPI_DIR = REPO_ROOT / 'docs' / 'openapi'
@@ -102,21 +102,36 @@ def _responses(operation, refs: dict) -> dict:
     return responses
 
 
-def build_document(surface: str, entries: set, operations: dict, version: str) -> dict:
+def _spec(entry: tuple, operations: dict, older: dict):
+    '''The spec a route is documented from: its own, else (for an older spelling) the newest's.'''
+    own = operations.get(Route(*entry))
+    if own or entry not in older:
+        return own
+    return operations.get(Route(*older[entry]))
+
+
+def build_document(surface: str, entries: set, operations: dict, version: str,
+                   older: dict | None = None) -> dict:
     '''One OpenAPI document for one served surface.
 
     `operations` is the surface's spec table. A served route with no entry is an error, not a
     placeholder: the coverage test names it, and this raises so a stale table cannot render.
+
+    `older` maps each older-major spelling the pod still serves to the newest spelling of the same
+    route. An older spelling is documented from its own spec when the table has one (the route
+    changed shape between majors) and from the newest spelling's otherwise (it did not).
     '''
-    ordered = sorted(entries, key=lambda e: (e[1], e[0]))
-    missing = [entry for entry in ordered if Route(*entry) not in operations]
+    older = older or {}
+    specs = {entry: _spec(entry, operations, older) for entry in entries | set(older)}
+    ordered = sorted(specs, key=lambda e: (e[1], e[0]))
+    missing = [entry for entry in ordered if specs[entry] is None]
     if missing:
         raise KeyError(f'{surface}: no spec for {missing}')
-    pairs = [pair for entry in ordered for pair in _models(operations[Route(*entry)])]
+    pairs = [pair for entry in ordered for pair in _models(specs[entry])]
     refs, definitions = models_json_schema(pairs, ref_template=_SCHEMAS) if pairs else ({}, {})
     paths = {}
     for method, template in ordered:
-        operation = operations[Route(method, template)]
+        operation = specs[(method, template)]
         document = {
             'operationId': _operation_id(method, template),
             'summary': operation.summary,
@@ -160,10 +175,12 @@ def api_version(image: str) -> str:
 
 def measure_all() -> dict:
     '''Every served surface's document, keyed by document name.'''
-    return {document_name(surface): build_document(surface, served(factory().build_app()),
-                                                   SURFACES[surface].operations,
-                                                   api_version(image))
-            for surface, factory, _expected, image in SEAMS}
+    documents = {}
+    for surface, factory, _expected, image in SEAMS:
+        app = factory().build_app()
+        documents[document_name(surface)] = build_document(
+            surface, served(app), SURFACES[surface].operations, api_version(image), older_majors(app))
+    return documents
 
 
 def providers() -> dict:
