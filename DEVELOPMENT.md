@@ -77,6 +77,23 @@ from its own pinned `core-v…` tag, so a core change reaches a pod only when th
 pod's pin is bumped, which is a change to the pod's `pyproject.toml` and bumps
 its `VERSION` like any other.
 
+### API versions
+
+Each pod that serves HTTP to another pod has one integer major, and its routes live under
+`/v<major>/` (`discord_core/routes/versions.py`). The major is not a release number: it moves only
+when the pod's contract breaks.
+
+A pull request cannot break it by accident. On a PR, tox runs `python -m ci._openapi_compat`
+after the tests: it builds the OpenAPI documents from the PR's source and from the base branch's and
+fails on a change a client built against the base would trip over — an operation or response status
+that disappears; a request field removed, retyped or newly required; a response field removed,
+retyped or no longer always present. Adding an operation, an optional request field or a response
+field is fine. The rules and their reasons are in `ci/_openapi_compat.py`. Run it locally with
+`python -m ci._openapi_compat --base origin/main`.
+
+A breaking change is made by serving the new shape under `/v<N+1>` beside the old one. Dropping the
+old major later is a deliberate step, declared in `RETIRED_MAJORS` in `versions.py`.
+
 Database tests run on SQLite (see `fake_engine` below), so the suite needs no
 database server and nothing to start before running it.
 
