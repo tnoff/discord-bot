@@ -120,13 +120,14 @@ _VERSIONS_PROBE = (
     'import json; '
     'from discord_core.routes import versions; '
     'print(json.dumps({pod: {"api": versions.label(pod), '
+    '"older": [f"v{major}" for major in versions.OLDER_MAJORS.get(pod, ())], '
     '"legacy_until": versions.LEGACY_UNVERSIONED.get(pod, "")} '
     'for pod in versions.SERVING_PODS}))'
 )
 
 
 def measure_api_versions() -> dict:
-    '''{image: {"api": "v1" | "unversioned", "legacy_until": core version or ""}} per serving pod.'''
+    '''{image: {"api": "v1" | "unversioned", "older": ["v1"], "legacy_until": core version or ""}} per serving pod.'''
     found = json.loads(run_probe(_VERSIONS_PROBE))
     return {pod.replace('_', '-'): info for pod, info in found.items()}
 
@@ -270,10 +271,14 @@ def render_block() -> str:
     lines += ['', '#### API versions', '',
               'The version each pod serves its routes under (`/v<major>/...`), from core\'s',
               '`routes/versions.py`. `unversioned` is a pod that has not moved yet. A pod that has',
-              'moved may still answer the old paths until the core release in the last column.',
-              '', '| pod | API | unversioned paths served until core |', '|---|---|---|']
+              'moved may still answer the old paths until the core release in the last column, and',
+              'may serve older majors beside its current one until their traffic is gone and they',
+              'are retired.',
+              '', '| pod | API | older majors also served | unversioned paths served until core |',
+              '|---|---|---|---|']
     for image, info in sorted(measure_api_versions().items()):
-        lines.append(f'| `{image}` | {info["api"]} | {info["legacy_until"] or "—"} |')
+        lines.append(f'| `{image}` | {info["api"]} | {", ".join(info["older"]) or "—"} | '
+                     f'{info["legacy_until"] or "—"} |')
 
     silent = sorted(image for image, clients in topology.items() if not clients)
     lines += ['', '#### Images that call no seam', '']
