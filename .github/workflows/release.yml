@@ -108,7 +108,7 @@ jobs:
     name: Assemble changelog
     permissions:
       contents: write
-    uses: tnoff/github-workflows/.github/workflows/assemble-changelog.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # assemble-changelog-v1.1.1
+    uses: tnoff/github-workflows/.github/workflows/assemble-changelog.yml@cb054dafeac1e0b95650dcc8a4b323dcdd03ce85  # assemble-changelog-v1.1.2
     with:
       version_files_command: python3 -m ci._package_versions --list-all
     # The changelog App, not tnoff-ci: the only identity that may push the fold commit
