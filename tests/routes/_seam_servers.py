@@ -72,12 +72,18 @@ SEAMS = [
 ]
 
 
-_PREFIX = re.compile(r'^/v\d+(?=/)')
+_PREFIX = re.compile(r'^/v(\d+)(?=/)')
 
 
 def bare(path: str) -> str:
     '''`path` without its `/v<major>` prefix: the unversioned spelling, or the path itself.'''
     return _PREFIX.sub('', path)
+
+
+def _major(path: str) -> int:
+    '''The major a path is spelled under; 0 for the unversioned spelling.'''
+    match = _PREFIX.match(path)
+    return int(match.group(1)) if match else 0
 
 
 def served_every_spelling(app) -> set:
@@ -88,13 +94,34 @@ def served_every_spelling(app) -> set:
     return entries - {CONTRACT_ENTRY}
 
 
-def served(app) -> set:
-    '''The seam routes `app` serves, one spelling each.
+def _newest(entries: set) -> dict:
+    '''(method, unversioned path) -> the entry spelled under the highest major served.'''
+    newest = {}
+    for method, path in entries:
+        key = (method, bare(path))
+        if key not in newest or _major(path) > _major(newest[key][1]):
+            newest[key] = (method, path)
+    return newest
 
-    While a pod is moving under `/v<major>/` it answers each route twice, prefixed and bare
-    (core's routes/versions.py). The registry and the documents name the prefixed one, so the bare
-    twin is dropped when its prefixed route is there; `served_every_spelling` is the unfiltered view.
+
+def served(app) -> set:
+    '''The seam routes `app` serves, one spelling each: the newest major's.
+
+    A pod answers a route under every spelling it still honours: the bare one while it migrates
+    (core's routes/versions.py), and each older major it keeps beside the current one. The registry
+    and the documents name the newest spelling, so the rest are dropped here.
+    `served_every_spelling` is the unfiltered view and `older_majors` the older-major entries.
+    '''
+    return set(_newest(served_every_spelling(app)).values())
+
+
+def older_majors(app) -> dict:
+    '''Each older-major spelling `app` serves, mapped to the newest spelling of the same route.
+
+    Only prefixed spellings: the unversioned twin of a migrating pod is not an API major.
     '''
     entries = served_every_spelling(app)
-    twins = {(method, _PREFIX.sub('', path)) for method, path in entries if _PREFIX.match(path)}
-    return entries - twins
+    newest = _newest(entries)
+    return {(method, path): newest[(method, bare(path))]
+            for method, path in entries
+            if _major(path) and (method, path) != newest[(method, bare(path))]}

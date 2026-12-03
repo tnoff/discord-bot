@@ -3,6 +3,7 @@ Each serving pod's API versioning is in the state routes/versions.py says it is 
 
 The declarations are the contract; these tests are what makes them true of the built servers.
 '''
+import re
 from importlib import metadata
 
 import pytest
@@ -10,6 +11,8 @@ import pytest
 from discord_core.routes import versions
 
 from tests.routes._seam_servers import SEAMS, served_every_spelling
+
+_MAJOR = re.compile(r'^/v(\d+)/')
 
 
 def _pod(image: str) -> str:
@@ -68,3 +71,13 @@ def test_the_legacy_paths_are_gone_by_the_core_version_they_were_promised_for():
     overdue = {pod: due for pod, due in versions.LEGACY_UNVERSIONED.items()
                if current >= _version(due)}
     assert overdue == {}, f'core is {current}; remove these from LEGACY_UNVERSIONED: {overdue}'
+
+
+@pytest.mark.parametrize('name,factory,_expected,image', SEAMS, ids=[s[0] for s in SEAMS])
+def test_a_pod_serves_exactly_the_majors_it_declares(name, factory, _expected, image):
+    '''Each major in `served_majors` answers, and none outside it does: a retired major is gone.'''
+    pod = _pod(image)
+    spelled = {int(match.group(1))
+               for _method, path in served_every_spelling(factory().build_app())
+               if (match := _MAJOR.match(path))}
+    assert spelled == set(versions.served_majors(pod)), f'{name}: serves v{sorted(spelled)}'
