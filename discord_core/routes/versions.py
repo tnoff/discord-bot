@@ -19,6 +19,16 @@ THE MIGRATION, per #1297
 `PENDING_VERSIONING` is the pods whose routes have not moved under their prefix yet. The tests
 require every pod NOT in it to serve only prefixed paths.
 
+SEVERAL MAJORS AT ONCE
+----------------------
+`API_MAJOR` is the pod's current major: every route constant and every client is written against
+it. `OLDER_MAJORS` lists the majors below it the pod still answers. A server registers each route
+under all of them with one handler, so a client on the previous release keeps working while the
+servers are rolled out first. A route that changed shape is the exception: it is declared a second
+time at the older major, as its own `Route` with its own handler and models, and that explicit
+route is registered instead of the alias. Retiring an old major is the reverse: move it from
+`OLDER_MAJORS` to `RETIRED_MAJORS`, and drop its explicit routes.
+
 `LEGACY_UNVERSIONED` is the pods that, while moving, also answer the old paths: a server registers
 each prefixed route a second time without the prefix, so a client still on the previous release
 keeps working while servers are deployed first. Each entry carries the core version by which it
@@ -41,6 +51,11 @@ API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS}
 #: Pods whose routes are still unversioned.
 PENDING_VERSIONING: frozenset[str] = frozenset()
 
+#: Majors below `API_MAJOR` that a pod still serves beside it, oldest first. Empty while every pod is
+#: on its first major. A pod that breaks its contract bumps `API_MAJOR` and lists the major it
+#: leaves here; clients move to the new one and the old one is then retired (below).
+OLDER_MAJORS: dict[str, tuple[int, ...]] = {}
+
 #: Majors a pod no longer serves, which a PR may therefore remove from its documents. Breaking a
 #: still-served major fails ci/_openapi_compat.py; the way through is a new major beside the old
 #: one, and then listing the old one here when it is time to drop it.
@@ -49,6 +64,26 @@ RETIRED_MAJORS: dict[str, frozenset[int]] = {}
 #: Versioned pods that still also answer the unversioned paths -> the core version
 #: ("3.40.0") by which that must have ended. Empty since 3.38.0: every pod serves only `/v1`.
 LEGACY_UNVERSIONED: dict[str, str] = {}
+
+
+def served_majors(pod: str) -> tuple[int, ...]:
+    '''Every major `pod` answers, oldest first; the last is its current one.'''
+    return (*OLDER_MAJORS.get(pod, ()), API_MAJOR[pod])
+
+
+def older_templates(pod: str, template: str) -> list[str]:
+    '''`template` spelled under each older major `pod` still serves, or none.
+
+    Only a template under the pod's CURRENT major has older spellings: that is the major every client
+    and registry constant is written against. A route whose shape changed is declared a second time
+    as its own constant at the older major, and that one is registered as itself.
+    '''
+    if pod not in OLDER_MAJORS:
+        return []
+    start = f'{prefix(pod)}/'
+    if not template.startswith(start):
+        return []
+    return [f'/v{major}/{template[len(start):]}' for major in OLDER_MAJORS.get(pod, ())]
 
 
 def prefix(pod: str) -> str:

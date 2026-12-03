@@ -54,8 +54,14 @@ class AiohttpServerBase:
         not, and these GET routes answered HEAD before the registries landed -- so
         using add_route uniformly would silently narrow what every server answers.
         """
+        explicit = {(route.method, route.template) for route in handlers}
         for route, handler in handlers.items():
             for template in self._served_templates(route.template):
+                # An older major's spelling is an alias only where that major has no route of its
+                # own: a route that changed shape is declared at the older major and registered
+                # as itself, not shadowed by an alias of the current one.
+                if template != route.template and (route.method, template) in explicit:
+                    continue
                 counted = self._counted(handler, route.template, template)
                 if route.method == 'GET':
                     app.router.add_get(template, counted)
@@ -92,9 +98,10 @@ class AiohttpServerBase:
         return type(self).__module__.split('.', maxsplit=1)[0]
 
     def _served_templates(self, template: str) -> list[str]:
-        '''The paths one route is registered at: its own, plus the unversioned spelling while
-        this pod is still migrating (routes/versions.py).'''
-        served = [template]
+        '''The paths one route is registered at: its own, plus its spelling under each older major the
+        pod still serves, plus the unversioned one while the pod is still migrating
+        (routes/versions.py).'''
+        served = [template, *versions.older_templates(self.api_pod, template)]
         if versions.serves_legacy(self.api_pod):
             legacy = versions.legacy_template(self.api_pod, template)
             if legacy is not None:
