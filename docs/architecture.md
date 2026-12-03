@@ -190,16 +190,18 @@ composite app.
 
 The version each pod serves its routes under (`/v<major>/...`), from core's
 `routes/versions.py`. `unversioned` is a pod that has not moved yet. A pod that has
-moved may still answer the old paths until the core release in the last column.
+moved may still answer the old paths until the core release in the last column, and
+may serve older majors beside its current one until their traffic is gone and they
+are retired.
 
-| pod | API | unversioned paths served until core |
-|---|---|---|
-| `discord-broker` | v1 | — |
-| `discord-commands` | v1 | — |
-| `discord-db` | v1 | — |
-| `discord-dispatcher` | v1 | — |
-| `discord-downloader` | v1 | — |
-| `discord-search` | v1 | — |
+| pod | API | older majors also served | unversioned paths served until core |
+|---|---|---|---|
+| `discord-broker` | v1 | — | — |
+| `discord-commands` | v1 | — | — |
+| `discord-db` | v1 | — | — |
+| `discord-dispatcher` | v1 | — | — |
+| `discord-downloader` | v1 | — | — |
+| `discord-search` | v1 | — | — |
 
 #### Images that call no seam
 

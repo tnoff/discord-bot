@@ -17,6 +17,7 @@ See docs/projects/http-seam-contract.md.
 '''
 import os
 
+from ci import _seam_topology
 from ci._seam_topology import (
     ARCHITECTURE_DOC, measure_all, render_architecture_doc, resolve_peer, serving_images,
 )
@@ -163,3 +164,14 @@ def test_topology_doc_is_current():
         'docs/architecture.md\'s seam-topology block is out of date. Regenerate with:\n'
         '    UPDATE_SEAM_TOPOLOGY=1 pytest tests/checks/test_seam_topology.py'
     )
+
+
+def test_the_version_table_lists_the_older_majors_a_pod_still_serves(monkeypatch):
+    '''A pod serving v1 beside v2 shows both; a pod with one major shows a dash.'''
+    monkeypatch.setattr(_seam_topology, 'measure_api_versions', lambda: {
+        'discord-broker': {'api': 'v2', 'older': ['v1'], 'legacy_until': ''},
+        'discord-db': {'api': 'v1', 'older': [], 'legacy_until': ''},
+    })
+    block = _seam_topology.render_block()
+    assert '| `discord-broker` | v2 | v1 | — |' in block
+    assert '| `discord-db` | v1 | — | — |' in block
