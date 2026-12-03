@@ -1,0 +1,1 @@
+Added `routes.versions.RETIRED_MAJORS`, the API majors each pod has stopped serving (#1297). It is empty. `ci/_openapi_compat.py` fails a pull request that breaks a pod's API under a major it still serves, and reads this table to allow the removal of a major that has been retired.

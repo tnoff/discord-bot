@@ -41,6 +41,11 @@ API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS}
 #: Pods whose routes are still unversioned.
 PENDING_VERSIONING: frozenset[str] = frozenset()
 
+#: Majors a pod no longer serves, which a PR may therefore remove from its documents. Breaking a
+#: still-served major fails ci/_openapi_compat.py; the way through is a new major beside the old
+#: one, and then listing the old one here when it is time to drop it.
+RETIRED_MAJORS: dict[str, frozenset[int]] = {}
+
 #: Versioned pods that still also answer the unversioned paths -> the core version
 #: ("3.40.0") by which that must have ended. Empty since 3.38.0: every pod serves only `/v1`.
 LEGACY_UNVERSIONED: dict[str, str] = {}

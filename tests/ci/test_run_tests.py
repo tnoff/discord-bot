@@ -16,7 +16,7 @@ import pytest
 import ci._git_diff as git_diff
 import ci._run_tests as run_tests
 from ci._affected_tests import Selection
-from ci._run_tests import (changed_files, core_is_pinned, decide, ensure_pinned_core, full_plan, installed_core,
+from ci._run_tests import (changed_files, compat_plan, core_is_pinned, decide, ensure_pinned_core, full_plan, installed_core,
                                   main, narrowed_plan, plan)
 from ci._scratch_repo import commit, git, init_scratch_repo
 
@@ -26,6 +26,12 @@ CORE_DEPS = ['aiohttp>=3.9', 'redis==8.2.0']
 PIN = ('discord-core @ https://github.com/example/repo/archive/refs/tags/core-v1.2.3.tar.gz'
        '#subdirectory=discord_core')
 PIN_URL = 'https://github.com/example/repo/archive/refs/tags/core-v1.2.3.tar.gz'
+
+
+@pytest.fixture(autouse=True)
+def not_a_pull_request(monkeypatch):
+    '''CI runs these in a pull request, where GITHUB_BASE_REF is set and `main` would add the API guard.'''
+    monkeypatch.delenv('GITHUB_BASE_REF', raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -426,3 +432,21 @@ def test_main_returns_zero_when_every_command_passes(monkeypatch):
     assert ran[1][0][1:4] == ['-m', 'pip', 'install']    # core's dependencies only
     assert ran[2][0][1:4] == ['-m', 'pytest', '--import-mode=prepend']   # pass 2: the checkout
     assert all(cwd == run_tests.REPO_ROOT for _, cwd in ran)
+
+
+def test_the_api_guard_runs_only_on_a_pull_request():
+    '''It compares against a base, so with none there is nothing to run.'''
+    assert not compat_plan(PY, None, {})
+    assert compat_plan(PY, None, {'GITHUB_BASE_REF': 'main'}) == [[PY, '-m', 'ci._openapi_compat']]
+    assert compat_plan(PY, 'origin/main', {}) == [[PY, '-m', 'ci._openapi_compat', '--base', 'origin/main']]
+
+
+def test_main_runs_the_api_guard_after_the_tests(monkeypatch):
+    '''Last, so a red test is what a failing run reports first.'''
+    monkeypatch.setattr(run_tests, 'ensure_pinned_core', lambda python, repair=True: True)
+    monkeypatch.setattr(run_tests, 'decide', lambda base=None, head='HEAD', isolated=True: None)
+    ran = []
+    monkeypatch.setattr(subprocess, 'run', lambda command, **_k: ran.append(command) or
+                        subprocess.CompletedProcess(command, 0))
+    assert main(['--base', 'origin/main']) == 0
+    assert ran[-1][1:] == ['-m', 'ci._openapi_compat', '--base', 'origin/main']

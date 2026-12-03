@@ -274,14 +274,27 @@ def decide(base: Optional[str] = None, environ=None, head: str = 'HEAD', isolate
     return selection
 
 
+def compat_plan(python: str, base: Optional[str] = None, environ=None) -> list:
+    '''The API breaking-change guard, for a pull request (see ci/_openapi_compat.py); nothing otherwise.
+
+    It builds the OpenAPI documents from this checkout and from the base, so it belongs in the
+    environment that has every pod installed, and it runs from the repo root with the working
+    directory on the path, like pass 2, so the checkout's core is the one measured.
+    '''
+    environ = os.environ if environ is None else environ
+    if not (base or environ.get('GITHUB_BASE_REF')):
+        return []
+    return [[python, '-m', 'ci._openapi_compat', *(['--base', base] if base else [])]]
+
+
 def main(argv=None) -> int:
-    '''Decide, then run the plan, stopping at the first failing command.'''
+    '''Decide, then run the plan, then the API guard, stopping at the first failing command.'''
     parser = base_head_parser(__doc__, base_required=False,
                               base_help='diff against this local ref instead of GITHUB_BASE_REF')
     parser.add_argument('--dry-run', action='store_true', help='print the commands instead of running them')
     args = parser.parse_args(argv)
     isolated = ensure_pinned_core(sys.executable, repair=not args.dry_run)
-    commands = plan(decide(args.base, head=args.head, isolated=isolated))
+    commands = [*plan(decide(args.base, head=args.head, isolated=isolated)), *compat_plan(sys.executable, args.base)]
     for command in commands:
         print('+', ' '.join(command), file=sys.stderr)
         if args.dry_run:

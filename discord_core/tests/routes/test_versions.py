@@ -96,3 +96,10 @@ def test_a_pod_is_labelled_by_its_version_once_it_has_moved(migrating):
     migrating.setattr(versions, 'PENDING_VERSIONING', frozenset())
     migrating.setitem(versions.API_MAJOR, THIS_POD, 2)
     assert versions.label(THIS_POD) == 'v2'
+
+
+def test_a_retired_major_is_one_the_pod_has_moved_past():
+    '''Retiring the major a pod currently serves would remove its whole API.'''
+    for pod, majors in versions.RETIRED_MAJORS.items():
+        assert pod in versions.SERVING_PODS
+        assert all(major < versions.API_MAJOR[pod] for major in majors), pod
