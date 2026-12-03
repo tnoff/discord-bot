@@ -94,6 +94,33 @@ field is fine. The rules and their reasons are in `ci/_openapi_compat.py`. Run i
 A breaking change is made by serving the new shape under `/v<N+1>` beside the old one. Dropping the
 old major later is a deliberate step, declared in `RETIRED_MAJORS` in `versions.py`.
 
+#### Making a breaking change
+
+All of this is per serving pod; the six majors move independently, and a client's major is whatever
+`discord_core` release it pins, so clients make no per-call choice.
+
+1. **Serve both.** In `routes/versions.py` raise the pod's `API_MAJOR` to `N+1` and list `N` in
+   `OLDER_MAJORS`. Every route of the pod is then also answered under `/vN/` through the same
+   handler, so a route that did not change needs nothing more. A route whose shape did change keeps
+   its old handler: declare it again as its own `Route` at `/vN/...` in the pod's registry and map it
+   to that handler in `route_handlers()` (there is no helper for the old spelling yet; write the
+   template out). An explicit older route wins over the alias for the same path.
+   Add its spec to `tests/routes/specs/` too; an older spelling with no spec of its own is
+   documented from the newest one's. The guard sees `/v<N+1>` as an addition, not a break.
+2. **Roll out servers first, then clients.** Release core, bump the serving pod's pin, and let it
+   roll out before any pod that calls it moves to the new core. Clients then move one pod at a time.
+   A client still on the old core keeps working, because `/vN/` is still served.
+3. **Watch the old major go quiet.** `api_requests{api_version="vN"}` counts requests per pod
+   (`api_side="served"` is the serving side). The older-major spelling is counted under its own
+   version, so it reaches zero only when no client calls it any more. The table in
+   [docs/architecture.md](docs/architecture.md#api-versions) shows which majors each pod serves.
+4. **Retire it.** One PR lists `N` in `RETIRED_MAJORS`, removes it from `OLDER_MAJORS`, and deletes
+   the old routes, handlers, registry entries and specs. The compat guard exempts paths under a
+   retired major, so it allows exactly this removal; `tests/routes/test_api_versions.py` fails if a
+   pod still serves a major it does not declare, or declares one it does not serve.
+
+`discord_core/tests/routes/test_versions.py` shows the mechanism on a toy pod serving two majors.
+
 Database tests run on SQLite (see `fake_engine` below), so the suite needs no
 database server and nothing to start before running it.
 
