@@ -17,7 +17,7 @@ from testing.fakes.in_process_stack import attach_in_process_broker, patch_in_pr
 
 @pytest.mark.asyncio
 async def test_cache_cleanup_s3_upload_in_download_client(fake_engine, mocker, fake_context):  #pylint:disable=redefined-outer-name
-    '''In S3 mode, upload_file is called by AsyncioDownloadClient during create_source.
+    '''In S3 mode, upload_file_async is called by AsyncioDownloadClient during create_source.
     cache_cleanup is a no-op while the entry is still in the broker registry.'''
     config = music_config({
         'music': {
@@ -40,7 +40,7 @@ async def test_cache_cleanup_s3_upload_in_download_client(fake_engine, mocker, f
     with downloaded_from_context(fake_context) as sd:
         # Simulate what AsyncioDownloadClient does: upload then register with S3 key
         s3_key = f'cache/{sd.media_request.uuid}.mp3'
-        upload_mock(broker.bucket_name, sd.file_path, s3_key)
+        await upload_mock(broker.bucket_name, sd.file_path, s3_key)
         sd.file_path = Path(s3_key)
         await cog.broker_client.register_download(sd)
         upload_mock.assert_called_once()

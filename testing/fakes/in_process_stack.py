@@ -217,7 +217,7 @@ def patch_download_ytdl():
 
 def patch_in_process_upload(mocker, return_value=True):
     '''Patch the S3 upload the in-process download worker calls; returns the mock.'''
-    return mocker.patch(f'{_DOWNLOAD_PROTOCOLS}.upload_file', return_value=return_value)
+    return mocker.patch(f'{_DOWNLOAD_PROTOCOLS}.upload_file_async', return_value=return_value)
 
 
 def patch_in_process_delete(mocker, return_value=True):
