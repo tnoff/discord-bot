@@ -218,108 +218,6 @@ def test_get_failure_summary_returns_unsent_failures_then_marks_them(fake_contex
     assert renderer.get_failure_summary() is None
 
 
-def test_get_retry_summary_includes_attempt_count(fake_context):  # pylint: disable=redefined-outer-name
-    '''Retry messages include attempt n/N + the truncated reason.'''
-    renderer = BundleRenderer.new(
-        fake_context['guild'].id, fake_context['channel'].id,
-    )
-    mr = fake_source_dict(fake_context)
-    mr.state_machine.mark_queued()
-    renderer.add_media_request(mr)
-    renderer.all_requests_added()
-
-    mr.download_retry_information.retry_count = 2
-    mr.state_machine.mark_retry_download('http 500', backoff_seconds=15)
-    messages = renderer.get_retry_summary(download_max_retries=3, search_max_retries=3)
-    assert messages is not None
-    # Each entry is (request_uuid, message_content).
-    assert any(uuid == str(mr.uuid) and 'attempt 2/3' in content
-               for uuid, content in messages)
-    assert any('http 500' in content for _uuid, content in messages)
-    # No timing promise is made — the request just goes back on the queue.
-    assert all('retrying in' not in content for _uuid, content in messages)
-    # Second call returns None because retry_reason_sent is set.
-    assert renderer.get_retry_summary(3, 3) is None
-
-
-def test_get_retry_summary_skips_quiet_retry(fake_context):  # pylint: disable=redefined-outer-name
-    '''A retry recorded with notify=False renders no note.'''
-    renderer = BundleRenderer.new(
-        fake_context['guild'].id, fake_context['channel'].id,
-    )
-    mr = fake_source_dict(fake_context)
-    mr.state_machine.mark_queued()
-    renderer.add_media_request(mr)
-    renderer.all_requests_added()
-
-    mr.state_machine.mark_retry_download('timed out', retry_count=1, max_retries=5, notify=False)
-    assert renderer.get_retry_summary(download_max_retries=5, search_max_retries=5) is None
-
-
-def test_get_retry_summary_prefers_worker_reported_max(fake_context):  # pylint: disable=redefined-outer-name
-    '''The M in "attempt N/M" comes from the worker that owns the N.
-
-    Regression for prod 2026-08-13: the downloader's config raised
-    max_download_retries to 5 while the broker's own config file still defaulted
-    to 3, so a live count rendered against a stale budget as "attempt 4/3".
-    '''
-    renderer = BundleRenderer.new(
-        fake_context['guild'].id, fake_context['channel'].id,
-    )
-    mr = fake_source_dict(fake_context)
-    mr.state_machine.mark_queued()
-    renderer.add_media_request(mr)
-    renderer.all_requests_added()
-
-    mr.state_machine.mark_retry_download('http 500', retry_count=4, max_retries=5)
-    # The renderer's own config still says 3 — the worker's 5 must win.
-    messages = renderer.get_retry_summary(download_max_retries=3, search_max_retries=3)
-    assert messages is not None
-    assert any('attempt 4/5' in content for _uuid, content in messages)
-    assert all('attempt 4/3' not in content for _uuid, content in messages)
-
-
-def test_get_retry_summary_search_prefers_worker_reported_max(fake_context):  # pylint: disable=redefined-outer-name
-    '''The search half reads its budget from the search retry block, not the
-    download one — the two phases carry independent counters and budgets.'''
-    renderer = BundleRenderer.new(
-        fake_context['guild'].id, fake_context['channel'].id,
-    )
-    mr = fake_source_dict(fake_context)
-    mr.state_machine.mark_queued()
-    renderer.add_media_request(mr)
-    renderer.all_requests_added()
-
-    mr.download_retry_information.retry_max = 5
-    mr.state_machine.mark_retry_search('429 rate limit', retry_count=3, max_retries=4)
-    messages = renderer.get_retry_summary(download_max_retries=3, search_max_retries=3)
-    assert messages is not None
-    assert any('attempt 3/4' in content for _uuid, content in messages)
-
-
-def test_get_retry_cleanups_fires_once_on_terminal(fake_context):  # pylint: disable=redefined-outer-name
-    '''A request with a live retry note is cleaned up once it reaches a terminal
-    stage; still-retrying requests are left alone and cleanup is not repeated.'''
-    renderer = BundleRenderer.new(
-        fake_context['guild'].id, fake_context['channel'].id,
-    )
-    mr = fake_source_dict(fake_context)
-    mr.state_machine.mark_queued()
-    renderer.add_media_request(mr)
-    renderer.all_requests_added()
-
-    mr.state_machine.mark_retry_download('http 500', retry_count=1)
-    messages = renderer.get_retry_summary(download_max_retries=3, search_max_retries=3)
-    assert messages is not None
-    # Still retrying → nothing to clean up yet.
-    assert not renderer.get_retry_cleanups()
-
-    mr.state_machine.mark_completed()
-    assert renderer.get_retry_cleanups() == [str(mr.uuid)]
-    # Idempotent: the outstanding flag was cleared, so it won't fire again.
-    assert not renderer.get_retry_cleanups()
-
-
 # ---------------------------------------------------------------------------
 # Reanimation: BundleRenderer rebuilt from a saved BundleState
 # ---------------------------------------------------------------------------
@@ -566,25 +464,6 @@ def test_finished_true_when_enqueued_with_no_requests(fake_context):  # pylint: 
     renderer = BundleRenderer.new(fake_context['guild'].id, fake_context['channel'].id)
     renderer.all_requests_added()
     assert renderer.finished is True
-
-
-def test_retry_summary_search_retry_uses_search_max(fake_context):  # pylint: disable=redefined-outer-name
-    '''RETRY_SEARCH pulls youtube_music_retry_information + search_max_retries,
-    and makes no timing promise regardless of the backoff.'''
-    renderer = BundleRenderer.new(fake_context['guild'].id, fake_context['channel'].id)
-    mr = fake_source_dict(fake_context)
-    mr.state_machine.mark_queued()
-    renderer.add_media_request(mr)
-    renderer.all_requests_added()
-
-    mr.youtube_music_retry_information.retry_count = 1
-    mr.state_machine.mark_retry_search('throttled', backoff_seconds=120)
-    messages = renderer.get_retry_summary(download_max_retries=3, search_max_retries=5)
-
-    assert messages is not None
-    assert any('attempt 1/5' in content for _uuid, content in messages)
-    assert all('retrying in' not in content for _uuid, content in messages)
-    assert any('throttled' in content for _uuid, content in messages)
 
 
 def test_rebuild_single_track_not_enqueued_keeps_search_placeholder(fake_context):  # pylint: disable=redefined-outer-name
