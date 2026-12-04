@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.8.28] - 2026-12-04
+
+### Changed
+
+- A retrying download no longer posts a "Retrying ... (attempt N/M)" note with the raw error. The request table keeps its "Failed, will retry" row, and the error reaches the channel only in the failure summary once retries are exhausted.
+
 ## [3.8.27] - 2026-12-03
 
 ### Changed
