@@ -463,7 +463,7 @@ async def test_prepare_source_s3_mode():
                              bucket_name='test-bucket')
     y = fake_source_dict(fake_context)
     expected_s3_key = key_with_digest(f'cache/{pcm_path.name}', content_digest(b'pcm data'))
-    with patch('discord_downloader.interfaces.download_protocols.upload_file', return_value=True) as upload_mock:
+    with patch('discord_downloader.interfaces.download_protocols.upload_file_async', return_value=True) as upload_mock:
         with patch('discord_downloader.interfaces.download_protocols.edit_audio_file', return_value=pcm_path) as edit_mock:
             result = await x.create_source(y, 3)
     assert result.status.success
@@ -474,7 +474,7 @@ async def test_prepare_source_s3_mode():
     assert call_args[0] == 'test-bucket'
     assert call_args[1] == pcm_path
     assert str(call_args[2]) == expected_s3_key
-    # the key names the bytes it holds, which is what upload_file and get_file verify
+    # the key names the bytes it holds, which is what upload_file_async and get_file verify
     assert key_digest(expected_s3_key) == content_digest(b'pcm data')
     # PCM file deleted after upload
     assert not pcm_path.exists()
@@ -493,7 +493,7 @@ async def test_prepare_source_s3_mode_split_buckets_uploads_under_the_queue_pref
     x = make_download_client(MockYTDLP(fake_file_path=download_path),
                              bucket_name='queue-bucket', cache_bucket_name='cache-bucket')
     y = fake_source_dict(fake_context)
-    with patch('discord_downloader.interfaces.download_protocols.upload_file', return_value=True) as upload_mock:
+    with patch('discord_downloader.interfaces.download_protocols.upload_file_async', return_value=True) as upload_mock:
         with patch('discord_downloader.interfaces.download_protocols.edit_audio_file', return_value=pcm_path):
             result = await x.create_source(y, 3)
     assert result.status.success
@@ -515,7 +515,7 @@ async def test_prepare_source_s3_mode_audio_processing_error():
                              bucket_name='test-bucket')
     y = fake_source_dict(fake_context)
     expected_s3_key = key_with_digest(f'cache/{download_path.name}', content_digest(b'raw audio'))
-    with patch('discord_downloader.interfaces.download_protocols.upload_file', return_value=True) as upload_mock:
+    with patch('discord_downloader.interfaces.download_protocols.upload_file_async', return_value=True) as upload_mock:
         with patch('discord_downloader.interfaces.download_protocols.edit_audio_file',
                    side_effect=AudioProcessingError('bad codec')):
             result = await x.create_source(y, 3)

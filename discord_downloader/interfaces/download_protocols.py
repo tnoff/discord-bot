@@ -53,7 +53,7 @@ from discord_core.types.clear_guild_result import ClearGuildResult
 from discord_core.utils.failure_queue import FailureQueue, FailureStatus
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
-from discord_core.utils.integrations.s3 import file_digest, key_with_digest, upload_file
+from discord_core.utils.integrations.s3 import file_digest, key_with_digest, upload_file_async
 
 from discord_downloader.utils.audio import edit_audio_file, AudioProcessingError
 from discord_downloader.utils.fragments import FragmentSkipLogger
@@ -909,7 +909,7 @@ class DownloadWorkerBase(ABC):
                                  chosen_format['abr'], chosen_format['ext'], chosen_format['protocol'])
             return DownloadResult(status=DownloadStatus(success=True), media_request=media_request, ytdlp_data=data, file_name=file_path, file_size_bytes=file_size_bytes if media_request.download_file else None, span_context=span_context)
 
-    def __upload_s3(self, file_path: Path):
+    async def __upload_s3(self, file_path: Path):
         if not self.bucket_name:
             return file_path
         with otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.upload_s3', kind=SpanKind.CLIENT):
@@ -925,8 +925,11 @@ class DownloadWorkerBase(ABC):
             # The key also carries a digest of the bytes, so every later read of the object (the
             # gateway playing it, the broker copying it into the cache) can tell a truncated or
             # corrupt copy from this one. It is still one key per video unless the audio differs.
-            s3_key = key_with_digest(f'{key_prefix}{file_path.name}', file_digest(file_path))
-            upload_file(self.bucket_name, file_path, s3_key)
+            # Hashing reads the whole file, so it runs in a worker thread rather than on the loop.
+            # upload_file_async hashes again (the signature needs the SHA-256 and it checks the key's
+            # digest); that API takes no precomputed digest, so the file is read twice.
+            s3_key = key_with_digest(f'{key_prefix}{file_path.name}', await asyncio.to_thread(file_digest, file_path))
+            await upload_file_async(self.bucket_name, file_path, s3_key)
             file_path.unlink()
             file_path = Path(s3_key)
         return file_path
@@ -1030,7 +1033,7 @@ class DownloadWorkerBase(ABC):
                         ),
                     })
                 # Finally upload result to s3 and update the filepath
-                result.file_name = await loop.run_in_executor(None, self.__upload_s3, result.file_name)
+                result.file_name = await self.__upload_s3(result.file_name)
             return result
         finally:
             # In S3 mode the media was uploaded and its local copy unlinked, so the

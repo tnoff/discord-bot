@@ -1,0 +1,1 @@
+The downloader now uploads to S3 with `upload_file_async` instead of running the synchronous `upload_file` in an executor thread (#1323). The key digest is computed in a worker thread; `upload_file_async` hashes the file again, so it is still read twice.
