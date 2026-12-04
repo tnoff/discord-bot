@@ -1,0 +1,1 @@
+A retrying download no longer posts a "Retrying ... (attempt N/M)" note with the raw error. The request table keeps its "Failed, will retry" row, and the error reaches the channel only in the failure summary once retries are exhausted.
