@@ -289,6 +289,19 @@ async def test_pool_probe_one_bad_exit_does_not_block_the_others():
 
 
 @pytest.mark.asyncio
+async def test_pool_probe_reports_a_failed_exit_to_the_failure_hook():
+    '''Only the exit whose probe failed is reported; a good exit is not.'''
+    probe, _ = _pool_probe({'us-dal-wg-001': '{"ip": "1.2.3.4"}', 'us-sea-wg-001': '{"ip": "5.6.7.8"}'},
+                           raise_for={'us-dal-wg-001'})
+    failed = []
+    probe.set_failure_hook(failed.append)
+
+    await probe.refresh()
+
+    assert failed == ['us-dal-wg-001']
+
+
+@pytest.mark.asyncio
 async def test_pool_probe_keeps_last_known_ip_when_an_exit_starts_failing():
     '''A later failure keeps the previous answer rather than blanking it.'''
     probe, clients = _pool_probe({'us-dal-wg-001': '{"ip": "1.2.3.4"}'})

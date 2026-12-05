@@ -22,6 +22,8 @@ Configure with:
     music.download.storage.cache_bucket_name — optional; set when the queue and cache buckets are split
                                     (discord-bot#1188). Only selects the queue/ key prefix: this pod never
                                     reads or writes that bucket.
+    music.download.storage.egress_stats_bucket_name — optional; bucket for per-exit outcome counts
+                                    (discord-bot#1327). Unset: nothing is tracked.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
@@ -53,6 +55,7 @@ from discord_core.clients.http_broker_client import HttpBrokerClient
 
 from discord_downloader.interfaces.download_protocols import RETRY_BACKOFF_SECONDS_MINIMUM
 from discord_downloader.servers.download_server import DownloadHttpServer
+from discord_downloader.utils.egress_stats import EgressStatsTracker
 from discord_downloader.utils.integrations.egress_pool import EGRESS_MODE_HTTP_PROXY
 from discord_downloader.utils.integrations.egress_probe import build_exit_probe, ExitProbe
 from discord_downloader.workers.download_metrics import DownloadMetrics
@@ -102,7 +105,8 @@ async def _drive_worker(worker: RedisDownloadWorker, stop_event: asyncio.Event,
 async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadHttpServer,
                     health_server, redis_manager: RedisManager,
                     download_metrics: DownloadMetrics, exit_probe: ExitProbe | None,
-                    driver_count: int = 1, broker_client=None):
+                    driver_count: int = 1, broker_client=None,
+                    egress_stats: EgressStatsTracker | None = None):
     '''
     Run the downloader until SIGTERM/SIGINT, then drain the HTTP server and Redis.
 
@@ -131,6 +135,8 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
         # owns the egress strategy), scheduled here like any other poller.
         if worker.pool_exit_ip_probe is not None:
             tasks.append(worker.pool_exit_ip_probe.run(stop_event))
+        if egress_stats is not None:
+            tasks.append(egress_stats.run(stop_event))
         return tasks
 
     await worker_pod_main_loop(download_http_server, health_server, redis_manager,
@@ -141,11 +147,12 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
 def run_downloader(worker: RedisDownloadWorker, download_http_server: DownloadHttpServer,
                    health_server, redis_manager: RedisManager,
                    download_metrics: DownloadMetrics, exit_probe: ExitProbe | None,
-                   driver_count: int = 1, broker_client=None):
+                   driver_count: int = 1, broker_client=None,
+                   egress_stats: EgressStatsTracker | None = None):
     '''Schedule main_loop on an event loop.'''
     run_loop(main_loop(worker, download_http_server, health_server, redis_manager,
                        download_metrics, exit_probe, driver_count=driver_count,
-                       broker_client=broker_client))
+                       broker_client=broker_client, egress_stats=egress_stats))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -233,6 +240,14 @@ def run(settings: dict, general_config: GeneralConfig):
                                       extra_ytdlp_options.get('proxy'))
         worker.set_exit_probe(exit_probe)
 
+    # Long-term per-exit outcome counts, written to their own bucket. Off unless
+    # music.download.storage.egress_stats_bucket_name is set.
+    egress_stats = None
+    egress_stats_bucket = storage_cfg.get('egress_stats_bucket_name')
+    if egress_stats_bucket:
+        egress_stats = EgressStatsTracker(egress_stats_bucket)
+        worker.set_egress_stats(egress_stats)
+
     # Concurrency: pool mode fans out to worker_count drivers (each leases a distinct
     # exit), capped at the number of exits so no driver is permanently starved. The
     # fixed http-proxy mode stays single-driver — one egress IP shares one rate limit.
@@ -243,7 +258,7 @@ def run(settings: dict, general_config: GeneralConfig):
 
     run_downloader(worker, download_http_server, health_server, redis_manager,
                    download_metrics, exit_probe, driver_count=driver_count,
-                   broker_client=broker_client)
+                   broker_client=broker_client, egress_stats=egress_stats)
 
 
 if __name__ == '__main__':  # pragma: no cover

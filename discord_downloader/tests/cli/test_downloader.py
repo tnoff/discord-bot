@@ -136,7 +136,22 @@ def test_run_wires_collaborators(mocker):
     # broker_client is forwarded so the drain path can close its session.
     mocks['run_downloader'].assert_called_once_with(
         worker, server, None, redis_manager, download_metrics, exit_probe, driver_count=1,
-        broker_client=broker_client)
+        broker_client=broker_client, egress_stats=None)
+
+
+def test_run_wires_egress_stats_when_a_bucket_is_configured(mocker):
+    '''storage.egress_stats_bucket_name builds a tracker, attaches it to the worker, and forwards it.'''
+    mocks = _patch_collaborators(mocker)
+    tracker_cls = mocker.patch.object(downloader_cli, 'EgressStatsTracker')
+    settings = _settings()
+    settings['music']['download']['storage']['egress_stats_bucket_name'] = 'stats-bucket'
+
+    downloader_cli.run(settings, GeneralConfig())
+
+    tracker_cls.assert_called_once_with('stats-bucket')
+    mocks['RedisDownloadWorker'].return_value.set_egress_stats.assert_called_once_with(
+        tracker_cls.return_value)
+    assert mocks['run_downloader'].call_args.kwargs['egress_stats'] is tracker_cls.return_value
 
 
 def test_run_builds_exit_probe_from_config(mocker):
@@ -160,6 +175,7 @@ def test_run_skips_probe_in_pool_mode(mocker):
     downloader_cli.run(settings, GeneralConfig())
     mocks['build_exit_probe'].assert_not_called()
     mocks['RedisDownloadWorker'].return_value.set_exit_probe.assert_not_called()
+    mocks['RedisDownloadWorker'].return_value.set_egress_stats.assert_not_called()
     assert mocks['run_downloader'].call_args[0][5] is None  # exit_probe positional
 
 
@@ -514,7 +530,8 @@ def test_run_downloader_delegates_to_run_loop(mocker):
         object(), object(), object(), object(), object(), object())
     downloader_cli.run_downloader(worker, server, health, redis_manager, metrics, exit_probe)
     main_loop.assert_called_once_with(worker, server, health, redis_manager, metrics,
-                                      exit_probe, driver_count=1, broker_client=None)
+                                      exit_probe, driver_count=1, broker_client=None,
+                                      egress_stats=None)
     run_loop.assert_called_once_with(sentinel)
 
 
@@ -526,3 +543,31 @@ def test_main_parses_config_and_runs(mocker):
     downloader_cli.main.callback('cfg.yml')
     parse.assert_called_once_with('cfg.yml')
     run.assert_called_once_with({'k': 'v'}, 'general')
+
+
+@pytest.mark.asyncio
+async def test_main_loop_runs_the_egress_stats_tracker(mocker):
+    '''A configured tracker is scheduled alongside the drivers and given the stop event.'''
+    redis_manager, server, metrics = shutdown_mocks(mocker)
+    worker = _pod_worker(mocker)
+    seen = []
+
+    async def _run(evt):
+        await evt.wait()
+    worker.run = _run
+
+    async def _tracker_run(evt):
+        seen.append(evt)
+        await evt.wait()
+    tracker = mocker.Mock()
+    tracker.run = _tracker_run
+
+    captured = capture_signals(mocker)
+    await asyncio.gather(
+        downloader_cli.main_loop(worker, server, None, redis_manager, metrics, None,
+                                 egress_stats=tracker),
+        fire_sigterm(captured),
+    )
+
+    assert len(seen) == 1
+    assert seen[0].is_set()

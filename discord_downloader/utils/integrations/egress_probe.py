@@ -206,6 +206,11 @@ class PoolExitIpProbe:
         self._ip_field = ip_field
         self._suppress_auto_instrumentation = suppress_auto_instrumentation
         self._by_exit: dict = {}
+        self._failure_hook = None
+
+    def set_failure_hook(self, hook) -> None:
+        '''Call ``hook(exit_name)`` whenever a probe through an exit fails.'''
+        self._failure_hook = hook
 
     def ip_for(self, exit_name: str) -> str | None:
         '''Cached IP for one exit, or None until it has been probed successfully.'''
@@ -255,6 +260,8 @@ class PoolExitIpProbe:
                 # a one-line summary instead of an ERROR + stacktrace every tick.
                 logger.warning('PoolExitIpProbe :: %s probe failed (%s); keeping last value',
                                exit_name, exc)
+                if self._failure_hook is not None:
+                    self._failure_hook(exit_name)
                 continue
             if exit_ip:
                 self._by_exit[exit_name] = exit_ip

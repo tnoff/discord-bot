@@ -132,6 +132,8 @@ Configure with:
     music.download.storage.cache_bucket_name — optional; set when the queue and cache buckets are split
                                     (discord-bot#1188). Only selects the queue/ key prefix: this pod never
                                     reads or writes that bucket.
+    music.download.storage.egress_stats_bucket_name — optional; bucket for per-exit outcome counts
+                                    (discord-bot#1327). Unset: nothing is tracked.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
