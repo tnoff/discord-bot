@@ -282,8 +282,6 @@ class MediaBrokerBase(PlayerSessionStore, ABC):
                  bucket_name: str | None = None,
                  cache_bucket_name: str | None = None,
                  dispatcher: 'BundleDispatchSink | None' = None,
-                 download_max_retries: int = 3,
-                 search_max_retries: int = 3,
                  message_delete_after: int | None = None):
         '''Common construction for all broker impls.
 
@@ -291,19 +289,14 @@ class MediaBrokerBase(PlayerSessionStore, ABC):
         emission (helper methods short-circuit) so unit tests can run without
         one.
 
-        download_max_retries / search_max_retries drive BundleRenderer's
-        retry-summary "attempt N/M" rendering.
-
         message_delete_after: seconds after which Discord auto-expires a
-        finished bundle's "Completed N/N" summary (and the failure/retry
-        summaries).  None leaves them until manually removed.
+        finished bundle's "Completed N/N" summary (and the failure
+        summary).  None leaves them until manually removed.
         '''
         self.video_cache = video_cache
         self.bucket_name = bucket_name
         self.cache_bucket_name = cache_bucket_name
         self.dispatcher = dispatcher
-        self.download_max_retries = download_max_retries
-        self.search_max_retries = search_max_retries
         self.message_delete_after = message_delete_after
         # Per-bundle locks for the in-memory default impl.  Without
         # serialisation, register_request and the download worker's

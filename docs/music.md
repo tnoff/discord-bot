@@ -463,13 +463,9 @@ music:
     max_download_retries: 3  # Default: 3
 ```
 
-In an HA split deployment this key belongs to the **downloader** pod's config —
-that process owns the retry budget and enforces it. The broker reads the same
-key from its own config only as a fallback for rendering the `attempt N/M`
-retry message; every RETRY the downloader reports now carries its own budget, so
-the message tracks the enforcing pod even when the two config files disagree.
-The equivalent for searches, `max_youtube_music_search_retries`, belongs to the
-search pod on the same terms.
+In an HA split deployment this key belongs to the **downloader** pod's config, which
+owns the retry budget and enforces it. The equivalent for searches,
+`max_youtube_music_search_retries`, belongs to the search pod. The broker does not read either.
 
 **Retryable Errors**:
 - Network timeouts (`Read timed out.`)

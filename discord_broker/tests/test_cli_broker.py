@@ -26,7 +26,6 @@ def _settings(dispatch_url='http://disp', database_url='http://db', playlist=Non
         },
         'music': {
             'storage': {'bucket_name': 'my-bucket'},
-            'download': {'max_download_retries': 5, 'max_youtube_music_search_retries': 4},
         },
     }
     if database_url:
@@ -69,12 +68,10 @@ def test_run_constructs_broker_with_dispatcher_and_health(mocker):
     m['dispatch'].assert_called_once_with(
         'http://disp', seam_contract=general_config.seam_contract)
     m['health'].assert_called_once()
-    # RedisBroker built with the config-derived retry limits + video_cache + bucket.
+    # RedisBroker built with video_cache + bucket.
     kwargs = m['broker'].call_args.kwargs
     assert kwargs['video_cache'] == 'VC'
     assert kwargs['bucket_name'] == 'my-bucket'
-    assert kwargs['download_max_retries'] == 5
-    assert kwargs['search_max_retries'] == 4
     # Server gets the Redis-backed result queues (download + search), no ha_mode.
     assert m['server'].call_args.kwargs['result_queue'] is m['result_queue'].return_value
     assert m['server'].call_args.kwargs['search_result_queue'] is m['search_result_queue'].return_value

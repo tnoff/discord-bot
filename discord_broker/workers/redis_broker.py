@@ -79,7 +79,7 @@ class RedisBroker(MediaBrokerBase):
 
     def __init__(self, registry: RedisBrokerRegistry, **kwargs):
         '''Forward all base-class kwargs (video_cache, bucket_name, dispatcher,
-        download_max_retries, search_max_retries) to MediaBrokerBase.'''
+        message_delete_after) to MediaBrokerBase.'''
         super().__init__(**kwargs)
         self._registry = registry
 
