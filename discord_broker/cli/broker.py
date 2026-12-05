@@ -282,8 +282,6 @@ def run(settings: dict, general_config: GeneralConfig):
         bucket_name=bucket_name,
         cache_bucket_name=cache_bucket_name,
         dispatcher=dispatcher,
-        download_max_retries=int(download_cfg.get('max_download_retries', 3)),
-        search_max_retries=int(download_cfg.get('max_youtube_music_search_retries', 3)),
         # Without this the base class keeps message_delete_after=None, and every
         # message this process sends outlives the session: the "Error Details for
         # Failed Downloads" summary goes out through send_message with no

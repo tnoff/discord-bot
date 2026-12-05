@@ -76,8 +76,6 @@ def attach_in_process_broker(cog: Any, video_cache: Optional[Any] = None,
         video_cache=video_cache,
         bucket_name=bucket_name,
         dispatcher=cog.dispatcher,
-        download_max_retries=config.download.max_download_retries,
-        search_max_retries=config.download.max_youtube_music_search_retries,
         message_delete_after=config.general.message_delete_after,
     )
     # Only broker_client is set on the cog: it is real production state, just a

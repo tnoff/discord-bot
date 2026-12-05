@@ -47,7 +47,7 @@ class AsyncioBroker(BundleAttachMixin, MediaBrokerBase):
 
     def __init__(self, **kwargs):
         '''Forward all base-class kwargs (video_cache, bucket_name, dispatcher,
-        download_max_retries, search_max_retries) to MediaBrokerBase.'''
+        message_delete_after) to MediaBrokerBase.'''
         super().__init__(**kwargs)
         self._registry: dict[str, BrokerEntry] = {}
         # Files stage_checkout copied under a guild dir, by request uuid.

@@ -1,0 +1,1 @@
+The broker no longer takes `download_max_retries` / `search_max_retries` or reads `max_download_retries` / `max_youtube_music_search_retries` from its config; they only fed the retry note removed in 3.8.28.
