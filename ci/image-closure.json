@@ -494,6 +494,7 @@
         "discord_downloader.servers.download_server",
         "discord_downloader.utils",
         "discord_downloader.utils.audio",
+        "discord_downloader.utils.egress_stats",
         "discord_downloader.utils.fragments",
         "discord_downloader.utils.integrations",
         "discord_downloader.utils.integrations.egress_pool",
