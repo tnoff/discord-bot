@@ -95,11 +95,13 @@ def _dated_keys(keys: list[str], prefix: str) -> dict[date, list[str]]:
     return grouped
 
 
-async def _list_keys(bucket_name: str, prefix: str) -> list[str]:
+async def list_keys(bucket_name: str, prefix: str) -> list[str]:
+    '''The object keys under ``<prefix>/``.'''
     return [item['key'] for item in await list_objects_async(bucket_name, prefix + '/')]
 
 
-async def _read_lines(bucket_name: str, key: str, tmp_dir: Path) -> list[dict]:
+async def read_lines(bucket_name: str, key: str, tmp_dir: Path) -> list[dict]:
+    '''The JSON lines of one object.'''
     path = tmp_dir / 'object.jsonl'
     await get_file_async(bucket_name, key, path)
     text = await asyncio.to_thread(path.read_text, encoding='utf-8')
@@ -107,7 +109,8 @@ async def _read_lines(bucket_name: str, key: str, tmp_dir: Path) -> list[dict]:
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-async def _upload_text(bucket_name: str, key: str, text: str, tmp_dir: Path) -> None:
+async def upload_text(bucket_name: str, key: str, text: str, tmp_dir: Path) -> None:
+    '''Write ``text`` to ``key``.'''
     path = tmp_dir / 'upload.tmp'
     await asyncio.to_thread(path.write_text, text, encoding='utf-8')
     await upload_file_async(bucket_name, path, key)
@@ -143,13 +146,13 @@ async def rollup_day(bucket_name: str, day: date, raw_keys: list[str], tmp_dir: 
     folded: set[str] = set()
     counts: DayCounts = Counter()
     if await list_objects_async(bucket_name, daily_key):
-        folded, counts = _parse_daily(await _read_lines(bucket_name, daily_key, tmp_dir))
+        folded, counts = _parse_daily(await read_lines(bucket_name, daily_key, tmp_dir))
     new_keys = [key for key in raw_keys if key not in folded]
     for key in new_keys:
-        for line in await _read_lines(bucket_name, key, tmp_dir):
+        for line in await read_lines(bucket_name, key, tmp_dir):
             counts[(line['exit'], line['outcome'])] += line['count']
     if new_keys:
-        await _upload_text(bucket_name, daily_key, _daily_text(list(folded | set(new_keys)), counts),
+        await upload_text(bucket_name, daily_key, _daily_text(list(folded | set(new_keys)), counts),
                            tmp_dir)
     for key in raw_keys:
         await delete_file_async(bucket_name, key)
@@ -159,7 +162,7 @@ async def rollup_day(bucket_name: str, day: date, raw_keys: list[str], tmp_dir: 
 
 async def rollup_finished_days(bucket_name: str, today: date, tmp_dir: Path) -> int:
     '''Roll up every day before ``today`` that still has raw objects.  Returns the day count.'''
-    raw = _dated_keys(await _list_keys(bucket_name, KEY_PREFIX), KEY_PREFIX)
+    raw = _dated_keys(await list_keys(bucket_name, KEY_PREFIX), KEY_PREFIX)
     finished = sorted(day for day in raw if day < today)
     for day in finished:
         await rollup_day(bucket_name, day, raw[day], tmp_dir)
@@ -169,11 +172,11 @@ async def rollup_finished_days(bucket_name: str, today: date, tmp_dir: Path) -> 
 async def load_daily(bucket_name: str, today: date, tmp_dir: Path) -> dict[date, DayCounts]:
     '''The daily counts for the 90 days before ``today``.'''
     oldest = today - timedelta(days=max(WINDOWS))
-    keys = _dated_keys(await _list_keys(bucket_name, DAILY_PREFIX), DAILY_PREFIX)
+    keys = _dated_keys(await list_keys(bucket_name, DAILY_PREFIX), DAILY_PREFIX)
     days: dict[date, DayCounts] = {}
     for day in sorted(keys):
         if oldest <= day < today:
-            _, days[day] = _parse_daily(await _read_lines(bucket_name, keys[day][0], tmp_dir))
+            _, days[day] = _parse_daily(await read_lines(bucket_name, keys[day][0], tmp_dir))
     return days
 
 
@@ -187,7 +190,8 @@ def _window_totals(days: dict[date, DayCounts], start: date, end: date) -> dict[
     return totals
 
 
-def _attempts_and_rate(outcomes: Counter) -> tuple[int, float | None]:
+def attempts_and_rate(outcomes: Counter) -> tuple[int, float | None]:
+    '''Download attempts and the failure rate (None without attempts) for one outcome counter.'''
     attempts = sum(outcomes[outcome] for outcome in ATTEMPT_OUTCOMES)
     failures = sum(outcomes[outcome] for outcome in FAILURE_OUTCOMES)
     return attempts, (failures / attempts if attempts else None)
@@ -208,10 +212,10 @@ def build_rows(days: dict[date, DayCounts], today: date, group=None, key: str = 
     for exit_name in sorted(windows[max(WINDOWS)]):
         row: dict = {key: exit_name}
         for n in WINDOWS:
-            attempts, rate = _attempts_and_rate(windows[n].get(exit_name, Counter()))
+            attempts, rate = attempts_and_rate(windows[n].get(exit_name, Counter()))
             row[f'attempts_{n}d'] = attempts
             row[f'failure_rate_{n}d'] = rate
-        row['failure_rate_prev_7d'] = _attempts_and_rate(previous.get(exit_name, Counter()))[1]
+        row['failure_rate_prev_7d'] = attempts_and_rate(previous.get(exit_name, Counter()))[1]
         row['probe_failed_7d'] = windows[7].get(exit_name, Counter())[OUTCOME_PROBE_FAILED]
         rows.append(row)
     rows.sort(key=lambda r: (r['failure_rate_7d'] is None, -(r['failure_rate_7d'] or 0), r[key]))
@@ -326,8 +330,8 @@ async def run_report(bucket_name: str, webhook_url: str, threshold: float = DEFA
         rows = build_rows(days, today)
         city_rows = build_rows(days, today, group=city_of, key='city')
         exit_csv, city_csv = csv_text(rows), csv_text(city_rows, key='city')
-        await _upload_text(bucket_name, f'{REPORTS_PREFIX}/{today.isoformat()}.csv', exit_csv, tmp_dir)
-        await _upload_text(bucket_name, f'{REPORTS_PREFIX}/{today.isoformat()}-cities.csv', city_csv, tmp_dir)
+        await upload_text(bucket_name, f'{REPORTS_PREFIX}/{today.isoformat()}.csv', exit_csv, tmp_dir)
+        await upload_text(bucket_name, f'{REPORTS_PREFIX}/{today.isoformat()}-cities.csv', city_csv, tmp_dir)
     summary = build_summary(rows, city_rows, today, min(days) if days else None, threshold, min_attempts)
     await post_report(webhook_url, summary, [(f'egress-report-{today.isoformat()}.csv', exit_csv),
                                              (f'egress-report-cities-{today.isoformat()}.csv', city_csv)])

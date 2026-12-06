@@ -137,6 +137,11 @@ Configure with:
     music.download.egress_report       — optional; thresholds for `--egress-report` (failure_threshold
                                     default 0.2, min_attempts default 50). The webhook URL is read
                                     from EGRESS_REPORT_WEBHOOK_URL.
+    music.download.egress_ejection     — optional; thresholds for the dry-run `--egress-sweep`
+                                    (window_hours, dead_min_signals, flagged_min_attempts,
+                                    flagged_min_rate, flagged_margin, pool_failing_rate,
+                                    max_ejected_fraction). Nothing is ejected yet; see
+                                    discord_downloader/utils/egress_sweep.py.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
