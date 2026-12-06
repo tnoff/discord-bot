@@ -1,1 +1,0 @@
-Install `yt-dlp[default]` instead of a separate unpinned `yt-dlp-ejs`, so yt-dlp chooses the solver version it supports. An unpinned ejs floated to 0.9.0 against yt-dlp 2026.11.23 (supports 0.8.0), logging "n challenge solving failed" on every download. A test fails if the two ever disagree.
