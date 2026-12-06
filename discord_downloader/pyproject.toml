@@ -21,9 +21,14 @@ dependencies = [
     # s3-client, pinned to a released tag the same way as dappertable. It pins urllib3 and aiohttp
     # exactly, so a bump of either is an s3-client release rather than a Renovate PR here.
     "s3-client[async] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz",
-    "yt-dlp==2026.11.23",
-    # Dont pin, let yt-dlp install
-    "yt-dlp-ejs",
+    # The [default] extra makes yt-dlp choose yt-dlp-ejs: it requires the one exact ejs version it
+    # supports, so a yt-dlp bump brings the matching solver script with it. Do NOT list yt-dlp-ejs
+    # here: unpinned it floats to the newest release, and a yt-dlp that does not know it logs
+    # "Challenge solver lib script version X is not supported" and then "n challenge solving failed:
+    # Some formats may be missing" on every download (ejs 0.9.0 against yt-dlp 2026.11.23, 2026-12-06).
+    # Renovate bumps yt-dlp alone; discord_downloader/tests/utils/test_ytdlp_ejs_version.py fails if
+    # the two ever disagree. [default] also brings brotli, mutagen, pycryptodomex and websockets.
+    "yt-dlp[default]==2026.11.23",
 ]
 
 [project.scripts]
