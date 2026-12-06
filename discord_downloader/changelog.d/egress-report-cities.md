@@ -1,0 +1,1 @@
+The daily egress report also folds exits into cities (`reports/<date>-cities.csv`, a second attachment) and ranks cities as well as exits, so a large exit pool still has enough attempts per row to judge; the highest-rate lists skip rows under 5 attempts and exits with no attempts are reported as a count, not a list (#1038).

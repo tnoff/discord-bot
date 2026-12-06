@@ -8,7 +8,7 @@ from discord_core.exceptions import DiscordBotException
 
 from discord_downloader.utils import egress_report
 from discord_downloader.utils.egress_report import (
-    build_rows, build_summary, csv_text, load_daily, post_report, rollup_day, rollup_finished_days,
+    build_rows, build_summary, city_of, csv_text, load_daily, post_report, rollup_day, rollup_finished_days,
     run_report,
 )
 
@@ -127,7 +127,8 @@ def _days():
         date(2026, 12, 19): {('a', 'success'): 60, ('a', 'bot_flagged'): 40, ('a', 'probe_failed'): 2,
                              ('b', 'success'): 10},
         date(2026, 12, 8): {('a', 'success'): 100, ('b', 'timed_out'): 5},
-        date(2026, 11, 1): {('c', 'success'): 4},
+        date(2026, 12, 1): {('c', 'success'): 4},
+        date(2026, 11, 1): {('d', 'success'): 2},
     }
 
 
@@ -140,8 +141,8 @@ def test_build_rows_windows_and_ordering():
     assert rows['a']['failure_rate_prev_7d'] == 0.0
     assert rows['b']['failure_rate_prev_7d'] == 1.0
     assert rows['c']['attempts_7d'] == 0 and rows['c']['failure_rate_7d'] is None
-    assert rows['c']['attempts_90d'] == 4
-    assert [r['exit'] for r in build_rows(_days(), TODAY)] == ['a', 'b', 'c']
+    assert rows['c']['attempts_90d'] == 4 and rows['d']['attempts_30d'] == 0
+    assert [r['exit'] for r in build_rows(_days(), TODAY)] == ['a', 'b', 'c', 'd']
 
 
 def test_build_rows_previous_week():
@@ -160,29 +161,63 @@ def test_csv_text_formats_rates():
     assert lines[3].startswith('c,0,,')
 
 
-def test_summary_flags_and_quiet_exits():
-    '''Exits over the threshold are listed; exits with no 7d attempts are called out.'''
-    rows = build_rows(_days(), TODAY)
-    text = build_summary(rows, TODAY, date(2026, 11, 1), 0.2, 50)
+def test_city_of():
+    '''The country and city are the first two parts of the exit name.'''
+    assert city_of('us-dal-wg-002') == 'us-dal'
+    assert city_of('plain') == 'plain'
+
+
+def test_city_rows_fold_exits_together():
+    '''Exits in one city share a row, so a city is judged on all of its attempts.'''
+    days = {date(2026, 12, 19): {('us-dal-wg-001', 'success'): 3, ('us-dal-wg-002', 'bot_flagged'): 1,
+                                  ('us-lax-wg-001', 'success'): 2, ('us-dal-wg-001', 'probe_failed'): 4}}
+    rows = {r['city']: r for r in build_rows(days, TODAY, group=city_of, key='city')}
+    assert rows['us-dal']['attempts_7d'] == 4 and rows['us-dal']['failure_rate_7d'] == 0.25
+    assert rows['us-dal']['probe_failed_7d'] == 4
+    assert rows['us-lax']['failure_rate_7d'] == 0.0
+    header = csv_text(list(rows.values()), key='city').splitlines()[0]
+    assert header.startswith('city,attempts_7d')
+
+
+def _summary(threshold=0.2, rows=None):
+    rows = rows if rows is not None else build_rows(_days(), TODAY)
+    return build_summary(rows, build_rows(_days(), TODAY, group=city_of, key='city'), TODAY,
+                         date(2026, 11, 1), threshold, 50)
+
+
+def test_summary_flags_exits_and_cities():
+    '''Exits and cities over the threshold are listed; the idle exits are counted.'''
+    text = _summary()
     assert 'through 2026-12-19' in text
-    assert '- `a` 40% of 100' in text
-    assert 'No attempts in 7d: `c`' in text
-    assert 'Highest 7d failure rates' in text
+    assert '4 exits in 4 cities' in text
+    assert 'Exits over 20% failures in 7d' in text and '- `a` 40% of 100' in text
+    assert 'Cities over 20% failures in 7d' in text
+    assert 'Highest 7d failure rates, cities' in text and 'Highest 7d failure rates, exits' in text
+    assert 'Had attempts' not in text
+    assert '2 of 4 exits had no attempts in 7d.' in text
 
 
 def test_summary_when_nothing_flagged():
     '''Below the threshold, or too few attempts, nothing is flagged.'''
-    rows = build_rows(_days(), TODAY)
-    text = build_summary(rows, TODAY, date(2026, 11, 1), 0.9, 50)
-    assert 'No exit over 90% failures' in text
+    text = _summary(threshold=0.9)
+    assert 'No exit over 90% failures' in text and 'No city over 90% failures' in text
+
+
+def test_summary_skips_rates_over_too_few_attempts():
+    '''A one-attempt exit at 100% is not ranked.'''
+    days = {date(2026, 12, 19): {('x-a-wg-1', 'bot_flagged'): 1}}
+    rows = build_rows(days, TODAY)
+    text = build_summary(rows, build_rows(days, TODAY, group=city_of, key='city'), TODAY, TODAY, 0.2, 50)
+    assert 'Highest' not in text
 
 
 def test_summary_without_data_and_truncation():
     '''No data posts a warning rather than staying silent; long text is cut to Discord's limit.'''
-    assert 'No download outcomes' in build_summary([], TODAY, None, 0.2, 50)
-    rows = [{'exit': 'e' * 100, 'attempts_7d': 100, 'failure_rate_7d': 0.5, 'failure_rate_prev_7d': None,
-             'failure_rate_30d': None, 'probe_failed_7d': 0} for _ in range(50)]
-    assert len(build_summary(rows, TODAY, TODAY, 0.2, 50)) == 2000
+    assert 'No download outcomes' in build_summary([], [], TODAY, None, 0.2, 50)
+    rows = [{'exit': 'e' * 100, 'attempts_7d': 100, 'attempts_30d': 100, 'failure_rate_7d': 0.5,
+             'failure_rate_prev_7d': None, 'failure_rate_30d': None, 'probe_failed_7d': 0}
+            for _ in range(50)]
+    assert len(build_summary(rows, [], TODAY, TODAY, 0.2, 50)) == 2000
 
 
 class _Response:
@@ -219,7 +254,7 @@ async def test_post_report_sends_summary_and_csv(mocker):
     '''One multipart POST to the webhook.'''
     calls = []
     mocker.patch.object(egress_report.aiohttp, 'ClientSession', lambda: _Session(204, calls))
-    await post_report('https://hook', 'hi', 'a,b\n', 'r.csv')
+    await post_report('https://hook', 'hi', [('r.csv', 'a,b\n'), ('c.csv', 'c\n')])
     assert calls[0][0] == 'https://hook'
     assert calls[0][1].is_multipart
 
@@ -229,7 +264,7 @@ async def test_post_report_raises_on_error_status(mocker):
     '''A rejected post fails the job.'''
     mocker.patch.object(egress_report.aiohttp, 'ClientSession', lambda: _Session(400, []))
     with pytest.raises(DiscordBotException, match='400'):
-        await post_report('https://hook', 'hi', 'a,b\n', 'r.csv')
+        await post_report('https://hook', 'hi', [('r.csv', 'a,b\n')])
 
 
 @pytest.mark.asyncio
@@ -242,10 +277,10 @@ async def test_run_report_end_to_end(bucket, mocker):
     await run_report(BUCKET, 'https://hook', today=TODAY)
     assert 'reports/2026-12-20.csv' in bucket.objects
     assert 'egress-stats/2026-12-20/a.jsonl' in bucket.objects
-    content, body, filename = post.await_args.args[1:]
+    content, files = post.await_args.args[1:]
     assert 'through 2026-12-19' in content
-    assert body == bucket.objects['reports/2026-12-20.csv']
-    assert filename == 'egress-report-2026-12-20.csv'
+    assert files == [('egress-report-2026-12-20.csv', bucket.objects['reports/2026-12-20.csv']),
+                     ('egress-report-cities-2026-12-20.csv', bucket.objects['reports/2026-12-20-cities.csv'])]
 
 
 @pytest.mark.asyncio
