@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 import pytest
 
 from discord_core.exceptions import DiscordBotException
+from testing.fake_stats_bucket import FakeStatsBucket
 
-from discord_downloader.utils import egress_report
 from discord_downloader.utils.egress_sweep import SweepConfig, decide, load_window, run_sweep
 
 NOW = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)
@@ -88,46 +88,18 @@ def test_config_validation():
         SweepConfig.from_dict({'window_hours': 0})
 
 
-class FakeBucket:
-    '''In-memory stand-in for the S3 calls the sweep makes (through egress_report's helpers).'''
-
-    def __init__(self, mocker):
-        self.objects: dict[str, str] = {}
-        mocker.patch.object(egress_report, 'list_objects_async', self.list)
-        mocker.patch.object(egress_report, 'get_file_async', self.get)
-        mocker.patch.object(egress_report, 'upload_file_async', self.upload)
-
-    async def list(self, bucket, prefix):
-        assert bucket == BUCKET
-        return [{'key': key} for key in sorted(self.objects) if key.startswith(prefix)]
-
-    async def get(self, bucket, key, path):
-        assert bucket == BUCKET
-        path.write_text(self.objects[key], encoding='utf-8')
-        return True
-
-    async def upload(self, bucket, path, key):
-        assert bucket == BUCKET
-        self.objects[key] = path.read_text(encoding='utf-8')
-        return True
-
-    def add_raw(self, key_suffix, *entries):
-        self.objects[f'egress-stats/{key_suffix}.jsonl'] = ''.join(
-            json.dumps({'exit': e, 'outcome': o, 'count': c}) + '\n' for e, o, c in entries)
-
-
 @pytest.fixture(name='bucket')
 def fixture_bucket(mocker):
-    return FakeBucket(mocker)
+    return FakeStatsBucket(mocker, BUCKET)
 
 
 @pytest.mark.asyncio
 async def test_load_window_reads_only_recent_objects(bucket, tmp_path):
     '''Objects flushed before the window, and keys that are not stats objects, are skipped.'''
-    bucket.add_raw('2026-12-20/a-090000', ('x', 'success', 2))
-    bucket.add_raw('2026-12-20/b-095500', ('x', 'success', 1), ('y', 'bot_flagged', 4))
-    bucket.add_raw('2026-12-19/a-235500', ('x', 'success', 50))   # yesterday, still in a 24h-ago window only
-    bucket.add_raw('2026-12-20/a-030000', ('x', 'success', 70))   # 7h ago: outside a 6h window
+    bucket.add_raw('2026-12-20', 'a-090000', ('x', 'success', 2))
+    bucket.add_raw('2026-12-20', 'b-095500', ('x', 'success', 1), ('y', 'bot_flagged', 4))
+    bucket.add_raw('2026-12-19', 'a-235500', ('x', 'success', 50))   # yesterday, before the window
+    bucket.add_raw('2026-12-20', 'a-030000', ('x', 'success', 70))   # 7h ago: outside a 6h window
     bucket.objects['egress-stats/readme.txt'] = 'hi'
     counts = await load_window(BUCKET, datetime(2026, 12, 20, 4, 0, tzinfo=timezone.utc), tmp_path)
     assert counts == {'x': Counter(success=3), 'y': Counter(bot_flagged=4)}
@@ -136,7 +108,7 @@ async def test_load_window_reads_only_recent_objects(bucket, tmp_path):
 @pytest.mark.asyncio
 async def test_run_sweep_records_a_dry_run_verdict(bucket, caplog):
     '''The verdict is written under sweeps/<date>/ and logged; the stats objects are untouched.'''
-    bucket.add_raw('2026-12-20/a-095000', ('us-dal-wg-002', 'network_unreachable', 4),
+    bucket.add_raw('2026-12-20', 'a-095000', ('us-dal-wg-002', 'network_unreachable', 4),
                    ('us-sea-wg-001', 'success', 30))
     with caplog.at_level('INFO'):
         record = await run_sweep(BUCKET, CONFIG, pool_size=8, now=NOW)
@@ -150,7 +122,7 @@ async def test_run_sweep_records_a_dry_run_verdict(bucket, caplog):
 @pytest.mark.asyncio
 async def test_run_sweep_defaults_pool_size_and_logs_pool_wide_failure(bucket, caplog):
     '''Without a configured pool the exits seen stand in; a pool-wide failure is called out in the log.'''
-    bucket.add_raw('2026-12-20/a-095000', ('x', 'network_unreachable', 9), ('y', 'success', 1))
+    bucket.add_raw('2026-12-20', 'a-095000', ('x', 'network_unreachable', 9), ('y', 'success', 1))
     with caplog.at_level('INFO'):
         record = await run_sweep(BUCKET, CONFIG, now=NOW)
     assert record['pool_size'] == 2 and not record['would_eject']

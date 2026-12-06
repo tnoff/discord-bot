@@ -1,10 +1,11 @@
 '''Tests for the daily egress report: rollup, report rows, summary, webhook post.'''
 import json
-from datetime import date, datetime, timezone
+from datetime import date
 
 import pytest
 
 from discord_core.exceptions import DiscordBotException
+from testing.fake_stats_bucket import FakeStatsBucket
 
 from discord_downloader.utils import egress_report
 from discord_downloader.utils.egress_report import (
@@ -16,52 +17,9 @@ TODAY = date(2026, 12, 20)
 BUCKET = 'stats'
 
 
-class FakeBucket:
-    '''In-memory stand-in for the four S3 calls the report makes.'''
-
-    def __init__(self, mocker):
-        self.objects: dict[str, str] = {}
-        self.deleted: list[str] = []
-        mocker.patch.object(egress_report, 'list_objects_async', self.list)
-        mocker.patch.object(egress_report, 'get_file_async', self.get)
-        mocker.patch.object(egress_report, 'upload_file_async', self.upload)
-        mocker.patch.object(egress_report, 'delete_file_async', self.delete)
-
-    async def list(self, bucket, prefix):
-        assert bucket == BUCKET
-        return [{'key': key, 'last_modified': datetime.now(timezone.utc)}
-                for key in sorted(self.objects) if key.startswith(prefix)]
-
-    async def get(self, bucket, key, path):
-        assert bucket == BUCKET
-        path.write_text(self.objects[key], encoding='utf-8')
-        return True
-
-    async def upload(self, bucket, path, key):
-        assert bucket == BUCKET
-        self.objects[key] = path.read_text(encoding='utf-8')
-        return True
-
-    async def delete(self, bucket, key):
-        assert bucket == BUCKET
-        self.deleted.append(key)
-        del self.objects[key]
-        return True
-
-    def add_raw(self, day, name, *entries):
-        '''entries: (exit, outcome, count)'''
-        self.objects[f'egress-stats/{day}/{name}.jsonl'] = ''.join(
-            json.dumps({'exit': e, 'outcome': o, 'count': c}) + '\n' for e, o, c in entries)
-
-    def add_daily(self, day, *entries, folded=()):
-        lines = [json.dumps({'folded_keys': list(folded)})]
-        lines += [json.dumps({'exit': e, 'outcome': o, 'count': c}) for e, o, c in entries]
-        self.objects[f'daily/{day}.jsonl'] = '\n'.join(lines) + '\n'
-
-
 @pytest.fixture(name='bucket')
 def fixture_bucket(mocker):
-    return FakeBucket(mocker)
+    return FakeStatsBucket(mocker, BUCKET)
 
 
 @pytest.mark.asyncio
