@@ -2,6 +2,7 @@
 import asyncio
 import signal
 
+import click
 import pytest
 
 # RedisManager + the health server are constructed by the shared worker-pod
@@ -540,7 +541,7 @@ def test_main_parses_config_and_runs(mocker):
     parse = mocker.patch.object(downloader_cli, 'parse_and_validate_config',
                                 return_value=({'k': 'v'}, 'general'))
     run = mocker.patch.object(downloader_cli, 'run')
-    downloader_cli.main.callback('cfg.yml', False)
+    downloader_cli.main.callback('cfg.yml', False, False)
     parse.assert_called_once_with('cfg.yml')
     run.assert_called_once_with({'k': 'v'}, 'general')
 
@@ -551,10 +552,47 @@ def test_main_egress_report_runs_the_report_instead(mocker):
     run = mocker.patch.object(downloader_cli, 'run')
     report = mocker.patch.object(downloader_cli, 'run_egress_report', mocker.MagicMock())
     asyncio_run = mocker.patch.object(downloader_cli.asyncio, 'run')
-    downloader_cli.main.callback('cfg.yml', True)
+    downloader_cli.main.callback('cfg.yml', True, False)
     report.assert_called_once_with({'k': 'v'})
     asyncio_run.assert_called_once_with(report.return_value)
     run.assert_not_called()
+
+
+def test_main_egress_sweep_runs_the_sweep_instead(mocker):
+    '''--egress-sweep runs the dry-run sweep and never starts the downloader.'''
+    mocker.patch.object(downloader_cli, 'parse_and_validate_config', return_value=({'k': 'v'}, 'general'))
+    run = mocker.patch.object(downloader_cli, 'run')
+    sweep = mocker.patch.object(downloader_cli, 'run_egress_sweep', mocker.MagicMock())
+    asyncio_run = mocker.patch.object(downloader_cli.asyncio, 'run')
+    downloader_cli.main.callback('cfg.yml', False, True)
+    sweep.assert_called_once_with({'k': 'v'})
+    asyncio_run.assert_called_once_with(sweep.return_value)
+    run.assert_not_called()
+
+
+def test_main_rejects_report_and_sweep_together():
+    '''The two jobs are separate CronJobs; asking for both is a mistake.'''
+    with pytest.raises(click.UsageError, match='pass one'):
+        downloader_cli.main.callback('cfg.yml', True, True)
+
+
+@pytest.mark.asyncio
+async def test_run_egress_sweep_passes_config(mocker):
+    '''The bucket, thresholds and pool size come from config.'''
+    sweep = mocker.patch.object(downloader_cli, 'run_sweep', mocker.AsyncMock())
+    settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
+                                       'egress_exits': ['a', 'b', 'c'],
+                                       'egress_ejection': {'window_hours': 2}}}}
+    await downloader_cli.run_egress_sweep(settings)
+    (bucket, config), kwargs = sweep.await_args.args, sweep.await_args.kwargs
+    assert bucket == 'stats' and config.window_hours == 2 and kwargs == {'pool_size': 3}
+
+
+@pytest.mark.asyncio
+async def test_run_egress_sweep_requires_bucket():
+    '''Missing config fails the job rather than quietly doing nothing.'''
+    with pytest.raises(DiscordBotException, match='egress_stats_bucket_name'):
+        await downloader_cli.run_egress_sweep({})
 
 
 @pytest.mark.asyncio

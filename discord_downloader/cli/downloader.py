@@ -27,6 +27,11 @@ Configure with:
     music.download.egress_report       — optional; thresholds for `--egress-report` (failure_threshold
                                     default 0.2, min_attempts default 50). The webhook URL is read
                                     from EGRESS_REPORT_WEBHOOK_URL.
+    music.download.egress_ejection     — optional; thresholds for the dry-run `--egress-sweep`
+                                    (window_hours, dead_min_signals, flagged_min_attempts,
+                                    flagged_min_rate, flagged_margin, pool_failing_rate,
+                                    max_ejected_fraction). Nothing is ejected yet; see
+                                    discord_downloader/utils/egress_sweep.py.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
@@ -64,6 +69,7 @@ from discord_downloader.utils.egress_report import (
     DEFAULT_FAILURE_THRESHOLD, DEFAULT_MIN_ATTEMPTS, WEBHOOK_ENV, run_report,
 )
 from discord_downloader.utils.egress_stats import EgressStatsTracker
+from discord_downloader.utils.egress_sweep import SweepConfig, run_sweep
 from discord_downloader.utils.integrations.egress_pool import EGRESS_MODE_HTTP_PROXY
 from discord_downloader.utils.integrations.egress_probe import build_exit_probe, ExitProbe
 from discord_downloader.workers.download_metrics import DownloadMetrics
@@ -86,12 +92,18 @@ LOOP_DOWNLOADER_WORKER = 'downloader_worker'
 @click.option('--egress-report', is_flag=True,
               help='Instead of downloading, roll up the per-exit stats bucket, write the report '
                    'and post it to the egress-report webhook, then exit. Run daily as a CronJob.')
-def main(config_file, egress_report):
+@click.option('--egress-sweep', is_flag=True,
+              help='Instead of downloading, run one dry-run sweep: decide which exits would be ejected '
+                   'from the recent stats and record the verdict in the stats bucket. Nothing is '
+                   'ejected. Run every few minutes as a CronJob.')
+def main(config_file, egress_report, egress_sweep):
     '''Run the standalone downloader process (Redis download worker + HTTP server).'''
+    if egress_report and egress_sweep:
+        raise click.UsageError('--egress-report and --egress-sweep are separate jobs; pass one')
     settings, general_config = parse_and_validate_config(config_file)
-    if egress_report:
+    if egress_report or egress_sweep:
         logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-        asyncio.run(run_egress_report(settings))
+        asyncio.run(run_egress_report(settings) if egress_report else run_egress_sweep(settings))
         return
     run(settings, general_config)
 
@@ -117,6 +129,22 @@ async def run_egress_report(settings: dict) -> None:
         bucket, webhook_url,
         threshold=float(report_cfg.get('failure_threshold', DEFAULT_FAILURE_THRESHOLD)),
         min_attempts=int(report_cfg.get('min_attempts', DEFAULT_MIN_ATTEMPTS)))
+
+
+async def run_egress_sweep(settings: dict) -> None:
+    '''
+    `discord-downloader CONFIG --egress-sweep`: one dry-run ejection sweep (discord-bot#1038).
+
+    Needs ``music.download.storage.egress_stats_bucket_name``; thresholds come from
+    ``music.download.egress_ejection`` and the pool size from ``music.download.egress_exits``.
+    Any error propagates so the CronJob fails.
+    '''
+    download_cfg = settings.get('music', {}).get('download', {})
+    bucket = (download_cfg.get('storage') or {}).get('egress_stats_bucket_name')
+    if not bucket:
+        raise DiscordBotException('music.download.storage.egress_stats_bucket_name is required')
+    await run_sweep(bucket, SweepConfig.from_dict(download_cfg.get('egress_ejection') or {}),
+                    pool_size=len(download_cfg.get('egress_exits') or []))
 
 
 async def _drive_worker(worker: RedisDownloadWorker, stop_event: asyncio.Event,
