@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.40.2] - 2026-12-06
+
+### Changed
+
+- Removed `utils/integrations/s3.py`: the S3 client is now the separate [s3-client](https://github.com/tnoff/s3-client) package, which the gateway, broker and downloader depend on directly. Nothing in the core imported it.
+
 ## [3.40.1] - 2026-12-06
 
 ### Changed

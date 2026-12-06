@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.27] - 2026-12-06
+
+### Changed
+
+- The music player reads prefetched objects through the `s3-client` package (pinned to v0.3.0) instead of `discord_core.utils.integrations.s3`. Behaviour is the same apart from the additions in the package itself: the synchronous calls send with urllib3 rather than requests, and keys with a `.` or `..` segment are refused.
+
 ## [3.17.26] - 2026-12-03
 
 ### Changed

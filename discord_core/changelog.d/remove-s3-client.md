@@ -1,1 +1,0 @@
-Removed `utils/integrations/s3.py`: the S3 client is now the separate [s3-client](https://github.com/tnoff/s3-client) package, which the gateway, broker and downloader depend on directly. Nothing in the core imported it.
