@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.10.0] - 2026-12-06
+
+### Changed
+
+- `discord-downloader CONFIG --egress-sweep` runs a dry-run ejection sweep: from the last few hours of per-exit outcomes it decides which exits would be taken out of rotation (dead exits and exits far worse than the pool, capped at a quarter of the pool, and none while the whole pool is failing) and records the verdict under `sweeps/<date>/` in the stats bucket. Nothing is ejected yet; this is to tune the thresholds on real traffic before enforcing (#1038).
+
 ## [3.9.0] - 2026-12-06
 
 ### Changed
