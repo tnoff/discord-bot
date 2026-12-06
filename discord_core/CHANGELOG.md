@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.40.1] - 2026-12-06
+
+### Changed
+
+- Correct the stale retry-budget comments on `max_retries` / `retry_max`; no behavior change (#1327).
+
 ## [3.40.0] - 2026-12-03
 
 ### Changed

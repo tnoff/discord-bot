@@ -150,6 +150,8 @@ class EgressStatsTracker:
             self._counts.update(counts)
             self._window_start = min(window_start, self._window_start or window_start)
             return False
+        logger.info('EgressStatsTracker :: wrote %d counts (%d attempts) to %s',
+                    len(counts), sum(counts.values()), key)
         return True
 
     async def run(self, stop_event: asyncio.Event,
