@@ -13,6 +13,12 @@
       "additionalBranchPrefix": "dev-"
     },
     {
+      "description": "s3-client is a runtime dependency, so it must cut a release. Same reason as dappertable above: the pin is tracked by a custom.regex manager, which the shared python preset leaves without the dev- prefix.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["tnoff/s3-client"],
+      "additionalBranchPrefix": "dev-"
+    },
+    {
       "description": "The discord-core pin is how a core release reaches the pods, so bumping it must cut a release for each pod. Same reason as dappertable above: the pin is tracked by a custom.regex manager, which the shared python preset leaves without the dev- prefix, so bump-version (gated on renovate/dev-*) would be skipped.",
       "matchManagers": ["custom.regex"],
       "matchPackageNames": ["tnoff/discord-bot"],
@@ -26,6 +32,15 @@
       "fileMatch": ["(^|/)pyproject\\.toml$"],
       "matchStrings": [
         "https://github\\.com/(?<depName>tnoff/dappertable)/archive/refs/tags/(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\\.tar\\.gz"
+      ],
+      "datasourceTemplate": "github-tags"
+    },
+    {
+      "description": "Track the s3-client tarball pin (pep621 cannot version a plain archive URL)",
+      "customType": "regex",
+      "fileMatch": ["(^|/)pyproject\\.toml$"],
+      "matchStrings": [
+        "https://github\\.com/(?<depName>tnoff/s3-client)/archive/refs/tags/(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\\.tar\\.gz"
       ],
       "datasourceTemplate": "github-tags"
     },

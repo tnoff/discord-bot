@@ -26,11 +26,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import aiohttp
+from s3_client.aio import delete_file_async, get_file_async, list_objects_async, upload_file_async
 
 from discord_core.exceptions import DiscordBotException
-from discord_core.utils.integrations.s3 import (
-    delete_file_async, get_file_async, list_objects_async, upload_file_async,
-)
 
 from discord_downloader.utils.egress_stats import (
     KEY_PREFIX, OUTCOME_BOT_FLAGGED, OUTCOME_NETWORK_UNREACHABLE, OUTCOME_OTHER_ERROR,

@@ -23,8 +23,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from s3_client.aio import upload_file_async
+
 from discord_core.types.download import DownloadErrorType, DownloadResult
-from discord_core.utils.integrations.s3 import upload_file_async
 
 logger = logging.getLogger(__name__)
 

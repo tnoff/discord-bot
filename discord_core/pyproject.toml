@@ -35,8 +35,8 @@ requires-python = ">=3.13"
 # broker, downloader, db and search never import cli._lib.gateway and would
 # gain a dependency they cannot reach.
 #
-# boto3 is gone, not moved: utils/integrations/s3.py signs its own requests
-# (SigV4 over requests, already in this list). It used to be the one accepted
+# boto3 is gone, not moved: the s3-client package (a dependency of the gateway, broker and
+# downloader, not of core) signs its own requests. It used to be the one accepted
 # exception to precision -- every pod installed it, four of them without ever
 # importing it -- and its near-daily releases made every bump a core release
 # plus a pin bump in each pod. Don't add it back for S3; see that module's

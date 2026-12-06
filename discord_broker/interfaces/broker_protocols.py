@@ -16,6 +16,7 @@ from enum import Enum
 from typing import Any, List, Protocol
 
 from opentelemetry.trace import SpanKind
+from s3_client.aio import delete_file_async
 
 from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
@@ -27,7 +28,6 @@ from discord_core.interfaces.result_queue import DownloadResultQueue, SearchResu
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.interfaces.player_session_store import PlayerSessionStore
 from discord_core.types.checkout_result import CheckoutResult
-from discord_core.utils.integrations.s3 import delete_file_async
 
 from discord_broker.workers.media_bundle import BundleRenderer, BundleState
 
@@ -60,7 +60,7 @@ def bucket_for_key(key: str, bucket_name: str | None, cache_bucket_name: str | N
 # pod, which only needs the Redis WorkQueue/BundleStore from workers/redis_queues.
 # CheckoutResult is re-exported for the same reason, and moved for a stronger one:
 # it is a plain dataclass that HttpBrokerClient needs, and leaving it here forced
-# the HTTP client to import this module — and with it integrations/s3, which the
+# the HTTP client to import this module — and with it s3_client, which the
 # slim search image does not need.  BrokerClient moved to
 # interfaces/broker_client_protocol on the same argument.
 #

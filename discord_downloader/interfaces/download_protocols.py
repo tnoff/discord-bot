@@ -34,6 +34,8 @@ from opentelemetry.trace.status import StatusCode
 from opentelemetry.trace import SpanKind
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
+from s3_client import file_digest, key_with_digest
+from s3_client.aio import upload_file_async
 
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.download import (
@@ -53,7 +55,6 @@ from discord_core.types.clear_guild_result import ClearGuildResult
 from discord_core.utils.failure_queue import FailureQueue, FailureStatus
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
-from discord_core.utils.integrations.s3 import file_digest, key_with_digest, upload_file_async
 
 from discord_downloader.utils.audio import edit_audio_file, AudioProcessingError
 from discord_downloader.utils.fragments import FragmentSkipLogger

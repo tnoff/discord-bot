@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from opentelemetry.trace import SpanKind
 from yt_dlp.utils import DownloadError
+from s3_client import content_digest, key_digest, key_with_digest
 
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
@@ -20,7 +21,6 @@ from discord_core.types.search import SearchResult
 
 from discord_core.types.queue import PutsBlocked
 from discord_core.utils.failure_queue import FailureQueue as DownloadFailureQueue, FailureStatus as DownloadStatus
-from discord_core.utils.integrations.s3 import content_digest, key_digest, key_with_digest
 
 from discord_downloader.interfaces import download_protocols
 from discord_downloader.interfaces.download_protocols import VideoTooLong, VideoBanned, BotDownloadFlagged, RetryableException, RetryLimitExceeded, DownloadTerminalException, DownloadClientException, VideoAgeRestrictedException, match_generator, DirectItemAvailableException, DownloadWorkerBase, RETRY_LIMIT_ERROR_MAX_CHARS

@@ -49,6 +49,8 @@ VOCABULARY = (
     'boto3',
     'bs4',
     'dappertable',
+    # The SigV4 object-store client, a separate package since it was lifted out of discord_core.
+    's3_client',
 )
 
 # Image entrypoint -> the vocabulary packages it imports. ONE declaration per
@@ -62,20 +64,22 @@ IMAGE_IMPORTS = {
     # googleapiclient left with the media_search cutover, and the forbidden set derived from
     # VOCABULARY is what stops them coming back through an import chain.
     #
-    # boto3 left every image with the SigV4 client in discord_core's integrations/s3, which signs
+    # boto3 left every image with the SigV4 client (now the s3-client package), which signs
     # its own requests; it stays in VOCABULARY so re-adding it meets a refusal.
+    # s3_client: the music player reads prefetched objects straight from the store.
     'discord_gateway.cli.bot': frozenset({
         'discord',
+        's3_client',
     }),
     # The strictest image. discord is here on its own merits, not by accident:
     # workers/message_dispatcher sends and edits real messages.
     'discord_dispatcher.cli.dispatcher': frozenset({'discord'}),
     # dappertable renders bundles. sqlalchemy left with the MR 4a cutover: the
     # video-cache CATALOG moved to the db pod and is reached over HTTP, while the
-    # OBJECTS stayed here (S3 through discord_core's own client, no SDK).
-    'discord_broker.cli.broker': frozenset({'dappertable'}),
-    # Downloads (yt_dlp); uploads finished media through discord_core's S3 client.
-    'discord_downloader.cli.downloader': frozenset({'yt_dlp'}),
+    # OBJECTS stayed here (S3 through the s3-client package, no SDK).
+    'discord_broker.cli.broker': frozenset({'dappertable', 's3_client'}),
+    # Downloads (yt_dlp); uploads finished media through the s3-client package.
+    'discord_downloader.cli.downloader': frozenset({'yt_dlp', 's3_client'}),
     # Thin HTTP clients, plus the two provider SDKs it now owns outright.
     'discord_search.cli.search': frozenset({'ytmusicapi', 'spotipy', 'googleapiclient'}),
     # Owns the schema and the engine. dappertable is not a leak and not a
