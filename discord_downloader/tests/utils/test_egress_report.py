@@ -197,6 +197,22 @@ def test_summary_flags_exits_and_cities():
     assert '2 of 4 exits had no attempts in 7d.' in text
 
 
+def test_summary_lists_the_worst_exits_under_a_flagged_city():
+    '''A flagged city shows its worst servers (idle ones skipped), so one bad server stands out.'''
+    days = {date(2026, 12, 19): {
+        ('us-dal-wg-001', 'bot_flagged'): 80, ('us-dal-wg-001', 'success'): 20,
+        ('us-dal-wg-002', 'success'): 100, ('us-dal-wg-003', 'bot_flagged'): 1,
+        ('us-dal-wg-004', 'probe_failed'): 3,
+        ('us-sea-wg-001', 'success'): 100}}
+    rows = build_rows(days, TODAY)
+    text = build_summary(rows, build_rows(days, TODAY, group=city_of, key='city'), TODAY, TODAY, 0.2, 50)
+    block = text.split('Cities over')[1].split('Highest')[0]
+    assert '- `us-dal` 40% of 201' in block
+    assert '  - `us-dal-wg-001` 80% of 100' in block
+    assert '  - `us-dal-wg-002` 0% of 100' in block
+    assert 'wg-004' not in block and 'us-sea' not in block
+
+
 def test_summary_when_nothing_flagged():
     '''Below the threshold, or too few attempts, nothing is flagged.'''
     text = _summary(threshold=0.9)

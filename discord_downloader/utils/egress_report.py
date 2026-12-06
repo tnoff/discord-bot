@@ -52,6 +52,7 @@ WINDOWS = (7, 30, 90)
 DEFAULT_FAILURE_THRESHOLD = 0.20
 DEFAULT_MIN_ATTEMPTS = 50
 WORST_SHOWN = 5
+CITY_EXITS_SHOWN = 3  # worst exits listed under each flagged city
 # A rate over fewer attempts than this says nothing (one failed attempt on a one-attempt exit is 100%),
 # so the "highest rates" lists skip it.  The over-threshold lists use min_attempts instead.
 MIN_ATTEMPTS_RANKED = 5
@@ -236,11 +237,27 @@ def _pct(rate: float | None) -> str:
     return 'n/a' if rate is None else f'{rate * 100:.0f}%'
 
 
-def _over_threshold(rows: list[dict], key: str, threshold: float, min_attempts: int) -> list[str]:
-    return [f'- `{r[key]}` {_pct(r["failure_rate_7d"])} of {r["attempts_7d"]} '
-            f'(prev 7d {_pct(r["failure_rate_prev_7d"])})'
-            for r in rows if r['failure_rate_7d'] is not None
-            and r['attempts_7d'] >= min_attempts and r['failure_rate_7d'] > threshold]
+def _over_threshold(rows: list[dict], key: str, threshold: float, min_attempts: int,
+                    detail=None) -> list[str]:
+    '''Lines for rows over the threshold; ``detail(row)`` may add indented lines under each.'''
+    lines = []
+    for r in rows:
+        if (r['failure_rate_7d'] is not None and r['attempts_7d'] >= min_attempts
+                and r['failure_rate_7d'] > threshold):
+            lines.append(f'- `{r[key]}` {_pct(r["failure_rate_7d"])} of {r["attempts_7d"]} '
+                         f'(prev 7d {_pct(r["failure_rate_prev_7d"])})')
+            if detail:
+                lines.extend(detail(r))
+    return lines
+
+
+def _exits_in_city(exit_rows: list[dict]):
+    '''A ``detail`` callback listing a flagged city's worst exits, so one bad server stands out from a bad city.'''
+    def detail(city_row: dict) -> list[str]:
+        members = [r for r in exit_rows if city_of(r['exit']) == city_row['city'] and r['attempts_7d']]
+        return [f'  - `{r["exit"]}` {_pct(r["failure_rate_7d"])} of {r["attempts_7d"]}'
+                for r in members[:CITY_EXITS_SHOWN]]
+    return detail
 
 
 def _highest(rows: list[dict], key: str) -> list[str]:
@@ -263,7 +280,8 @@ def build_summary(rows: list[dict], city_rows: list[dict], today: date, first_da
              f'data since {first_day})']
     for label, plural, group_rows, key in (('exit', 'Exits', rows, 'exit'),
                                            ('city', 'Cities', city_rows, 'city')):
-        over = _over_threshold(group_rows, key, threshold, min_attempts)
+        over = _over_threshold(group_rows, key, threshold, min_attempts,
+                               _exits_in_city(rows) if key == 'city' else None)
         if over:
             lines.append(f'{plural} over {_pct(threshold)} failures in 7d '
                          f'(at least {min_attempts} attempts):')
