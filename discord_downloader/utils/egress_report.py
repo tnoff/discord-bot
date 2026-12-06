@@ -6,7 +6,9 @@ run once a day (``discord-downloader CONFIG --egress-report``):
 
 1. rolls each finished UTC day up into ``daily/<date>.jsonl`` and deletes that day's raw objects;
 2. computes per-exit attempts and failure rates over 7, 30 and 90 days from the daily files;
-3. writes ``reports/<date>.csv`` and posts a summary, with the CSV attached, to a Discord webhook.
+3. writes ``reports/<date>.csv`` (per exit) and ``reports/<date>-cities.csv`` (the same exits folded by
+   country-city, because a big pool leaves each exit with too few attempts to judge alone) and posts a
+   summary, with both CSVs attached, to a Discord webhook.
 
 The first line of a daily file lists the raw keys already folded into it, so a run that died
 between the upload and the deletes cannot count them twice when it is run again.  Today's partial
@@ -49,7 +51,11 @@ ATTEMPT_OUTCOMES = FAILURE_OUTCOMES | {OUTCOME_SUCCESS}
 WINDOWS = (7, 30, 90)
 DEFAULT_FAILURE_THRESHOLD = 0.20
 DEFAULT_MIN_ATTEMPTS = 50
-WORST_EXITS_SHOWN = 5
+WORST_SHOWN = 5
+CITY_EXITS_SHOWN = 3  # worst exits listed under each flagged city
+# A rate over fewer attempts than this says nothing (one failed attempt on a one-attempt exit is 100%),
+# so the "highest rates" lists skip it.  The over-threshold lists use min_attempts instead.
+MIN_ATTEMPTS_RANKED = 5
 DISCORD_CONTENT_LIMIT = 2000
 CSV_COLUMNS = (
     'exit', 'attempts_7d', 'failure_rate_7d', 'failure_rate_prev_7d',
@@ -58,6 +64,23 @@ CSV_COLUMNS = (
 
 # One day: {(exit, outcome): count}
 DayCounts = Counter
+
+
+def city_of(exit_name: str) -> str:
+    '''``us-dal-wg-002`` -> ``us-dal``: the country and city, so a bad city shows up even when each of
+    its exits has too few attempts to judge on its own.'''
+    return '-'.join(exit_name.split('-')[:2])
+
+
+def _regroup(days: dict[date, DayCounts], group) -> dict[date, DayCounts]:
+    '''The same days with each exit's counts folded into ``group(exit)``.'''
+    regrouped: dict[date, DayCounts] = {}
+    for day, counts in days.items():
+        folded: DayCounts = Counter()
+        for (exit_name, outcome), count in counts.items():
+            folded[(group(exit_name), outcome)] += count
+        regrouped[day] = folded
+    return regrouped
 
 
 def _dated_keys(keys: list[str], prefix: str) -> dict[date, list[str]]:
@@ -170,14 +193,20 @@ def _attempts_and_rate(outcomes: Counter) -> tuple[int, float | None]:
     return attempts, (failures / attempts if attempts else None)
 
 
-def build_rows(days: dict[date, DayCounts], today: date) -> list[dict]:
-    '''One row per exit seen in the last 90 days, matching ``CSV_COLUMNS``; worst 7-day rate first.'''
+def build_rows(days: dict[date, DayCounts], today: date, group=None, key: str = 'exit') -> list[dict]:
+    '''
+    One row per exit seen in the last 90 days, matching ``CSV_COLUMNS``; worst 7-day rate first.
+    With ``group`` (e.g. ``city_of``) the exits are folded into that grouping first and the first
+    column is named ``key``.
+    '''
+    if group is not None:
+        days = _regroup(days, group)
     yesterday = today - timedelta(days=1)
     windows = {n: _window_totals(days, today - timedelta(days=n), yesterday) for n in WINDOWS}
     previous = _window_totals(days, today - timedelta(days=14), today - timedelta(days=8))
     rows = []
     for exit_name in sorted(windows[max(WINDOWS)]):
-        row: dict = {'exit': exit_name}
+        row: dict = {key: exit_name}
         for n in WINDOWS:
             attempts, rate = _attempts_and_rate(windows[n].get(exit_name, Counter()))
             row[f'attempts_{n}d'] = attempts
@@ -185,7 +214,7 @@ def build_rows(days: dict[date, DayCounts], today: date) -> list[dict]:
         row['failure_rate_prev_7d'] = _attempts_and_rate(previous.get(exit_name, Counter()))[1]
         row['probe_failed_7d'] = windows[7].get(exit_name, Counter())[OUTCOME_PROBE_FAILED]
         rows.append(row)
-    rows.sort(key=lambda r: (r['failure_rate_7d'] is None, -(r['failure_rate_7d'] or 0), r['exit']))
+    rows.sort(key=lambda r: (r['failure_rate_7d'] is None, -(r['failure_rate_7d'] or 0), r[key]))
     return rows
 
 
@@ -193,12 +222,12 @@ def _fmt_rate(rate: float | None) -> str:
     return '' if rate is None else f'{rate:.4f}'
 
 
-def csv_text(rows: list[dict]) -> str:
-    '''The report as CSV, one row per exit.'''
+def csv_text(rows: list[dict], key: str = 'exit') -> str:
+    '''The report as CSV, one row per exit (or per ``key`` group).'''
     formatted = [{**row, **{col: _fmt_rate(row[col]) for col in row if col.startswith('failure_rate')}}
                  for row in rows]
     buffer = io.StringIO(newline='')
-    writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS, lineterminator='\n')
+    writer = csv.DictWriter(buffer, fieldnames=(key, *CSV_COLUMNS[1:]), lineterminator='\n')
     writer.writeheader()
     writer.writerows(formatted)
     return buffer.getvalue()
@@ -208,41 +237,76 @@ def _pct(rate: float | None) -> str:
     return 'n/a' if rate is None else f'{rate * 100:.0f}%'
 
 
-def build_summary(rows: list[dict], today: date, first_day: date | None,
+def _over_threshold(rows: list[dict], key: str, threshold: float, min_attempts: int,
+                    detail=None) -> list[str]:
+    '''Lines for rows over the threshold; ``detail(row)`` may add indented lines under each.'''
+    lines = []
+    for r in rows:
+        if (r['failure_rate_7d'] is not None and r['attempts_7d'] >= min_attempts
+                and r['failure_rate_7d'] > threshold):
+            lines.append(f'- `{r[key]}` {_pct(r["failure_rate_7d"])} of {r["attempts_7d"]} '
+                         f'(prev 7d {_pct(r["failure_rate_prev_7d"])})')
+            if detail:
+                lines.extend(detail(r))
+    return lines
+
+
+def _exits_in_city(exit_rows: list[dict]):
+    '''A ``detail`` callback listing a flagged city's worst exits, so one bad server stands out from a bad city.'''
+    def detail(city_row: dict) -> list[str]:
+        members = [r for r in exit_rows if city_of(r['exit']) == city_row['city'] and r['attempts_7d']]
+        return [f'  - `{r["exit"]}` {_pct(r["failure_rate_7d"])} of {r["attempts_7d"]}'
+                for r in members[:CITY_EXITS_SHOWN]]
+    return detail
+
+
+def _highest(rows: list[dict], key: str) -> list[str]:
+    ranked = [r for r in rows if r['attempts_7d'] >= MIN_ATTEMPTS_RANKED][:WORST_SHOWN]
+    return [f'- `{r[key]}` {_pct(r["failure_rate_7d"])} of {r["attempts_7d"]}, '
+            f'30d {_pct(r["failure_rate_30d"])}, probe failures {r["probe_failed_7d"]}' for r in ranked]
+
+
+def build_summary(rows: list[dict], city_rows: list[dict], today: date, first_day: date | None,
                   threshold: float, min_attempts: int) -> str:
-    '''The Discord message: worst exits, exits over the threshold, and exits gone quiet.'''
+    '''
+    The Discord message: exits and cities over the threshold, the highest rates of each, and how many
+    exits saw no traffic (routine in a big pool, so a count rather than a list).  ``city_rows`` are the same exits folded by ``city_of``.
+    '''
     through = today - timedelta(days=1)
     if not rows:
         return (f'**Egress report through {through}**\nNo download outcomes recorded in the last '
                 f'{max(WINDOWS)} days. If the downloaders are running, check the stats writer.')
-    lines = [f'**Egress report through {through}** ({len(rows)} exits, data since {first_day})']
-    flagged = [r for r in rows if r['failure_rate_7d'] is not None
-               and r['attempts_7d'] >= min_attempts and r['failure_rate_7d'] > threshold]
-    if flagged:
-        lines.append(f'Over {_pct(threshold)} failures in 7d (at least {min_attempts} attempts):')
-        lines.extend(f'- `{r["exit"]}` {_pct(r["failure_rate_7d"])} of {r["attempts_7d"]} '
-                     f'(prev 7d {_pct(r["failure_rate_prev_7d"])})' for r in flagged)
-    else:
-        lines.append(f'No exit over {_pct(threshold)} failures in 7d with at least '
-                     f'{min_attempts} attempts.')
-    worst = [r for r in rows if r['attempts_7d']][:WORST_EXITS_SHOWN]
-    if worst:
-        lines.append('Highest 7d failure rates:')
-        lines.extend(f'- `{r["exit"]}` {_pct(r["failure_rate_7d"])} of {r["attempts_7d"]}, '
-                     f'30d {_pct(r["failure_rate_30d"])}, probe failures {r["probe_failed_7d"]}'
-                     for r in worst)
-    quiet = [r['exit'] for r in rows if not r['attempts_7d']]
-    if quiet:
-        lines.append('No attempts in 7d: ' + ', '.join(f'`{name}`' for name in quiet))
+    lines = [f'**Egress report through {through}** ({len(rows)} exits in {len(city_rows)} cities, '
+             f'data since {first_day})']
+    for label, plural, group_rows, key in (('exit', 'Exits', rows, 'exit'),
+                                           ('city', 'Cities', city_rows, 'city')):
+        over = _over_threshold(group_rows, key, threshold, min_attempts,
+                               _exits_in_city(rows) if key == 'city' else None)
+        if over:
+            lines.append(f'{plural} over {_pct(threshold)} failures in 7d '
+                         f'(at least {min_attempts} attempts):')
+            lines.extend(over)
+        else:
+            lines.append(f'No {label} over {_pct(threshold)} failures in 7d with at least '
+                         f'{min_attempts} attempts.')
+    for label, group_rows, key in (('cities', city_rows, 'city'), ('exits', rows, 'exit')):
+        highest = _highest(group_rows, key)
+        if highest:
+            lines.append(f'Highest 7d failure rates, {label} (at least {MIN_ATTEMPTS_RANKED} attempts):')
+            lines.extend(highest)
+    idle = sum(1 for r in rows if not r['attempts_7d'])
+    lines.append(f'{idle} of {len(rows)} exits had no attempts in 7d.')
     return '\n'.join(lines)[:DISCORD_CONTENT_LIMIT]
 
 
-async def post_report(webhook_url: str, content: str, csv_body: str, filename: str) -> None:
-    '''Post the summary with the CSV attached.  Raises when Discord does not accept it.'''
+async def post_report(webhook_url: str, content: str, files: list[tuple[str, str]]) -> None:
+    '''Post the summary with each ``(filename, csv body)`` attached.  Raises when Discord says no.'''
     form = aiohttp.FormData()
     form.add_field('payload_json', json.dumps({'content': content, 'allowed_mentions': {'parse': []}}),
                    content_type='application/json')
-    form.add_field('files[0]', csv_body.encode('utf-8'), filename=filename, content_type='text/csv')
+    for index, (filename, csv_body) in enumerate(files):
+        form.add_field(f'files[{index}]', csv_body.encode('utf-8'), filename=filename,
+                       content_type='text/csv')
     async with aiohttp.ClientSession() as session:
         async with session.post(webhook_url, data=form) as response:
             if response.status >= 300:
@@ -252,16 +316,20 @@ async def post_report(webhook_url: str, content: str, csv_body: str, filename: s
 
 async def run_report(bucket_name: str, webhook_url: str, threshold: float = DEFAULT_FAILURE_THRESHOLD,
                      min_attempts: int = DEFAULT_MIN_ATTEMPTS, today: date | None = None) -> None:
-    '''Roll up finished days, write ``reports/<today>.csv`` and post the summary.'''
+    '''Roll up finished days, write ``reports/<today>.csv`` (per exit) and ``reports/<today>-cities.csv``,
+    and post the summary with both attached.'''
     today = today or datetime.now(timezone.utc).date()
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         await rollup_finished_days(bucket_name, today, tmp_dir)
         days = await load_daily(bucket_name, today, tmp_dir)
         rows = build_rows(days, today)
-        body = csv_text(rows)
-        filename = f'egress-report-{today.isoformat()}.csv'
-        await _upload_text(bucket_name, f'{REPORTS_PREFIX}/{today.isoformat()}.csv', body, tmp_dir)
-    summary = build_summary(rows, today, min(days) if days else None, threshold, min_attempts)
-    await post_report(webhook_url, summary, body, filename)
-    logger.info('egress report :: posted %d exits through %s', len(rows), today - timedelta(days=1))
+        city_rows = build_rows(days, today, group=city_of, key='city')
+        exit_csv, city_csv = csv_text(rows), csv_text(city_rows, key='city')
+        await _upload_text(bucket_name, f'{REPORTS_PREFIX}/{today.isoformat()}.csv', exit_csv, tmp_dir)
+        await _upload_text(bucket_name, f'{REPORTS_PREFIX}/{today.isoformat()}-cities.csv', city_csv, tmp_dir)
+    summary = build_summary(rows, city_rows, today, min(days) if days else None, threshold, min_attempts)
+    await post_report(webhook_url, summary, [(f'egress-report-{today.isoformat()}.csv', exit_csv),
+                                             (f'egress-report-cities-{today.isoformat()}.csv', city_csv)])
+    logger.info('egress report :: posted %d exits in %d cities through %s', len(rows), len(city_rows),
+                today - timedelta(days=1))
