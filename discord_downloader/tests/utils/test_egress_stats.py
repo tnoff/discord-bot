@@ -84,6 +84,18 @@ async def test_flush_writes_one_jsonl_object_per_window(mocker):
 
 
 @pytest.mark.asyncio
+async def test_flush_logs_what_it_wrote(mocker, caplog):
+    '''A successful flush leaves one line saying how much went where.'''
+    tracker, _, _ = _tracker(mocker)
+    tracker.record('x', 'success')
+    tracker.record('x', 'success')
+    tracker.record('y', 'bot_flagged')
+    with caplog.at_level('INFO', logger=egress_stats.logger.name):
+        await tracker.flush()
+    assert 'wrote 2 counts (3 attempts) to egress-stats/2026-12-05/pod-a-080500.jsonl' in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_flush_with_nothing_to_write_uploads_nothing(mocker):
     '''An idle window writes no object.'''
     tracker, upload, _ = _tracker(mocker)
