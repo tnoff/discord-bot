@@ -10,15 +10,17 @@ authors = [
     {name = "Tyler D. North", email = "me@tyler-north.com"},
 ]
 requires-python = ">=3.13"
-# No boto3 here: the S3 checkout this pod used to declare storage for now lives
-# in discord_core/utils/integrations/s3.py, reached transitively. dappertable
-# is real -- workers/media_bundle.py renders bundles with it.
+# No boto3 here: the S3 checkout this pod uses is the s3-client package below, which
+# signs its own requests. dappertable is real -- workers/media_bundle.py renders bundles with it.
 dependencies = [
     # discord_core, pinned to a real released tag rather than the local
     # checkout path -- criterion 8 step 7. Every pod pins the IDENTICAL tag
     # string; tests/checks/test_package_pins.py enforces that they never drift
     # apart.
     "discord-core @ https://github.com/tnoff/discord-bot/archive/refs/tags/core-v3.40.0.tar.gz#subdirectory=discord_core",
+    # s3-client, pinned to a released tag the same way as dappertable. It pins urllib3 and aiohttp
+    # exactly, so a bump of either is an s3-client release rather than a Renovate PR here.
+    "s3-client[async] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz",
     "dappertable @ https://github.com/tnoff/dappertable/archive/refs/tags/v1.1.15.tar.gz",
 ]
 

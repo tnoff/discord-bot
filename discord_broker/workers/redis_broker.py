@@ -11,13 +11,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import List
 
+from s3_client import ObjectStorageException
+from s3_client.aio import delete_file_async, get_file_async, upload_file_async
+
 from discord_core.types.download import LifecycleEvent, DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import parse_media_request
 
 from discord_core.types.player_session import PlayerSession
-from discord_core.utils.integrations.s3 import ObjectStorageException, delete_file_async, get_file_async, upload_file_async
 
 from discord_broker.interfaces.broker_protocols import (
     CACHE_KEY_PREFIX, QUEUE_KEY_PREFIX, BrokerEntry, CheckoutResult, MediaBrokerBase, Zone, bucket_for_key,

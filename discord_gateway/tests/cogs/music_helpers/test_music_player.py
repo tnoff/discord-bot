@@ -7,11 +7,11 @@ from unittest.mock import Mock, patch, AsyncMock
 import pytest
 
 from discord.errors import ClientException
+from s3_client import ObjectDigestMismatch
 
 from discord_core.exceptions import ExitEarlyException
 from discord_core.types.checkout_result import CheckoutResult
 from discord_core.types.guild_queue import ClaimedDownload
-from discord_core.utils.integrations.s3 import ObjectDigestMismatch
 
 from discord_gateway.cogs.music_helpers import music_player as music_player_module
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer, cleanup_source

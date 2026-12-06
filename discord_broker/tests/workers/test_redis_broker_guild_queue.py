@@ -5,13 +5,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import fakeredis.aioredis
 import pytest
+from s3_client import ObjectStorageException
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.search import SearchResult
-from discord_core.utils.integrations.s3 import ObjectStorageException
 
 from discord_broker.interfaces.broker_protocols import Zone, bucket_for_key
 from discord_broker.workers.broker_registry import RedisBrokerRegistry

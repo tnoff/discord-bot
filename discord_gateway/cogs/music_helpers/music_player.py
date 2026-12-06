@@ -7,6 +7,8 @@ from time import time, monotonic
 from discord import PCMAudio
 from discord.errors import ClientException
 from opentelemetry.trace import SpanKind
+from s3_client import ObjectDigestMismatch, ObjectStorageException
+from s3_client.aio import get_file_async
 
 from discord_core.exceptions import ExitEarlyException
 from discord_core.types.media_download import MediaDownload, media_download_attributes
@@ -16,7 +18,6 @@ from discord_core.utils.discord_context import DiscordContextNaming
 from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_context
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.types.guild_queue import ClaimedDownload
-from discord_core.utils.integrations.s3 import ObjectDigestMismatch, ObjectStorageException, get_file_async
 
 from discord_gateway.types.cleanup_reason import CleanupReason
 

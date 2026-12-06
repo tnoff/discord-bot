@@ -10,6 +10,7 @@ from shutil import copyfile
 from typing import List
 
 from opentelemetry.trace import SpanKind
+from s3_client.aio import delete_file_async, get_file_async
 
 from discord_core.types.download import LifecycleEvent, DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload, media_download_attributes
@@ -17,7 +18,6 @@ from discord_core.types.media_request import MediaRequest
 from discord_core.utils.otel import async_otel_span_wrapper, otel_span_wrapper
 
 from discord_core.types.player_session import PlayerSession
-from discord_core.utils.integrations.s3 import delete_file_async, get_file_async
 
 from discord_broker.interfaces.broker_protocols import BrokerEntry, CheckoutResult, MediaBrokerBase, Zone
 from discord_broker.workers.media_bundle import BundleState

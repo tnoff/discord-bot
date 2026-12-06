@@ -1,0 +1,1 @@
+The broker the `s3-client` package (pinned to v0.3.0) instead of `discord_core.utils.integrations.s3`. Behaviour is the same apart from the additions in the package itself: the synchronous calls send with urllib3 rather than requests, and keys with a `.` or `..` segment are refused.

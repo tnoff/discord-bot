@@ -521,7 +521,7 @@ music:
       bucket_name: my-music-bucket
 ```
 
-No credentials go in the bot config. The S3 client (`discord_core/utils/integrations/s3.py`) reads them from the environment, under the same names the AWS SDKs use:
+No credentials go in the bot config. The S3 client ([s3-client](https://github.com/tnoff/s3-client)) reads them from the environment, under the same names the AWS SDKs use:
 
 | Variable | Meaning |
 |---|---|

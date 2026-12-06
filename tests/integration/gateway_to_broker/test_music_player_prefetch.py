@@ -9,10 +9,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from s3_client import ObjectStorageException
 
 from discord_core.types.checkout_result import CheckoutResult
 from discord_core.types.guild_queue import ClaimedDownload
-from discord_core.utils.integrations.s3 import ObjectStorageException
 
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
 

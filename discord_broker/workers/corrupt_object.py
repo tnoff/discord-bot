@@ -8,10 +8,10 @@ import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from s3_client import ObjectDigestMismatch, ObjectStorageException, key_digest
+from s3_client.aio import delete_file_async, get_file_async
+
 from discord_core.types.media_request import MediaRequest
-from discord_core.utils.integrations.s3 import (
-    ObjectDigestMismatch, ObjectStorageException, delete_file_async, get_file_async, key_digest,
-)
 
 from discord_broker.interfaces.broker_protocols import MediaBrokerBase, bucket_for_key
 

@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import fakeredis.aioredis
 import pytest
+from s3_client import ObjectDigestMismatch, ObjectStorageException
 
 from discord_core.clients.redis_client import RedisManager
-from discord_core.utils.integrations.s3 import ObjectDigestMismatch, ObjectStorageException
 
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
 from discord_broker.workers.corrupt_object import evict_corrupt_object
