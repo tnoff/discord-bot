@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.8.1] - 2026-12-06
+
+### Changed
+
+- Log one INFO line per successful egress-stats flush (counts, attempts, key) (#1327).
+
 ## [3.8.0] - 2026-12-06
 
 ### Changed
