@@ -24,6 +24,9 @@ Configure with:
                                     reads or writes that bucket.
     music.download.storage.egress_stats_bucket_name — optional; bucket for per-exit outcome counts
                                     (discord-bot#1327). Unset: nothing is tracked.
+    music.download.egress_report       — optional; thresholds for `--egress-report` (failure_threshold
+                                    default 0.2, min_attempts default 50). The webhook URL is read
+                                    from EGRESS_REPORT_WEBHOOK_URL.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
@@ -37,6 +40,7 @@ Configure with:
 '''
 import asyncio
 import logging
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -48,6 +52,7 @@ from discord_core.cli._lib.worker_pod import (
     worker_pod_main_loop,
 )
 from discord_core.clients.redis_client import RedisManager
+from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, resolve_tracing_config
 from discord_core.utils.loop_health import LoopHealth
 
@@ -55,6 +60,9 @@ from discord_core.clients.http_broker_client import HttpBrokerClient
 
 from discord_downloader.interfaces.download_protocols import RETRY_BACKOFF_SECONDS_MINIMUM
 from discord_downloader.servers.download_server import DownloadHttpServer
+from discord_downloader.utils.egress_report import (
+    DEFAULT_FAILURE_THRESHOLD, DEFAULT_MIN_ATTEMPTS, WEBHOOK_ENV, run_report,
+)
 from discord_downloader.utils.egress_stats import EgressStatsTracker
 from discord_downloader.utils.integrations.egress_pool import EGRESS_MODE_HTTP_PROXY
 from discord_downloader.utils.integrations.egress_probe import build_exit_probe, ExitProbe
@@ -75,10 +83,40 @@ LOOP_DOWNLOADER_WORKER = 'downloader_worker'
 
 @click.command()
 @click.argument('config_file', type=click.Path(dir_okay=False))
-def main(config_file):
+@click.option('--egress-report', is_flag=True,
+              help='Instead of downloading, roll up the per-exit stats bucket, write the report '
+                   'and post it to the egress-report webhook, then exit. Run daily as a CronJob.')
+def main(config_file, egress_report):
     '''Run the standalone downloader process (Redis download worker + HTTP server).'''
     settings, general_config = parse_and_validate_config(config_file)
+    if egress_report:
+        logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+        asyncio.run(run_egress_report(settings))
+        return
     run(settings, general_config)
+
+
+async def run_egress_report(settings: dict) -> None:
+    '''
+    `discord-downloader CONFIG --egress-report`: the daily per-exit report (discord-bot#1327).
+
+    Needs ``music.download.storage.egress_stats_bucket_name`` and the webhook URL in the
+    EGRESS_REPORT_WEBHOOK_URL environment variable; thresholds come from
+    ``music.download.egress_report`` (``failure_threshold``, ``min_attempts``).  Any error
+    propagates so the CronJob fails.
+    '''
+    download_cfg = settings.get('music', {}).get('download', {})
+    bucket = (download_cfg.get('storage') or {}).get('egress_stats_bucket_name')
+    if not bucket:
+        raise DiscordBotException('music.download.storage.egress_stats_bucket_name is required')
+    webhook_url = os.environ.get(WEBHOOK_ENV)
+    if not webhook_url:
+        raise DiscordBotException(f'{WEBHOOK_ENV} is required')
+    report_cfg = download_cfg.get('egress_report') or {}
+    await run_report(
+        bucket, webhook_url,
+        threshold=float(report_cfg.get('failure_threshold', DEFAULT_FAILURE_THRESHOLD)),
+        min_attempts=int(report_cfg.get('min_attempts', DEFAULT_MIN_ATTEMPTS)))
 
 
 async def _drive_worker(worker: RedisDownloadWorker, stop_event: asyncio.Event,

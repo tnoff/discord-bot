@@ -1,0 +1,1 @@
+Add `discord-downloader CONFIG --egress-report`: a daily job that rolls the per-exit stats bucket up into daily files, writes a 7/30/90-day failure-rate CSV, and posts a summary with the CSV to a Discord webhook (`EGRESS_REPORT_WEBHOOK_URL`; thresholds in `music.download.egress_report`) (#1327).
