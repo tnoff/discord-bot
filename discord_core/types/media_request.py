@@ -15,9 +15,9 @@ class RetryInformation(BaseModel):
     '''
     retry_reason: str | None = None
     retry_count: int = 0
-    # Retry budget reported by the worker that owns retry_count, so the
-    # "attempt N/M" summary renders both halves from one source. None until a
-    # worker reports one — renderers fall back to their own configured max.
+    # Retry budget reported by the worker that owns retry_count. Stored for completeness; the
+    # "attempt N/M" note that rendered it is gone (#1325) and nothing reads it now. None until
+    # a worker reports one.
     retry_max: int | None = None
     retry_backoff_seconds: int = 0
     retry_reason_sent: bool = False
@@ -179,9 +179,8 @@ class MediaRequestStateMachine:
         bundle never renders a "Retrying ..." note for it.
 
         retry_count is the worker's authoritative attempt number; when provided
-        it is stored so the "attempt N/M" summary renders the real count instead
-        of this copy's stale zero. max_retries is that worker's budget, stored
-        the same way so the M is owned by whoever owns the N. retry_reason_sent
+        it is stored so this copy carries the real count instead of its stale
+        zero. max_retries is that worker's budget, stored the same way. retry_reason_sent
         is reset so a later retry re-renders the message with the bumped count.
         '''
         info = self._request.download_retry_information

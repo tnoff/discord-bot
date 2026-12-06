@@ -40,15 +40,12 @@ class LifecycleStatusUpdate(BaseModel):
     rejected: bool = False
     # Authoritative attempt number for RETRY / RETRY_SEARCH events. The worker
     # increments its own copy of the request; the broker's display copy never
-    # sees that bump, so it is carried here and stored on the request for the
-    # "attempt N/M" retry summary to render.
+    # sees that bump, so it is carried here and stored on the request.
     retry_count: int | None = None
-    # Authoritative retry budget (the M in "attempt N/M"), from the same worker
-    # that owns retry_count. The broker reads its own max_download_retries /
-    # max_youtube_music_search_retries out of its own config file, so whenever
-    # the two configs disagree the summary renders a real N against a stale M
-    # ("attempt 4/3" in prod on 2026-08-13, downloader at 5 vs broker default 3).
-    # Carrying it with the count keeps one owner for both halves of the ratio.
+    # Retry budget (the M of the old "attempt N/M" note), from the same worker that owns
+    # retry_count. The broker has no budget of its own since #1326 and the note is gone since
+    # #1325, so this is stored on the request (RetryInformation.retry_max) but nothing renders
+    # it today. Kept on the event so the wire contract does not change.
     max_retries: int | None = None
     # False for a RETRY the downloader fully understands (bot flag, known
     # transient network error): the request still moves to the retry stage, but
