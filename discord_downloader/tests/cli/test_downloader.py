@@ -8,7 +8,7 @@ import pytest
 # scaffolding now (cli/_lib/worker_pod.py), so that is where they are patched.
 from discord_core.cli._lib import worker_pod
 from discord_core.cli._lib import common as cli_common
-from discord_core.exceptions import ExitEarlyException
+from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth, LoopStatus
 
 from discord_downloader.cli import downloader as downloader_cli
@@ -540,9 +540,53 @@ def test_main_parses_config_and_runs(mocker):
     parse = mocker.patch.object(downloader_cli, 'parse_and_validate_config',
                                 return_value=({'k': 'v'}, 'general'))
     run = mocker.patch.object(downloader_cli, 'run')
-    downloader_cli.main.callback('cfg.yml')
+    downloader_cli.main.callback('cfg.yml', False)
     parse.assert_called_once_with('cfg.yml')
     run.assert_called_once_with({'k': 'v'}, 'general')
+
+
+def test_main_egress_report_runs_the_report_instead(mocker):
+    '''--egress-report runs the report job and never starts the downloader.'''
+    mocker.patch.object(downloader_cli, 'parse_and_validate_config', return_value=({'k': 'v'}, 'general'))
+    run = mocker.patch.object(downloader_cli, 'run')
+    report = mocker.patch.object(downloader_cli, 'run_egress_report', mocker.MagicMock())
+    asyncio_run = mocker.patch.object(downloader_cli.asyncio, 'run')
+    downloader_cli.main.callback('cfg.yml', True)
+    report.assert_called_once_with({'k': 'v'})
+    asyncio_run.assert_called_once_with(report.return_value)
+    run.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_run_egress_report_passes_config(mocker, monkeypatch):
+    '''The bucket and thresholds come from config, the webhook URL from the environment.'''
+    report = mocker.patch.object(downloader_cli, 'run_report', mocker.AsyncMock())
+    monkeypatch.setenv('EGRESS_REPORT_WEBHOOK_URL', 'https://hook')
+    settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
+                                       'egress_report': {'failure_threshold': 0.3, 'min_attempts': 10}}}}
+    await downloader_cli.run_egress_report(settings)
+    report.assert_awaited_once_with('stats', 'https://hook', threshold=0.3, min_attempts=10)
+
+
+@pytest.mark.asyncio
+async def test_run_egress_report_defaults(mocker, monkeypatch):
+    '''Without an egress_report block the defaults apply.'''
+    report = mocker.patch.object(downloader_cli, 'run_report', mocker.AsyncMock())
+    monkeypatch.setenv('EGRESS_REPORT_WEBHOOK_URL', 'https://hook')
+    await downloader_cli.run_egress_report(
+        {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'}}}})
+    report.assert_awaited_once_with('stats', 'https://hook', threshold=0.2, min_attempts=50)
+
+
+@pytest.mark.asyncio
+async def test_run_egress_report_requires_bucket_and_webhook(monkeypatch):
+    '''Missing config fails the job rather than quietly doing nothing.'''
+    monkeypatch.delenv('EGRESS_REPORT_WEBHOOK_URL', raising=False)
+    with pytest.raises(DiscordBotException, match='egress_stats_bucket_name'):
+        await downloader_cli.run_egress_report({})
+    with pytest.raises(DiscordBotException, match='EGRESS_REPORT_WEBHOOK_URL'):
+        await downloader_cli.run_egress_report(
+            {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'}}}})
 
 
 @pytest.mark.asyncio

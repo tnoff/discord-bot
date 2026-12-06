@@ -134,6 +134,9 @@ Configure with:
                                     reads or writes that bucket.
     music.download.storage.egress_stats_bucket_name — optional; bucket for per-exit outcome counts
                                     (discord-bot#1327). Unset: nothing is tracked.
+    music.download.egress_report       — optional; thresholds for `--egress-report` (failure_threshold
+                                    default 0.2, min_attempts default 50). The webhook URL is read
+                                    from EGRESS_REPORT_WEBHOOK_URL.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
