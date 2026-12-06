@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.9.0] - 2026-12-06
+
+### Changed
+
+- The daily egress report also folds exits into cities (`reports/<date>-cities.csv`, a second attachment) and ranks cities as well as exits, so a large exit pool still has enough attempts per row to judge; the highest-rate lists skip rows under 5 attempts and exits with no attempts are reported as a count, not a list (#1038). Each flagged city also lists its worst three exits, so one bad server can be told apart from a bad city.
+
 ## [3.8.3] - 2026-12-06
 
 ### Changed
