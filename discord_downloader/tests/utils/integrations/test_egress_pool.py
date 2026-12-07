@@ -6,7 +6,7 @@ import pytest
 from discord_core.exceptions import DiscordBotException
 
 from discord_downloader.utils.integrations.egress_pool import (
-    EGRESS_MODE_HTTP_PROXY, ExitClients, ExitPool, HttpProxyEgress, PoolEgress,
+    EGRESS_MODE_HTTP_PROXY, ExitClients, ExitPool, HttpProxyEgress, PoolEgress, city_of, interleave,
     ClusterSocks5Resolver, MullvadSocks5Resolver, build_exit_resolver, mullvad_socks5_endpoint,
 )
 
@@ -158,6 +158,28 @@ def test_empty_pool_raises():
     '''An empty exit pool is a config error.'''
     with pytest.raises(ValueError):
         ExitPool([])
+
+
+def test_city_of():
+    '''The country and city are the first two parts of the exit name.'''
+    assert city_of('us-dal-wg-002') == 'us-dal'
+    assert city_of('plain') == 'plain'
+
+
+def test_interleave_alternates_groups_and_keeps_each_groups_order():
+    '''One exit per group per pass; a short group simply drops out of later passes.'''
+    exits = ['us-atl-wg-1', 'us-atl-wg-2', 'us-atl-wg-3', 'us-chi-wg-1', 'us-chi-wg-2', 'us-nyc-wg-1']
+    assert interleave(exits, city_of) == [
+        'us-atl-wg-1', 'us-chi-wg-1', 'us-nyc-wg-1', 'us-atl-wg-2', 'us-chi-wg-2', 'us-atl-wg-3']
+
+
+@pytest.mark.asyncio
+async def test_grouped_pool_rotates_across_groups():
+    '''With a group, consecutive leases come from different cities.'''
+    pool = ExitPool(['us-atl-wg-1', 'us-atl-wg-2', 'us-chi-wg-1', 'us-chi-wg-2'], group=city_of)
+    got = [await pool.lease(_reserve_ok) for _ in range(4)]
+    assert [city_of(name) for name in got] == ['us-atl', 'us-chi', 'us-atl', 'us-chi']
+    assert sorted(got) == sorted(pool.exit_names)
 
 
 @pytest.mark.asyncio
