@@ -28,7 +28,7 @@ dependencies = [
     # Some formats may be missing" on every download (ejs 0.9.0 against yt-dlp 2026.11.23, 2026-12-06).
     # Renovate bumps yt-dlp alone; discord_downloader/tests/utils/test_ytdlp_ejs_version.py fails if
     # the two ever disagree. [default] also brings brotli, mutagen, pycryptodomex and websockets.
-    "yt-dlp[default]==2026.11.23",
+    "yt-dlp[default]==2026.12.6",
 ]
 
 [project.scripts]
