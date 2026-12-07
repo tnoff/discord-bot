@@ -89,14 +89,9 @@ filterwarnings = [
     # music.py uses TemporaryDirectory().name to get a path, immediately discarding the object
     # (intentional pattern, see pylint:disable=consider-using-with comments); stdlib cleans them up
     "ignore:Implicitly cleaning up <TemporaryDirectory:ResourceWarning:tempfile",
-    # opentelemetry 1.46.0 deprecated the private _logs / _log_exporter modules for public logs /
-    # log_exporter ones. discord_core keeps the old paths for now: pylint and the pods' tests run
-    # against the core release the pods pin (opentelemetry 1.45.3, which has no public modules), so
-    # the new paths can only land once the pods pin a core built on 1.46. Until then, and until
-    # opentelemetry-instrumentation-logging (0.67b1, the latest) stops importing opentelemetry._logs:
+    # opentelemetry-instrumentation-logging (0.67b1, the latest) imports opentelemetry._logs, which
+    # opentelemetry 1.46 deprecated; drop this once upstream moves to opentelemetry.logs
     "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
-    "ignore:The opentelemetry.sdk._logs module is deprecated:DeprecationWarning",
-    "ignore:The opentelemetry.exporter.otlp.proto.grpc._log_exporter module is deprecated:DeprecationWarning",
 ]
 
 [tool.coverage.run]

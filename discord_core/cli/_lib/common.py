@@ -9,20 +9,29 @@ from typing import Iterator
 from pyaml_env import parse_config
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry._logs import set_logger_provider
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.metrics import set_meter_provider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import get_aggregated_resources, OTELResourceDetector
-from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
 from opentelemetry.instrumentation.requests import RequestsInstrumentor
 from opentelemetry.instrumentation.redis import RedisInstrumentor
+# opentelemetry 1.46 moved the logs API/SDK/exporter to public modules and deprecated the private
+# ones (they warn on import). The pods' pylint and tests run against the pinned core release, built
+# on 1.45.3, which only has the private paths, so fall back to them until the pods pin a 1.46 core.
+try:
+    from opentelemetry.logs import set_logger_provider
+    from opentelemetry.sdk.logs import LoggerProvider
+    from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
+    from opentelemetry.exporter.otlp.proto.grpc.log_exporter import OTLPLogExporter
+except ImportError:  # pragma: no cover - otel < 1.46
+    from opentelemetry._logs import set_logger_provider
+    from opentelemetry.sdk._logs import LoggerProvider
+    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+    from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
 from pydantic import ValidationError as PydanticValidationError
 
 from discord_core.exceptions import DiscordBotException
