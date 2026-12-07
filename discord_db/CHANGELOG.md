@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.22] - 2026-12-07
+
+### Changed
+
+- Bumped sqlalchemy to v2.1.10
+
 ## [3.3.21] - 2026-12-03
 
 ### Changed
