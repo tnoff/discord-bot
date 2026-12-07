@@ -15,7 +15,6 @@ failed flush keeps its counts for the next one and only logs.
 '''
 import asyncio
 import json
-import logging
 import socket
 import tempfile
 from collections import Counter
@@ -26,8 +25,7 @@ from typing import Callable
 from s3_client.aio import upload_file_async
 
 from discord_core.types.download import DownloadErrorType, DownloadResult
-
-logger = logging.getLogger(__name__)
+from discord_core.utils.common import LoggingConfig, get_logger
 
 KEY_PREFIX = 'egress-stats'
 DEFAULT_FLUSH_INTERVAL_SECONDS = 300.0
@@ -81,12 +79,16 @@ class EgressStatsTracker:
     '''
 
     def __init__(self, bucket_name: str, instance_id: str | None = None,
-                 clock: Callable[[], datetime] | None = None):
+                 clock: Callable[[], datetime] | None = None, logging_config: LoggingConfig | None = None):
         '''
         bucket_name : bucket the objects are written to.
         instance_id : names this pod in the key; defaults to the hostname (the pod name).
         clock : returns the current UTC time (injectable for tests).
+        logging_config : the pod's logging config.  The logger comes from ``get_logger`` like the
+            download client's, because a bare module logger inherits the root's WARNING level and
+            the INFO line after a flush would never be emitted.
         '''
+        self.logger = get_logger('egress_stats', logging_config)
         self._bucket_name = bucket_name
         self._instance_id = instance_id or socket.gethostname()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -146,11 +148,11 @@ class EgressStatsTracker:
                     path.write_text, self._lines(counts, window_start, window_end), encoding='utf-8')
                 await upload_file_async(self._bucket_name, path, key)
         except Exception as exc:  # pylint: disable=broad-exception-caught
-            logger.warning('EgressStatsTracker :: flush to %s failed (%s); keeping counts', key, exc)
+            self.logger.warning('EgressStatsTracker :: flush to %s failed (%s); keeping counts', key, exc)
             self._counts.update(counts)
             self._window_start = min(window_start, self._window_start or window_start)
             return False
-        logger.info('EgressStatsTracker :: wrote %d counts (%d attempts) to %s',
+        self.logger.info('EgressStatsTracker :: wrote %d counts (%d attempts) to %s',
                     len(counts), sum(counts.values()), key)
         return True
 
