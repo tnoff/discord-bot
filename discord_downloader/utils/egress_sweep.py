@@ -8,16 +8,22 @@ is ejected yet.  The point is to see, from real traffic, whether the thresholds 
 exits qualify, how often the same ones come back, whether a pool-wide YouTube flagging trips them)
 before anything is allowed to change what the downloaders do.
 
-Two kinds of exit qualify:
+Three things qualify:
 
-- ``dead``: no successes in the window and at least ``dead_min_signals`` of ``network_unreachable``
-  outcomes or failed probes.
-- ``flagged``: at least ``flagged_min_attempts`` attempts, a failure rate of ``flagged_min_rate``
-  or more, and at least ``flagged_margin`` worse than the pool as a whole.
+- a ``dead`` exit: no successes in the window and at least ``dead_min_signals`` of
+  ``network_unreachable`` outcomes or failed probes.
+- a ``flagged`` exit: at least ``flagged_min_attempts`` attempts, a failure rate of
+  ``flagged_min_rate`` or more, and at least ``flagged_margin`` worse than the pool as a whole.
+- a ``flagged`` city (``us-dal``): the same test on the city's pooled outcomes, with
+  ``city_min_attempts`` and ``city_min_rate``.  A rotating pool of ~200 exits leaves each exit
+  about one attempt, so per-exit evidence rarely accumulates; Mullvad's flagging also tends to
+  follow a datacenter.  Ejecting a city means all of its exits in the pool.
 
 Nothing qualifies while the pool as a whole is failing at ``pool_failing_rate`` or worse (YouTube
-or the VPN is down, not the exits), and at most ``max_ejected_fraction`` of the pool is ever
-chosen, worst first.
+or the VPN is down, not the exits), and at most ``max_ejected_fraction`` of the pool's exits are
+ever chosen: dead exits first, then flagged cities, then flagged exits outside those cities, each
+worst first.  A city whose exits would not fit in what is left is counted in ``over_cap``, not
+partly ejected.
 
 The window is capped at 6 hours because the daily report deletes yesterday's raw stats objects
 at 06:00 UTC, so a longer window would silently lose data late in the morning.
@@ -35,7 +41,7 @@ from pathlib import Path
 from discord_core.exceptions import DiscordBotException
 
 from discord_downloader.utils.egress_report import (
-    FAILURE_OUTCOMES, attempts_and_rate, list_keys, read_lines, upload_text,
+    FAILURE_OUTCOMES, attempts_and_rate, city_of, list_keys, read_lines, upload_text,
 )
 from discord_downloader.utils.egress_stats import (
     KEY_PREFIX, OUTCOME_NETWORK_UNREACHABLE, OUTCOME_PROBE_FAILED, OUTCOME_SUCCESS,
@@ -60,6 +66,8 @@ class SweepConfig:
     flagged_min_attempts: int = 5
     flagged_min_rate: float = 0.8
     flagged_margin: float = 0.3
+    city_min_attempts: int = 10
+    city_min_rate: float = 0.7
     pool_failing_rate: float = 0.5
     max_ejected_fraction: float = 0.25
 
@@ -85,40 +93,88 @@ def _flush_time(key: str) -> datetime | None:
         tzinfo=timezone.utc)
 
 
-def decide(counts: dict[str, Counter], pool_size: int, config: SweepConfig) -> dict:
+def _rounded(rate: float | None) -> float | None:
+    return None if rate is None else round(rate, 4)
+
+
+def _exit_candidates(counts: dict[str, Counter], pool_rate: float | None, config: SweepConfig) -> list[tuple]:
+    '''Dead and flagged exits as sortable ``(kind, severity, exit, reason, attempts, rate, dead_signals)``.'''
+    candidates = []
+    for name, outcomes in counts.items():
+        attempts, rate = attempts_and_rate(outcomes)
+        dead_signals = outcomes[OUTCOME_NETWORK_UNREACHABLE] + outcomes[OUTCOME_PROBE_FAILED]
+        if not outcomes[OUTCOME_SUCCESS] and dead_signals >= config.dead_min_signals:
+            candidates.append((0, -dead_signals, name, REASON_DEAD, attempts, rate, dead_signals))
+        elif (rate is not None and attempts >= config.flagged_min_attempts
+              and rate >= config.flagged_min_rate and rate >= (pool_rate or 0) + config.flagged_margin):
+            candidates.append((2, -rate, name, REASON_FLAGGED, attempts, rate, dead_signals))
+    return sorted(candidates)
+
+
+def _exit_entry(candidate: tuple) -> dict:
+    _, _, name, reason, attempts, rate, signals = candidate
+    return {'exit': name, 'reason': reason, 'attempts': attempts, 'failure_rate': _rounded(rate),
+            'dead_signals': signals}
+
+
+def _city_candidates(counts: dict[str, Counter], pool_rate: float | None, config: SweepConfig) -> list[tuple]:
+    '''Flagged cities as ``(attempts, rate, city)``, worst first, from the cities' pooled outcomes.'''
+    by_city: dict[str, Counter] = defaultdict(Counter)
+    for name, outcomes in counts.items():
+        by_city[city_of(name)].update(outcomes)
+    candidates = []
+    for city, outcomes in by_city.items():
+        attempts, rate = attempts_and_rate(outcomes)
+        if (rate is not None and attempts >= config.city_min_attempts and rate >= config.city_min_rate
+                and rate >= (pool_rate or 0) + config.flagged_margin):
+            candidates.append((rate, attempts, city))
+    return [(attempts, rate, city) for rate, attempts, city in sorted(candidates, reverse=True)]
+
+
+def decide(counts: dict[str, Counter], pool_exits: list[str], config: SweepConfig) -> dict:
     '''
-    The sweep's verdict for ``counts`` (``{exit: Counter(outcome -> n)}``) over a pool of
-    ``pool_size`` exits: pool figures, whether the pool as a whole is failing, and the exits
-    that would be ejected (worst first, capped), with how many more qualified past the cap.
+    The sweep's verdict for ``counts`` (``{exit: Counter(outcome -> n)}``) over the pool's
+    ``pool_exits`` (empty: the exits seen stand in): pool figures, whether the pool as a whole is
+    failing, the exits and cities that would be ejected, and how many more qualified past the cap.
     '''
-    per_exit = {name: attempts_and_rate(outcomes) for name, outcomes in counts.items()}
-    attempts = sum(a for a, _ in per_exit.values())
+    per_exit = [attempts_and_rate(outcomes) for outcomes in counts.values()]
+    attempts = sum(a for a, _ in per_exit)
     failures = sum(outcomes[outcome] for outcomes in counts.values() for outcome in FAILURE_OUTCOMES)
     pool_rate = failures / attempts if attempts else None
+    pool = list(pool_exits) or sorted(counts)
     verdict = {
-        'pool_size': pool_size, 'exits_seen': len(counts), 'attempts': attempts,
-        'pool_failure_rate': None if pool_rate is None else round(pool_rate, 4),
+        'pool_size': len(pool), 'exits_seen': len(counts), 'attempts': attempts,
+        'pool_failure_rate': _rounded(pool_rate),
         'pool_wide_failure': pool_rate is not None and pool_rate >= config.pool_failing_rate,
-        'would_eject': [], 'over_cap': 0,
+        'would_eject': [], 'would_eject_cities': [], 'over_cap': 0,
     }
     if verdict['pool_wide_failure']:
         return verdict
-    candidates = []
-    for name, outcomes in counts.items():
-        exit_attempts, rate = per_exit[name]
-        dead_signals = outcomes[OUTCOME_NETWORK_UNREACHABLE] + outcomes[OUTCOME_PROBE_FAILED]
-        if not outcomes[OUTCOME_SUCCESS] and dead_signals >= config.dead_min_signals:
-            candidates.append((0, -dead_signals, name, REASON_DEAD, exit_attempts, rate, dead_signals))
-        elif (rate is not None and exit_attempts >= config.flagged_min_attempts
-              and rate >= config.flagged_min_rate and rate >= (pool_rate or 0) + config.flagged_margin):
-            candidates.append((1, -rate, name, REASON_FLAGGED, exit_attempts, rate, dead_signals))
-    candidates.sort()
-    cap = math.floor(config.max_ejected_fraction * pool_size)
-    verdict['over_cap'] = max(0, len(candidates) - cap)
-    verdict['would_eject'] = [
-        {'exit': name, 'reason': reason, 'attempts': a, 'failure_rate': None if rate is None else round(rate, 4),
-         'dead_signals': signals}
-        for _, _, name, reason, a, rate, signals in candidates[:cap]]
+    budget = math.floor(config.max_ejected_fraction * len(pool))
+    taken: set[str] = set()
+    exit_candidates = _exit_candidates(counts, pool_rate, config)
+    for candidate in (c for c in exit_candidates if c[0] == 0):
+        if budget > 0:
+            verdict['would_eject'].append(_exit_entry(candidate))
+            taken.add(candidate[2])
+            budget -= 1
+        else:
+            verdict['over_cap'] += 1
+    for a, rate, city in _city_candidates(counts, pool_rate, config):
+        members = [name for name in pool if city_of(name) == city and name not in taken]
+        if len(members) <= budget:
+            verdict['would_eject_cities'].append({'city': city, 'attempts': a, 'failure_rate': _rounded(rate),
+                                                  'exits': members})
+            taken.update(members)
+            budget -= len(members)
+        else:
+            verdict['over_cap'] += 1
+    for candidate in (c for c in exit_candidates if c[0] == 2 and c[2] not in taken):
+        if budget > 0:
+            verdict['would_eject'].append(_exit_entry(candidate))
+            budget -= 1
+        else:
+            verdict['over_cap'] += 1
     return verdict
 
 
@@ -134,11 +190,11 @@ async def load_window(bucket_name: str, start: datetime, tmp_dir: Path) -> dict[
     return counts
 
 
-async def run_sweep(bucket_name: str, config: SweepConfig, pool_size: int = 0,
+async def run_sweep(bucket_name: str, config: SweepConfig, pool_exits: list[str] | None = None,
                     now: datetime | None = None) -> dict:
     '''
     One dry-run sweep: read the window, decide, write ``sweeps/<date>/<hhmmss>.json`` and log it.
-    ``pool_size`` is the configured exit count; 0 means use the number of exits seen.
+    ``pool_exits`` is the configured exit list; without it the exits seen stand in for the pool.
     Returns the record that was written.
     '''
     now = now or datetime.now(timezone.utc)
@@ -147,13 +203,17 @@ async def run_sweep(bucket_name: str, config: SweepConfig, pool_size: int = 0,
         tmp_dir = Path(tmp)
         counts = await load_window(bucket_name, start, tmp_dir)
         record = {'swept_at': now.isoformat(), 'window_start': start.isoformat(), 'dry_run': True,
-                  **decide(counts, pool_size or len(counts), config)}
+                  **decide(counts, pool_exits or [], config)}
         await upload_text(bucket_name, f'{SWEEPS_PREFIX}/{now:%Y-%m-%d}/{now:%H%M%S}.json',
                           json.dumps(record, sort_keys=True) + '\n', tmp_dir)
-    logger.info('egress sweep :: dry run, %d of %d exits would be ejected (%d more over the cap), '
-                'pool failure rate %s%s', len(record['would_eject']), record['pool_size'],
+    ejected = len(record['would_eject']) + sum(len(c['exits']) for c in record['would_eject_cities'])
+    logger.info('egress sweep :: dry run, %d of %d exits would be ejected (%d more candidates over the cap), '
+                'pool failure rate %s%s', ejected, record['pool_size'],
                 record['over_cap'], record['pool_failure_rate'],
                 ', pool-wide failure so nothing qualifies' if record['pool_wide_failure'] else '')
+    for item in record['would_eject_cities']:
+        logger.info('egress sweep :: would eject city %s (%d exits, %d attempts, failure rate %s)',
+                    item['city'], len(item['exits']), item['attempts'], item['failure_rate'])
     for item in record['would_eject']:
         logger.info('egress sweep :: would eject %s (%s, %d attempts, failure rate %s, %d dead signals)',
                     item['exit'], item['reason'], item['attempts'], item['failure_rate'], item['dead_signals'])
