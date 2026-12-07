@@ -36,6 +36,7 @@ from discord_downloader.utils.egress_stats import (
     KEY_PREFIX, OUTCOME_BOT_FLAGGED, OUTCOME_NETWORK_UNREACHABLE, OUTCOME_OTHER_ERROR,
     OUTCOME_PROBE_FAILED, OUTCOME_SUCCESS, OUTCOME_TIMED_OUT,
 )
+from discord_downloader.utils.integrations.egress_pool import city_of
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +65,6 @@ CSV_COLUMNS = (
 
 # One day: {(exit, outcome): count}
 DayCounts = Counter
-
-
-def city_of(exit_name: str) -> str:
-    '''``us-dal-wg-002`` -> ``us-dal``: the country and city, so a bad city shows up even when each of
-    its exits has too few attempts to judge on its own.'''
-    return '-'.join(exit_name.split('-')[:2])
 
 
 def _regroup(days: dict[date, DayCounts], group) -> dict[date, DayCounts]:
