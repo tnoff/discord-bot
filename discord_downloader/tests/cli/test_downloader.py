@@ -586,7 +586,7 @@ async def test_run_egress_sweep_passes_config(mocker):
                                        'egress_ejection': {'window_hours': 2}}}}
     await downloader_cli.run_egress_sweep(settings)
     (bucket, config), kwargs = sweep.await_args.args, sweep.await_args.kwargs
-    assert bucket == 'stats' and config.window_hours == 2 and kwargs == {'pool_size': 3}
+    assert bucket == 'stats' and config.window_hours == 2 and kwargs == {'pool_exits': ['a', 'b', 'c']}
 
 
 @pytest.mark.asyncio

@@ -29,7 +29,8 @@ Configure with:
                                     from EGRESS_REPORT_WEBHOOK_URL.
     music.download.egress_ejection     — optional; thresholds for the dry-run `--egress-sweep`
                                     (window_hours, dead_min_signals, flagged_min_attempts,
-                                    flagged_min_rate, flagged_margin, pool_failing_rate,
+                                    flagged_min_rate, flagged_margin, city_min_attempts,
+                                    city_min_rate, pool_failing_rate,
                                     max_ejected_fraction). Nothing is ejected yet; see
                                     discord_downloader/utils/egress_sweep.py.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
@@ -136,7 +137,7 @@ async def run_egress_sweep(settings: dict) -> None:
     `discord-downloader CONFIG --egress-sweep`: one dry-run ejection sweep (discord-bot#1038).
 
     Needs ``music.download.storage.egress_stats_bucket_name``; thresholds come from
-    ``music.download.egress_ejection`` and the pool size from ``music.download.egress_exits``.
+    ``music.download.egress_ejection`` and the pool from ``music.download.egress_exits``.
     Any error propagates so the CronJob fails.
     '''
     download_cfg = settings.get('music', {}).get('download', {})
@@ -144,7 +145,7 @@ async def run_egress_sweep(settings: dict) -> None:
     if not bucket:
         raise DiscordBotException('music.download.storage.egress_stats_bucket_name is required')
     await run_sweep(bucket, SweepConfig.from_dict(download_cfg.get('egress_ejection') or {}),
-                    pool_size=len(download_cfg.get('egress_exits') or []))
+                    pool_exits=list(download_cfg.get('egress_exits') or []))
 
 
 async def _drive_worker(worker: RedisDownloadWorker, stop_event: asyncio.Event,

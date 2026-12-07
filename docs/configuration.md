@@ -139,7 +139,8 @@ Configure with:
                                     from EGRESS_REPORT_WEBHOOK_URL.
     music.download.egress_ejection     — optional; thresholds for the dry-run `--egress-sweep`
                                     (window_hours, dead_min_signals, flagged_min_attempts,
-                                    flagged_min_rate, flagged_margin, pool_failing_rate,
+                                    flagged_min_rate, flagged_margin, city_min_attempts,
+                                    city_min_rate, pool_failing_rate,
                                     max_ejected_fraction). Nothing is ejected yet; see
                                     discord_downloader/utils/egress_sweep.py.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
