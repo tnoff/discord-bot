@@ -21,6 +21,7 @@ touches redis directly and is trivially testable.
 '''
 import socket
 from abc import ABC, abstractmethod
+from itertools import zip_longest
 from typing import NamedTuple
 
 from yt_dlp import YoutubeDL
@@ -187,12 +188,34 @@ def build_exit_resolver(egress_mode: str, egress_proxy: dict | None = None) -> E
     return resolver_cls.from_config(egress_proxy or {})
 
 
+def city_of(exit_name: str) -> str:
+    '''``us-dal-wg-002`` -> ``us-dal``: the country and city of a Mullvad exit, so a bad city shows up even
+    when each of its exits has too few attempts to judge on its own.'''
+    return '-'.join(exit_name.split('-')[:2])
+
+
+def interleave(exits, group) -> list:
+    '''
+    Reorder ``exits`` so consecutive entries come from different groups: one exit from each group per
+    pass, groups in the order they first appear, each group's own order kept.  An exit pool listed city by
+    city would otherwise send a burst of downloads through one city, and YouTube flags cities together.
+    '''
+    groups: dict = {}
+    for exit_name in exits:
+        groups.setdefault(group(exit_name), []).append(exit_name)
+    return [name for row in zip_longest(*groups.values()) for name in row if name is not None]
+
+
 class ExitPool:
     '''Round-robin lease of free + healthy exits, one per download. Provider-agnostic.'''
 
-    def __init__(self, exits):
-        '''exits : iterable of opaque exit identifiers (e.g. Mullvad server names).'''
-        self._exits = list(exits)
+    def __init__(self, exits, group=None):
+        '''
+        exits : iterable of opaque exit identifiers (e.g. Mullvad server names).
+        group : optional ``exit -> group key``.  When given, the rotation alternates between groups
+        (see ``interleave``) instead of walking the exits in the order listed.
+        '''
+        self._exits = interleave(exits, group) if group else list(exits)
         if not self._exits:
             raise ValueError('ExitPool requires at least one exit')
         self._leased: set[str] = set()

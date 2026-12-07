@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.12.0] - 2026-12-07
+
+### Changed
+
+- The egress exit pool now rotates across cities: consecutive downloads leave through different cities instead of walking one city's exits in a row (the pool is listed city by city, and YouTube flags a city's exits together, e.g. a burst of ~8 us-nyc exits flagged within 30 seconds). `ExitPool` takes an optional `group` key; the downloader passes `city_of`. `city_of` moved from `egress_report` to `egress_pool` (#1038).
+
 ## [3.11.0] - 2026-12-07
 
 ### Changed
