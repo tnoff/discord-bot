@@ -41,9 +41,14 @@ def test_pin_is_read_from_the_default_extra_only(monkeypatch):
 
 
 def test_a_mismatched_ejs_fails_the_check(monkeypatch):
-    '''The 0.9.0-against-0.8.0 situation from 2026-12-06 is caught.'''
+    '''
+    An installed ejs other than yt-dlp's pin is caught (0.9.0 against 0.8.0 on 2026-12-06).  The fake
+    version is derived from the live pin, not hardcoded, so a later yt-dlp that pins that very version
+    cannot turn this into a match.
+    '''
+    mismatched = f'{_ejs_pin_declared_by_ytdlp()}.post999'
     real_version = metadata.version
     monkeypatch.setattr(metadata, 'version',
-                        lambda name: '0.9.0' if name == EJS else real_version(name))
+                        lambda name: mismatched if name == EJS else real_version(name))
     with pytest.raises(AssertionError):
         test_installed_ejs_is_the_version_ytdlp_supports()
