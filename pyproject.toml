@@ -89,6 +89,9 @@ filterwarnings = [
     # music.py uses TemporaryDirectory().name to get a path, immediately discarding the object
     # (intentional pattern, see pylint:disable=consider-using-with comments); stdlib cleans them up
     "ignore:Implicitly cleaning up <TemporaryDirectory:ResourceWarning:tempfile",
+    # opentelemetry-instrumentation-logging (0.67b1, the latest) imports opentelemetry._logs, which
+    # opentelemetry 1.46 deprecated; drop this once upstream moves to opentelemetry.logs
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
 ]
 
 [tool.coverage.run]
