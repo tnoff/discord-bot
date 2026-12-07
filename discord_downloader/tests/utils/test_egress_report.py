@@ -9,9 +9,10 @@ from testing.fake_stats_bucket import FakeStatsBucket
 
 from discord_downloader.utils import egress_report
 from discord_downloader.utils.egress_report import (
-    build_rows, build_summary, city_of, csv_text, load_daily, post_report, rollup_day, rollup_finished_days,
+    build_rows, build_summary, csv_text, load_daily, post_report, rollup_day, rollup_finished_days,
     run_report,
 )
+from discord_downloader.utils.integrations.egress_pool import city_of
 
 TODAY = date(2026, 12, 20)
 BUCKET = 'stats'
@@ -117,12 +118,6 @@ def test_csv_text_formats_rates():
     assert lines[0].startswith('exit,attempts_7d,failure_rate_7d')
     assert lines[1].startswith('a,100,0.4000,')
     assert lines[3].startswith('c,0,,')
-
-
-def test_city_of():
-    '''The country and city are the first two parts of the exit name.'''
-    assert city_of('us-dal-wg-002') == 'us-dal'
-    assert city_of('plain') == 'plain'
 
 
 def test_city_rows_fold_exits_together():
