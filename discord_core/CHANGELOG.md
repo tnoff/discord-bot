@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.40.3] - 2026-12-07
+
+### Changed
+
+- Bumped opentelemetry-sdk to v1.46.1
+
 ## [3.40.2] - 2026-12-06
 
 ### Changed
