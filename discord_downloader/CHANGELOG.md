@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.11.0] - 2026-12-07
+
+### Changed
+
+- The dry-run `--egress-sweep` also flags whole cities: a rotating pool of ~200 exits leaves each exit about one attempt, so exits are judged together with their city (`city_min_attempts` 10, `city_min_rate` 0.7, and at least `flagged_margin` worse than the pool). A flagged city's pool exits are listed as `would_eject_cities` in the sweep record, after dead exits and within the same cap; a city that does not fit in what is left is counted in `over_cap`, not split (#1038).
+
 ## [3.10.1] - 2026-12-07
 
 ### Changed
