@@ -246,7 +246,7 @@ jobs:
     if: startsWith(github.head_ref, 'renovate/dev-')
     permissions:
       contents: write
-    uses: tnoff/github-workflows/.github/workflows/bump-version.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # bump-version-v1.1.1
+    uses: tnoff/github-workflows/.github/workflows/bump-version.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # bump-version-v1.1.2
     with:
       # Bumps each touched package's own VERSION (and drops a fragment in that
       # package's changelog.d/), not a repo-wide file -- there is none. The

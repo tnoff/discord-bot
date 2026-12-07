@@ -60,7 +60,7 @@ from discord_downloader.utils.audio import edit_audio_file, AudioProcessingError
 from discord_downloader.utils.fragments import FragmentSkipLogger
 from discord_downloader.utils.integrations.egress_pool import (
     EGRESS_MODE_HTTP_PROXY, build_exit_resolver, DownloadEgress, Egress,
-    ExitClients, ExitPool, HttpProxyEgress, PoolEgress,
+    ExitClients, ExitPool, HttpProxyEgress, PoolEgress, city_of,
 )
 from discord_downloader.utils.integrations.egress_probe import (
     cached_exit_attributes, cached_exit_hostname, PoolExitIpProbe, UNKNOWN_EXIT,
@@ -321,7 +321,7 @@ class DownloadWorkerBase(ABC):
             for exit_name in egress_exits or []:
                 resolver.proxy_url(exit_name)
             self._egress = PoolEgress(
-                ExitPool(egress_exits or []),
+                ExitPool(egress_exits or [], group=city_of),
                 ExitClients(ytdlopts, resolver),
             )
         self._broker = broker
