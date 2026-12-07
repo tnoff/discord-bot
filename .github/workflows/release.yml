@@ -108,7 +108,7 @@ jobs:
     name: Assemble changelog
     permissions:
       contents: write
-    uses: tnoff/github-workflows/.github/workflows/assemble-changelog.yml@cb054dafeac1e0b95650dcc8a4b323dcdd03ce85  # assemble-changelog-v1.1.2
+    uses: tnoff/github-workflows/.github/workflows/assemble-changelog.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # assemble-changelog-v1.1.3
     with:
       version_files_command: python3 -m ci._package_versions --list-all
     # The changelog App, not tnoff-ci: the only identity that may push the fold commit
@@ -389,7 +389,7 @@ jobs:
   trigger-bump-gateway:
     name: Trigger docker-apps bump (gateway)
     needs: push-gateway
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # trigger-bump-dispatch-v1.0.1
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
     with:
       bump_source: discord-gateway
       image: ${{ needs.push-gateway.outputs.image }}
@@ -401,7 +401,7 @@ jobs:
   trigger-bump-dispatcher:
     name: Trigger docker-apps bump (dispatcher)
     needs: push-dispatcher
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # trigger-bump-dispatch-v1.0.1
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
     with:
       bump_source: discord-dispatcher
       image: ${{ needs.push-dispatcher.outputs.image }}
@@ -413,7 +413,7 @@ jobs:
   trigger-bump-commands:
     name: Trigger docker-apps bump (commands)
     needs: push-commands
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # trigger-bump-dispatch-v1.0.1
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
     with:
       bump_source: discord-commands
       image: ${{ needs.push-commands.outputs.image }}
@@ -425,7 +425,7 @@ jobs:
   trigger-bump-broker:
     name: Trigger docker-apps bump (broker)
     needs: push-broker
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # trigger-bump-dispatch-v1.0.1
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
     with:
       bump_source: discord-broker
       image: ${{ needs.push-broker.outputs.image }}
@@ -437,7 +437,7 @@ jobs:
   trigger-bump-downloader:
     name: Trigger docker-apps bump (downloader)
     needs: push-downloader
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # trigger-bump-dispatch-v1.0.1
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
     with:
       bump_source: discord-downloader
       image: ${{ needs.push-downloader.outputs.image }}
@@ -449,7 +449,7 @@ jobs:
   trigger-bump-search:
     name: Trigger docker-apps bump (search)
     needs: push-search
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # trigger-bump-dispatch-v1.0.1
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
     with:
       bump_source: discord-search
       image: ${{ needs.push-search.outputs.image }}
@@ -470,7 +470,7 @@ jobs:
   trigger-bump-db:
     name: Trigger docker-apps bump (db)
     needs: push-db
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # trigger-bump-dispatch-v1.0.1
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
     with:
       bump_source: discord-db
       image: ${{ needs.push-db.outputs.image }}
