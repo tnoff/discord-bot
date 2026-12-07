@@ -1,0 +1,1 @@
+The `EgressStatsTracker :: wrote N counts` line after each stats flush now reaches the logs: the tracker's logger comes from `get_logger` like the download client's, instead of a bare module logger that inherited the root's WARNING level and dropped it.

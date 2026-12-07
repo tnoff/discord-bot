@@ -311,7 +311,7 @@ def run(settings: dict, general_config: GeneralConfig):
     egress_stats = None
     egress_stats_bucket = storage_cfg.get('egress_stats_bucket_name')
     if egress_stats_bucket:
-        egress_stats = EgressStatsTracker(egress_stats_bucket)
+        egress_stats = EgressStatsTracker(egress_stats_bucket, logging_config=general_config.logging)
         worker.set_egress_stats(egress_stats)
 
     # Concurrency: pool mode fans out to worker_count drivers (each leases a distinct

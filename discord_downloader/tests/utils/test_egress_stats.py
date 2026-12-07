@@ -2,6 +2,7 @@
 import asyncio
 import itertools
 import json
+import logging
 from datetime import datetime, timezone
 
 import pytest
@@ -90,9 +91,16 @@ async def test_flush_logs_what_it_wrote(mocker, caplog):
     tracker.record('x', 'success')
     tracker.record('x', 'success')
     tracker.record('y', 'bot_flagged')
-    with caplog.at_level('INFO', logger=egress_stats.logger.name):
+    with caplog.at_level('INFO', logger=tracker.logger.name):
         await tracker.flush()
     assert 'wrote 2 counts (3 attempts) to egress-stats/2026-12-05/pod-a-080500.jsonl' in caplog.text
+
+
+def test_logger_emits_info_whatever_the_root_level(mocker):
+    '''A bare module logger inherits the root's WARNING level and drops the flush line; this one does not.'''
+    tracker, _, _ = _tracker(mocker)
+    assert logging.getLogger().getEffectiveLevel() > logging.INFO
+    assert tracker.logger.isEnabledFor(logging.INFO)
 
 
 @pytest.mark.asyncio

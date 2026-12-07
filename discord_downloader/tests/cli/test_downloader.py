@@ -147,9 +147,10 @@ def test_run_wires_egress_stats_when_a_bucket_is_configured(mocker):
     settings = _settings()
     settings['music']['download']['storage']['egress_stats_bucket_name'] = 'stats-bucket'
 
-    downloader_cli.run(settings, GeneralConfig())
+    general_config = GeneralConfig()
+    downloader_cli.run(settings, general_config)
 
-    tracker_cls.assert_called_once_with('stats-bucket')
+    tracker_cls.assert_called_once_with('stats-bucket', logging_config=general_config.logging)
     mocks['RedisDownloadWorker'].return_value.set_egress_stats.assert_called_once_with(
         tracker_cls.return_value)
     assert mocks['run_downloader'].call_args.kwargs['egress_stats'] is tracker_cls.return_value
