@@ -490,6 +490,7 @@
         "discord_downloader.servers.download_server",
         "discord_downloader.utils",
         "discord_downloader.utils.audio",
+        "discord_downloader.utils.egress_ejection",
         "discord_downloader.utils.egress_report",
         "discord_downloader.utils.egress_stats",
         "discord_downloader.utils.egress_sweep",
