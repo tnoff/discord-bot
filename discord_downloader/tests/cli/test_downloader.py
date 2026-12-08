@@ -566,7 +566,7 @@ def test_main_egress_sweep_runs_the_sweep_instead(mocker):
     sweep = mocker.patch.object(downloader_cli, 'run_egress_sweep', mocker.MagicMock())
     asyncio_run = mocker.patch.object(downloader_cli.asyncio, 'run')
     downloader_cli.main.callback('cfg.yml', False, True)
-    sweep.assert_called_once_with({'k': 'v'})
+    sweep.assert_called_once_with({'k': 'v'}, 'general')
     asyncio_run.assert_called_once_with(sweep.return_value)
     run.assert_not_called()
 
@@ -587,6 +587,33 @@ async def test_run_egress_sweep_passes_config(mocker):
     await downloader_cli.run_egress_sweep(settings)
     (bucket, config), kwargs = sweep.await_args.args, sweep.await_args.kwargs
     assert bucket == 'stats' and config.window_hours == 2 and kwargs == {'pool_exits': ['a', 'b', 'c']}
+
+
+@pytest.mark.asyncio
+async def test_run_egress_sweep_enforcing_connects_to_redis_and_closes_it(mocker):
+    '''enforce needs Redis: the sweep gets the manager's client, and the connection is closed after.'''
+    sweep = mocker.patch.object(downloader_cli, 'run_sweep', mocker.AsyncMock())
+    manager = mocker.MagicMock(close=mocker.AsyncMock())
+    require = mocker.patch.object(downloader_cli, 'require_redis_manager', return_value=manager)
+    settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
+                                       'egress_ejection': {'enforce': ['dead']}}}}
+    await downloader_cli.run_egress_sweep(settings, 'general')
+    require.assert_called_once_with('general', 'egress sweep')
+    assert sweep.await_args.kwargs['redis_client'] is manager.client
+    manager.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_egress_sweep_enforcing_closes_redis_when_the_sweep_fails(mocker):
+    '''A failing sweep still closes the connection and fails the job.'''
+    mocker.patch.object(downloader_cli, 'run_sweep', mocker.AsyncMock(side_effect=DiscordBotException('boom')))
+    manager = mocker.MagicMock(close=mocker.AsyncMock())
+    mocker.patch.object(downloader_cli, 'require_redis_manager', return_value=manager)
+    settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
+                                       'egress_ejection': {'enforce': ['dead']}}}}
+    with pytest.raises(DiscordBotException, match='boom'):
+        await downloader_cli.run_egress_sweep(settings, 'general')
+    manager.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
