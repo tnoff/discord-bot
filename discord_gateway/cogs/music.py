@@ -156,8 +156,7 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
     '''
     Music related commands
     '''
-    def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase,
-                 redis_manager=None):
+    def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase):
         # Enabled-check BEFORE the config validation in the base class: with music
         # switched off there is no music section to validate, and its absence has to
         # read as "not enabled" rather than as a config error.
@@ -165,8 +164,7 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
             raise CogMissingRequiredArg('Music not enabled')
         try:
             super().__init__(bot, settings, dispatcher,
-                             settings_prefix='music', config_model=MusicConfig,
-                             redis_manager=redis_manager)
+                             settings_prefix='music', config_model=MusicConfig)
         except CogMissingRequiredArg as exc:
             # load_cogs reads CogMissingRequiredArg as "this cog opts out" and skips
             # it with a debug line. Right for "not enabled"; wrong for a music

@@ -38,7 +38,7 @@ def test_markov_needs_the_commands_pod_url(fake_context):  #pylint:disable=redef
 
 
 def test_markov_needs_no_store(fake_context):  #pylint:disable=redefined-outer-name
-    assert Markov(fake_context['bot'], CONFIG, fake_context['dispatcher'], None) is not None
+    assert Markov(fake_context['bot'], CONFIG, fake_context['dispatcher']) is not None
 
 
 @pytest.mark.asyncio

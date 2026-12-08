@@ -7,8 +7,8 @@ from discord_gateway.cli._lib.cog_registry import POSSIBLE_COGS, load_cogs
 class _Enabled:
     '''A cog that always loads, recording how it was built.'''
 
-    def __init__(self, bot, settings, dispatcher, redis_manager=None):
-        self.args = (bot, settings, dispatcher, redis_manager)
+    def __init__(self, bot, settings, dispatcher):
+        self.args = (bot, settings, dispatcher)
 
 
 class _OptedOut:
@@ -19,9 +19,9 @@ class _OptedOut:
 
 
 def test_load_cogs_builds_each_cog_with_the_same_arguments():
-    '''Every cog gets the bot, settings, dispatcher and redis manager, and nothing else'''
-    cogs = load_cogs('bot', [_Enabled, _Enabled], {'general': {}}, 'dispatcher', redis_manager='redis')
-    assert [cog.args for cog in cogs] == [('bot', {'general': {}}, 'dispatcher', 'redis')] * 2
+    '''Every cog gets the bot, settings and dispatcher, and nothing else'''
+    cogs = load_cogs('bot', [_Enabled, _Enabled], {'general': {}}, 'dispatcher')
+    assert [cog.args for cog in cogs] == [('bot', {'general': {}}, 'dispatcher')] * 2
 
 
 def test_load_cogs_skips_a_cog_that_opts_out():

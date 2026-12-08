@@ -27,13 +27,13 @@ POSSIBLE_COGS = [
 
 
 def load_cogs(bot: Bot, cog_classes: list, settings: dict,
-              dispatcher: DispatchClientBase, redis_manager=None) -> list:
+              dispatcher: DispatchClientBase) -> list:
     '''Attempt to instantiate each cog class; skip those missing required args.'''
     logger = logging.getLogger('main')
     cogs = []
     for cog_cls in cog_classes:
         try:
-            cogs.append(cog_cls(bot, settings, dispatcher, redis_manager=redis_manager))
+            cogs.append(cog_cls(bot, settings, dispatcher))
         except CogMissingRequiredArg as e:
             logger.debug(f'Main :: Cannot add cog {str(cog_cls)}, {str(e)}')
     return cogs
