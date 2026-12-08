@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.9.0] - 2026-12-08
+
+### Changed
+
+- The broker now lets its background jobs finish before it exits, the same rule the queue-consumer pods got from `worker_pod_main_loop`. The history worker and the metrics poller were scheduled fire-and-forget, so on SIGTERM the pod closed Redis and the db clients while the history worker could be holding a play record it had already popped; the record (a play count and a history-playlist entry) was lost. The task handles are now kept, and after the shutdown event the pod waits up to `TASK_DRAIN_SECONDS` (20s) for them, side by side with the HTTP drain and before Redis and the clients close. A job still running after that is cancelled with a WARNING. A record the worker was still writing when the budget ran out is put back on the list (`requeue_history_event`) rather than dropped, and the parts already written are remembered, so the play is not counted twice.
+
 ## [3.8.31] - 2026-12-08
 
 ### Changed

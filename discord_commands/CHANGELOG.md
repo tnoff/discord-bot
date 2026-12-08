@@ -1,4 +1,10 @@
 # Changelog
+## [0.13.0] - 2026-12-08
+
+### Changed
+
+- Every background job in the commands pod now finishes what it holds on shutdown before it is cancelled, the same rule the queue-consumer pods got from `worker_pod_main_loop` (`workers/drain.py`). The command executor used to cancel its guild workers the moment the pod stopped, dropping commands it had already answered 202 for; it now runs them for up to 10s once the HTTP server has stopped accepting. The markov and delete-messages consumers finish the result they are handling instead of being cancelled at once (the producers, which only ask for fetches, still are). The result loops and teardowns already waited; they now log a WARNING naming how many tasks were cancelled when their budget runs out. The jobs drain side by side, so the shutdown takes a few budgets rather than their sum. A download or search result the result loops popped from the broker and had not yet handed on (to the player, the download queue, a playlist, or a failure report) when the budget ran out is now put back on the broker's queue (`register_download_result` / `register_search_result`) instead of being lost; once it has been handed on it is not, since that would queue it twice. A result put back goes to the end of the queue.
+
 ## [0.12.25] - 2026-12-08
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.0] - 2026-12-08
+
+### Changed
+
+- A search cut off by the pod's shutdown is now put back on the queue instead of being lost. The pop removes a request from Redis, so a driver cancelled once the drain budget ran out lost it. The driver now resubmits a request whose resolve was cancelled, the way a rate-limited search is retried (with the guild's queue priority); only before the resolution is reported, and a guild torn down meanwhile stays torn down.
+
 ## [3.1.45] - 2026-12-08
 
 ### Changed
