@@ -89,6 +89,12 @@ logger = logging.getLogger(__name__)
 # exit is routine, so that would turn ordinary exit flakiness into a restart loop.
 LOOP_DOWNLOADER_WORKER = 'downloader_worker'
 
+# How long the drivers get after SIGTERM to finish the download each holds
+# (music.download.shutdown_drain_seconds). Long enough for a typical download, and
+# it has to fit, with the preStop sleep, inside the pod's
+# terminationGracePeriodSeconds: Kubernetes SIGKILLs at that point regardless.
+DEFAULT_SHUTDOWN_DRAIN_SECONDS = 240.0
+
 
 @click.command()
 @click.argument('config_file', type=click.Path(dir_okay=False))
@@ -184,9 +190,16 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
                     health_server, redis_manager: RedisManager,
                     download_metrics: DownloadMetrics, exit_probe: ExitProbe | None,
                     driver_count: int = 1, broker_client=None,
-                    egress_stats: EgressStatsTracker | None = None):
+                    egress_stats: EgressStatsTracker | None = None,
+                    shutdown_drain_seconds: float = DEFAULT_SHUTDOWN_DRAIN_SECONDS):
     '''
     Run the downloader until SIGTERM/SIGINT, then drain the HTTP server and Redis.
+
+    ``shutdown_drain_seconds`` is how long the drivers get after SIGTERM to finish
+    the download each holds (music.download.shutdown_drain_seconds). The shared
+    pod loop's default suits the search pod's quick items, not a download, which
+    can run for minutes. A download still running after it is cancelled and put
+    back on the queue for the next pod, so it is not lost, only started again.
 
     The drivers share ONE LoopHealth entry, registered by the shared pod loop
     rather than per driver: the drivers are interchangeable consumers of the same
@@ -219,18 +232,21 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
 
     await worker_pod_main_loop(download_http_server, health_server, redis_manager,
                                LOOP_DOWNLOADER_WORKER, 'Downloader', _tasks,
-                               broker_client=broker_client, worker=worker)
+                               broker_client=broker_client, worker=worker,
+                               task_drain_seconds=shutdown_drain_seconds)
 
 
 def run_downloader(worker: RedisDownloadWorker, download_http_server: DownloadHttpServer,
                    health_server, redis_manager: RedisManager,
                    download_metrics: DownloadMetrics, exit_probe: ExitProbe | None,
                    driver_count: int = 1, broker_client=None,
-                   egress_stats: EgressStatsTracker | None = None):
+                   egress_stats: EgressStatsTracker | None = None,
+                   shutdown_drain_seconds: float = DEFAULT_SHUTDOWN_DRAIN_SECONDS):
     '''Schedule main_loop on an event loop.'''
     run_loop(main_loop(worker, download_http_server, health_server, redis_manager,
                        download_metrics, exit_probe, driver_count=driver_count,
-                       broker_client=broker_client, egress_stats=egress_stats))
+                       broker_client=broker_client, egress_stats=egress_stats,
+                       shutdown_drain_seconds=shutdown_drain_seconds))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -336,7 +352,9 @@ def run(settings: dict, general_config: GeneralConfig):
 
     run_downloader(worker, download_http_server, health_server, redis_manager,
                    download_metrics, exit_probe, driver_count=driver_count,
-                   broker_client=broker_client, egress_stats=egress_stats)
+                   broker_client=broker_client, egress_stats=egress_stats,
+                   shutdown_drain_seconds=float(download_cfg.get(
+                       'shutdown_drain_seconds', DEFAULT_SHUTDOWN_DRAIN_SECONDS)))
 
 
 if __name__ == '__main__':  # pragma: no cover
