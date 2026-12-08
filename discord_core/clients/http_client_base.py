@@ -292,10 +292,13 @@ class HttpClientMixin:
         '''Execute an HTTP request with retry; returns parsed JSON or None.
 
         traced=False suppresses the retry wrapper's span; see
-        async_retry_broker_command. api_version, when the caller knows it, goes on that span.'''
+        async_retry_broker_command. api_version, when the caller knows it, goes on that span.
+        An untraced call has no span of its own, and the ambient one is not ours to stamp: a
+        fixed-interval poller inherits whatever span was current when its task was created,
+        long since ended, and the SDK warns on every tick that an attribute was set on it.'''
         session = self._get_session()
         async def _call():
-            if api_version:
+            if api_version and traced:
                 trace.get_current_span().set_attribute(AttributeNaming.API_VERSION.value, api_version)
             async with session.request(
                 method, url,

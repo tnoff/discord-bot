@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
-from opentelemetry import trace
+from opentelemetry import context as otel_context, trace
 
 from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.routes import versions
@@ -146,6 +146,25 @@ async def test_a_client_counts_the_call_and_marks_its_span(counter, recording_tr
     assert {SIDE: CALLED, PATH: '/v1/ping', VERSION: 'v1'} in _added(counter)
     retry = [s for s in exporter.get_finished_spans() if s.name.endswith('retry_broker_command')]
     assert retry[0].attributes[VERSION] == 'v1'
+
+
+@pytest.mark.asyncio
+async def test_an_untraced_call_leaves_the_ambient_span_alone(counter, recording_tracer, caplog):
+    '''A poller's task inherits an ended span; stamping it logs "Setting attribute on ended span".'''
+    tracer, _ = recording_tracer
+    ended = tracer.start_span('ended')
+    ended.end()
+    async with TestClient(TestServer(PingServer().build_app())) as peer:
+        client = Caller(str(peer.make_url('')).rstrip('/'))
+        token = otel_context.attach(trace.set_span_in_context(ended))
+        try:
+            with caplog.at_level('WARNING'):
+                assert await client._call_route(PING, traced=False) == {}  # pylint:disable=protected-access
+        finally:
+            otel_context.detach(token)
+        await client.close()
+    assert 'ended span' not in caplog.text
+    assert {SIDE: CALLED, PATH: '/v1/ping', VERSION: 'v1'} in _added(counter)
 
 
 def test_building_a_url_directly_is_counted_too(counter):
