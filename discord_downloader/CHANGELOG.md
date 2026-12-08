@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.12.2] - 2026-12-08
+
+### Changed
+
+- Recognise yt-dlp 2026.12.6's reworded bot-flag error ("Sign in to confirm you're human. This helps protect our community from bots"). The matcher required "not a bot", so these fell through to the unrecognised-error fallback and were recorded as `other_error` instead of `bot_flagged`, which understated flagging in the egress stats. The markers now live in `BOT_FLAG_MARKERS` (#1038).
+
 ## [3.12.1] - 2026-12-07
 
 ### Changed
