@@ -14,6 +14,7 @@ import pytest
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.download import LifecycleEvent
 from discord_core.types.media_request import MediaRequest
+from discord_core.types.queue import PutsBlocked
 from discord_core.types.search import SearchResult
 
 from discord_core.utils.integrations.common import YOUTUBE_VIDEO_PREFIX
@@ -243,3 +244,53 @@ async def test_run_once_retry_defaults_priority_to_none(mocker):
     await driver.run_once(asyncio.Event())
 
     assert client.submitted == [(7, request, None)]
+
+
+class HangingSearchClient(FakeSearchClient):
+    '''A search client whose resolve never returns, and that can refuse resubmits.'''
+    def __init__(self, *, blocked=False, **kwargs):
+        super().__init__(**kwargs)
+        self.started = asyncio.Event()
+        self.blocked = blocked
+
+    async def resolve(self, media_request):
+        self.resolved.append(media_request)
+        self.started.set()
+        await asyncio.Event().wait()
+
+    async def submit(self, guild_id, media_request, priority=None):
+        if self.blocked:
+            raise PutsBlocked('blocked')
+        await super().submit(guild_id, media_request, priority=priority)
+
+
+async def _cancel_mid_resolve(client, broker, mocker, **kwargs):
+    driver = _driver(client, broker, mocker, **kwargs)
+    task = asyncio.create_task(driver.run_once(asyncio.Event()))
+    await client.started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.asyncio
+async def test_run_once_puts_a_search_cancelled_at_shutdown_back_on_the_queue(mocker):
+    '''The pop deleted the request, so a driver cancelled past the drain budget resubmits it.'''
+    request = _media_request(guild_id=42)
+    client = HangingSearchClient(queued=[request])
+    broker = FakeBroker()
+
+    await _cancel_mid_resolve(client, broker, mocker, queue_priority={42: 5})
+
+    assert client.submitted == [(42, request, 5)]
+    assert not broker.search_results
+
+
+@pytest.mark.asyncio
+async def test_run_once_drops_a_cancelled_search_whose_guild_was_torn_down(mocker):
+    request = _media_request()
+    client = HangingSearchClient(queued=[request], blocked=True)
+
+    await _cancel_mid_resolve(client, FakeBroker(), mocker)
+
+    assert not client.submitted

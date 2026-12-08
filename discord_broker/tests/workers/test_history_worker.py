@@ -350,3 +350,29 @@ async def test_close_closes_both_clients(env):
     '''Their HTTP sessions are released at shutdown.'''
     await env.worker.close()
     assert env.playlists.closed and env.analytics.closed
+
+
+@pytest.mark.asyncio
+async def test_a_record_cancelled_at_shutdown_goes_back_on_the_list(env, caplog):
+    '''The pop took the record off the list, so a worker cancelled past the drain budget puts it
+    back for the next pod, remembering the analytics half already landed.'''
+    started = asyncio.Event()
+
+    async def hang(_playlist_id, _item, _max_size):
+        started.set()
+        await asyncio.Event().wait()
+    env.playlists.record_history_item = hang
+    await env.push(_event(guild_id=3))
+    task = asyncio.create_task(env.worker.process_one())
+    await started.wait()
+    assert await env.queues.history_event_depth() == 0
+
+    with caplog.at_level(logging.WARNING):
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert 'cancelled at shutdown, putting it back' in caplog.text
+    requeued = await env.queues.pop_history_event()
+    assert requeued['guild_id'] == 3
+    assert requeued['analytics_done'] is True

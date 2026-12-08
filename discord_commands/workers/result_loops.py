@@ -11,7 +11,7 @@ Both pops are destructive: a result popped and then lost is gone. So shutdown le
 flight finish (``stop`` waits ``grace`` seconds for the loops to see the stop event) and only then
 cancels what is left.
 '''
-from asyncio import Event, Task, create_task, sleep, wait
+from asyncio import Event, Task, create_task, sleep
 from functools import partial
 from logging import Logger
 
@@ -23,6 +23,7 @@ from discord_core.utils.otel import (METER_PROVIDER, MetricNaming, create_observ
                                      loop_heartbeat_observations)
 
 from discord_commands.loop_logic.music_results import MusicResultsLoop
+from discord_commands.workers.drain import drain_tasks
 
 LOOP_PROCESS_DOWNLOAD_RESULTS = 'process_download_results'
 LOOP_PROCESS_SEARCH_RESULTS = 'process_search_results'
@@ -100,11 +101,7 @@ class ResultLoops:
         '''Let the loops finish the iteration they are in, then cancel any that did not.'''
         if not self.tasks:
             return
-        _, pending = await wait(self.tasks, timeout=self.grace)
-        for task in pending:
-            task.cancel()
-        if pending:
-            await wait(pending)
+        await drain_tasks(self.tasks, self.grace, self.logger, 'ResultLoops')
         # A deliberate stop is not a wedge: do not let a draining pod fail its own liveness probe.
         LOOP_HEALTH.mark_stopped(LOOP_PROCESS_DOWNLOAD_RESULTS, LOOP_PROCESS_SEARCH_RESULTS)
         self.tasks = []

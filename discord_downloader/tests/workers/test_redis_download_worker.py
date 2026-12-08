@@ -1022,3 +1022,36 @@ async def test_internal_requeue_is_not_blocked():
     await w.block_guild(7)
     await w._enqueue_request(7, queue_request(guild_id=7))
     assert await w.queue_size(7) == 1
+
+
+async def _cancel_a_hanging_download(w, mocker, *, block_guild):
+    started = asyncio.Event()
+
+    async def hang(*_args, **_kwargs):
+        started.set()
+        await asyncio.Event().wait()
+    mocker.patch.object(w, 'create_source', hang)
+    await w.submit(7, queue_request(guild_id=7))
+    task = asyncio.create_task(w.run(asyncio.Event()))
+    await started.wait()
+    if block_guild:
+        await w.block_guild(7)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.asyncio
+async def test_a_download_cancelled_at_shutdown_goes_back_into_redis(mocker):
+    '''The pop GET+DELs the payload, so without the re-enqueue the request would be in no key.'''
+    w = _worker()
+    await _cancel_a_hanging_download(w, mocker, block_guild=False)
+    assert await w.queue_size(7) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_download_is_dropped_when_its_guild_was_torn_down(mocker):
+    '''The cancel path resubmits through submit(), so a teardown that ran meanwhile stays in force.'''
+    w = _worker()
+    await _cancel_a_hanging_download(w, mocker, block_guild=True)
+    assert await w.queue_size(7) == 0

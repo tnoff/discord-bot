@@ -291,7 +291,8 @@ The pod also runs the two **result loops** (`discord_commands/workers/result_loo
 and submits the download; `process_download_results` pops a finished download
 and queues it for the guild's player through `BrokerPlayerGateway.add_cached`,
 which wakes the player with an intent. Both pops are destructive, so on shutdown
-the pod lets an iteration in flight finish before it cancels the loops. Their
+the pod lets an iteration in flight finish before it cancels the loops, and a
+result cancelled before it was handed on is put back on the broker's queue. Their
 heartbeat series (`process_search_results`, `process_download_results`) are
 published by `discord-commands`, not the gateway.
 
@@ -307,14 +308,24 @@ gateway tries twice; if the pod stays unreachable it logs a warning and goes on
 (queued work is then left to the result loop, bundles to their 24h TTL). A bot
 restart skips the teardown: the queues are parked, not drained.
 
+**Shutdown.** Every background job in the pod follows the rule the queue-consumer
+pods get from `worker_pod_main_loop`: on SIGTERM it stops taking work, finishes
+what it holds within a budget, and only what is still running after that is
+cancelled, logged at WARNING (`discord_commands/workers/drain.py`). That covers
+the result loops, the markov and delete-messages consumers, teardowns in flight
+and the command executor, which runs the commands it already answered 202 for
+once the HTTP server has stopped accepting. The jobs drain side by side, so the
+shutdown is a few budgets long, not their sum.
+
 The **markov and delete-messages loops** run here too
 (`discord_commands/workers/dispatch_loops.py`), when `general.include.markov` /
 `delete_messages` are on in this pod's config. Each is a producer that asks the
 dispatcher for channel history (and, for markov, guild emojis) on a timer and a
 consumer of the per-cog result queue the dispatch client keeps; markov writes
 the messages to the db pod, and delete-messages sends delete requests back
-through the dispatcher. Nothing in them is destructive, so on shutdown they are
-cancelled at once, and a result lost there is fetched again on the next sweep.
+through the dispatcher. On shutdown the producer is cancelled at once and the
+consumer finishes the result it holds (within its budget) but takes no other;
+results still queued are fetched again on the next sweep.
 Run in only one pod at a time: two markov loops would write the same messages
 twice. Their heartbeat and queue-depth series are published by `discord-commands`.
 

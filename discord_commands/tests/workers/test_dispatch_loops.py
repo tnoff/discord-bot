@@ -34,11 +34,11 @@ def make_dispatcher():
     return dispatcher
 
 
-def make_pair(process=None, request=None, dispatcher=None):
+def make_pair(process=None, request=None, dispatcher=None, grace=5.0):
     async def idle():
         await asyncio.sleep(0)
     return DispatchLoopPair(dispatcher or make_dispatcher(), LOGGER, 'cog', 'cog_check', 'cog_result', 1.0,
-                            request or idle, process or AsyncMock(), 'Cog')
+                            request or idle, process or AsyncMock(), 'Cog', grace=grace)
 
 
 async def wait_for(condition):
@@ -105,6 +105,43 @@ async def test_stop_cancels_the_loops_and_marks_them_stopped():
     assert not pair.tasks
     assert LOOP_HEALTH.get('cog_check').status == 'stopped'
     assert LOOP_HEALTH.get('cog_result').status == 'stopped'
+
+
+@pytest.mark.asyncio()
+async def test_stop_lets_the_result_in_hand_finish_and_takes_no_other():
+    '''A markov write or a channel's deletes under way at SIGTERM completes; what is queued waits for the next pod.'''
+    gate = asyncio.Event()
+    handled = []
+
+    async def process(result):
+        await gate.wait()
+        handled.append(result)
+    pair = make_pair(process=process)
+    pair.start(asyncio.Event())
+    pair.queue.put_nowait('first')
+    pair.queue.put_nowait('second')
+    await asyncio.sleep(0.01)
+    stopping = asyncio.create_task(pair.stop())
+    await asyncio.sleep(0.01)
+    assert not stopping.done()
+    gate.set()
+    await stopping
+    assert handled == ['first']
+
+
+@pytest.mark.asyncio()
+async def test_stop_cancels_a_result_that_outlasts_the_grace(caplog):
+    async def process(_result):
+        await asyncio.Event().wait()
+    pair = make_pair(process=process, grace=0.01)
+    pair.start(asyncio.Event())
+    pair.queue.put_nowait('stuck')
+    await asyncio.sleep(0.01)
+    tasks = list(pair.tasks)
+    with caplog.at_level('WARNING'):
+        await pair.stop()
+    assert all(task.done() for task in tasks)
+    assert 'Cog result loop :: drain budget of 0s spent, cancelling 1 task(s) mid-work' in caplog.text
 
 
 @pytest.mark.asyncio()

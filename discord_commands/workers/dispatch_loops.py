@@ -9,14 +9,17 @@ request. They used to run in the gateway because the cogs that own the commands 
 A fetch result arrives on a per-cog queue the dispatch client keeps (``register_cog_queue``), the
 same one the gateway's cogs used, so the loop logic is unchanged and only its home moved.
 
-Nothing here is destructive: a result lost at shutdown is fetched again on the next sweep, and the
-markov writes are applied a message at a time by the store. So ``stop`` cancels at once rather than
-waiting for an iteration, unlike the music result loops (workers/result_loops.py).
+On shutdown the producer is cancelled at once: it only asks for fetches, and it spends most of its
+life in a sleep that does not watch the stop event, so waiting on it would only spend the budget.
+The consumer finishes the result it is handling (a markov write or a channel's deletes) for up to
+``grace`` seconds, the same rule as every other job in the pod (workers/drain.py), and takes no
+other; one idle on the queue is cancelled at once. Results still queued are dropped: nothing here is destructive,
+so they are fetched again on the next sweep.
 
 Which loops run follows ``general.include`` (``markov``, ``delete_messages``) in the shared config,
 as it did for the cogs, so a deployment that left a feature off still has it off.
 '''
-from asyncio import Event, Queue, Task, create_task, wait
+from asyncio import Event, Queue, Task, create_task, gather
 from functools import partial
 from logging import Logger
 from typing import Awaitable, Callable
@@ -36,6 +39,7 @@ from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNami
 from discord_commands.loop_logic.delete_messages import DeleteMessagesLoop
 from discord_commands.loop_logic.markov import MarkovLoop
 from discord_commands.types.loop_config import DeleteMessagesConfig, MarkovConfig
+from discord_commands.workers.drain import DEFAULT_DRAIN_SECONDS, drain_tasks
 from discord_commands.workers.result_loops import StopEventBot
 
 # The cog names the dispatch client keys its result queues by, as the gateway's cogs had them.
@@ -54,7 +58,8 @@ class DispatchLoopPair:
 
     def __init__(self, dispatcher: DispatchClientBase, logger: Logger, cog_name: str, check_job: str,
                  result_job: str, sleep_interval: float, request: Callable[[], Awaitable[None]],
-                 process: Callable[[object], Awaitable[None]], description: str):
+                 process: Callable[[object], Awaitable[None]], description: str,
+                 grace: float = DEFAULT_DRAIN_SECONDS):
         self.dispatcher = dispatcher
         self.logger = logger
         self.cog_name = cog_name
@@ -64,8 +69,13 @@ class DispatchLoopPair:
         self.request = request
         self.process = process
         self.description = description
+        self.grace = grace
         self.queue: Queue | None = None
         self.tasks: list[Task] = []
+        # The consumer checks _stopping between results. _waiting is True while it is blocked on
+        # the queue rather than handling a result: the only point at which cancelling it loses nothing.
+        self._stopping = False
+        self._waiting = False
 
     def _queue_depth(self, _options):
         '''Depth of the dispatch result queue: it climbs if the consumer stalls or dies.'''
@@ -75,8 +85,12 @@ class DispatchLoopPair:
         })]
 
     async def _result_loop(self, health) -> None:
-        while True:
-            result = await health_aware_queue_get(self.queue, health)
+        while not self._stopping:
+            self._waiting = True
+            try:
+                result = await health_aware_queue_get(self.queue, health)
+            finally:
+                self._waiting = False
             try:
                 await self.process(result)
                 health.record_success()
@@ -89,6 +103,7 @@ class DispatchLoopPair:
     def start(self, stop_event: Event) -> None:
         '''Register the queue, health and heartbeats and start both loops. Needs a running event loop.'''
         self.queue = self.dispatcher.register_cog_queue(self.cog_name)
+        self._stopping = False
         # The producer sleeps ``sleep_interval`` per iteration, so its staleness window is sized
         # from that cadence rather than the process default, or it would read as stalled between runs.
         check_health = LOOP_HEALTH.register_for_interval(self.check_job, self.sleep_interval)
@@ -107,11 +122,15 @@ class DispatchLoopPair:
         ]
 
     async def stop(self) -> None:
-        '''Cancel both loops.'''
-        for task in self.tasks:
-            task.cancel()
+        '''Cancel the producer, let the consumer finish the result it holds, then cancel it.'''
         if self.tasks:
-            await wait(self.tasks)
+            producer, consumer = self.tasks
+            self._stopping = True
+            producer.cancel()
+            if self._waiting:
+                consumer.cancel()
+            await drain_tasks([consumer], self.grace, self.logger, f'{self.description} result loop')
+            await gather(producer, consumer, return_exceptions=True)
         # A deliberate stop is not a wedge: do not let a draining pod fail its own liveness probe.
         LOOP_HEALTH.mark_stopped(self.check_job, self.result_job)
         self.tasks = []

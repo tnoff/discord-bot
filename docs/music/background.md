@@ -83,7 +83,10 @@ the commands pod.
 
 **Queue Type**: per-guild Redis fair-distribution queue (`discord_core/workers/redis_guild_queue.py`) — not `DistributedQueue`, which no longer exists in production (see [Queue Systems](#queue-systems) below)
 
-**Shutdown Behavior**: Exits immediately when shutdown flag is set
+**Shutdown Behavior**: Stops taking requests when the shutdown flag is set; the pod
+lets a download in flight finish within its drain budget. One cut off after that is
+put back on the queue (the pop deleted it from Redis), keeping its place, unless a
+result was already reported or its guild was torn down meanwhile
 
 **Error Handling**:
 - `ExistingFileException`: Video already cached, skip download
@@ -127,7 +130,10 @@ the commands pod.
   a restart cannot fix (and which, under Redis, is shared with every other
   search pod anyway).
 
-**Shutdown Behavior**: Exits immediately when shutdown flag is set
+**Shutdown Behavior**: Stops taking requests when the shutdown flag is set; the pod
+lets a search in flight finish within its drain budget. One cut off after that is
+resubmitted like a rate-limited retry, unless its resolution was already reported or
+its guild was torn down meanwhile
 
 **Why Separate Loop?**:
 - API searches are fast (~100-500ms)
@@ -161,8 +167,9 @@ either serve them from cache or hand them to the download pipeline.
   that is still down
 
 **Shutdown Behavior**: Raises `ExitEarlyException` when the pod's stop event is set;
-the pod waits a few seconds for an iteration in flight, since a popped result is not
-recoverable, then cancels what is left
+the pod waits a few seconds for an iteration in flight, then cancels what is left. A
+result cancelled before it was handed on (submitted to the downloader) is put back on
+the broker's search-result queue, since the pop removed it
 
 ### 4. **Process Download Results Loop** (`process_download_results()`)
 
@@ -184,7 +191,9 @@ broker and route them to a player or a playlist handler.
 - Retryable errors are handled inside the downloader's own worker; only
   successes and terminal failures ever reach this loop
 
-**Shutdown Behavior**: Raises `ExitEarlyException` when the shutdown flag is set
+**Shutdown Behavior**: Raises `ExitEarlyException` when the shutdown flag is set. A
+result cancelled by the pod's drain before it was handed on (to the player, a playlist,
+or a failure report) is put back on the broker's result queue
 
 ---
 
@@ -279,6 +288,9 @@ that a track finished) moved into the broker, so recording moved with it.
 the history, not the music: records wait in Redis and are retried (up to 5 attempts
 for errors that say the db could not answer; anything else is logged and dropped).
 Delivery is at-most-once across a crash between taking a record and finishing it.
+A rollout is not a crash: on SIGTERM the broker lets the worker finish the record it
+holds (up to `TASK_DRAIN_SECONDS`, 20s) before it closes Redis and the db clients, and a
+record still unfinished after that is put back on the list.
 
 **Conditional**: Only runs in the broker pod, with a db pod configured
 
