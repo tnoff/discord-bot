@@ -1,1 +1,0 @@
-Removed the unused `redis_manager` argument from `CogHelperBase`, every gateway cog and `load_cogs`. The gateway holds no Redis connection: `bot.py` never passed one, nothing read `self.redis_manager`, and keeping the parameter made the gateway look like it might talk to Redis. Pods communicate over HTTP only; Redis is per-tier state.
