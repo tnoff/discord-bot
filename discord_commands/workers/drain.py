@@ -3,7 +3,8 @@ The shutdown rule every background job in this pod follows: finish what you hold
 
 On SIGTERM a job is told to stop taking work, then given ``timeout`` seconds to finish the item it
 is on. Only what is still running after that is cancelled, and that is logged at WARNING, because it
-is the one case where work is dropped. This is the pod's copy of the drain the queue-consumer pods
+is the case where work is interrupted: a job holding something popped from the broker puts it back
+on CancelledError (loop_logic/music_results.py), one holding only in-memory work drops it. This is the pod's copy of the drain the queue-consumer pods
 get from ``discord_core``'s ``worker_pod_main_loop``; this pod pins a core release that predates it.
 '''
 from asyncio import Task, gather, wait

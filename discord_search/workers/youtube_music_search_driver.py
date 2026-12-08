@@ -35,6 +35,7 @@ from opentelemetry.trace.status import StatusCode
 from discord_core.exceptions import YoutubeMusicRetryException
 from discord_core.types.download import LifecycleEvent, LifecycleStatusUpdate
 from discord_core.types.media_request import MediaRequest, media_request_attributes
+from discord_core.types.queue import PutsBlocked
 from discord_core.types.search_resolution import SearchResolution
 from discord_core.utils.otel import (
     async_otel_span_wrapper, capture_span_context, span_links_from_context,
@@ -128,6 +129,21 @@ class YoutubeMusicSearchDriver:
             retry_count=media_request.youtube_music_retry_information.retry_count,
             max_retries=self.max_retries)
 
+    async def _requeue_cancelled(self, media_request: MediaRequest) -> None:
+        '''
+        Put back a request whose search was cancelled mid-way, for the next pod to take.
+
+        Only before the resolution is reported: once the broker has it, queueing the request again
+        would search it twice. Resubmitted like a retry, so a guild torn down in the meantime stays
+        torn down.
+        '''
+        self.logger.warning(f'Search for "{media_request}" cancelled at shutdown, putting it back on the queue')
+        try:
+            await self.search_client.submit(media_request.guild_id, media_request,
+                                            priority=self.queue_priority.get(media_request.guild_id, None))
+        except PutsBlocked:
+            self.logger.info(f'Guild {media_request.guild_id} was torn down, dropping "{media_request}"')
+
     async def run_once(self, shutdown_event: asyncio.Event) -> bool:
         '''
         Run a single search iteration.
@@ -164,6 +180,11 @@ class YoutubeMusicSearchDriver:
             self.logger.debug(f'Running youtube music search for input "{media_request.search_result.raw_search_string}"')
             try:
                 youtube_music_result = await self.search_client.resolve(media_request)
+            except asyncio.CancelledError:
+                # Only the pod's shutdown cancels a driver, once its drain budget is spent. The pop
+                # deleted the request from Redis, so put it back or it is lost.
+                await self._requeue_cancelled(media_request)
+                raise
             except YoutubeMusicRetryException as e:
                 await self._handle_retry(media_request, e)
                 span.set_status(StatusCode.ERROR)

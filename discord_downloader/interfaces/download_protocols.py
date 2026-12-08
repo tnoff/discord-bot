@@ -52,6 +52,7 @@ from discord_core.interfaces.download_client_protocol import (
     DownloadClient, RETRY_BACKOFF_SECONDS_MINIMUM,
 )
 from discord_core.types.clear_guild_result import ClearGuildResult
+from discord_core.types.queue import PutsBlocked
 from discord_core.utils.failure_queue import FailureQueue, FailureStatus
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
@@ -667,7 +668,13 @@ class DownloadWorkerBase(ABC):
         # would be stamped IN_PROGRESS while it's really still queued, and under
         # sustained pool contention hundreds of waiting requests would show as
         # "in progress" and churn bundle renders.
-        result = await self.create_source(media_request, self._max_retries)
+        try:
+            result = await self.create_source(media_request, self._max_retries)
+        except asyncio.CancelledError:
+            # Only the pod's shutdown cancels a driver, once its drain budget is spent. The pop
+            # deleted the request from Redis, so put it back or it is lost.
+            await self._requeue_cancelled(media_request)
+            raise
 
         if result.status.error_type == DownloadErrorType.NO_EXIT_AVAILABLE:
             # Pure contention (every exit busy) or the egress proxy being down — the
@@ -710,6 +717,20 @@ class DownloadWorkerBase(ABC):
         # result queue.
         if self._broker is not None:
             await self._broker.register_download_result(result)
+
+    async def _requeue_cancelled(self, media_request: MediaRequest) -> None:
+        '''
+        Put back a request whose download was cancelled mid-way, for the next pod to take.
+
+        Only before a result is reported: once the broker has a result, queueing the request again
+        would download it twice. It goes through ``submit`` so a guild torn down in the meantime
+        stays torn down, and keeps its original place in the queue (``queue_order``).
+        '''
+        self.logger.warning('Download of "%s" cancelled at shutdown, putting it back on the queue', media_request)
+        try:
+            await self.submit(media_request.guild_id, media_request)
+        except PutsBlocked:
+            self.logger.info('Guild %s was torn down, dropping "%s"', media_request.guild_id, media_request)
 
     @staticmethod
     def _retry_limit_message(max_retries: int, error_str: str) -> str:

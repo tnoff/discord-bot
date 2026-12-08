@@ -10,7 +10,8 @@ Playback never waits on this.  A db that is slow or down delays the history, not
 records wait in Redis and are retried.  That is better than what it replaces, where a failure lost
 the record outright.  Delivery is still at-most-once across a crash between taking a record and
 finishing it, which costs one play count at worst; making that exact would need an ack list for
-the sake of a counter.
+the sake of a counter. A shutdown is not a crash: a record cut off by the pod's drain budget is put
+back on the list.
 
 A record that can never succeed (no URL to store, say) would block everything behind it if it were
 retried forever, so errors are split: ones that say the db could not answer are retried, up to
@@ -122,6 +123,14 @@ class HistoryWorker:
             return Outcome.IDLE
         try:
             await self._record(event)
+        except asyncio.CancelledError:
+            # Only the pod's shutdown cancels the worker, once its drain budget is spent. The pop
+            # took the record off the list, so put it back for the next pod; `event` remembers
+            # what already succeeded, so the play is not counted twice.
+            logger.warning('Recording play of %s in guild %s cancelled at shutdown, putting it back',
+                           event.get('webpage_url'), event.get('guild_id'))
+            await self._queues.requeue_history_event(event)
+            raise
         except TRANSIENT_ERRORS as exc:
             event['attempts'] = int(event.get('attempts', 0)) + 1
             if event['attempts'] >= self._max_attempts:

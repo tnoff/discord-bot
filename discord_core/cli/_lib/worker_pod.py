@@ -145,10 +145,13 @@ async def _drain_tasks(tasks: list[asyncio.Task], timeout: float, pod_label: str
     Every task the pod schedules watches the shutdown event, and a consumer driver
     only checks it between items, so waiting here lets an item that is already
     popped be finished and reported instead of dying with the process.  A popped
-    item lives in no Redis key, so cancelling it loses it: the caller's message
-    stays on "Downloading" until its own expiry.  Cancelling after the budget is
-    still right (Kubernetes SIGKILLs at the grace period regardless), but it is
-    logged at WARNING because that is the case where work is dropped.
+    item lives in no Redis key, so a driver cancelled here has to put it back
+    itself (the downloader and the search driver resubmit what they hold on
+    CancelledError), and it can only do that while Redis is open: hence the
+    cancel and its await happen here, before the caller closes anything.
+    Cancelling after the budget is still right (Kubernetes SIGKILLs at the grace
+    period regardless), but it is logged at WARNING because that is the case
+    where work is interrupted.
     '''
     pending = [task for task in tasks if not task.done()]
     if not pending:

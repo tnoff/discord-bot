@@ -2472,3 +2472,36 @@ async def test_clear_guild_queue_preserves_deferred_when_predicate_keeps_it():
 
     assert not dropped
     assert await client.queue_size(mr.guild_id) == 1
+
+
+async def _start_a_download_that_hangs(client, mocker):
+    '''Submit one request and run() until create_source is holding it; returns (task, request).'''
+    started = asyncio.Event()
+
+    async def hang(*_args, **_kwargs):
+        started.set()
+        await asyncio.Event().wait()
+    mocker.patch.object(client, 'create_source', hang)
+    request = fake_source_dict(generate_fake_context())
+    await client.submit(request.guild_id, request)
+    task = asyncio.create_task(client.run(asyncio.Event()))
+    await started.wait()
+    return task, request
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_run_puts_a_download_cancelled_at_shutdown_back_on_the_queue(mocker):
+    '''The pop deleted the request from the queue, so a driver cancelled past the drain
+    budget re-enqueues it for the next pod instead of losing it.'''
+    mock_broker = AsyncMock()
+    client = make_download_client(broker=mock_broker)
+    task, request = await _start_a_download_that_hangs(client, mocker)
+    assert await client.queue_size(request.guild_id) == 0
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert await client.queue_size(request.guild_id) == 1
+    assert (await client.get_input_nowait()).uuid == request.uuid
+    mock_broker.register_download_result.assert_not_awaited()

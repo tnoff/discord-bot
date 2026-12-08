@@ -1,9 +1,11 @@
+import asyncio
 from logging import getLogger
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from discord_core.types.download import DownloadErrorType, DownloadResult, DownloadStatus, LifecycleEvent
+from discord_core.types.search_resolution import SearchResolution
 
 from discord_commands.loop_logic.music_results import MusicResultsLoop
 from testing.fakes.broker_mock import enqueue_broker_mock
@@ -64,3 +66,68 @@ async def test_result_for_a_live_player_is_queued(fake_context):  #pylint:disabl
     await loop.process_download_result(download_result(fake_context))
     gateway.add_cached.assert_awaited_once()
     broker.cache_cleanup.assert_awaited_once()
+
+
+async def _cancel_while(awaitable_factory, started):
+    '''Run the coroutine until ``started`` is set, then cancel it, as the pod's drain does.'''
+    task = asyncio.create_task(awaitable_factory())
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+def _hang(started):
+    async def hang(*_args, **_kwargs):
+        started.set()
+        await asyncio.Event().wait()
+    return hang
+
+
+@pytest.mark.asyncio
+async def test_a_download_result_cancelled_before_the_player_has_it_is_put_back(fake_context):  #pylint:disable=redefined-outer-name
+    loop, broker, _, gateway, _, _ = make_loop()
+    broker.register_download_result = AsyncMock()
+    started = asyncio.Event()
+    gateway.add_cached = AsyncMock(side_effect=_hang(started))
+    result = download_result(fake_context)
+
+    await _cancel_while(lambda: loop.process_download_result(result), started)
+
+    broker.register_download_result.assert_awaited_once_with(result)
+
+
+@pytest.mark.asyncio
+async def test_a_download_result_cancelled_after_the_player_has_it_is_not_put_back(fake_context):  #pylint:disable=redefined-outer-name
+    '''Putting it back now would queue the track twice.'''
+    loop, broker, _, _, _, _ = make_loop()
+    broker.register_download_result = AsyncMock()
+    started = asyncio.Event()
+    broker.cache_cleanup = AsyncMock(side_effect=_hang(started))
+
+    await _cancel_while(lambda: loop.process_download_result(download_result(fake_context)), started)
+
+    broker.register_download_result.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_download_result_that_cannot_be_put_back_is_logged_as_lost(fake_context, caplog):  #pylint:disable=redefined-outer-name
+    loop, broker, _, _, _, _ = make_loop()
+    broker.register_download_result = AsyncMock(side_effect=RuntimeError('down'))
+    result = download_result(fake_context)
+    await loop.requeue_download_result(result)
+    assert 'the request is lost' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_search_result_cancelled_before_the_download_submit_lands_is_put_back(fake_context):  #pylint:disable=redefined-outer-name
+    loop, broker, enqueue, _, _, _ = make_loop()
+    broker.register_search_result = AsyncMock()
+    enqueue.enqueue_from_cache = AsyncMock(return_value=False)
+    started = asyncio.Event()
+    loop.download_client.submit = AsyncMock(side_effect=_hang(started))
+    resolution = SearchResolution(media_request=fake_source_dict(fake_context))
+
+    await _cancel_while(lambda: loop.process_search_result(resolution), started)
+
+    broker.register_search_result.assert_awaited_once_with(resolution)

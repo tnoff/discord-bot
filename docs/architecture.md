@@ -291,7 +291,8 @@ The pod also runs the two **result loops** (`discord_commands/workers/result_loo
 and submits the download; `process_download_results` pops a finished download
 and queues it for the guild's player through `BrokerPlayerGateway.add_cached`,
 which wakes the player with an intent. Both pops are destructive, so on shutdown
-the pod lets an iteration in flight finish before it cancels the loops. Their
+the pod lets an iteration in flight finish before it cancels the loops, and a
+result cancelled before it was handed on is put back on the broker's queue. Their
 heartbeat series (`process_search_results`, `process_download_results`) are
 published by `discord-commands`, not the gateway.
 
