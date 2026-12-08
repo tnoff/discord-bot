@@ -31,6 +31,10 @@ from discord_core.utils.otel import (METER_PROVIDER, MetricNaming, create_observ
 
 logger = logging.getLogger(__name__)
 
+# How long a pod gives its consumer tasks to finish what they hold once SIGTERM lands.
+# Pods whose items are quick can live with this; the downloader passes a longer one.
+DEFAULT_TASK_DRAIN_SECONDS = 30.0
+
 
 def require_redis_manager(general_config: GeneralConfig, mode_label: str) -> RedisManager:
     '''Build the pod's RedisManager, or fail loudly when redis is unconfigured.
@@ -134,11 +138,39 @@ def _publish_loop_heartbeat(loop_name: str, pod_label: str) -> None:
                             f'{pod_label} consumer loop heartbeat')
 
 
+async def _drain_tasks(tasks: list[asyncio.Task], timeout: float, pod_label: str) -> None:
+    '''
+    Wait up to ``timeout`` seconds for ``tasks`` to wind down, then cancel the rest.
+
+    Every task the pod schedules watches the shutdown event, and a consumer driver
+    only checks it between items, so waiting here lets an item that is already
+    popped be finished and reported instead of dying with the process.  A popped
+    item lives in no Redis key, so cancelling it loses it: the caller's message
+    stays on "Downloading" until its own expiry.  Cancelling after the budget is
+    still right (Kubernetes SIGKILLs at the grace period regardless), but it is
+    logged at WARNING because that is the case where work is dropped.
+    '''
+    pending = [task for task in tasks if not task.done()]
+    if not pending:
+        return
+    logger.info('Main :: %s waiting up to %.0fs for %d task(s) to finish',
+                pod_label, timeout, len(pending))
+    _, unfinished = await asyncio.wait(pending, timeout=timeout)
+    if not unfinished:
+        return
+    logger.warning('Main :: %s drain budget of %.0fs spent, cancelling %d task(s) mid-work',
+                   pod_label, timeout, len(unfinished))
+    for task in unfinished:
+        task.cancel()
+    await asyncio.gather(*unfinished, return_exceptions=True)
+
+
 async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisManager,
                                loop_name: str, pod_label: str,
                                task_factory: Callable[[asyncio.Event, LoopHealth],
                                                       Iterable[Awaitable]],
-                               broker_client=None, worker=None):
+                               broker_client=None, worker=None,
+                               task_drain_seconds: float = DEFAULT_TASK_DRAIN_SECONDS):
     '''
     Run a worker pod until SIGTERM/SIGINT, then drain the HTTP server and Redis.
 
@@ -165,6 +197,13 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
     for guilds it is about to unblock.  Passed explicitly rather than reached for
     through ``http_server``: the server owns the worker as private state, and the
     sweep is a pod-startup concern, not an HTTP one.
+
+    ``task_drain_seconds`` is how long the scheduled tasks get, after the shutdown
+    event, to finish the item each is working on before they are cancelled.  The
+    tasks used to be fire-and-forget, so the drain below only waited on HTTP
+    requests and the process exited under any download still running.  The
+    outbound broker client and Redis stay open until the tasks are done, since a
+    finishing item reports its result through them.
     '''
     await redis_manager.start()
     if worker is not None:
@@ -182,6 +221,7 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
     # enrolled itself. A no-op for a pod given no config, and it cannot fail the
     # startup path.
     start_seam_checks()
+    tasks: list[asyncio.Task] = []
     with shutdown_event_signals() as stop_event:
         try:
             if health_server:
@@ -190,7 +230,7 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
             loop_health = LOOP_HEALTH.register(loop_name)
             _publish_loop_heartbeat(loop_name, pod_label)
             for coro in task_factory(stop_event, loop_health):
-                asyncio.create_task(coro)
+                tasks.append(asyncio.create_task(coro))
             logger.info('Main :: %s running', pod_label)
             await stop_event.wait()
         finally:
@@ -199,7 +239,10 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
             # drivers wind down (the drivers never mark it themselves).
             LOOP_HEALTH.mark_stopped(loop_name)
             logger.info('Main :: Draining %s server...', pod_label)
-            await http_server.drain_and_stop()
+            # Together: the HTTP drain refuses new submits while in-flight tasks
+            # finish, and neither waits on the other.
+            await asyncio.gather(http_server.drain_and_stop(),
+                                 _drain_tasks(tasks, task_drain_seconds, pod_label))
             # Outbound first, then redis: the drivers have stopped, so the broker
             # session has no in-flight work, and closing it before redis keeps the
             # teardown order the mirror of startup.

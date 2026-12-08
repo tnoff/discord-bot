@@ -248,3 +248,67 @@ async def test_main_loop_drains_even_when_task_factory_fails(captured_signals):
     http_server.drain_and_stop.assert_awaited_once()
     redis_manager.close.assert_awaited_once()
     assert LOOP_HEALTH.get('broken_loop').status == 'stopped'
+
+
+@pytest.mark.asyncio
+async def test_main_loop_waits_for_tasks_before_closing_clients(captured_signals):
+    '''
+    A task still working when SIGTERM lands is allowed to finish, and the broker and
+    redis clients stay open until it has: a finishing item reports through them.
+    '''
+    http_server, _ = _servers()
+    redis_manager = _redis_manager()
+    broker = MagicMock()
+    broker.close = AsyncMock()
+    events = []
+    broker.close.side_effect = lambda: events.append('broker closed')
+    redis_manager.close.side_effect = lambda: events.append('redis closed')
+
+    def task_factory(_stop_event, _loop_health):
+        async def trigger():
+            captured_signals[signal.SIGTERM](signal.SIGTERM, None)
+
+        async def in_flight():
+            await asyncio.sleep(0.05)
+            events.append('item finished')
+        return [trigger(), in_flight()]
+
+    with patch.object(worker_pod, 'start_seam_checks'), \
+            patch.object(worker_pod, 'create_observable_gauge'):
+        await asyncio.wait_for(worker_pod.worker_pod_main_loop(
+            http_server, None, redis_manager, 'drain_loop', 'Downloader', task_factory,
+            broker_client=broker, task_drain_seconds=5), timeout=5)
+
+    assert events == ['item finished', 'broker closed', 'redis closed']
+
+
+@pytest.mark.asyncio
+async def test_main_loop_cancels_tasks_past_the_drain_budget(captured_signals):
+    '''A task that outlives the budget is cancelled, with a warning, and shutdown completes.'''
+    http_server, _ = _servers()
+    redis_manager = _redis_manager()
+    cancelled = []
+
+    def task_factory(_stop_event, _loop_health):
+        async def trigger():
+            captured_signals[signal.SIGTERM](signal.SIGTERM, None)
+
+        async def stuck():
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                cancelled.append(True)
+                raise
+        return [trigger(), stuck()]
+
+    with patch.object(worker_pod, 'start_seam_checks'), \
+            patch.object(worker_pod, 'create_observable_gauge'), \
+            patch.object(worker_pod, 'logger') as log:
+        await asyncio.wait_for(worker_pod.worker_pod_main_loop(
+            http_server, None, redis_manager, 'stuck_loop', 'Downloader', task_factory,
+            task_drain_seconds=0.05), timeout=5)
+
+    assert cancelled == [True]
+    log.warning.assert_called_once()
+    assert 'cancelling 1 task(s)' in log.warning.call_args.args[0] % log.warning.call_args.args[1:]
+    redis_manager.close.assert_awaited_once()
