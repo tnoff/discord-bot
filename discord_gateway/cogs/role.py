@@ -13,11 +13,10 @@ class RoleAssignment(CogHelperBase):
     The ``!role`` commands. They run in the commands pod, which reads the role config and asks Discord
     through the dispatcher; this cog parses the command and forwards it (docs/role.md).
     '''
-    def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase,
-                 redis_manager=None):
+    def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase):
         if not settings.get('general', {}).get('include', {}).get('role', False):
             raise CogMissingRequiredArg('Role not enabled')
-        super().__init__(bot, settings, dispatcher, redis_manager=redis_manager)
+        super().__init__(bot, settings, dispatcher)
         self.commands_client = build_commands_client(settings)
 
     @group(name='role', invoke_without_command=False)

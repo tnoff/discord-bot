@@ -112,8 +112,7 @@ missing:
   disabled for that broker instance.
 - **Dispatcher, Broker, Downloader, Search → Redis**: each holds its own
   `RedisManager`; the bot, the commands pod and the db pod do not connect to
-  Redis at all (the bot's `redis_manager` constructor param exists but is
-  never wired to a real URL in `bot.py::run()`). The gateway and the commands
+  Redis at all. The gateway and the commands
   pod coordinate through the broker and the dispatcher, never through Redis
   directly.
 - **DB → Postgres or SQLite**: the only pod with a database engine; every other pod's

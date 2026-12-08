@@ -13,11 +13,10 @@ class General(CogHelperBase):
     '''
     General use commands
     '''
-    def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase,
-                 redis_manager=None):
+    def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase):
         if not settings.get('general', {}).get('include', {}).get('default', True):
             raise CogMissingRequiredArg('Default cog not enabled')
-        super().__init__(bot, settings, dispatcher, redis_manager=redis_manager)
+        super().__init__(bot, settings, dispatcher)
         self.commands_client = build_commands_client(settings)
 
     @command(name='hello')

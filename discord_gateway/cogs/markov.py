@@ -16,11 +16,10 @@ class Markov(CogHelperBase):
     The ``!markov`` commands. They run in the commands pod, which also runs the loops that gather the
     messages (docs/markov.md); this cog parses a command and forwards it.
     '''
-    def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase,
-                 redis_manager=None):
+    def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase):
         if not settings.get('general', {}).get('include', {}).get('markov', False):
             raise CogMissingRequiredArg('Markov cog not enabled')
-        super().__init__(bot, settings, dispatcher, redis_manager=redis_manager)
+        super().__init__(bot, settings, dispatcher)
         self.commands_client = build_commands_client(settings)
 
     @group(name='markov', invoke_without_command=False)
