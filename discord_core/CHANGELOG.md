@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.40.4] - 2026-12-08
+
+### Changed
+
+- Fixed `Setting attribute on ended span.` warnings every 5s from untraced HTTP calls (e.g. the gateway's claim-next-track poller): `api_version` is now stamped on the span only when the call is traced, instead of on whatever ambient span the calling task inherited.
+
 ## [3.40.3] - 2026-12-07
 
 ### Changed
