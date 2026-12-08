@@ -153,6 +153,12 @@ Configure with:
                                        — hold-off before a failed YouTube download is
                                          retried, doubling per attempt (default 30;
                                          0 restores the immediate requeue)
+    music.download.shutdown_drain_seconds
+                                       — how long a download in flight at SIGTERM gets to
+                                         finish (default 240). One still running after
+                                         that is cancelled and put back on the queue for
+                                         the next pod. Keep the preStop sleep plus this
+                                         under the pod's terminationGracePeriodSeconds
     general.downloader_server          — {host, port} for the HTTP server
                                          (default 0.0.0.0:8083)
 ```

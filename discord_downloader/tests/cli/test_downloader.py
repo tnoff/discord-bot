@@ -137,7 +137,8 @@ def test_run_wires_collaborators(mocker):
     # broker_client is forwarded so the drain path can close its session.
     mocks['run_downloader'].assert_called_once_with(
         worker, server, None, redis_manager, download_metrics, exit_probe, driver_count=1,
-        broker_client=broker_client, egress_stats=None)
+        broker_client=broker_client, egress_stats=None,
+        shutdown_drain_seconds=downloader_cli.DEFAULT_SHUTDOWN_DRAIN_SECONDS)
 
 
 def test_run_wires_egress_stats_when_a_bucket_is_configured(mocker):
@@ -211,6 +212,22 @@ def test_run_pool_driver_count_capped_at_exit_count(mocker):
         'egress_mode': 'mullvad-socks5', 'egress_exits': ['a', 'b'], 'worker_count': 5})
     downloader_cli.run(settings, GeneralConfig())
     assert mocks['run_downloader'].call_args.kwargs['driver_count'] == 2
+
+
+def test_run_reads_the_shutdown_drain_budget_from_config(mocker):
+    '''music.download.shutdown_drain_seconds sets how long in-flight downloads get at SIGTERM.'''
+    mocks = _patch_collaborators(mocker)
+    downloader_cli.run(_settings(extra_download={'shutdown_drain_seconds': 90}), GeneralConfig())
+    assert mocks['run_downloader'].call_args.kwargs['shutdown_drain_seconds'] == 90.0
+
+
+@pytest.mark.asyncio
+async def test_main_loop_hands_the_drain_budget_to_the_pod_loop(mocker):
+    '''The budget reaches worker_pod_main_loop, which waits on the drivers for that long.'''
+    pod_loop = mocker.patch.object(downloader_cli, 'worker_pod_main_loop', mocker.AsyncMock())
+    await downloader_cli.main_loop(_pod_worker(mocker), mocker.Mock(), None, mocker.Mock(),
+                                   mocker.Mock(), None, shutdown_drain_seconds=123)
+    assert pod_loop.await_args.kwargs['task_drain_seconds'] == 123
 
 
 def test_run_http_proxy_mode_is_single_driver(mocker):
@@ -533,7 +550,8 @@ def test_run_downloader_delegates_to_run_loop(mocker):
     downloader_cli.run_downloader(worker, server, health, redis_manager, metrics, exit_probe)
     main_loop.assert_called_once_with(worker, server, health, redis_manager, metrics,
                                       exit_probe, driver_count=1, broker_client=None,
-                                      egress_stats=None)
+                                      egress_stats=None,
+                                      shutdown_drain_seconds=downloader_cli.DEFAULT_SHUTDOWN_DRAIN_SECONDS)
     run_loop.assert_called_once_with(sentinel)
 
 
