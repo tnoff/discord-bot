@@ -27,12 +27,14 @@ Configure with:
     music.download.egress_report       — optional; thresholds for `--egress-report` (failure_threshold
                                     default 0.2, min_attempts default 50). The webhook URL is read
                                     from EGRESS_REPORT_WEBHOOK_URL.
-    music.download.egress_ejection     — optional; thresholds for the dry-run `--egress-sweep`
+    music.download.egress_ejection     — optional; thresholds for `--egress-sweep`
                                     (window_hours, dead_min_signals, flagged_min_attempts,
                                     flagged_min_rate, flagged_margin, city_min_attempts,
-                                    city_min_rate, pool_failing_rate,
-                                    max_ejected_fraction). Nothing is ejected yet; see
-                                    discord_downloader/utils/egress_sweep.py.
+                                    city_min_rate, pool_failing_rate, max_ejected_fraction)
+                                    and `enforce`, a list of what to really eject: any of
+                                    dead, flagged, cities. Empty (the default) is a dry run;
+                                    enforcing needs general.redis_url. See
+                                    discord_downloader/utils/egress_ejection.py.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
@@ -94,9 +96,9 @@ LOOP_DOWNLOADER_WORKER = 'downloader_worker'
               help='Instead of downloading, roll up the per-exit stats bucket, write the report '
                    'and post it to the egress-report webhook, then exit. Run daily as a CronJob.')
 @click.option('--egress-sweep', is_flag=True,
-              help='Instead of downloading, run one dry-run sweep: decide which exits would be ejected '
-                   'from the recent stats and record the verdict in the stats bucket. Nothing is '
-                   'ejected. Run every few minutes as a CronJob.')
+              help='Instead of downloading, run one sweep: decide which exits to eject from the recent '
+                   'stats and record the verdict in the stats bucket. A dry run unless '
+                   'music.download.egress_ejection.enforce is set. Run every few minutes as a CronJob.')
 def main(config_file, egress_report, egress_sweep):
     '''Run the standalone downloader process (Redis download worker + HTTP server).'''
     if egress_report and egress_sweep:
@@ -104,7 +106,7 @@ def main(config_file, egress_report, egress_sweep):
     settings, general_config = parse_and_validate_config(config_file)
     if egress_report or egress_sweep:
         logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-        asyncio.run(run_egress_report(settings) if egress_report else run_egress_sweep(settings))
+        asyncio.run(run_egress_report(settings) if egress_report else run_egress_sweep(settings, general_config))
         return
     run(settings, general_config)
 
@@ -132,9 +134,10 @@ async def run_egress_report(settings: dict) -> None:
         min_attempts=int(report_cfg.get('min_attempts', DEFAULT_MIN_ATTEMPTS)))
 
 
-async def run_egress_sweep(settings: dict) -> None:
+async def run_egress_sweep(settings: dict, general_config: GeneralConfig | None = None) -> None:
     '''
-    `discord-downloader CONFIG --egress-sweep`: one dry-run ejection sweep (discord-bot#1038).
+    `discord-downloader CONFIG --egress-sweep`: one ejection sweep (discord-bot#1038): a dry run
+    unless ``egress_ejection.enforce`` lists what to eject, in which case Redis is needed too.
 
     Needs ``music.download.storage.egress_stats_bucket_name``; thresholds come from
     ``music.download.egress_ejection`` and the pool from ``music.download.egress_exits``.
@@ -144,8 +147,16 @@ async def run_egress_sweep(settings: dict) -> None:
     bucket = (download_cfg.get('storage') or {}).get('egress_stats_bucket_name')
     if not bucket:
         raise DiscordBotException('music.download.storage.egress_stats_bucket_name is required')
-    await run_sweep(bucket, SweepConfig.from_dict(download_cfg.get('egress_ejection') or {}),
-                    pool_exits=list(download_cfg.get('egress_exits') or []))
+    config = SweepConfig.from_dict(download_cfg.get('egress_ejection') or {})
+    pool_exits = list(download_cfg.get('egress_exits') or [])
+    if not config.enforce:
+        await run_sweep(bucket, config, pool_exits=pool_exits)
+        return
+    redis_manager = require_redis_manager(general_config, 'egress sweep')
+    try:
+        await run_sweep(bucket, config, pool_exits=pool_exits, redis_client=redis_manager.client)
+    finally:
+        await redis_manager.close()
 
 
 async def _drive_worker(worker: RedisDownloadWorker, stop_event: asyncio.Event,

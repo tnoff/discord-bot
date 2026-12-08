@@ -3,11 +3,13 @@ import json
 from collections import Counter
 from datetime import datetime, timezone
 
+import fakeredis.aioredis
 import pytest
 
 from discord_core.exceptions import DiscordBotException
 from testing.fake_stats_bucket import FakeStatsBucket
 
+from discord_downloader.utils.egress_ejection import EJECTED_KEY
 from discord_downloader.utils.egress_sweep import SweepConfig, decide, load_window, run_sweep
 
 NOW = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)
@@ -224,3 +226,62 @@ async def test_run_sweep_defaults_to_the_current_time(bucket):
     record = await run_sweep(BUCKET, CONFIG)
     assert record['exits_seen'] == 0
     assert any(key.startswith('sweeps/') for key in bucket.objects)
+
+
+# --------------------------------------------------------------------------- #
+# Enforcement
+# --------------------------------------------------------------------------- #
+
+def test_enforce_config_is_validated():
+    '''enforce takes a list of known kinds; anything else fails the job.'''
+    assert SweepConfig.from_dict({'enforce': ['dead', 'cities']}).enforce == ('dead', 'cities')
+    assert not SweepConfig.from_dict({}).enforce
+    with pytest.raises(DiscordBotException, match='unknown nope'):
+        SweepConfig.from_dict({'enforce': ['dead', 'nope']})
+
+
+def test_exits_still_out_are_not_chosen_again_and_use_up_the_cap():
+    '''A pool of 8 allows 2 ejections; one is still serving, so one more at most.'''
+    counts = _counts(a={'network_unreachable': 4}, b={'network_unreachable': 4}, c={'network_unreachable': 4},
+                     ok={'success': 90})
+    verdict = decide(counts, _pool(8, 'a', 'b', 'c'), CONFIG, already_out=frozenset({'a'}))
+    assert _ejected(verdict) == {'b': 'dead'} and verdict['over_cap'] == 1
+
+
+def test_a_city_that_is_already_out_is_skipped():
+    '''Nothing is left to eject from a city whose exits are all still serving.'''
+    verdict = decide(_dal_flagged(), _pool(30, *DAL), CONFIG, already_out=frozenset(DAL))
+    assert not verdict['would_eject_cities']
+
+
+@pytest.mark.asyncio
+async def test_run_sweep_enforcing_ejects_and_records(bucket, caplog):
+    '''With enforce set, the dead exit gets its window in Redis and the record says so.'''
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    bucket.add_raw('2026-12-20', 'a-095000', ('us-dal-wg-002', 'network_unreachable', 4),
+                   ('us-sea-wg-001', 'success', 30))
+    config = SweepConfig(enforce=('dead',))
+    with caplog.at_level('INFO'):
+        record = await run_sweep(BUCKET, config, pool_exits=_pool(8), now=NOW, redis_client=client)
+    assert record['dry_run'] is False and [e['exit'] for e in record['ejected']] == ['us-dal-wg-002']
+    assert await client.hexists(EJECTED_KEY, 'us-dal-wg-002')
+    assert 'enforcing dead' in caplog.text and 'EJECTED us-dal-wg-002 for 3600s' in caplog.text
+    again = await run_sweep(BUCKET, config, pool_exits=_pool(8), now=NOW, redis_client=client)
+    assert again['already_out'] == ['us-dal-wg-002'] and not again['ejected'] and not again['would_eject']
+
+
+@pytest.mark.asyncio
+async def test_run_sweep_dry_run_never_touches_redis(bucket):
+    '''Without enforce the record shows nothing ejected, even when a client is passed.'''
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    bucket.add_raw('2026-12-20', 'a-095000', ('us-dal-wg-002', 'network_unreachable', 4))
+    record = await run_sweep(BUCKET, CONFIG, pool_exits=_pool(8), now=NOW, redis_client=client)
+    assert record['dry_run'] is True and record['ejected'] == [] and not await client.hlen(EJECTED_KEY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bucket')
+async def test_run_sweep_enforcing_needs_redis():
+    '''Enforcing without a Redis client is a configuration error, not a quiet dry run.'''
+    with pytest.raises(DiscordBotException, match='needs Redis'):
+        await run_sweep(BUCKET, SweepConfig(enforce=('dead',)), now=NOW)
