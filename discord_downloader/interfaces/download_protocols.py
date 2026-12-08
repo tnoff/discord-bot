@@ -184,6 +184,11 @@ YTDLP_SOURCE_ADDRESS = '0.0.0.0'  # nosec B104
 # Ceiling on the doubling, so raising max_download_retries can't strand a request
 # for an hour. At the 30s default the sequence is 30/60/120/240/300…
 RETRY_BACKOFF_SECONDS_MAXIMUM = 300
+# What follows "Sign in to confirm you" when YouTube has flagged the exit as a bot. yt-dlp
+# 2026.12.6 reworded it from "you're not a bot" to "you're human. This helps protect our
+# community from bots"; a message matching neither falls through to the unrecognised-error
+# fallback and is recorded as other_error, so a new wording means adding a marker here.
+BOT_FLAG_MARKERS = ("not a bot", "you're human")
 
 def match_generator(max_video_length: int, banned_videos_list: List[str]):
     '''
@@ -833,7 +838,7 @@ class DownloadWorkerBase(ABC):
                 # authentication" -- which silently un-matched this branch and dropped
                 # every age-gated video into the retryable fallback below. The bot-flag
                 # check further down also opens with "Sign in to confirm you" but requires
-                # "not a bot", so the two stay distinct.
+                # one of BOT_FLAG_MARKERS, so the two stay distinct.
                 if 'Sign in to confirm your age' in match_str:
                     span.set_status(StatusCode.OK)
                     span.record_exception(error)
@@ -842,7 +847,7 @@ class DownloadWorkerBase(ABC):
                     span.set_status(StatusCode.OK)
                     span.record_exception(error)
                     return self._make_error_result(DownloadErrorType.INVALID_FORMAT, media_request, span_context, error_str, user_message='Video is not available in requested format')
-                if 'Sign in to confirm you' in match_str and 'not a bot' in match_str:
+                if 'Sign in to confirm you' in match_str and any(marker in match_str for marker in BOT_FLAG_MARKERS):
                     span.record_exception(error)
                     if media_request.download_retry_information.retry_count + 1 >= max_retries:
                         span.set_status(StatusCode.ERROR)

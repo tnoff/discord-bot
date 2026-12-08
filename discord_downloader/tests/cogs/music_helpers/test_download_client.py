@@ -749,7 +749,11 @@ async def test_prepare_source_errors():
     for bot_error in ("Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser "
                       "or --cookies for the authentication. See  "
                       "https://github.com/yt-dlp/yt-dlp/wiki/FAQ  for how to manually pass cookies",
-                      "Sign in to confirm you're not a bot"):
+                      "Sign in to confirm you're not a bot",
+                      # yt-dlp 2026.12.6 wording
+                      "ERROR: [youtube] JSoY7usjtfI: Sign in to confirm you\u2019re human. This helps "
+                      "protect our community from bots. Use --cookies-from-browser or --cookies for the "
+                      "authentication."):
         x = make_download_client(yield_dlp_error(bot_error))
         y = fake_source_dict(fake_context)
         result = await x.create_source(y, 3)
