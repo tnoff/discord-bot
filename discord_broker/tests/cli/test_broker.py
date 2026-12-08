@@ -231,6 +231,55 @@ async def test_main_loop_gives_up_on_cleanups_that_outlast_the_drain_window(mock
 
 
 @pytest.mark.asyncio
+async def test_main_loop_lets_the_history_worker_finish_before_closing_redis(mocker):
+    '''A play record popped at SIGTERM is written while Redis and the db clients are still open.'''
+    order = []
+    stop_event = asyncio.Event()
+    stop_event.set()
+    broker_server = mocker.AsyncMock()
+    redis_manager = mocker.AsyncMock()
+    redis_manager.close.side_effect = lambda: order.append('redis closed')
+    broker_metrics = mocker.MagicMock()
+    broker_metrics.run = mocker.AsyncMock()
+
+    async def finish_record(_stop_event):
+        await asyncio.sleep(0.01)
+        order.append('record written')
+    history_worker = mocker.MagicMock()
+    history_worker.run = finish_record
+    history_worker.close = mocker.AsyncMock(side_effect=lambda: order.append('db clients closed'))
+    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=stop_event)
+    mocker.patch.object(broker_cli.signal, 'signal')
+
+    await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics, history_worker=history_worker)
+
+    assert order == ['record written', 'redis closed', 'db clients closed']
+
+
+@pytest.mark.asyncio
+async def test_main_loop_cancels_a_background_job_that_outlasts_the_budget(mocker, caplog):
+    '''Shutdown is not held past the grace period by a job that hangs.'''
+    stop_event = asyncio.Event()
+    stop_event.set()
+    broker_server = mocker.AsyncMock()
+    redis_manager = mocker.AsyncMock()
+    broker_metrics = mocker.MagicMock()
+
+    async def hang(_stop_event):
+        await asyncio.sleep(60)
+    broker_metrics.run = hang
+    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=stop_event)
+    mocker.patch.object(broker_cli.signal, 'signal')
+    mocker.patch.object(broker_cli, 'TASK_DRAIN_SECONDS', 0.01)
+
+    with caplog.at_level('WARNING'):
+        await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics)
+
+    assert 'cancelling 1 task(s) mid-work' in caplog.text
+    redis_manager.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_main_loop_survives_a_catalog_without_close(mocker):
     '''A stub catalog with no close() must not take the shutdown path down.'''
     broker_server = mocker.AsyncMock()

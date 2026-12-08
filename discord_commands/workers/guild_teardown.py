@@ -17,7 +17,7 @@ the bundles holding them are not deleted below.
 
 Repeating a teardown is harmless, and a repeat for a guild already being torn down is dropped.
 '''
-from asyncio import Task, create_task, wait
+from asyncio import Task, create_task
 from logging import Logger
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
@@ -26,8 +26,9 @@ from discord_core.interfaces.youtube_music_search_protocols import YoutubeMusicS
 from discord_core.types.download import LifecycleEvent
 from discord_core.types.media_request import MediaRequest
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
+from discord_commands.workers.drain import DEFAULT_DRAIN_SECONDS, drain_tasks
 
-SHUTDOWN_GRACE_SECONDS = 10.0
+SHUTDOWN_GRACE_SECONDS = DEFAULT_DRAIN_SECONDS
 
 
 class GuildTeardown:
@@ -58,14 +59,7 @@ class GuildTeardown:
 
     async def close(self) -> None:
         '''Let teardowns in flight finish for ``grace`` seconds, then cancel what is left.'''
-        tasks = list(self._tasks.values())
-        if not tasks:
-            return
-        _, pending = await wait(tasks, timeout=self.grace)
-        for task in pending:
-            task.cancel()
-        if pending:
-            await wait(pending)
+        await drain_tasks(list(self._tasks.values()), self.grace, self.logger, 'GuildTeardown')
 
     async def _run(self, guild_id: int) -> None:
         '''One teardown. It is a background task: a failure is logged, never raised to anyone.'''

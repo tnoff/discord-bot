@@ -106,17 +106,17 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
             loop.start(stop_event)
         logger.info('Main :: commands running')
         await stop_event.wait()
-        if result_loops:
-            logger.info('Main :: Stopping result loops...')
-            await result_loops.stop()
-        for loop in dispatch_loops or []:
-            await loop.stop()
+        # Every job gets to finish what it holds (workers/drain.py), each within its own budget. The
+        # loops drain side by side, and the executor and teardown side by side, so the shutdown is
+        # a few budgets long rather than the sum of them all.
+        logger.info('Main :: Stopping result loops...')
+        await asyncio.gather(*([result_loops.stop()] if result_loops else []),
+                     *(loop.stop() for loop in dispatch_loops or []))
         # Drain the HTTP server first so nothing is accepted after the executor stops, which would
         # be a 202 for a command that is never run.
         logger.info('Main :: Draining commands server...')
         await http_server.drain_and_stop()
-        await executor.close()
-        await teardown.close()
+        await asyncio.gather(executor.close(), teardown.close())
         # After the executor: a command still running needs the dispatcher to send its reply.
         if dispatcher:
             await dispatcher.close()

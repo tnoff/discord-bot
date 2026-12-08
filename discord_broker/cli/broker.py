@@ -71,6 +71,9 @@ logger = logging.getLogger(__name__)
 
 # How long shutdown waits for queue-bucket clean-ups still running, inside the pod's grace period.
 RETIRE_DRAIN_SECONDS = 20
+# How long the background jobs (the history worker, the metrics poller) get to finish the item they
+# hold once the shutdown event is set. Waited on side by side with the clean-ups above.
+TASK_DRAIN_SECONDS = 20
 
 # Mirror of MusicGeneralConfig.message_delete_after (discord_bot/cogs/music.py).
 # Duplicated rather than imported: cogs.music drags the whole cog import chain
@@ -176,6 +179,21 @@ async def flush_cache_entries(settings: dict, general_config: GeneralConfig,
         await redis_manager.close()
 
 
+async def _drain_tasks(tasks: list[asyncio.Task], timeout: float) -> None:
+    '''Give the background jobs ``timeout`` seconds to finish what they hold, then cancel them.'''
+    pending = [task for task in tasks if not task.done()]
+    if not pending:
+        return
+    _, unfinished = await asyncio.wait(pending, timeout=timeout)
+    if not unfinished:
+        return
+    logger.warning('Main :: Broker drain budget of %ss spent, cancelling %d task(s) mid-work',
+                   timeout, len(unfinished))
+    for task in unfinished:
+        task.cancel()
+    await asyncio.gather(*unfinished, return_exceptions=True)
+
+
 async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manager: RedisManager,
                     broker_metrics: BrokerMetrics, video_cache=None, history_worker=None,
                     guild_queue: GuildQueueBroker | None = None):
@@ -197,19 +215,22 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
+    # Kept, not fire-and-forget: the history worker pops a play record from Redis before writing
+    # it, so one killed mid-write by the process exiting is a record lost.
+    tasks: list[asyncio.Task] = []
     try:
         if health_server:
             asyncio.create_task(health_server.serve())
         asyncio.create_task(broker_server.serve())
-        # Metrics poller exits on its own when stop_event is set.
-        asyncio.create_task(broker_metrics.run(stop_event))
+        # Both background jobs stop taking work once stop_event is set.
+        tasks.append(asyncio.create_task(broker_metrics.run(stop_event)))
         if history_worker is not None:
-            asyncio.create_task(history_worker.run(stop_event))
+            tasks.append(asyncio.create_task(history_worker.run(stop_event)))
         logger.info('Main :: Broker running')
         await stop_event.wait()
     finally:
         logger.info('Main :: Draining broker server...')
-        await broker_server.drain_and_stop()
+        await asyncio.gather(broker_server.drain_and_stop(), _drain_tasks(tasks, TASK_DRAIN_SECONDS))
         # Queue-bucket clean-ups (a played song's copy into the cache) outlive the request that
         # started them. The server is drained, so none can start now, and they need Redis and the
         # catalog client below. Bounded, because the pod's termination grace period is: what is

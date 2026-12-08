@@ -159,6 +159,7 @@
         "discord_commands.workers",
         "discord_commands.workers.command_executor",
         "discord_commands.workers.dispatch_loops",
+        "discord_commands.workers.drain",
         "discord_commands.workers.guild_teardown",
         "discord_commands.workers.result_loops",
         "discord_core",

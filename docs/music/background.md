@@ -279,6 +279,8 @@ that a track finished) moved into the broker, so recording moved with it.
 the history, not the music: records wait in Redis and are retried (up to 5 attempts
 for errors that say the db could not answer; anything else is logged and dropped).
 Delivery is at-most-once across a crash between taking a record and finishing it.
+A rollout is not a crash: on SIGTERM the broker lets the worker finish the record it
+holds (up to `TASK_DRAIN_SECONDS`, 20s) before it closes Redis and the db clients.
 
 **Conditional**: Only runs in the broker pod, with a db pod configured
 

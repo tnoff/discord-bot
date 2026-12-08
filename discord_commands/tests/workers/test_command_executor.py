@@ -134,14 +134,37 @@ async def test_a_command_that_raises_is_logged_and_the_next_one_still_runs(caplo
 
 
 @pytest.mark.asyncio
-async def test_close_cancels_unfinished_work_and_drops_what_was_queued():
+async def test_close_lets_accepted_commands_finish_within_the_budget():
+    '''A command answered 202 is run on shutdown if there is time, not dropped at SIGTERM.'''
+    recorder = Recorder()
+    recorder.release['slow'] = asyncio.Event()
+    executor = CommandExecutor({'slow': recorder.handler('slow'), 'skip': recorder.handler('skip')},
+                               drain_seconds=5)
+    executor.submit('slow', envelope(), NoArgs(), 'r-1')
+    executor.submit('skip', envelope(), NoArgs(), 'r-2')
+    await asyncio.sleep(0)
+    closing = asyncio.create_task(executor.close())
+    await asyncio.sleep(0.01)
+    assert not closing.done()
+    recorder.release['slow'].set()
+    await closing
+    assert [name for name, _, _ in recorder.ran] == ['slow', 'skip']
+    assert not executor._workers and not executor._pending  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_close_cancels_work_that_outlasts_the_budget_and_drops_what_was_queued(caplog):
     recorder = Recorder()
     recorder.release['hang'] = asyncio.Event()
-    executor = CommandExecutor({'hang': recorder.handler('hang'), 'skip': recorder.handler('skip')})
+    executor = CommandExecutor({'hang': recorder.handler('hang'), 'skip': recorder.handler('skip')},
+                               logger=getLogger('test'), drain_seconds=0.01)
     executor.submit('hang', envelope(), NoArgs(), 'r-1')
     executor.submit('skip', envelope(), NoArgs(), 'r-2')
     await asyncio.sleep(0)
     await asyncio.sleep(0)
-    await executor.close()
+    with caplog.at_level('WARNING'):
+        await executor.close()
     assert [name for name, _, _ in recorder.ran] == ['hang']
     assert not executor._workers and not executor._pending  # pylint: disable=protected-access
+    assert 'cancelling 1 task(s) mid-work' in caplog.text
+    assert 'guild 1 cancelled mid-command, dropping 1 queued command(s)' in caplog.text
