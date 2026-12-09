@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.9.2] - 2026-12-09
+
+### Changed
+
+- Attaching a request to a bundle is now safe to repeat: a request already on the bundle, or arriving after `finalize_bundle`, is left off instead of adding a second row and count (#1356).
+
 ## [3.9.1] - 2026-12-08
 
 ### Changed

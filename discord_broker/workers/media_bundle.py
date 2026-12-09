@@ -284,14 +284,24 @@ class BundleRenderer:
             else:
                 self.state.failed += 1
 
-    def add_media_request(self, media_request: MediaRequest) -> None:
-        '''Attach a request to the bundle and seed its table row.
+    def add_media_request(self, media_request: MediaRequest) -> bool:
+        '''Attach a request to the bundle and seed its table row, returning whether it was attached.
+
+        Safe to repeat: a request already on the bundle (matched by uuid) is left alone, and a
+        bundle that is finalized takes no more, since its pagination is locked and a new row
+        would land on a layout nothing re-renders. Either way nothing changes and False comes
+        back, so a redelivered register_request cannot add a second row or a second count.
 
         DISCARDED / COMPLETED-on-arrival paths only bump counters — only QUEUED
         and SEARCHING requests get a visible row.  Sets media_request.bundle_uuid
         so the on_change pipeline can find this bundle.
         '''
         s = self.state
+        if s.all_requests_enqueued:
+            return False
+        target = str(media_request.uuid)
+        if any(str(req.media_request.uuid) == target for req in s.bundled_requests):
+            return False
         table_index = None
         if media_request.lifecycle_stage == MediaRequestLifecycleStage.DISCARDED:
             self._increment_counter_for_stage(media_request.lifecycle_stage)
@@ -310,6 +320,7 @@ class BundleRenderer:
         ))
         s.total += 1
         media_request.bundle_uuid = s.uuid
+        return True
 
     def all_requests_added(self) -> None:
         '''Lock pagination and finalise the table layout.
