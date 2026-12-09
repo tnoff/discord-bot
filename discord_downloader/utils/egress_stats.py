@@ -20,7 +20,7 @@ import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 from s3_client.aio import upload_file_async
 
@@ -70,6 +70,19 @@ def classify_outcome(result: DownloadResult) -> str | None:
     return OUTCOME_OTHER_ERROR
 
 
+async def flush_until_stopped(flush: Callable[[], Awaitable], stop_event: asyncio.Event,
+                              interval: float) -> None:
+    '''Call ``flush`` every ``interval`` seconds until ``stop_event`` is set, then once more.'''
+    while True:
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+        except asyncio.TimeoutError:
+            pass
+        await flush()
+        if stop_event.is_set():
+            return
+
+
 class EgressStatsTracker:
     '''
     In-memory ``(exit, outcome)`` counts, flushed to ``bucket_name`` as write-once JSONL objects.
@@ -79,7 +92,8 @@ class EgressStatsTracker:
     '''
 
     def __init__(self, bucket_name: str, instance_id: str | None = None,
-                 clock: Callable[[], datetime] | None = None, logging_config: LoggingConfig | None = None):
+                 clock: Callable[[], datetime] | None = None, logging_config: LoggingConfig | None = None,
+                 recent=None):
         '''
         bucket_name : bucket the objects are written to.
         instance_id : names this pod in the key; defaults to the hostname (the pod name).
@@ -87,13 +101,21 @@ class EgressStatsTracker:
         logging_config : the pod's logging config.  The logger comes from ``get_logger`` like the
             download client's, because a bare module logger inherits the root's WARNING level and
             the INFO line after a flush would never be emitted.
+        recent : optional ``RecentOutcomes``; every counted outcome is also handed to it, so the
+            sweep can judge by the last N attempts (see egress_recent).
         '''
         self.logger = get_logger('egress_stats', logging_config)
         self._bucket_name = bucket_name
         self._instance_id = instance_id or socket.gethostname()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._recent = recent
         self._counts: Counter = Counter()
         self._window_start: datetime | None = None
+
+    @property
+    def recent(self):
+        '''The ``RecentOutcomes`` fed alongside the counts, or None.'''
+        return self._recent
 
     def record(self, exit_name: str | None, outcome: str | None) -> None:
         '''
@@ -105,6 +127,8 @@ class EgressStatsTracker:
         if self._window_start is None:
             self._window_start = self._clock()
         self._counts[(exit_name, outcome)] += 1
+        if self._recent is not None:
+            self._recent.record(exit_name, outcome)
 
     def record_result(self, result: DownloadResult, exit_name: str | None) -> None:
         '''Classify a finished download attempt and count it.'''
@@ -159,11 +183,4 @@ class EgressStatsTracker:
     async def run(self, stop_event: asyncio.Event,
                   interval: float = DEFAULT_FLUSH_INTERVAL_SECONDS) -> None:
         '''Flush every ``interval`` seconds until stop_event is set, then once more.'''
-        while True:
-            try:
-                await asyncio.wait_for(stop_event.wait(), timeout=interval)
-            except asyncio.TimeoutError:
-                pass
-            await self.flush()
-            if stop_event.is_set():
-                return
+        await flush_until_stopped(self.flush, stop_event, interval)
