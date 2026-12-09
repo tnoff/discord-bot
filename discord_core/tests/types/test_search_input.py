@@ -3,8 +3,10 @@ import pytest
 from pydantic import ValidationError
 
 from discord_core.types.broker_bundles import BundleInputFailureRequest, SetBundleTotalRequest
+from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.media_request import MediaRequest
-from discord_core.types.playlist_add_request import parse_media_request
+from discord_core.types.playlist_add_request import PlaylistAddRequest, parse_media_request
+from discord_core.types.search import SearchResult
 from discord_core.types.search_input import SearchInputRequest, SearchInputResponse
 
 
@@ -27,7 +29,7 @@ def test_search_input_span_context_is_optional():
 
 
 @pytest.mark.parametrize('missing', ['request_id', 'guild_id', 'channel_id', 'requester_id', 'requester_name',
-                                     'search', 'bundle_uuid'])
+                                     'bundle_uuid'])
 def test_search_input_requires_its_identifying_fields(missing):
     '''Without the idempotency key or the bundle the search pod could not tell inputs apart.'''
     fields = _input().model_dump()
@@ -63,3 +65,48 @@ def test_media_request_keeps_a_caller_set_uuid_through_the_wire():
     again = parse_media_request(request.model_dump(mode='json'))
     assert again.uuid == 'request.fixed-by-expansion'
     assert again.bundle_uuid == 'request.bundle.x'
+
+
+def _track(**overrides) -> MediaRequest:
+    fields = {'guild_id': 1, 'channel_id': 2, 'requester_name': 'someone', 'requester_id': 3,
+              'search_result': SearchResult(search_type=SearchType.YOUTUBE, raw_search_string='https://yt/x'),
+              'added_from_history': True, 'history_playlist_item_id': 9}
+    fields.update(overrides)
+    return MediaRequest(**fields)
+
+
+def test_search_input_takes_a_search_or_tracks_but_not_both_or_neither():
+    '''An input is one source; two would not say which to expand, none would queue nothing.'''
+    with pytest.raises(ValidationError, match='exactly one'):
+        _input(search=None)
+    with pytest.raises(ValidationError, match='exactly one'):
+        _input(tracks=[_track()])
+    assert _input(search=None, tracks=[_track()]).search is None
+
+
+def test_search_input_tracks_must_not_be_empty():
+    '''An empty list is the caller's job to answer ("contains no items"), not the search pod's.'''
+    with pytest.raises(ValidationError, match='must not be empty'):
+        _input(search=None, tracks=[])
+
+
+def test_search_input_add_to_playlist_only_goes_with_a_search():
+    '''Tracks that are already expanded have nothing to add to a playlist.'''
+    assert _input(add_to_playlist=4).add_to_playlist == 4
+    with pytest.raises(ValidationError, match='only applies to a search'):
+        _input(search=None, tracks=[_track()], add_to_playlist=4)
+
+
+def test_search_input_tracks_keep_their_uuid_and_history_fields_through_json():
+    '''Each track's uuid and history ids are fixed by the caller and must survive the hop, so a
+    redelivered item is the same track. A PlaylistAddRequest keeps its subclass.'''
+    plain = _track()
+    adding = PlaylistAddRequest(guild_id=1, channel_id=2, requester_name='someone', requester_id=3,
+                                search_result=SearchResult(search_type=SearchType.DIRECT,
+                                                           raw_search_string='https://x/y'), playlist_id=5)
+    sent = _input(search=None, tracks=[plain, adding])
+    back = SearchInputRequest.model_validate(sent.model_dump(mode='json'))
+    assert [t.uuid for t in back.tracks] == [plain.uuid, adding.uuid]
+    assert back.tracks[0].added_from_history is True
+    assert back.tracks[0].history_playlist_item_id == 9
+    assert isinstance(back.tracks[1], PlaylistAddRequest) and back.tracks[1].playlist_id == 5
