@@ -166,6 +166,9 @@ async def run_egress_sweep(settings: dict, general_config: GeneralConfig | None 
         return
     redis_manager = require_redis_manager(general_config, 'egress sweep')
     try:
+        # RedisManager.client raises until start(); the pod's main loop starts it, so
+        # this one-shot path has to as well.
+        await redis_manager.start()
         await run_sweep(bucket, config, pool_exits=pool_exits, redis_client=redis_manager.client)
     finally:
         await redis_manager.close()
