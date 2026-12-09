@@ -200,3 +200,15 @@ async def test_run_flushes_immediately_when_stopped_during_the_wait(mocker):
 
     await tracker.run(stop, interval=60)
     assert flush.await_count == 1
+
+
+def test_counted_outcomes_are_also_handed_to_the_recent_outcomes(mocker):
+    '''What the tracker counts, RecentOutcomes buffers: same exit, same outcome, nothing extra.'''
+    recent = mocker.Mock()
+    tracker = EgressStatsTracker('stats-bucket', instance_id='pod-a', recent=recent)
+    tracker.record('a', 'success')
+    tracker.record(None, 'success')
+    tracker.record('a', None)
+    tracker.record_probe_failure('b')
+    assert recent.record.call_args_list == [mocker.call('a', 'success'), mocker.call('b', 'probe_failed')]
+    assert tracker.recent is recent

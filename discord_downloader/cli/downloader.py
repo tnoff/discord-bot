@@ -77,6 +77,7 @@ from discord_downloader.servers.download_server import DownloadHttpServer
 from discord_downloader.utils.egress_report import (
     DEFAULT_FAILURE_THRESHOLD, DEFAULT_MIN_ATTEMPTS, WEBHOOK_ENV, run_report,
 )
+from discord_downloader.utils.egress_recent import RecentOutcomes
 from discord_downloader.utils.egress_stats import EgressStatsTracker
 from discord_downloader.utils.egress_sweep import SweepConfig, run_sweep
 from discord_downloader.utils.integrations.egress_pool import EGRESS_MODE_HTTP_PROXY
@@ -237,6 +238,8 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
             tasks.append(worker.pool_exit_ip_probe.run(stop_event))
         if egress_stats is not None:
             tasks.append(egress_stats.run(stop_event))
+            if egress_stats.recent is not None:
+                tasks.append(egress_stats.recent.run(stop_event))
         return tasks
 
     await worker_pod_main_loop(download_http_server, health_server, redis_manager,
@@ -348,7 +351,9 @@ def run(settings: dict, general_config: GeneralConfig):
     egress_stats = None
     egress_stats_bucket = storage_cfg.get('egress_stats_bucket_name')
     if egress_stats_bucket:
-        egress_stats = EgressStatsTracker(egress_stats_bucket, logging_config=general_config.logging)
+        egress_stats = EgressStatsTracker(
+            egress_stats_bucket, logging_config=general_config.logging,
+            recent=RecentOutcomes(redis_manager, logging_config=general_config.logging))
         worker.set_egress_stats(egress_stats)
 
     # Concurrency: pool mode fans out to worker_count drivers (each leases a distinct

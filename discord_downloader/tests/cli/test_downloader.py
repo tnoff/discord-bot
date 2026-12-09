@@ -145,13 +145,17 @@ def test_run_wires_egress_stats_when_a_bucket_is_configured(mocker):
     '''storage.egress_stats_bucket_name builds a tracker, attaches it to the worker, and forwards it.'''
     mocks = _patch_collaborators(mocker)
     tracker_cls = mocker.patch.object(downloader_cli, 'EgressStatsTracker')
+    recent_cls = mocker.patch.object(downloader_cli, 'RecentOutcomes')
     settings = _settings()
     settings['music']['download']['storage']['egress_stats_bucket_name'] = 'stats-bucket'
 
     general_config = GeneralConfig()
     downloader_cli.run(settings, general_config)
 
-    tracker_cls.assert_called_once_with('stats-bucket', logging_config=general_config.logging)
+    recent_cls.assert_called_once_with(mocks['RedisManager'].from_general_config.return_value,
+                                       logging_config=general_config.logging)
+    tracker_cls.assert_called_once_with('stats-bucket', logging_config=general_config.logging,
+                                        recent=recent_cls.return_value)
     mocks['RedisDownloadWorker'].return_value.set_egress_stats.assert_called_once_with(
         tracker_cls.return_value)
     assert mocks['run_downloader'].call_args.kwargs['egress_stats'] is tracker_cls.return_value
@@ -707,7 +711,7 @@ async def test_main_loop_runs_the_egress_stats_tracker(mocker):
     async def _tracker_run(evt):
         seen.append(evt)
         await evt.wait()
-    tracker = mocker.Mock()
+    tracker = mocker.Mock(recent=None)
     tracker.run = _tracker_run
 
     captured = capture_signals(mocker)
@@ -719,3 +723,34 @@ async def test_main_loop_runs_the_egress_stats_tracker(mocker):
 
     assert len(seen) == 1
     assert seen[0].is_set()
+
+
+@pytest.mark.asyncio
+async def test_main_loop_runs_the_recent_outcomes_flusher(mocker):
+    '''The tracker's RecentOutcomes is scheduled too, so it flushes on the stop event.'''
+    redis_manager, server, metrics = shutdown_mocks(mocker)
+    worker = _pod_worker(mocker)
+    seen = []
+
+    async def _run(evt):
+        await evt.wait()
+    worker.run = _run
+
+    async def _stats_run(evt):
+        await evt.wait()
+
+    async def _recent_run(evt):
+        seen.append(evt)
+        await evt.wait()
+    tracker = mocker.Mock()
+    tracker.run = _stats_run
+    tracker.recent.run = _recent_run
+
+    captured = capture_signals(mocker)
+    await asyncio.gather(
+        downloader_cli.main_loop(worker, server, None, redis_manager, metrics, None,
+                                 egress_stats=tracker),
+        fire_sigterm(captured),
+    )
+
+    assert len(seen) == 1 and seen[0].is_set()
