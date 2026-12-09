@@ -355,3 +355,15 @@ class IntentResultResponse(BaseModel):
     done: bool
     ok: bool | None = None
     error: str | None = None
+
+
+class SetBundleTotalResponse(_Ok):
+    '''200 from the set-bundle-total route.'''
+
+
+class StopBundleResponse(_Ok):
+    '''200 from the stop-bundle route.'''
+
+
+class FailBundleInputResponse(_Ok):
+    '''200 from the bundle input-failure route.'''

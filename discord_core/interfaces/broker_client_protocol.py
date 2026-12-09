@@ -18,6 +18,7 @@ from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.search_resolution import SearchResolution
 
+from discord_core.interfaces.bundle_flow_client import BundleFlowClient
 from discord_core.interfaces.gateway_intent_client import GatewayIntentClient
 from discord_core.interfaces.guild_queue_client import GuildQueueClient
 from discord_core.interfaces.player_session_store import PlayerSessionClient
@@ -26,7 +27,7 @@ from discord_core.types.checkout_result import CheckoutResult
 __all__ = ['BrokerClient']
 
 
-class BrokerClient(PlayerSessionClient, GuildQueueClient, GatewayIntentClient, Protocol):
+class BrokerClient(PlayerSessionClient, GuildQueueClient, GatewayIntentClient, BundleFlowClient, Protocol):
     '''
     Cog-facing handle for the MediaBroker.  HttpBrokerClient
     (clients/http_broker_client.py) forwards calls to the broker pod's
@@ -75,8 +76,12 @@ class BrokerClient(PlayerSessionClient, GuildQueueClient, GatewayIntentClient, P
         '''Return the current VideoCache entry count (0 if no cache configured).'''
     async def create_bundle(self, guild_id: int, channel_id: int,
                             input_string: str | None = None,
-                            has_search_banner: bool = False) -> str:
-        '''Create a new bundle on the broker; returns the bundle uuid.'''
+                            has_search_banner: bool = False,
+                            bundle_uuid: str | None = None) -> str:
+        '''Create a new bundle on the broker; returns the bundle uuid.
+
+        bundle_uuid : use this uuid instead of a generated one. A bundle that already has it is
+            returned unchanged, so a retried create does not make a second one.'''
     async def finalize_bundle(self, bundle_uuid: str) -> None:
         '''Lock pagination and trigger the first full render of a bundle.'''
     async def delete_bundle(self, bundle_uuid: str) -> None:

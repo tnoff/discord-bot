@@ -25,6 +25,7 @@ from discord_core.types.media_download import (MediaDownload, media_download_fro
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.search_resolution import SearchResolution
 from discord_core.utils.otel import async_otel_span_wrapper
+from discord_core.clients.http_bundle_flow import HttpBundleFlowMixin
 from discord_core.clients.http_cache_corrupt import HttpCacheCorruptMixin
 from discord_core.clients.http_gateway_intents import HttpGatewayIntentsMixin
 from discord_core.clients.http_guild_queue import HttpGuildQueueMixin
@@ -46,7 +47,7 @@ _PEER_ROUTE_MISSING_STATUS = 404
 
 
 class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMixin, HttpGatewayIntentsMixin,
-                       HttpCacheCorruptMixin):
+                       HttpCacheCorruptMixin, HttpBundleFlowMixin):
     '''
     BrokerClient that forwards calls to a remote BrokerHttpServer over HTTP.
     Used when the broker runs in a separate process.
@@ -280,16 +281,24 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     async def create_bundle(self, guild_id: int, channel_id: int,
                             input_string: str | None = None,
-                            has_search_banner: bool = False) -> str:
-        '''POST /bundles — broker creates a new bundle and returns its uuid.'''
+                            has_search_banner: bool = False,
+                            bundle_uuid: str | None = None) -> str:
+        '''POST /bundles — broker creates a new bundle and returns its uuid.
+
+        bundle_uuid is sent only when given, so a broker from before it existed sees the same body
+        as ever. That broker would ignore it and mint its own uuid, so the answer is checked.'''
+        body = {'guild_id': guild_id, 'channel_id': channel_id,
+                'input_string': input_string, 'has_search_banner': has_search_banner}
+        if bundle_uuid is not None:
+            body['uuid'] = bundle_uuid
         async with async_otel_span_wrapper('broker.create_bundle', kind=SpanKind.CLIENT):
-            payload = await self._call_route(broker_routes.CREATE_BUNDLE, {
-                                             'guild_id': guild_id, 'channel_id': channel_id,
-                                             'input_string': input_string, 'has_search_banner': has_search_banner,
-                                             })
+            payload = await self._call_route(broker_routes.CREATE_BUNDLE, body)
         if payload is None or 'uuid' not in payload:
             raise RuntimeError('broker create_bundle returned no uuid')
-        return self._validate(CreateBundleResponse, payload).uuid
+        created = self._validate(CreateBundleResponse, payload).uuid
+        if bundle_uuid is not None and created != bundle_uuid:
+            raise RuntimeError(f'broker create_bundle ignored the requested uuid {bundle_uuid}')
+        return created
 
     async def finalize_bundle(self, bundle_uuid: str) -> None:
         '''POST /bundles/{uuid}/finalize.'''
