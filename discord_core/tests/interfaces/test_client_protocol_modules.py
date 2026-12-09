@@ -5,6 +5,7 @@ import inspect
 import pytest
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
+from discord_core.interfaces.bundle_flow_client import BundleFlowClient
 from discord_core.interfaces.download_client_protocol import DownloadClient, RETRY_BACKOFF_SECONDS_MINIMUM
 from discord_core.interfaces.gateway_intent_client import GatewayIntentClient
 from discord_core.interfaces.guild_queue_client import GuildQueueClient
@@ -20,9 +21,9 @@ def async_methods(protocol) -> set[str]:
     return {name for name, member in vars(protocol).items() if inspect.iscoroutinefunction(member)}
 
 
-def test_broker_client_inherits_the_three_narrower_protocols():
-    '''BrokerClient is the union of session, queue and intent surfaces plus its own'''
-    for parent in (PlayerSessionClient, GuildQueueClient, GatewayIntentClient):
+def test_broker_client_inherits_the_four_narrower_protocols():
+    '''BrokerClient is the union of session, queue, intent and bundle-flow surfaces plus its own'''
+    for parent in (PlayerSessionClient, GuildQueueClient, GatewayIntentClient, BundleFlowClient):
         assert parent in BrokerClient.__mro__
 
 
@@ -40,6 +41,12 @@ def test_broker_client_declares_the_request_lifecycle_and_bundle_calls():
     parameters = inspect.signature(BrokerClient.create_bundle).parameters
     assert parameters['input_string'].default is None
     assert parameters['has_search_banner'].default is False
+
+
+def test_bundle_flow_client_names_the_expansion_calls():
+    '''The search pod's three bundle calls, and create_bundle's optional caller-chosen uuid'''
+    assert async_methods(BundleFlowClient) == {'set_bundle_total', 'stop_bundle', 'fail_bundle_input'}
+    assert inspect.signature(BrokerClient.create_bundle).parameters['bundle_uuid'].default is None
 
 
 def test_download_client_surface_and_backoff_default():

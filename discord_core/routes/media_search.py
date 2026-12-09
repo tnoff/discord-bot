@@ -1,6 +1,6 @@
 '''
 The media-search seam: the two provider-expansion routes the search pod serves
-and the bot calls.
+and the bot calls, and the `!play` input route.
 
 Imported by `servers/media_search_server.py` and
 `clients/http_media_search_client.py` — fanout 2 (bot, search), the smallest of
@@ -23,5 +23,8 @@ ROUTE_PREFIX = versions.versioned('discord_search', '/search')
 
 SPOTIFY = Route('POST', f'{ROUTE_PREFIX}/spotify')
 YOUTUBE = Route('POST', f'{ROUTE_PREFIX}/youtube')
+# A `!play` input for the search pod to expand and queue track by track (#1356). It answers 202 once the
+# input is stored; the expansion itself happens off the request.
+INPUT = Route('POST', f'{ROUTE_PREFIX}/input')
 
 ALL = collect(globals())

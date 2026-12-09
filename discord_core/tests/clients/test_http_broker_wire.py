@@ -449,6 +449,49 @@ async def test_create_bundle_sends_its_arguments_and_returns_the_uuid():
 
 
 @pytest.mark.asyncio
+async def test_create_bundle_sends_the_uuid_only_when_given():
+    '''A caller-chosen uuid rides in the body as `uuid`; without one the body is what it always was.'''
+    server = _server()
+    server.script(R.CREATE_BUNDLE, ok({'uuid': 'bundle.fixed'}, status=201))
+    async with serve(server) as (url, session):
+        bundle = await HttpBrokerClient(url, session=session).create_bundle(
+            3, 4, input_string='lofi', has_search_banner=True, bundle_uuid='bundle.fixed')
+    assert bundle == 'bundle.fixed'
+    assert server.calls[0]['body'] == {'guild_id': 3, 'channel_id': 4, 'input_string': 'lofi',
+                                       'has_search_banner': True, 'uuid': 'bundle.fixed'}
+
+
+@pytest.mark.asyncio
+async def test_create_bundle_refuses_a_broker_that_ignored_the_uuid():
+    '''A broker from before `uuid` mints its own, which would split a retried create in two.'''
+    server = _server()
+    server.script(R.CREATE_BUNDLE, ok({'uuid': 'bundle.minted'}, status=201))
+    async with serve(server) as (url, session):
+        with pytest.raises(RuntimeError, match='ignored the requested uuid'):
+            await HttpBrokerClient(url, session=session).create_bundle(3, 4, bundle_uuid='bundle.fixed')
+
+
+@pytest.mark.asyncio
+async def test_bundle_total_stop_and_input_failure_routes():
+    '''The three search-pod bundle calls each hit their own route, with the body the broker reads.'''
+    server = _server()
+    server.script(R.SET_BUNDLE_TOTAL, ok({'status': 'ok'}))
+    server.script(R.STOP_BUNDLE, ok({'status': 'ok'}))
+    server.script(R.FAIL_BUNDLE_INPUT, ok({'status': 'ok'}))
+    async with serve(server) as (url, session):
+        client = HttpBrokerClient(url, session=session)
+        await client.set_bundle_total('bundle.9', 48)
+        await client.stop_bundle('bundle.9')
+        await client.fail_bundle_input('bundle.9', 'Error searching input "x", message: nope')
+    assert [(c['method'], c['path']) for c in server.calls] == [
+        ('POST', under('discord_broker', '/bundles/bundle.9/total')),
+        ('POST', under('discord_broker', '/bundles/bundle.9/stop')),
+        ('POST', under('discord_broker', '/bundles/bundle.9/input-failure'))]
+    assert server.calls[0]['body'] == {'total': 48}
+    assert server.calls[2]['body'] == {'message': 'Error searching input "x", message: nope'}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('answer', [None, {'other': 1}])
 async def test_create_bundle_without_a_uuid_is_an_error(answer):
     '''No uuid in the answer cannot be papered over: the caller needs the bundle.'''

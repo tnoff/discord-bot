@@ -55,6 +55,17 @@ LIST_BUNDLES = Route('GET', _API + '/bundles')
 CREATE_BUNDLE = Route('POST', _API + '/bundles')
 FINALIZE_BUNDLE = Route('POST', _API + '/bundles/{uuid}/finalize')
 DELETE_BUNDLE = Route('DELETE', _API + '/bundles/{uuid}')
+# Bundle routes the search pod uses once it expands a `!play` itself (#1356). Each is safe to repeat,
+# because the search pod's queue items are redelivered after a lease lapses.
+#   SET_BUNDLE_TOTAL: the number of tracks the bundle will receive. The broker finalizes the bundle when
+#     that many have registered, which replaces the commands pod's finalize_bundle call after its loop.
+#   STOP_BUNDLE: the play queue is full. Tracks registered on the bundle from now on are discarded.
+#   FAIL_BUNDLE_INPUT: the input could not be expanded. The broker deletes the bundle and sends the
+#     message to the bundle's channel through the dispatcher it already holds.
+# CREATE_BUNDLE's body also takes an optional `uuid`; a bundle that already has it is returned as is.
+SET_BUNDLE_TOTAL = Route('POST', _API + '/bundles/{uuid}/total')
+STOP_BUNDLE = Route('POST', _API + '/bundles/{uuid}/stop')
+FAIL_BUNDLE_INPUT = Route('POST', _API + '/bundles/{uuid}/input-failure')
 
 # Player sessions, served by the broker. See the module docstring.
 LIST_SESSIONS = Route('GET', _API + '/sessions')

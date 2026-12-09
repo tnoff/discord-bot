@@ -159,30 +159,30 @@ composite app.
 | `discord-broker` | `discord-db` | database | `/v1/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
 | `discord-broker` | `discord-db` | database | `/v1/database/video_cache` | `HttpVideoCacheStore` | 6 |
 | `discord-broker` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
-| `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
+| `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 43 |
 | `discord-commands` | `discord-db` | database | `/v1/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
 | `discord-commands` | `discord-db` | database | `/v1/database/markov` | `HttpMarkovStore` | 9 |
 | `discord-commands` | `discord-db` | database | `/v1/database/playlist` | `HttpPlaylistStore` | 16 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpGuildRolesClient` | 12 |
-| `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 2 |
+| `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 3 |
 | `discord-commands` | `discord-downloader` | queue_worker | `/v1/downloads` | `HttpDownloadClient` | 4 |
 | `discord-commands` | `discord-search` | queue_worker | `/v1/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 4 |
-| `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
-| `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
+| `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 43 |
+| `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 43 |
 | `discord-gateway` | `discord-commands` | commands | — | `HttpCommandsClient` | 2 |
 | `discord-gateway` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
-| `discord-search` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
+| `discord-search` | `discord-broker` | broker | — | `HttpBrokerClient` | 43 |
 
 #### Seams
 
 | seam | served by | called by | routes |
 |---|---|---|---|
-| broker | `discord-broker` | `discord-commands`, `discord-downloader`, `discord-gateway`, `discord-search` | 40 |
+| broker | `discord-broker` | `discord-commands`, `discord-downloader`, `discord-gateway`, `discord-search` | 43 |
 | commands | `discord-commands` | `discord-gateway` | 2 |
 | database | `discord-db` | `discord-broker`, `discord-commands` | 33 |
 | dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-gateway` | 12 |
-| media_search | `discord-search` | `discord-commands` | 2 |
+| media_search | `discord-search` | `discord-commands` | 3 |
 | queue_worker | `discord-downloader`, `discord-search` | `discord-commands` | 8 |
 
 #### API versions

@@ -28,11 +28,12 @@ def test_queue_worker_serves_downloads_and_ytmusic_prefixes():
     assert len(set(queue_worker.ALL)) == 8
 
 
-def test_media_search_registry_lists_the_two_provider_routes():
-    '''Spotify and YouTube expansion are POSTs under /search, collected in order'''
+def test_media_search_registry_lists_the_provider_and_input_routes():
+    '''Spotify and YouTube expansion and the `!play` input are POSTs under /search, collected in order'''
     assert media_search.SPOTIFY == Route('POST', under('discord_search', '/search/spotify'))
     assert media_search.YOUTUBE == Route('POST', under('discord_search', '/search/youtube'))
-    assert media_search.ALL == (media_search.SPOTIFY, media_search.YOUTUBE)
+    assert media_search.INPUT == Route('POST', under('discord_search', '/search/input'))
+    assert media_search.ALL == (media_search.SPOTIFY, media_search.YOUTUBE, media_search.INPUT)
 
 
 def test_media_search_routes_do_not_collide_with_ytmusic():
