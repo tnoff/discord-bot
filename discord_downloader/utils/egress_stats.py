@@ -20,7 +20,7 @@ import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 from s3_client.aio import upload_file_async
 
@@ -68,6 +68,19 @@ def classify_outcome(result: DownloadResult) -> str | None:
         if marker in detail:
             return outcome
     return OUTCOME_OTHER_ERROR
+
+
+async def flush_until_stopped(flush: Callable[[], Awaitable], stop_event: asyncio.Event,
+                              interval: float) -> None:
+    '''Call ``flush`` every ``interval`` seconds until ``stop_event`` is set, then once more.'''
+    while True:
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+        except asyncio.TimeoutError:
+            pass
+        await flush()
+        if stop_event.is_set():
+            return
 
 
 class EgressStatsTracker:
@@ -170,11 +183,4 @@ class EgressStatsTracker:
     async def run(self, stop_event: asyncio.Event,
                   interval: float = DEFAULT_FLUSH_INTERVAL_SECONDS) -> None:
         '''Flush every ``interval`` seconds until stop_event is set, then once more.'''
-        while True:
-            try:
-                await asyncio.wait_for(stop_event.wait(), timeout=interval)
-            except asyncio.TimeoutError:
-                pass
-            await self.flush()
-            if stop_event.is_set():
-                return
+        await flush_until_stopped(self.flush, stop_event, interval)

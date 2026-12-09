@@ -22,7 +22,7 @@ import time
 from collections import deque
 
 from discord_core.utils.common import LoggingConfig, get_logger
-from discord_downloader.utils.egress_stats import OUTCOME_PROBE_FAILED
+from discord_downloader.utils.egress_stats import OUTCOME_PROBE_FAILED, flush_until_stopped
 from discord_downloader.utils.integrations.egress_pool import city_of
 
 # A failed background probe is not a download attempt, so it is kept apart from the exit's attempts and
@@ -122,11 +122,4 @@ class RecentOutcomes:
 
     async def run(self, stop_event: asyncio.Event, interval: float = FLUSH_INTERVAL_SECONDS) -> None:
         '''Flush every ``interval`` seconds until stop_event is set, then once more.'''
-        while True:
-            try:
-                await asyncio.wait_for(stop_event.wait(), timeout=interval)
-            except asyncio.TimeoutError:
-                pass
-            await self.flush()
-            if stop_event.is_set():
-                return
+        await flush_until_stopped(self.flush, stop_event, interval)
