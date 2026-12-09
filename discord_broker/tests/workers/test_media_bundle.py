@@ -101,6 +101,35 @@ def test_add_media_request_assigns_table_index_for_queued(fake_context):  # pyli
     assert mr.bundle_uuid == renderer.state.uuid
 
 
+def test_add_media_request_repeat_is_a_no_op(fake_context):  # pylint: disable=redefined-outer-name
+    '''A request already on the bundle is not attached again: one row, one count.'''
+    renderer = BundleRenderer.new(
+        fake_context['guild'].id, fake_context['channel'].id,
+    )
+    mr = fake_source_dict(fake_context)
+    mr.state_machine.mark_queued()
+    assert renderer.add_media_request(mr) is True
+    assert renderer.add_media_request(mr) is False
+    assert renderer.state.total == 1
+    assert len(renderer.state.bundled_requests) == 1
+
+
+def test_add_media_request_refused_after_finalize(fake_context):  # pylint: disable=redefined-outer-name
+    '''A finalized bundle has locked pagination, so a late request is left off it.'''
+    renderer = BundleRenderer.new(
+        fake_context['guild'].id, fake_context['channel'].id,
+    )
+    first = fake_source_dict(fake_context)
+    first.state_machine.mark_queued()
+    renderer.add_media_request(first)
+    renderer.all_requests_added()
+    late = fake_source_dict(fake_context)
+    late.state_machine.mark_queued()
+    assert renderer.add_media_request(late) is False
+    assert renderer.state.total == 1
+    assert late.bundle_uuid is None
+
+
 def test_add_media_request_skips_row_for_discarded(fake_context):  # pylint: disable=redefined-outer-name
     '''DISCARDED-on-arrival counts toward totals but gets no row.'''
     renderer = BundleRenderer.new(

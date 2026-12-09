@@ -14,6 +14,7 @@ class BundleAttachMixin:
         bundle_uuid = media_request.bundle_uuid
         if bundle_uuid and bundle_uuid in self._bundles:
             renderer = BundleRenderer(self._bundles[bundle_uuid])
-            renderer.add_media_request(media_request)
+            if not renderer.add_media_request(media_request):
+                return
             self._bundles[bundle_uuid] = renderer.state
             await self._maybe_render_bundle(media_request)

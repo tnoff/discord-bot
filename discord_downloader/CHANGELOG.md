@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.15.1] - 2026-12-09
+
+### Changed
+
+- Fix the egress sweep crashing as soon as `enforce` is set: `run_egress_sweep` built the `RedisManager` and read `.client` without calling `start()`, so the job died with `RuntimeError: RedisManager has not been started` (the pod's main loop starts its manager, this one-shot path did not). The tests used a mock manager whose `client` never raises, so they could not catch it; they now use a stand-in that raises until started, like the real class (#1038).
+
 ## [3.15.0] - 2026-12-08
 
 ### Changed

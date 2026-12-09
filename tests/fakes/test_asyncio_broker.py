@@ -193,6 +193,24 @@ async def test_get_cache_count_with_cache(fake_context):  # pylint: disable=rede
 
 
 @pytest.mark.asyncio
+async def test_register_request_twice_attaches_once(fake_context):  # pylint: disable=redefined-outer-name
+    '''A repeated register_request leaves one row and one count on the bundle.'''
+    broker = AsyncioBroker()
+    bundle_uuid = await broker.create_bundle(
+        fake_context['guild'].id, fake_context['channel'].id,
+        input_string='multi', has_search_banner=True,
+    )
+    media_request = fake_source_dict(fake_context)
+    media_request.state_machine.mark_queued()
+    media_request.bundle_uuid = bundle_uuid
+    await broker.register_request(media_request)
+    await broker.register_request(media_request)
+    state = broker.get_bundle_state(bundle_uuid)
+    assert state.total == 1
+    assert len(state.bundled_requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_bundle_storage_hooks_roundtrip(fake_context):  # pylint: disable=redefined-outer-name
     '''create/list/delete drive AsyncioBroker's _save/_load/_drop hooks + get_bundle_state.'''
     broker = AsyncioBroker()
