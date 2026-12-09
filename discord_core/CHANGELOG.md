@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.42.0] - 2026-12-09
+
+### Changed
+
+- Wire contract for handing a `!play` input to the search pod (#1356): the `POST /search/input` route with `SearchInputRequest`/`SearchInputResponse`, the broker's `SET_BUNDLE_TOTAL`, `STOP_BUNDLE` and `FAIL_BUNDLE_INPUT` bundle routes, an optional caller-chosen `uuid` on `create_bundle`, and the matching `HttpBrokerClient`/`BrokerClient` methods. Nothing serves or calls them yet; the pods adopt them once they pin this release.
+
 ## [3.41.0] - 2026-12-08
 
 ### Changed
