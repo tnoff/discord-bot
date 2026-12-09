@@ -607,31 +607,51 @@ async def test_run_egress_sweep_passes_config(mocker):
     assert bucket == 'stats' and config.window_hours == 2 and kwargs == {'pool_exits': ['a', 'b', 'c']}
 
 
+class _StartedOnlyManager:
+    '''Like RedisManager: ``client`` raises until ``start()`` has run (a MagicMock would not).'''
+    def __init__(self):
+        self.started = False
+        self.closed = False
+        self._client = object()
+
+    @property
+    def client(self):
+        if not self.started:
+            raise RuntimeError('RedisManager has not been started')
+        return self._client
+
+    async def start(self):
+        self.started = True
+
+    async def close(self):
+        self.closed = True
+
+
 @pytest.mark.asyncio
 async def test_run_egress_sweep_enforcing_connects_to_redis_and_closes_it(mocker):
-    '''enforce needs Redis: the sweep gets the manager's client, and the connection is closed after.'''
+    '''enforce needs Redis: the manager is started, the sweep gets its client, and it is closed after.'''
     sweep = mocker.patch.object(downloader_cli, 'run_sweep', mocker.AsyncMock())
-    manager = mocker.MagicMock(close=mocker.AsyncMock())
+    manager = _StartedOnlyManager()
     require = mocker.patch.object(downloader_cli, 'require_redis_manager', return_value=manager)
     settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
                                        'egress_ejection': {'enforce': ['dead']}}}}
     await downloader_cli.run_egress_sweep(settings, 'general')
     require.assert_called_once_with('general', 'egress sweep')
     assert sweep.await_args.kwargs['redis_client'] is manager.client
-    manager.close.assert_awaited_once()
+    assert manager.started and manager.closed
 
 
 @pytest.mark.asyncio
 async def test_run_egress_sweep_enforcing_closes_redis_when_the_sweep_fails(mocker):
     '''A failing sweep still closes the connection and fails the job.'''
     mocker.patch.object(downloader_cli, 'run_sweep', mocker.AsyncMock(side_effect=DiscordBotException('boom')))
-    manager = mocker.MagicMock(close=mocker.AsyncMock())
+    manager = _StartedOnlyManager()
     mocker.patch.object(downloader_cli, 'require_redis_manager', return_value=manager)
     settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
                                        'egress_ejection': {'enforce': ['dead']}}}}
     with pytest.raises(DiscordBotException, match='boom'):
         await downloader_cli.run_egress_sweep(settings, 'general')
-    manager.close.assert_awaited_once()
+    assert manager.closed
 
 
 @pytest.mark.asyncio
