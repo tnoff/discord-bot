@@ -7,6 +7,7 @@ URL without carrying those SDKs themselves.
 
     POST /search/spotify   {playlist_id | album_id | track_id} -> MediaSearchResponse
     POST /search/youtube   {playlist_id}                       -> MediaSearchResponse
+    POST /search/input     SearchInputRequest                  -> 202 SearchInputResponse
 
 Not a QueueWorkerHttpServer subclass, and that is the structural difference from
 every other pod route in this repo. There is no queue, no worker and no consumer
@@ -27,6 +28,7 @@ the listener heartbeat; publishing a second one from here would just add a serie
 that reads dead.
 '''
 import logging
+from typing import Protocol
 
 from aiohttp import web
 from opentelemetry.trace import SpanKind
@@ -40,6 +42,7 @@ from discord_core.interfaces.media_search_protocols import MediaSearchClient
 from discord_core.routes import media_search as media_search_routes
 from discord_core.types.media_search import (MediaSearchErrorBody, MediaSearchResponse, SpotifySourceRequest,
                                              YoutubeSourceRequest)
+from discord_core.types.search_input import SearchInputRequest, SearchInputResponse
 
 logger = logging.getLogger(__name__)
 
@@ -49,18 +52,28 @@ ROUTE_PREFIX = media_search_routes.ROUTE_PREFIX
 DEFAULT_PORT = 8084
 
 
+class SearchInputSink(Protocol):
+    '''Where an accepted `!play` input goes: the search pod's input queue.'''
+
+    async def submit_input(self, request: SearchInputRequest) -> bool:
+        '''Store the input durably and return True when its request_id was already stored.'''
+
+
 class MediaSearchHttpServer(AiohttpServerBase):
     '''aiohttp HTTP server fronting a MediaSearchClient's two provider calls.'''
 
     def __init__(self, media_search_client: MediaSearchClient,
                  host: str = '0.0.0.0',  # nosec B104
-                 port: int = DEFAULT_PORT):
+                 port: int = DEFAULT_PORT,
+                 input_sink: SearchInputSink | None = None):
         '''
         media_search_client : Does the provider work; the server only speaks HTTP
         host : Bind address; 0.0.0.0 because bot pods reach this across the network
         port : Bind port
+        input_sink : Takes the `!play` inputs this pod expands; a pod without one answers /search/input with 503
         '''
         super().__init__()
+        self.input_sink = input_sink
         self._media_search_client = media_search_client
         self._host = host
         self._port = port
@@ -71,6 +84,7 @@ class MediaSearchHttpServer(AiohttpServerBase):
         self.register_seam_routes(app, {
             media_search_routes.SPOTIFY: self._handle_spotify,
             media_search_routes.YOUTUBE: self._handle_youtube,
+            media_search_routes.INPUT: self._handle_input,
         })
         self.add_contract_route(app)
         return app
@@ -124,3 +138,18 @@ class MediaSearchHttpServer(AiohttpServerBase):
             except MediaSearchError as exc:
                 return self._respond_error(exc, span)
             return self._respond(catalog)
+
+    async def _handle_input(self, request: web.Request) -> web.Response:
+        '''POST /search/input — store a `!play` input; the expansion happens off the request.'''
+        ctx, body = await self._read_body(request)
+        try:
+            search_input = SearchInputRequest.model_validate(body)
+        except ValidationError as exc:
+            raise web.HTTPUnprocessableEntity() from exc
+        if self.input_sink is None:
+            raise web.HTTPServiceUnavailable(reason='No input queue on this pod')
+        with otel_span_wrapper(f'{SPAN_PREFIX}.input', context=ctx, kind=SpanKind.SERVER):
+            duplicate = await self.input_sink.submit_input(search_input)
+        return web.json_response(
+            SearchInputResponse(request_id=search_input.request_id, duplicate=duplicate).model_dump(),
+            status=202)

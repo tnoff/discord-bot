@@ -81,6 +81,12 @@ class BundleState(BaseModel):
     rejected: int = 0
     discarded: int = 0
     all_requests_enqueued: bool = False
+    # How many tracks the bundle will get, once the search pod has expanded the
+    # input. The broker finalizes the bundle when that many have been attached, so
+    # no one needs to be alive at the end to call finalize_bundle.
+    expected_total: Optional[int] = None
+    # Set when the play queue filled up: requests attached after this are discarded.
+    stopped: bool = False
     is_shutdown: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: Optional[datetime] = None
@@ -303,6 +309,8 @@ class BundleRenderer:
         if any(str(req.media_request.uuid) == target for req in s.bundled_requests):
             return False
         table_index = None
+        if s.stopped and media_request.lifecycle_stage not in _TERMINAL_STAGES:
+            media_request.lifecycle_stage = MediaRequestLifecycleStage.DISCARDED
         if media_request.lifecycle_stage == MediaRequestLifecycleStage.DISCARDED:
             self._increment_counter_for_stage(media_request.lifecycle_stage)
         elif media_request.lifecycle_stage in (
@@ -320,7 +328,21 @@ class BundleRenderer:
         ))
         s.total += 1
         media_request.bundle_uuid = s.uuid
+        self.finalize_if_complete()
         return True
+
+    def set_expected_total(self, total: int) -> None:
+        '''Record how many requests the bundle will receive and finalize if they are all here.'''
+        self.state.expected_total = total
+        self.finalize_if_complete()
+
+    def finalize_if_complete(self) -> None:
+        '''Finalize once every expected request is attached. A bundle with no expected total waits for finalize_bundle.'''
+        s = self.state
+        if s.expected_total is None or s.all_requests_enqueued:
+            return
+        if len(s.bundled_requests) >= s.expected_total:
+            self.all_requests_added()
 
     def all_requests_added(self) -> None:
         '''Lock pagination and finalise the table layout.

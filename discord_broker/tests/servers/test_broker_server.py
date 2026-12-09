@@ -573,6 +573,54 @@ class TestBundleEndpoints:
             assert resp.status == 200
         assert broker.get_bundle_state(bundle_uuid).all_requests_enqueued is True
 
+    async def test_create_bundle_takes_the_callers_uuid(self):
+        broker = _make_broker()
+        server = _make_server(broker)
+        async with TestClient(TestServer(server.build_app())) as client:
+            resp = await client.post(under('discord_broker', '/bundles'), json={
+                'guild_id': 100, 'channel_id': 200, 'uuid': 'bundle-fixed',
+            })
+            assert resp.status == 201
+            assert (await resp.json())['uuid'] == 'bundle-fixed'
+
+    async def test_set_bundle_total_finalizes_an_empty_bundle(self):
+        broker = _make_broker()
+        bundle_uuid = await broker.create_bundle(100, 200)
+        server = _make_server(broker)
+        async with TestClient(TestServer(server.build_app())) as client:
+            resp = await client.post(under('discord_broker', f'/bundles/{bundle_uuid}/total'), json={'total': 0})
+            assert resp.status == 200
+        assert broker.get_bundle_state(bundle_uuid).all_requests_enqueued is True
+
+    async def test_set_bundle_total_rejects_a_negative_total(self):
+        broker = _make_broker()
+        bundle_uuid = await broker.create_bundle(100, 200)
+        server = _make_server(broker)
+        async with TestClient(TestServer(server.build_app())) as client:
+            resp = await client.post(under('discord_broker', f'/bundles/{bundle_uuid}/total'), json={'total': -1})
+            assert resp.status == 422
+
+    async def test_stop_bundle_sets_the_flag(self):
+        broker = _make_broker()
+        bundle_uuid = await broker.create_bundle(100, 200)
+        server = _make_server(broker)
+        async with TestClient(TestServer(server.build_app())) as client:
+            resp = await client.post(under('discord_broker', f'/bundles/{bundle_uuid}/stop'))
+            assert resp.status == 200
+        assert broker.get_bundle_state(bundle_uuid).stopped is True
+
+    async def test_fail_bundle_input_drops_the_bundle(self):
+        broker = _make_broker()
+        bundle_uuid = await broker.create_bundle(100, 200)
+        server = _make_server(broker)
+        async with TestClient(TestServer(server.build_app())) as client:
+            resp = await client.post(under('discord_broker', f'/bundles/{bundle_uuid}/input-failure'),
+                                     json={'message': 'could not expand'})
+            assert resp.status == 200
+            resp = await client.post(under('discord_broker', f'/bundles/{bundle_uuid}/input-failure'), json={})
+            assert resp.status == 422
+        assert broker.get_bundle_state(bundle_uuid) is None
+
     async def test_delete_bundle_drops_state(self):
         broker = _make_broker()
         bundle_uuid = await broker.create_bundle(100, 200)

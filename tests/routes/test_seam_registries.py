@@ -169,6 +169,7 @@ EXPECTED_WIRE_PATHS = {
         'POST /search-results', 'GET /search-results/next',
         'POST /cache/check', 'POST /cache/cleanup', 'GET /cache/count', 'POST /cache/report-corrupt',
         'GET /bundles', 'POST /bundles', 'POST /bundles/{uuid}/finalize',
+        'POST /bundles/{uuid}/total', 'POST /bundles/{uuid}/stop', 'POST /bundles/{uuid}/input-failure',
         'DELETE /bundles/{uuid}', 'GET /sessions', 'PUT /sessions/{guild_id}',
         'DELETE /sessions/{guild_id}',
         'POST /guilds/{guild_id}/queue', 'GET /guilds/{guild_id}/queue',
@@ -189,7 +190,7 @@ EXPECTED_WIRE_PATHS = {
         'POST /dispatch/fetch_roles', 'POST /dispatch/fetch_member',
         'POST /dispatch/fetch_role_members', 'POST /dispatch/change_member_role',
     },
-    'media_search': {'POST /search/spotify', 'POST /search/youtube'},
+    'media_search': {'POST /search/spotify', 'POST /search/youtube', 'POST /search/input'},
     'queue_worker': {
         'POST /downloads', 'POST /downloads/clear', 'POST /downloads/block',
         'GET /downloads/status',
