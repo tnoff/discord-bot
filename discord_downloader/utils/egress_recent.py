@@ -29,6 +29,9 @@ from discord_downloader.utils.integrations.egress_pool import city_of
 # never counts toward the attempt caps.
 KEY_PREFIX = 'discord_bot:download:egress_recent'
 POOL_KEY = f'{KEY_PREFIX}:pool'
+EXIT_PREFIX = f'{KEY_PREFIX}:exit:'
+CITY_PREFIX = f'{KEY_PREFIX}:city:'
+PROBE_PREFIX = f'{KEY_PREFIX}:probe:'
 
 EXIT_CAP = 20
 CITY_CAP = 20
@@ -42,17 +45,17 @@ MAX_BUFFERED = 5000
 
 def exit_key(exit_name: str) -> str:
     '''Redis list of the exit's most recent outcomes.'''
-    return f'{KEY_PREFIX}:exit:{exit_name}'
+    return f'{EXIT_PREFIX}{exit_name}'
 
 
 def city_key(city: str) -> str:
     '''Redis list of the city's most recent outcomes.'''
-    return f'{KEY_PREFIX}:city:{city}'
+    return f'{CITY_PREFIX}{city}'
 
 
 def probe_key(exit_name: str) -> str:
     '''Redis list of the exit's most recent failed probes.'''
-    return f'{KEY_PREFIX}:probe:{exit_name}'
+    return f'{PROBE_PREFIX}{exit_name}'
 
 
 def parse_entry(raw: str) -> tuple[float, str]:
@@ -64,6 +67,17 @@ def parse_entry(raw: str) -> tuple[float, str]:
 async def read_outcomes(client, key: str) -> list[tuple[float, str]]:
     '''A list's entries, newest first.'''
     return [parse_entry(raw) for raw in await client.lrange(key, 0, -1)]
+
+
+async def clear(client, exits=(), cities=()) -> None:
+    '''
+    Forget the evidence for ``exits`` (their attempts and failed probes) and ``cities``.  An ejection
+    does this so that what brought the exit back is judged on attempts made after it returned.
+    '''
+    keys = [key for name in exits for key in (exit_key(name), probe_key(name))]
+    keys += [city_key(city) for city in cities]
+    if keys:
+        await client.delete(*keys)
 
 
 class RecentOutcomes:

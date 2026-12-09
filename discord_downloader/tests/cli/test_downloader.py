@@ -1,6 +1,7 @@
 '''Tests for the standalone downloader CLI entrypoint.'''
 import asyncio
 import signal
+from types import SimpleNamespace
 
 import click
 import pytest
@@ -601,14 +602,26 @@ def test_main_rejects_report_and_sweep_together():
 
 @pytest.mark.asyncio
 async def test_run_egress_sweep_passes_config(mocker):
-    '''The bucket, thresholds and pool size come from config.'''
+    '''The bucket, thresholds and pool come from config; the sweep gets the started Redis client.'''
     sweep = mocker.patch.object(downloader_cli, 'run_sweep', mocker.AsyncMock())
+    manager = _StartedOnlyManager()
+    mocker.patch.object(downloader_cli, 'require_redis_manager', return_value=manager)
     settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
                                        'egress_exits': ['a', 'b', 'c'],
-                                       'egress_ejection': {'window_hours': 2}}}}
-    await downloader_cli.run_egress_sweep(settings)
-    (bucket, config), kwargs = sweep.await_args.args, sweep.await_args.kwargs
-    assert bucket == 'stats' and config.window_hours == 2 and kwargs == {'pool_exits': ['a', 'b', 'c']}
+                                       'egress_ejection': {'exit_attempts': 7}}}}
+    await downloader_cli.run_egress_sweep(settings, 'general')
+    (bucket, config, client), kwargs = sweep.await_args.args, sweep.await_args.kwargs
+    assert bucket == 'stats' and config.exit_attempts == 7 and client is manager.client
+    assert kwargs == {'pool_exits': ['a', 'b', 'c']}
+    assert manager.started and manager.closed
+
+
+@pytest.mark.asyncio
+async def test_run_egress_sweep_needs_redis_even_as_a_dry_run():
+    '''The sweep reads the recent outcomes from Redis, so a dry run needs it too.'''
+    settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'}}}}
+    with pytest.raises(DiscordBotException, match='Redis required'):
+        await downloader_cli.run_egress_sweep(settings, SimpleNamespace(redis_url=None, redis_sentinel=None))
 
 
 class _StartedOnlyManager:
@@ -632,21 +645,7 @@ class _StartedOnlyManager:
 
 
 @pytest.mark.asyncio
-async def test_run_egress_sweep_enforcing_connects_to_redis_and_closes_it(mocker):
-    '''enforce needs Redis: the manager is started, the sweep gets its client, and it is closed after.'''
-    sweep = mocker.patch.object(downloader_cli, 'run_sweep', mocker.AsyncMock())
-    manager = _StartedOnlyManager()
-    require = mocker.patch.object(downloader_cli, 'require_redis_manager', return_value=manager)
-    settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
-                                       'egress_ejection': {'enforce': ['dead']}}}}
-    await downloader_cli.run_egress_sweep(settings, 'general')
-    require.assert_called_once_with('general', 'egress sweep')
-    assert sweep.await_args.kwargs['redis_client'] is manager.client
-    assert manager.started and manager.closed
-
-
-@pytest.mark.asyncio
-async def test_run_egress_sweep_enforcing_closes_redis_when_the_sweep_fails(mocker):
+async def test_run_egress_sweep_closes_redis_when_the_sweep_fails(mocker):
     '''A failing sweep still closes the connection and fails the job.'''
     mocker.patch.object(downloader_cli, 'run_sweep', mocker.AsyncMock(side_effect=DiscordBotException('boom')))
     manager = _StartedOnlyManager()
