@@ -802,6 +802,55 @@ async def test_register_request_with_bundle_uuid_attaches_in_redis():
 
 
 @pytest.mark.asyncio
+async def test_register_request_twice_attaches_once():
+    '''A redelivered register_request does not add a second row or count to the bundle.'''
+    broker = _make_broker()
+    bundle_uuid = await broker.create_bundle(
+        guild_id=1, channel_id=2, input_string='multi', has_search_banner=True)
+    mr = direct_request()
+    mr.bundle_uuid = bundle_uuid
+    mr.state_machine.mark_queued()
+    await broker.register_request(mr)
+    await broker.register_request(mr)
+    state = await broker.get_bundle_state(bundle_uuid)
+    assert state.total == 1
+    assert len(state.bundled_requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_register_request_after_finalize_does_not_attach():
+    '''A request registered after finalize_bundle is kept in the registry but not attached.'''
+    broker = _make_broker()
+    bundle_uuid = await broker.create_bundle(
+        guild_id=1, channel_id=2, input_string='multi', has_search_banner=True)
+    await broker.finalize_bundle(bundle_uuid)
+    mr = direct_request()
+    mr.bundle_uuid = bundle_uuid
+    mr.state_machine.mark_queued()
+    await broker.register_request(mr)
+    assert await broker.get_entry(str(mr.uuid)) is not None
+    state = await broker.get_bundle_state(bundle_uuid)
+    assert state.total == 0
+    assert state.bundled_requests == []
+
+
+@pytest.mark.asyncio
+async def test_finalize_bundle_twice_is_stable():
+    '''A repeated finalize_bundle leaves the bundle exactly as the first one did.'''
+    broker = _make_broker()
+    bundle_uuid = await broker.create_bundle(
+        guild_id=1, channel_id=2, input_string='multi', has_search_banner=True)
+    mr = direct_request()
+    mr.bundle_uuid = bundle_uuid
+    mr.state_machine.mark_queued()
+    await broker.register_request(mr)
+    await broker.finalize_bundle(bundle_uuid)
+    first = (await broker.get_bundle_state(bundle_uuid)).model_dump(mode='json')
+    await broker.finalize_bundle(bundle_uuid)
+    assert (await broker.get_bundle_state(bundle_uuid)).model_dump(mode='json') == first
+
+
+@pytest.mark.asyncio
 async def test_update_request_status_syncs_bundle_copy():
     '''Lifecycle changes pushed via update_request_status reach the bundle copy.
 

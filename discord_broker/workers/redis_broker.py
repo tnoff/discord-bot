@@ -116,7 +116,9 @@ class RedisBroker(MediaBrokerBase):
                 if raw is None:
                     return
                 renderer = BundleRenderer(BundleState.model_validate(raw))
-                renderer.add_media_request(media_request)
+                if not renderer.add_media_request(media_request):
+                    # Already attached, or the bundle is finalized: a repeat changes nothing.
+                    return
                 await self._registry.set_bundle(
                     bundle_uuid, renderer.state.model_dump(mode='json')
                 )
