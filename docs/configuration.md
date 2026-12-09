@@ -138,7 +138,7 @@ Configure with:
                                     default 0.2, min_attempts default 50). The webhook URL is read
                                     from EGRESS_REPORT_WEBHOOK_URL.
     music.download.egress_ejection     — optional; thresholds for `--egress-sweep`
-                                    (window_hours, dead_min_signals, flagged_min_attempts,
+                                    (exit_attempts, pool_attempts, dead_min_signals, flagged_min_attempts,
                                     flagged_min_rate, flagged_margin, city_min_attempts,
                                     city_min_rate, pool_failing_rate, max_ejected_fraction)
                                     and `enforce`, a list of what to really eject: any of

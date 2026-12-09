@@ -1,4 +1,4 @@
-'''Tests for the dry-run ejection sweep: the verdict, the window read, and the recorded result.'''
+'''Tests for the ejection sweep: the verdict, the attempt windows read from Redis, and the recorded result.'''
 import json
 from collections import Counter
 from datetime import datetime, timezone
@@ -10,16 +10,39 @@ from discord_core.exceptions import DiscordBotException
 from testing.fake_stats_bucket import FakeStatsBucket
 
 from discord_downloader.utils.egress_ejection import EJECTED_KEY
-from discord_downloader.utils.egress_sweep import SweepConfig, decide, load_window, run_sweep
+from discord_downloader.utils.egress_recent import (
+    EXIT_CAP, RecentOutcomes, city_key, exit_key, probe_key,
+)
+from discord_downloader.utils.egress_report import city_of
+from discord_downloader.utils.egress_stats import OUTCOME_PROBE_FAILED
+from discord_downloader.utils.egress_sweep import (
+    Evidence, SweepConfig, decide as decide_evidence, load_evidence, run_sweep,
+)
 
 NOW = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)
 BUCKET = 'stats'
 CONFIG = SweepConfig()
+POOL8 = ['us-dal-wg-002', 'us-sea-wg-001', *(f'pad-{i}-wg-001' for i in range(6))]
 
 
 def _counts(**per_exit):
     '''_counts(a={'success': 3, 'bot_flagged': 1}) -> {exit: Counter}; names use '_' for '-'.'''
     return {name.replace('_', '-'): Counter(outcomes) for name, outcomes in per_exit.items()}
+
+
+def _evidence(counts):
+    '''Evidence as if every exit's outcomes were all inside its window, folded up by city and pool.'''
+    cities, pool = {}, Counter()
+    for name, outcomes in counts.items():
+        cities.setdefault(city_of(name), Counter()).update(
+            {outcome: n for outcome, n in outcomes.items() if outcome != OUTCOME_PROBE_FAILED})
+        pool.update({outcome: n for outcome, n in outcomes.items() if outcome != OUTCOME_PROBE_FAILED})
+    return Evidence(exits=counts, cities=cities, pool=pool)
+
+
+def decide(counts, pool_exits, config, already_out=frozenset()):
+    '''The verdict for per-exit ``counts`` that all fall inside their windows.'''
+    return decide_evidence(_evidence(counts), pool_exits, config, already_out)
 
 
 def _pool(size, *named):
@@ -149,7 +172,7 @@ def test_cap_over_flagged_exits_after_cities():
     assert [i['exit'] for i in verdict['would_eject']] == ['x-a-wg-001'] and verdict['over_cap'] == 1
 
 
-def test_empty_window_has_no_rate():
+def test_no_evidence_has_no_rate():
     '''No traffic is not a failure: no pool rate, nothing ejected.'''
     verdict = decide({}, _pool(10), CONFIG)
     assert verdict['pool_failure_rate'] is None and verdict['pool_wide_failure'] is False
@@ -157,14 +180,15 @@ def test_empty_window_has_no_rate():
 
 
 def test_config_validation():
-    '''Unknown keys and a window longer than the raw stats survive are rejected.'''
-    assert SweepConfig.from_dict({'window_hours': 2}).window_hours == 2
+    '''Unknown keys (the old window_hours among them) and an attempt window below one are rejected.'''
+    assert SweepConfig.from_dict({'exit_attempts': 4}).exit_attempts == 4
     with pytest.raises(DiscordBotException, match='Unknown.*typo'):
         SweepConfig.from_dict({'typo': 1})
-    with pytest.raises(DiscordBotException, match='window_hours'):
-        SweepConfig.from_dict({'window_hours': 7})
-    with pytest.raises(DiscordBotException, match='window_hours'):
-        SweepConfig.from_dict({'window_hours': 0})
+    with pytest.raises(DiscordBotException, match='Unknown.*window_hours'):
+        SweepConfig.from_dict({'window_hours': 2})
+    for name in ('exit_attempts', 'city_min_attempts', 'pool_attempts'):
+        with pytest.raises(DiscordBotException, match=f'{name} must be at least 1'):
+            SweepConfig.from_dict({name: 0})
 
 
 @pytest.fixture(name='bucket')
@@ -172,58 +196,109 @@ def fixture_bucket(mocker):
     return FakeStatsBucket(mocker, BUCKET)
 
 
-@pytest.mark.asyncio
-async def test_load_window_reads_only_recent_objects(bucket, tmp_path):
-    '''Objects flushed before the window, and keys that are not stats objects, are skipped.'''
-    bucket.add_raw('2026-12-20', 'a-090000', ('x', 'success', 2))
-    bucket.add_raw('2026-12-20', 'b-095500', ('x', 'success', 1), ('y', 'bot_flagged', 4))
-    bucket.add_raw('2026-12-19', 'a-235500', ('x', 'success', 50))   # yesterday, before the window
-    bucket.add_raw('2026-12-20', 'a-030000', ('x', 'success', 70))   # 7h ago: outside a 6h window
-    bucket.objects['egress-stats/readme.txt'] = 'hi'
-    counts = await load_window(BUCKET, datetime(2026, 12, 20, 4, 0, tzinfo=timezone.utc), tmp_path)
-    assert counts == {'x': Counter(success=3), 'y': Counter(bot_flagged=4)}
+@pytest.fixture(name='client')
+def fixture_client():
+    return fakeredis.aioredis.FakeRedis(decode_responses=True)
+
+
+class _Manager:
+    def __init__(self, client):
+        self.client = client
+
+
+async def _seed(client, *attempts):
+    '''Write ``(exit, outcome)`` pairs, oldest first, the way the downloaders do.'''
+    clock = iter(range(1000, 100000))
+    recent = RecentOutcomes(_Manager(client), clock=lambda: float(next(clock)))
+    for exit_name, outcome in attempts:
+        recent.record(exit_name, outcome)
+    await recent.flush()
 
 
 @pytest.mark.asyncio
-async def test_run_sweep_records_a_dry_run_verdict(bucket, caplog):
-    '''The verdict is written under sweeps/<date>/ and logged; the stats objects are untouched.'''
-    bucket.add_raw('2026-12-20', 'a-095000', ('us-dal-wg-002', 'network_unreachable', 4),
-                   ('us-sea-wg-001', 'success', 30))
+async def test_load_evidence_judges_each_entity_on_its_own_last_attempts(client):
+    '''Only the newest N of each list count, and the age of an attempt never matters.'''
+    old = [('us-atl-wg-001', 'bot_flagged')] * 12
+    new = [('us-atl-wg-001', 'success')] * 3
+    await _seed(client, *old, *new)
+    evidence = await load_evidence(client, SweepConfig(exit_attempts=5, city_min_attempts=4, pool_attempts=6))
+    assert evidence.exits['us-atl-wg-001'] == Counter(success=3, bot_flagged=2)
+    assert evidence.cities['us-atl'] == Counter(success=3, bot_flagged=1)
+    assert evidence.pool == Counter(success=3, bot_flagged=3)
+
+
+@pytest.mark.asyncio
+async def test_load_evidence_counts_probe_failures_apart_from_attempts(client):
+    '''A failed probe is a dead signal for the exit, never an attempt in the city or pool.'''
+    await _seed(client, ('us-dal-wg-002', OUTCOME_PROBE_FAILED), ('us-dal-wg-002', OUTCOME_PROBE_FAILED),
+                ('us-sea-wg-001', 'success'))
+    evidence = await load_evidence(client, CONFIG)
+    assert evidence.exits['us-dal-wg-002'] == Counter({OUTCOME_PROBE_FAILED: 2})
+    assert 'us-dal' not in evidence.cities and evidence.pool == Counter(success=1)
+
+
+@pytest.mark.asyncio
+async def test_load_evidence_leaves_out_exits_that_left_the_pool(client):
+    '''An exit denylisted since it was recorded is not judged, nor is a city with no exit in the pool.'''
+    await _seed(client, ('us-atl-wg-001', 'bot_flagged'), ('us-sea-wg-001', 'success'))
+    evidence = await load_evidence(client, CONFIG, ['us-sea-wg-001'])
+    assert set(evidence.exits) == {'us-sea-wg-001'} and set(evidence.cities) == {'us-sea'}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bucket')
+async def test_the_verdict_does_not_change_while_the_bot_is_idle(client):
+    '''No new attempts, no new verdict, however long ago the last ones were: time plays no part.'''
+    await _seed(client, *[('us-dal-wg-002', 'network_unreachable')] * 4, *[('us-sea-wg-001', 'success')] * 30)
+    first = await run_sweep(BUCKET, CONFIG, client, pool_exits=POOL8, now=NOW)
+    later = await run_sweep(BUCKET, CONFIG, client, pool_exits=POOL8, now=NOW.replace(day=27))
+    for key in ('would_eject', 'would_eject_cities', 'attempts', 'pool_failure_rate'):
+        assert later[key] == first[key]
+    assert [i['exit'] for i in first['would_eject']] == ['us-dal-wg-002']
+
+
+@pytest.mark.asyncio
+async def test_run_sweep_records_a_dry_run_verdict(bucket, client, caplog):
+    '''The verdict is written under sweeps/<date>/ and logged, and a dry run only reads.'''
+    await _seed(client, *[('us-dal-wg-002', 'network_unreachable')] * 4, *[('us-sea-wg-001', 'success')] * 30)
     with caplog.at_level('INFO'):
-        record = await run_sweep(BUCKET, CONFIG, pool_exits=_pool(8), now=NOW)
+        record = await run_sweep(BUCKET, CONFIG, client, pool_exits=POOL8, now=NOW)
     assert json.loads(bucket.objects['sweeps/2026-12-20/100000.json']) == record
-    assert record['dry_run'] is True and record['pool_size'] == 8
+    assert record['dry_run'] is True and record['pool_size'] == 8 and 'window_start' not in record
     assert [i['exit'] for i in record['would_eject']] == ['us-dal-wg-002']
     assert 'would eject us-dal-wg-002 (dead' in caplog.text
-    assert 'egress-stats/2026-12-20/a-095000.jsonl' in bucket.objects
+    assert record['ejected'] == [] and not await client.hlen(EJECTED_KEY)
+    assert await client.exists(exit_key('us-dal-wg-002'))
 
 
 @pytest.mark.asyncio
-async def test_run_sweep_logs_flagged_cities(bucket, caplog):
+@pytest.mark.usefixtures('bucket')
+async def test_run_sweep_logs_flagged_cities(client, caplog):
     '''A flagged city is in the record and the log.'''
-    bucket.add_raw('2026-12-20', 'a-095000', ('us-dal-wg-001', 'bot_flagged', 6), ('us-dal-wg-002', 'bot_flagged', 5),
-                   ('us-sea-wg-001', 'success', 80))
+    await _seed(client, *[('us-dal-wg-001', 'bot_flagged')] * 6, *[('us-dal-wg-002', 'bot_flagged')] * 5,
+                *[('us-sea-wg-001', 'success')] * 80)
     with caplog.at_level('INFO'):
-        record = await run_sweep(BUCKET, CONFIG, pool_exits=_pool(12, 'us-dal-wg-001', 'us-dal-wg-002'), now=NOW)
+        record = await run_sweep(BUCKET, CONFIG, client, pool_exits=_pool(12, 'us-dal-wg-001', 'us-dal-wg-002', 'us-sea-wg-001'), now=NOW)
     assert record['would_eject_cities'][0]['city'] == 'us-dal'
-    assert 'would eject city us-dal (2 exits, 11 attempts' in caplog.text
+    assert 'would eject city us-dal (2 exits, 10 attempts' in caplog.text
     assert '2 of 12 exits would be ejected' in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_run_sweep_defaults_pool_size_and_logs_pool_wide_failure(bucket, caplog):
+@pytest.mark.usefixtures('bucket')
+async def test_run_sweep_defaults_pool_size_and_logs_pool_wide_failure(client, caplog):
     '''Without a configured pool the exits seen stand in; a pool-wide failure is called out in the log.'''
-    bucket.add_raw('2026-12-20', 'a-095000', ('x', 'network_unreachable', 9), ('y', 'success', 1))
+    await _seed(client, *[('x-a-wg-001', 'network_unreachable')] * 9, ('y-b-wg-001', 'success'))
     with caplog.at_level('INFO'):
-        record = await run_sweep(BUCKET, CONFIG, now=NOW)
+        record = await run_sweep(BUCKET, CONFIG, client, now=NOW)
     assert record['pool_size'] == 2 and not record['would_eject']
     assert 'pool-wide failure' in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_run_sweep_defaults_to_the_current_time(bucket):
+async def test_run_sweep_defaults_to_the_current_time(bucket, client):
     '''No explicit clock: the record is timestamped now and still written.'''
-    record = await run_sweep(BUCKET, CONFIG)
+    record = await run_sweep(BUCKET, CONFIG, client)
     assert record['exits_seen'] == 0
     assert any(key.startswith('sweeps/') for key in bucket.objects)
 
@@ -255,33 +330,54 @@ def test_a_city_that_is_already_out_is_skipped():
 
 
 @pytest.mark.asyncio
-async def test_run_sweep_enforcing_ejects_and_records(bucket, caplog):
-    '''With enforce set, the dead exit gets its window in Redis and the record says so.'''
-    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    bucket.add_raw('2026-12-20', 'a-095000', ('us-dal-wg-002', 'network_unreachable', 4),
-                   ('us-sea-wg-001', 'success', 30))
+@pytest.mark.usefixtures('bucket')
+async def test_run_sweep_enforcing_ejects_records_and_clears_the_evidence(client, caplog):
+    '''The dead exit gets its window in Redis and the record says so; its evidence is wiped with it.'''
+    await _seed(client, *[('us-dal-wg-002', 'network_unreachable')] * 4, ('us-dal-wg-002', OUTCOME_PROBE_FAILED),
+                *[('us-sea-wg-001', 'success')] * 30)
     config = SweepConfig(enforce=('dead',))
     with caplog.at_level('INFO'):
-        record = await run_sweep(BUCKET, config, pool_exits=_pool(8), now=NOW, redis_client=client)
+        record = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=NOW)
     assert record['dry_run'] is False and [e['exit'] for e in record['ejected']] == ['us-dal-wg-002']
     assert await client.hexists(EJECTED_KEY, 'us-dal-wg-002')
     assert 'enforcing dead' in caplog.text and 'EJECTED us-dal-wg-002 for 3600s' in caplog.text
-    again = await run_sweep(BUCKET, config, pool_exits=_pool(8), now=NOW, redis_client=client)
+    assert not await client.exists(exit_key('us-dal-wg-002'), probe_key('us-dal-wg-002'))
+    assert await client.exists(exit_key('us-sea-wg-001'))
+    again = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=NOW)
     assert again['already_out'] == ['us-dal-wg-002'] and not again['ejected'] and not again['would_eject']
 
 
 @pytest.mark.asyncio
-async def test_run_sweep_dry_run_never_touches_redis(bucket):
-    '''Without enforce the record shows nothing ejected, even when a client is passed.'''
-    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    bucket.add_raw('2026-12-20', 'a-095000', ('us-dal-wg-002', 'network_unreachable', 4))
-    record = await run_sweep(BUCKET, CONFIG, pool_exits=_pool(8), now=NOW, redis_client=client)
-    assert record['dry_run'] is True and record['ejected'] == [] and not await client.hlen(EJECTED_KEY)
+@pytest.mark.usefixtures('bucket')
+async def test_an_exit_that_comes_back_is_judged_on_new_attempts_only(client):
+    '''
+    After the cooldown the exit is not re-flagged on the failures that put it out (no strike 2 without
+    new evidence); fresh failures do flag it, and then it is strike 2.
+    '''
+    config = SweepConfig(enforce=('dead',))
+    await _seed(client, *[('us-dal-wg-002', 'network_unreachable')] * 4, *[('us-sea-wg-001', 'success')] * 30)
+    first = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=NOW)
+    assert first['ejected'][0]['strikes'] == 1
+    back = NOW.replace(day=21)
+    quiet = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=back)
+    assert not quiet['would_eject'] and not quiet['ejected']
+    await _seed(client, *[('us-dal-wg-002', 'network_unreachable')] * 3)
+    second = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=back)
+    assert second['ejected'][0]['strikes'] == 2
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bucket')
-async def test_run_sweep_enforcing_needs_redis():
-    '''Enforcing without a Redis client is a configuration error, not a quiet dry run.'''
-    with pytest.raises(DiscordBotException, match='needs Redis'):
-        await run_sweep(BUCKET, SweepConfig(enforce=('dead',)), now=NOW)
+async def test_ejecting_a_city_clears_its_pooled_evidence_too(client):
+    '''A city that is ejected has to earn a new verdict as a whole.'''
+    await _seed(client, *[('us-dal-wg-001', 'bot_flagged')] * 6, *[('us-dal-wg-002', 'bot_flagged')] * 5,
+                *[('us-sea-wg-001', 'success')] * 80)
+    config = SweepConfig(enforce=('cities',))
+    record = await run_sweep(BUCKET, config, client, pool_exits=_pool(12, 'us-dal-wg-001', 'us-dal-wg-002', 'us-sea-wg-001'), now=NOW)
+    assert {e['exit'] for e in record['ejected']} == {'us-dal-wg-001', 'us-dal-wg-002'}
+    assert not await client.exists(city_key('us-dal'), exit_key('us-dal-wg-001'), exit_key('us-dal-wg-002'))
+
+
+def test_the_exit_list_cap_is_what_the_exit_window_reads_from():
+    '''The default exit window fits inside what the downloaders keep per exit.'''
+    assert SweepConfig().exit_attempts <= EXIT_CAP

@@ -28,7 +28,7 @@ Configure with:
                                     default 0.2, min_attempts default 50). The webhook URL is read
                                     from EGRESS_REPORT_WEBHOOK_URL.
     music.download.egress_ejection     — optional; thresholds for `--egress-sweep`
-                                    (window_hours, dead_min_signals, flagged_min_attempts,
+                                    (exit_attempts, pool_attempts, dead_min_signals, flagged_min_attempts,
                                     flagged_min_rate, flagged_margin, city_min_attempts,
                                     city_min_rate, pool_failing_rate, max_ejected_fraction)
                                     and `enforce`, a list of what to really eject: any of
@@ -149,10 +149,11 @@ async def run_egress_report(settings: dict) -> None:
 
 async def run_egress_sweep(settings: dict, general_config: GeneralConfig | None = None) -> None:
     '''
-    `discord-downloader CONFIG --egress-sweep`: one ejection sweep (discord-bot#1038): a dry run
-    unless ``egress_ejection.enforce`` lists what to eject, in which case Redis is needed too.
+    `discord-downloader CONFIG --egress-sweep`: one ejection sweep (discord-bot#1038): reads the
+    recent outcomes the downloaders keep in Redis, so it always needs ``general.redis_url``; a dry run
+    (read-only) unless ``egress_ejection.enforce`` lists what to eject.
 
-    Needs ``music.download.storage.egress_stats_bucket_name``; thresholds come from
+    Needs ``music.download.storage.egress_stats_bucket_name`` (the verdict is written there); thresholds come from
     ``music.download.egress_ejection`` and the pool from ``music.download.egress_exits``.
     Any error propagates so the CronJob fails.
     '''
@@ -162,15 +163,12 @@ async def run_egress_sweep(settings: dict, general_config: GeneralConfig | None 
         raise DiscordBotException('music.download.storage.egress_stats_bucket_name is required')
     config = SweepConfig.from_dict(download_cfg.get('egress_ejection') or {})
     pool_exits = list(download_cfg.get('egress_exits') or [])
-    if not config.enforce:
-        await run_sweep(bucket, config, pool_exits=pool_exits)
-        return
     redis_manager = require_redis_manager(general_config, 'egress sweep')
     try:
         # RedisManager.client raises until start(); the pod's main loop starts it, so
         # this one-shot path has to as well.
         await redis_manager.start()
-        await run_sweep(bucket, config, pool_exits=pool_exits, redis_client=redis_manager.client)
+        await run_sweep(bucket, config, redis_manager.client, pool_exits=pool_exits)
     finally:
         await redis_manager.close()
 
