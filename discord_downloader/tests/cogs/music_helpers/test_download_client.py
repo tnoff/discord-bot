@@ -764,19 +764,37 @@ async def test_prepare_source_errors():
         # A bot flag is a failure, not a rejection -- it retries.
         assert not is_rejection(result.status.error_type)
 
-    x = make_download_client(yield_dlp_error('Requested format is not available'))
-    y = fake_source_dict(fake_context)
-    result = await x.create_source(y, 3)
-    assert not result.status.success
-    assert result.status.error_type == DownloadErrorType.INVALID_FORMAT
-    assert 'Video is not available in requested format' in result.status.user_message
-
     x = make_download_client(MockYTDLPNoData())
     y = fake_source_dict(fake_context)
     result = await x.create_source(y, 3)
     assert not result.status.success
     assert result.status.error_type == DownloadErrorType.NOT_FOUND
     assert 'No videos found' in result.status.user_message
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_invalid_format_retries_on_another_exit_then_rejects():
+    '''"Requested format is not available" retries until the last attempt, then rejects.'''
+    fake_context = generate_fake_context()
+    # "Requested format is not available" means yt-dlp saw no formats at all (prod: an exit
+    # served storyboard images only). While retries remain it requeues silently, so the next
+    # attempt can leave from a different exit...
+    x = make_download_client(yield_dlp_error('Requested format is not available'))
+    y = fake_source_dict(fake_context)
+    result = await x.create_source(y, 3)
+    assert not result.status.success
+    assert result.status.error_type == DownloadErrorType.RETRYABLE
+    assert result.status.understood
+    assert not is_rejection(result.status.error_type)
+
+    # ...and on the last attempt it is the video's problem: the same rejection as before.
+    x = make_download_client(yield_dlp_error('Requested format is not available'))
+    y = fake_source_dict(fake_context)
+    y.download_retry_information.retry_count = 2
+    result = await x.create_source(y, 3)
+    assert not result.status.success
+    assert result.status.error_type == DownloadErrorType.INVALID_FORMAT
+    assert is_rejection(result.status.error_type)
+    assert 'Video is not available in requested format' in result.status.user_message
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_prepare_source_errors_survive_the_appended_tail():

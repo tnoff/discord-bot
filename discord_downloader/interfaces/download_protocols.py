@@ -867,6 +867,18 @@ class DownloadWorkerBase(ABC):
                 if 'Requested format is not available' in match_str:
                     span.set_status(StatusCode.OK)
                     span.record_exception(error)
+                    # The format selector is already 'bestaudio/best', so there is no
+                    # other format to fall back to: this error means yt-dlp found no
+                    # audio or video format at all. In prod that is YouTube answering
+                    # this exit with storyboard images only ("Only images are available
+                    # for download", after HTTP 403s on the player calls), the same
+                    # exit-level flagging as the bot check above, and a different exit
+                    # gets formats for the same video. So retry quietly until the retry
+                    # limit; only then is it the video's problem and a rejection, with
+                    # the same message as before.
+                    if media_request.download_retry_information.retry_count + 1 < max_retries:
+                        return self._make_error_result(
+                            DownloadErrorType.RETRYABLE, media_request, span_context, error_str, understood=True)
                     return self._make_error_result(DownloadErrorType.INVALID_FORMAT, media_request, span_context, error_str, user_message='Video is not available in requested format')
                 if 'Sign in to confirm you' in match_str and any(marker in match_str for marker in BOT_FLAG_MARKERS):
                     span.record_exception(error)
