@@ -162,6 +162,11 @@ OTEL_SPAN_PREFIX = 'downloader'
 # Plain strings here rather than AttributeNaming members: this pod installs
 # discord_core from its pinned tag, so a new member would need a core release first.
 DOWNLOAD_FORMAT_ATTRIBUTE_PREFIX = 'download.format'
+
+# YouTube's playability reason when it gives none: what a flagged exit gets for a
+# video that is fine, as well as what a dead one gets. Matched at the END of the
+# message so a specific reason after "Video unavailable." never counts.
+GENERIC_UNAVAILABLE_MESSAGE = 'Video unavailable. This video is not available'
 # Key prefixes of the two object stores (discord-bot#1188). Broker and gateway hold the same two
 # strings: a key under CACHE_KEY_PREFIX is in the cache bucket, anything else in the queue bucket,
 # and the pods cannot import each other, so a change here is a change in all three.
@@ -852,6 +857,20 @@ class DownloadWorkerBase(ABC):
                 if 'Video unavailable' in match_str:
                     span.set_status(StatusCode.OK)
                     span.record_exception(error)
+                    # The bare "Video unavailable. This video is not available", with no
+                    # reason after it, is also what a blocked exit gets for a video that
+                    # plays fine (2026-12-10: one video downloaded at 18:02 and 19:30 and
+                    # was refused at 20:57, and it plays in a browser). A specific reason
+                    # (partner block, country, closed account) is the video's own and
+                    # stays terminal. Retry only the bare form, on the usual retry limit,
+                    # so a genuinely dead video costs the same attempts as any other
+                    # retryable failure and then gets the same rejection as before. If
+                    # yt-dlp ever appends text, this stops matching and falls back to the
+                    # old terminal behaviour.
+                    if (match_str.rstrip().endswith(GENERIC_UNAVAILABLE_MESSAGE)
+                            and media_request.download_retry_information.retry_count + 1 < max_retries):
+                        return self._make_error_result(
+                            DownloadErrorType.RETRYABLE, media_request, span_context, error_str, understood=True)
                     return self._make_error_result(DownloadErrorType.UNAVAILABLE, media_request, span_context, error_str, user_message='Video is unavailable, cannot download')
                 # Match only the stable leading sentence. yt-dlp rewrote the tail of this
                 # message -- it used to end "This video may be inappropriate for some
