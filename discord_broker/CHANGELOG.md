@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.10.0] - 2026-12-10
+
+### Changed
+
+- A bundle can be created with a caller-chosen uuid, told how many requests it will get so it finalizes on the last one, stopped so later requests are discarded, and failed so the broker deletes it and messages the channel. This is the broker half of expanding `!play` in the search pod (#1356).
+- Bumped tnoff/discord-bot to v3.42.0
+
 ## [3.9.3] - 2026-12-10
 
 ### Changed

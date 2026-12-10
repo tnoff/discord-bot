@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.0] - 2026-12-10
+
+### Changed
+
+- Bumped tnoff/discord-bot to v3.42.0
+- `POST /search/input` accepts a `!play` input and hands it to an input queue; a pod with no queue wired answers 503. The queue and expand worker come in a later change (#1356).
+
 ## [3.2.1] - 2026-12-08
 
 ### Changed
