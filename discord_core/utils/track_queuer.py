@@ -4,6 +4,9 @@ Putting a downloaded track on a guild's play queue, through the broker.
 Moved out of the commands pod (#1356) so the search pod, which now queues every track of a `!play`
 input itself, shares the one copy. It needs the broker and nothing else.
 '''
+# TEMPORARY (#1356): the commands pod still holds its own copy until it pins the release that carries this
+# module. The follow-up PR deletes that copy and this disable together.
+# pylint: disable=duplicate-code
 from logging import Logger
 from typing import Awaitable, Callable
 
