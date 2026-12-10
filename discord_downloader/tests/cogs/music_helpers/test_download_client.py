@@ -797,6 +797,38 @@ async def test_invalid_format_retries_on_another_exit_then_rejects():
     assert 'Video is not available in requested format' in result.status.user_message
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_generic_unavailable_retries_on_another_exit_then_rejects():
+    '''The bare "Video unavailable. This video is not available" retries, a specific reason does not.
+
+    A blocked exit gets the bare form for a video that plays fine, so it is retried on the
+    usual limit and only then rejected, with the same message as before. A reason after it
+    (partner block, country, closed account) is the video's own and is rejected at once.
+    '''
+    fake_context = generate_fake_context()
+    generic = 'ERROR: [youtube] aaaaaaaaaaa: Video unavailable. This video is not available'
+
+    x = make_download_client(yield_dlp_error(generic))
+    y = fake_source_dict(fake_context)
+    result = await x.create_source(y, 3)
+    assert result.status.error_type == DownloadErrorType.RETRYABLE
+    assert result.status.understood
+    assert not is_rejection(result.status.error_type)
+
+    x = make_download_client(yield_dlp_error(generic))
+    y = fake_source_dict(fake_context)
+    y.download_retry_information.retry_count = 2
+    result = await x.create_source(y, 3)
+    assert result.status.error_type == DownloadErrorType.UNAVAILABLE
+    assert is_rejection(result.status.error_type)
+    assert 'Video is unavailable, cannot download' in result.status.user_message
+
+    x = make_download_client(yield_dlp_error(generic + '. The uploader has closed their account'))
+    y = fake_source_dict(fake_context)
+    result = await x.create_source(y, 3)
+    assert result.status.error_type == DownloadErrorType.UNAVAILABLE
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_prepare_source_errors_survive_the_appended_tail():
     '''The three YouTube-supplied rejections classify with yt-dlp's tail attached.
 
