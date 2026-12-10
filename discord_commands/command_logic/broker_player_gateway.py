@@ -13,7 +13,7 @@ from discord_core.interfaces.download_client_protocol import DownloadClient
 from discord_core.interfaces.player_gateway import EnsureResult, PlayerStatus
 from discord_core.types.gateway_intents import IntentKind
 from discord_core.types.media_download import MediaDownload
-from discord_commands.utils.media_enqueuer import TrackQueuer
+from discord_core.utils.player_queue import PlayerQueue
 
 # An intent expires unclaimed after 30 seconds (discord_broker.workers.gateway_intents), so a join
 # not answered by then never will be. Waiting a little past that tells "slow" from "never claimed".
@@ -33,11 +33,11 @@ class BrokerPlayerGateway:
     '''
 
     def __init__(self, broker_client: BrokerClient, download_client: DownloadClient,
-                 queuer: TrackQueuer, join_timeout: float = JOIN_TIMEOUT_SECONDS,
+                 player_queue: PlayerQueue, join_timeout: float = JOIN_TIMEOUT_SECONDS,
                  poll_interval: float = JOIN_POLL_SECONDS):
         self.broker_client = broker_client
         self.download_client = download_client
-        self.queuer = queuer
+        self.player_queue = player_queue
         self.join_timeout = join_timeout
         self.poll_interval = poll_interval
 
@@ -58,8 +58,7 @@ class BrokerPlayerGateway:
 
     async def has_live_player(self, guild_id: int) -> bool:
         '''Whether the guild has an open play queue.'''
-        queue = await self.broker_client.get_guild_queue(guild_id)
-        return queue.text_channel_id is not None and not queue.closed
+        return await self.player_queue.has_live_player(guild_id)
 
     async def ensure(self, guild_id: int, voice_channel_id: int, text_channel_id: int) -> EnsureResult:
         '''Ask the gateway to create the player and join, and wait for how that went.'''
@@ -86,13 +85,8 @@ class BrokerPlayerGateway:
 
     async def wake(self, guild_id: int) -> None:
         '''Ask the gateway to have the guild's player claim a freshly queued track now.'''
-        await self.broker_client.submit_intent(guild_id, IntentKind.WAKE)
+        await self.player_queue.wake(guild_id)
 
     async def add_cached(self, guild_id: int, media_download: MediaDownload) -> bool:
         '''Queue a cache hit for the guild's player, if it has one, and wake the player.'''
-        if not await self.has_live_player(guild_id):
-            return False
-
-        async def wake() -> None:
-            await self.wake(guild_id)
-        return await self.queuer.enqueue_download(media_download, wake)
+        return await self.player_queue.add_cached(guild_id, media_download)
