@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.18.3] - 2026-12-10
+
+### Changed
+
+- A video yt-dlp reports as "Requested format is not available" is now retried on another exit before it is rejected. The format selector is already `bestaudio/best`, so there is no other format to fall back to: in prod the error means an exit was served storyboard images only ("Only images are available for download", after HTTP 403s on the player calls), the same exit-level flagging as the bot check, and a different exit gets formats for the same video. It retries silently until the retry limit, and only the last attempt is rejected as "Video is not available in requested format", as before.
+
 ## [3.18.2] - 2026-12-10
 
 ### Changed
