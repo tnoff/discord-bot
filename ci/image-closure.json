@@ -264,8 +264,10 @@
         "discord_core.utils.loop_health",
         "discord_core.utils.memory_profiler",
         "discord_core.utils.otel",
+        "discord_core.utils.player_queue",
         "discord_core.utils.process_metrics",
-        "discord_core.utils.retry"
+        "discord_core.utils.retry",
+        "discord_core.utils.track_queuer"
       ]
     },
     {

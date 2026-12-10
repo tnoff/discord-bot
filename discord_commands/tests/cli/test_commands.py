@@ -123,7 +123,7 @@ def test_run_gives_the_music_settings_to_the_logic(run_loop, mocker):
     assert music_commands.message_delete_after == 60
     enqueuer = music_commands.enqueuer
     assert (enqueuer.queue_max_size, enqueuer.server_queue_priority) == (9, {5: 2})
-    assert enqueuer.player_gateway.queuer.queue_max_size == 9
+    assert enqueuer.player_gateway.player_queue.queuer.queue_max_size == 9
     run_loop.assert_called_once()
 
 
