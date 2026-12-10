@@ -9,6 +9,11 @@ window is dominated by whichever session ran last.  So each attempt is also push
     discord_bot:download:egress_recent:city:<city>    last CITY_CAP outcomes through one city
     discord_bot:download:egress_recent:pool           last POOL_CAP outcomes through any exit
     discord_bot:download:egress_recent:probe:<exit>   last PROBE_CAP failed background probes
+    discord_bot:download:egress_recent:total          every attempt ever counted (no TTL, never trimmed)
+
+The ``total`` counter is the clock for ejections: an ejected exit is out for the next N downloads, not
+the next N hours (``egress_ejection``), so an idle bot does not spend an ejection.  Failed probes are not
+downloads and do not move it.
 
 Each entry is ``<epoch seconds>:<outcome>``, newest first.  Every list expires ``RECENT_TTL_SECONDS``
 after its last write, so evidence from a long-gone traffic pattern ages out on its own.
@@ -29,6 +34,7 @@ from discord_downloader.utils.integrations.egress_pool import city_of
 # never counts toward the attempt caps.
 KEY_PREFIX = 'discord_bot:download:egress_recent'
 POOL_KEY = f'{KEY_PREFIX}:pool'
+ATTEMPTS_KEY = f'{KEY_PREFIX}:total'
 EXIT_PREFIX = f'{KEY_PREFIX}:exit:'
 CITY_PREFIX = f'{KEY_PREFIX}:city:'
 PROBE_PREFIX = f'{KEY_PREFIX}:probe:'
@@ -67,6 +73,11 @@ def parse_entry(raw: str) -> tuple[float, str]:
 async def read_outcomes(client, key: str) -> list[tuple[float, str]]:
     '''A list's entries, newest first.'''
     return [parse_entry(raw) for raw in await client.lrange(key, 0, -1)]
+
+
+async def attempts_total(client) -> int:
+    '''Download attempts counted so far; what an ejection measures its length against.'''
+    return int(await client.get(ATTEMPTS_KEY) or 0)
 
 
 async def clear(client, exits=(), cities=()) -> None:
@@ -117,6 +128,7 @@ class RecentOutcomes:
         self._pending.clear()
         try:
             pipe = self._manager.client.pipeline(transaction=False)
+            attempts = 0
             for exit_name, outcome, stamp in batch:
                 entry = f'{stamp:.3f}:{outcome}'
                 if outcome == OUTCOME_PROBE_FAILED:
@@ -125,6 +137,9 @@ class RecentOutcomes:
                 self._queue(pipe, exit_key(exit_name), entry, EXIT_CAP)
                 self._queue(pipe, city_key(city_of(exit_name)), entry, CITY_CAP)
                 self._queue(pipe, POOL_KEY, entry, POOL_CAP)
+                attempts += 1
+            if attempts:
+                pipe.incrby(ATTEMPTS_KEY, attempts)
             await pipe.execute()
         except Exception as exc:  # pylint: disable=broad-exception-caught
             self.logger.warning('RecentOutcomes :: write of %d outcomes failed (%s); keeping them',

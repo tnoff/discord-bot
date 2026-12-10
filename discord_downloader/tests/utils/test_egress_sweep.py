@@ -9,9 +9,9 @@ import pytest
 from discord_core.exceptions import DiscordBotException
 from testing.fake_stats_bucket import FakeStatsBucket
 
-from discord_downloader.utils.egress_ejection import EJECTED_KEY
+from discord_downloader.utils.egress_ejection import COOLDOWN_DOWNLOADS, EJECTED_KEY
 from discord_downloader.utils.egress_recent import (
-    EXIT_CAP, RecentOutcomes, city_key, exit_key, probe_key,
+    ATTEMPTS_KEY, EXIT_CAP, RecentOutcomes, city_key, exit_key, probe_key,
 )
 from discord_downloader.utils.egress_report import city_of
 from discord_downloader.utils.egress_stats import OUTCOME_PROBE_FAILED
@@ -340,16 +340,17 @@ async def test_run_sweep_enforcing_ejects_records_and_clears_the_evidence(client
         record = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=NOW)
     assert record['dry_run'] is False and [e['exit'] for e in record['ejected']] == ['us-dal-wg-002']
     assert await client.hexists(EJECTED_KEY, 'us-dal-wg-002')
-    assert 'enforcing dead' in caplog.text and 'EJECTED us-dal-wg-002 for 3600s' in caplog.text
+    assert 'enforcing dead' in caplog.text and 'EJECTED us-dal-wg-002 for 100 downloads' in caplog.text
     assert not await client.exists(exit_key('us-dal-wg-002'), probe_key('us-dal-wg-002'))
     assert await client.exists(exit_key('us-sea-wg-001'))
     again = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=NOW)
     assert again['already_out'] == ['us-dal-wg-002'] and not again['ejected'] and not again['would_eject']
+    assert again['readmitted'] == []
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bucket')
-async def test_an_exit_that_comes_back_is_judged_on_new_attempts_only(client):
+async def test_an_exit_that_comes_back_is_judged_on_new_attempts_only(client, caplog):
     '''
     After the cooldown the exit is not re-flagged on the failures that put it out (no strike 2 without
     new evidence); fresh failures do flag it, and then it is strike 2.
@@ -359,7 +360,13 @@ async def test_an_exit_that_comes_back_is_judged_on_new_attempts_only(client):
     first = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=NOW)
     assert first['ejected'][0]['strikes'] == 1
     back = NOW.replace(day=21)
-    quiet = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=back)
+    still_out = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=back)
+    assert still_out['already_out'] == ['us-dal-wg-002'] and still_out['readmitted'] == []
+    await client.incrby(ATTEMPTS_KEY, COOLDOWN_DOWNLOADS[0])
+    with caplog.at_level('INFO'):
+        quiet = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=back)
+    assert 're-admitted 1 exit(s): us-dal-wg-002' in caplog.text
+    assert quiet['readmitted'] == ['us-dal-wg-002'] and quiet['already_out'] == []
     assert not quiet['would_eject'] and not quiet['ejected']
     await _seed(client, *[('us-dal-wg-002', 'network_unreachable')] * 3)
     second = await run_sweep(BUCKET, config, client, pool_exits=POOL8, now=back)
