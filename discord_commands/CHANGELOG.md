@@ -1,4 +1,10 @@
 # Changelog
+## [0.14.0] - 2026-12-10
+
+### Changed
+
+- Uses discord_core's `TrackQueuer` and `PlayerQueue` instead of its own copies, and pins core-v3.43.0 (#1356).
+
 ## [0.13.2] - 2026-12-10
 
 ### Changed

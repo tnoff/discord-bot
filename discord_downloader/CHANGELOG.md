@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.18.5] - 2026-12-10
+
+### Changed
+
+- Bumped discord_core to core-v3.43.0
+
 ## [3.18.4] - 2026-12-10
 
 ### Changed
