@@ -46,7 +46,7 @@ from pathlib import Path
 from discord_core.exceptions import DiscordBotException
 
 from discord_downloader.utils.egress_ejection import (
-    ENFORCE_KINDS, KIND_DEAD, KIND_FLAGGED, currently_ejected, enforce,
+    ENFORCE_KINDS, KIND_DEAD, KIND_FLAGGED, currently_ejected, enforce, readmit,
 )
 from discord_downloader.utils.egress_recent import (
     CITY_PREFIX, EXIT_PREFIX, POOL_KEY, PROBE_PREFIX, read_outcomes,
@@ -229,11 +229,13 @@ async def run_sweep(bucket_name: str, config: SweepConfig, redis_client, pool_ex
     '''
     One sweep: read the recent outcomes from Redis, decide, write ``sweeps/<date>/<hhmmss>.json`` and
     log it.  ``pool_exits`` is the configured exit list; without it the exits seen stand in for the pool.
-    Without ``config.enforce`` this is a dry run (it only reads).  With it, the kinds listed are ejected
-    through the same client after the verdict, and the record lists what was ejected.
+    Every pass first re-admits exits whose ejection has run its downloads, enforcing or not.  Without
+    ``config.enforce`` nothing new is ejected (a dry run); with it, the kinds listed are ejected through the
+    same client after the verdict, and the record lists what was ejected and re-admitted.
     Returns the record that was written.
     '''
     now = now or datetime.now(timezone.utc)
+    readmitted = await readmit(redis_client, now.timestamp())
     already_out = frozenset(await currently_ejected(redis_client, now.timestamp()))
     evidence = await load_evidence(redis_client, config, pool_exits)
     with tempfile.TemporaryDirectory() as tmp:
@@ -241,7 +243,8 @@ async def run_sweep(bucket_name: str, config: SweepConfig, redis_client, pool_ex
         verdict = decide(evidence, pool_exits or [], config, already_out)
         ejected = await enforce(redis_client, verdict, config.enforce, now.timestamp()) if config.enforce else []
         record = {'swept_at': now.isoformat(), 'dry_run': not config.enforce,
-                  'enforce': list(config.enforce), 'already_out': sorted(already_out), 'ejected': ejected,
+                  'enforce': list(config.enforce), 'already_out': sorted(already_out), 'readmitted': readmitted,
+                  'ejected': ejected,
                   **verdict}
         await upload_text(bucket_name, f'{SWEEPS_PREFIX}/{now:%Y-%m-%d}/{now:%H%M%S}.json',
                           json.dumps(record, sort_keys=True) + '\n', tmp_dir)
@@ -257,7 +260,9 @@ async def run_sweep(bucket_name: str, config: SweepConfig, redis_client, pool_ex
     for item in record['would_eject']:
         logger.info('egress sweep :: would eject %s (%s, %d attempts, failure rate %s, %d dead signals)',
                     item['exit'], item['reason'], item['attempts'], item['failure_rate'], item['dead_signals'])
+    if readmitted:
+        logger.info('egress sweep :: re-admitted %d exit(s): %s', len(readmitted), ', '.join(readmitted))
     for item in record['ejected']:
-        logger.info('egress sweep :: EJECTED %s for %ds (%s, strike %d)',
-                    item['exit'], item['cooldown_seconds'], item['reason'], item['strikes'])
+        logger.info('egress sweep :: EJECTED %s for %d downloads (%s, strike %d)',
+                    item['exit'], item['cooldown_downloads'], item['reason'], item['strikes'])
     return record

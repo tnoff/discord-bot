@@ -6,8 +6,8 @@ import pytest
 
 from discord_downloader.utils import egress_recent
 from discord_downloader.utils.egress_recent import (
-    CITY_CAP, EXIT_CAP, POOL_CAP, POOL_KEY, PROBE_CAP, RECENT_TTL_SECONDS, RecentOutcomes, city_key,
-    exit_key, parse_entry, probe_key, read_outcomes,
+    ATTEMPTS_KEY, CITY_CAP, EXIT_CAP, POOL_CAP, POOL_KEY, PROBE_CAP, RECENT_TTL_SECONDS, RecentOutcomes, city_key,
+    attempts_total, exit_key, parse_entry, probe_key, read_outcomes,
 )
 
 
@@ -123,3 +123,18 @@ async def test_run_flushes_on_the_interval_and_once_more_on_stop(client, recent)
     stop.set()
     await asyncio.wait_for(task, timeout=2)
     assert await client.llen(exit_key('us-atl-wg-001')) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_attempt_counter_counts_attempts_and_not_probes(client, recent):
+    '''The clock ejections run on: every attempt moves it, a failed probe does not, and it has no TTL.'''
+    assert await attempts_total(client) == 0
+    recent.record('us-atl-wg-001', 'success')
+    recent.record('us-atl-wg-002', 'bot_flagged')
+    recent.record('us-atl-wg-002', 'probe_failed')
+    await recent.flush()
+    assert await attempts_total(client) == 2
+    recent.record('us-atl-wg-001', 'probe_failed')
+    await recent.flush()
+    assert await attempts_total(client) == 2
+    assert await client.ttl(ATTEMPTS_KEY) == -1
