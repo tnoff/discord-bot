@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.18.4] - 2026-12-10
+
+### Changed
+
+- A bare "Video unavailable. This video is not available" is now retried on another exit before it is rejected, on the usual retry limit. A blocked exit gets that message for a video that plays fine (one video downloaded at 18:02 and 19:30 on 2026-12-10, was refused at 20:57, and plays in a browser). A message with a specific reason after it (partner block, country, closed account) is still rejected at once, and a video that really is gone is rejected after the last attempt with the same message as before.
+
 ## [3.18.3] - 2026-12-10
 
 ### Changed
