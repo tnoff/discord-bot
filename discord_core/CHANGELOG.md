@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.43.0] - 2026-12-10
+
+### Changed
+
+- Added `discord_core.utils.track_queuer` and `discord_core.utils.player_queue`: queueing a downloaded track on a guild's play queue and serving a request from the cache, for any pod without a player. They are the commands pod's copies, to be removed there when it pins this release, so the search pod can share them (#1356).
+
 ## [3.42.0] - 2026-12-09
 
 ### Changed
