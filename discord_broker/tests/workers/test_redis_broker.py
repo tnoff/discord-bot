@@ -785,6 +785,94 @@ async def test_list_bundles_for_guild_scans_redis():
 
 
 @pytest.mark.asyncio
+async def test_create_bundle_with_a_uuid_is_idempotent():
+    '''A retried create names the same bundle and dispatches no second banner.'''
+    dispatcher = MagicMock()
+    broker = RedisBroker(_make_registry(), dispatcher=dispatcher)
+    first = await broker.create_bundle(1, 2, input_string='x', has_search_banner=True, bundle_uuid='bundle-a')
+    dispatched = dispatcher.update_mutable.call_count
+    mr = direct_request()
+    mr.bundle_uuid = first
+    await broker.register_request(mr)
+    second = await broker.create_bundle(1, 2, input_string='x', has_search_banner=True, bundle_uuid='bundle-a')
+    assert first == second == 'bundle-a'
+    state = await broker.get_bundle_state('bundle-a')
+    assert state.total == 1
+    assert dispatcher.update_mutable.call_count == dispatched
+
+
+@pytest.mark.asyncio
+async def test_set_bundle_total_finalizes_on_the_last_register():
+    '''The broker closes the bundle itself once the expected number of requests are attached.'''
+    broker = _make_broker()
+    bundle_uuid = await broker.create_bundle(1, 2, input_string='x', has_search_banner=True)
+    await broker.set_bundle_total(bundle_uuid, 2)
+    for index in range(2):
+        mr = direct_request()
+        mr.bundle_uuid = bundle_uuid
+        await broker.register_request(mr)
+        state = await broker.get_bundle_state(bundle_uuid)
+        assert state.all_requests_enqueued is (index == 1)
+
+
+@pytest.mark.asyncio
+async def test_set_bundle_total_for_unknown_bundle_is_a_no_op():
+    '''A bundle that already finished and was dropped is not an error.'''
+    broker = _make_broker()
+    await broker.set_bundle_total('gone', 3)
+    assert await broker.get_bundle_state('gone') is None
+
+
+@pytest.mark.asyncio
+async def test_stop_bundle_discards_later_registrations():
+    '''After a stop, registering a request counts it as discarded.'''
+    broker = _make_broker()
+    bundle_uuid = await broker.create_bundle(1, 2, input_string='x', has_search_banner=True)
+    await broker.stop_bundle(bundle_uuid)
+    mr = direct_request()
+    mr.bundle_uuid = bundle_uuid
+    await broker.register_request(mr)
+    state = await broker.get_bundle_state(bundle_uuid)
+    assert state.stopped is True
+    assert state.discarded == 1
+
+
+@pytest.mark.asyncio
+async def test_stop_bundle_for_unknown_bundle_is_a_no_op():
+    broker = _make_broker()
+    await broker.stop_bundle('gone')
+    assert await broker.get_bundle_state('gone') is None
+
+
+@pytest.mark.asyncio
+async def test_fail_bundle_input_deletes_the_bundle_and_messages_the_channel():
+    '''The user gets the failure message in the command's channel and the banner goes away.'''
+    dispatcher = MagicMock()
+    broker = RedisBroker(_make_registry(), dispatcher=dispatcher, message_delete_after=30)
+    bundle_uuid = await broker.create_bundle(1, 2, input_string='x', has_search_banner=True)
+    await broker.fail_bundle_input(bundle_uuid, 'Error searching input "x"')
+    assert await broker.get_bundle_state(bundle_uuid) is None
+    dispatcher.remove_mutable.assert_called_with(f'request_bundle-{bundle_uuid}')
+    dispatcher.send_message.assert_called_once_with(1, 2, 'Error searching input "x"', delete_after=30)
+
+
+@pytest.mark.asyncio
+async def test_fail_bundle_input_without_a_dispatcher_still_deletes():
+    broker = _make_broker()
+    bundle_uuid = await broker.create_bundle(1, 2)
+    await broker.fail_bundle_input(bundle_uuid, 'nope')
+    assert await broker.get_bundle_state(bundle_uuid) is None
+
+
+@pytest.mark.asyncio
+async def test_fail_bundle_input_for_unknown_bundle_is_a_no_op():
+    dispatcher = MagicMock()
+    broker = RedisBroker(_make_registry(), dispatcher=dispatcher)
+    await broker.fail_bundle_input('gone', 'nope')
+    dispatcher.send_message.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_register_request_with_bundle_uuid_attaches_in_redis():
     '''register_request attaches a request to its bundle when bundle_uuid is set.'''
     broker = _make_broker()

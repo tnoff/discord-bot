@@ -8,6 +8,27 @@ info:
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.
 paths:
+  /v1/search/input:
+    post:
+      operationId: post-v1-search-input
+      summary: Hand a `!play` input to the search pod, which expands it and queues each track.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchInputRequest'
+      responses:
+        '202':
+          description: Stored; `duplicate` when the request id was already accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchInputResponse'
+        '422':
+          description: Not exactly one of search and tracks, or not an input.
+        '503':
+          description: This pod has no input queue.
   /v1/search/spotify:
     post:
       operationId: post-v1-search-spotify
@@ -80,6 +101,114 @@ components:
           title: Collection Name
       title: CatalogResponse
       type: object
+    MediaRequest:
+      description: 'Original source of play request
+
+
+        guild_id : Guild where video was requested
+
+        channel_id : Channel where video was requested
+
+        requester_name: Display name of original requester
+
+        requester_id : User id of original requester
+
+        search_result : Search result
+
+        added_from_history : Whether or not this was added from history
+
+        history_playlist_item_id : Delete playlist item from history playlist, pass in database id'
+      properties:
+        guild_id:
+          title: Guild Id
+          type: integer
+        channel_id:
+          title: Channel Id
+          type: integer
+        requester_name:
+          title: Requester Name
+          type: string
+        requester_id:
+          title: Requester Id
+          type: integer
+        search_result:
+          $ref: '#/components/schemas/SearchResult'
+        added_from_history:
+          default: false
+          title: Added From History
+          type: boolean
+        history_playlist_item_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: History Playlist Item Id
+        download_file:
+          const: true
+          default: true
+          title: Download File
+          type: boolean
+        uuid:
+          title: Uuid
+          type: string
+        bundle_uuid:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Bundle Uuid
+        queue_order:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Queue Order
+        span_context:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          default: null
+          title: Span Context
+        lifecycle_stage:
+          $ref: '#/components/schemas/MediaRequestLifecycleStage'
+          default: searching
+        download_retry_information:
+          $ref: '#/components/schemas/RetryInformation'
+        youtube_music_retry_information:
+          $ref: '#/components/schemas/RetryInformation'
+        failure_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Failure Reason
+        rejected:
+          default: false
+          title: Rejected
+          type: boolean
+      required:
+      - guild_id
+      - channel_id
+      - requester_name
+      - requester_id
+      - search_result
+      title: MediaRequest
+      type: object
+    MediaRequestLifecycleStage:
+      description: Lifecycle of a media request through the system
+      enum:
+      - searching
+      - queued
+      - in_progress
+      - failed
+      - completed
+      - discarded
+      - backoff
+      - retry_download
+      - retry_search
+      title: MediaRequestLifecycleStage
+      type: string
     MediaSearchErrorBody:
       description: A provider failure, described without naming the provider SDK.
       properties:
@@ -128,6 +257,253 @@ components:
           default: null
       title: MediaSearchResponse
       type: object
+    PlaylistAddRequest:
+      description: MediaRequest variant for adding a track to a playlist without playing it.
+      properties:
+        guild_id:
+          title: Guild Id
+          type: integer
+        channel_id:
+          title: Channel Id
+          type: integer
+        requester_name:
+          title: Requester Name
+          type: string
+        requester_id:
+          title: Requester Id
+          type: integer
+        search_result:
+          $ref: '#/components/schemas/SearchResult'
+        added_from_history:
+          default: false
+          title: Added From History
+          type: boolean
+        history_playlist_item_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: History Playlist Item Id
+        download_file:
+          const: false
+          default: false
+          title: Download File
+          type: boolean
+        uuid:
+          title: Uuid
+          type: string
+        bundle_uuid:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Bundle Uuid
+        queue_order:
+          anyOf:
+          - type: number
+          - type: 'null'
+          default: null
+          title: Queue Order
+        span_context:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          default: null
+          title: Span Context
+        lifecycle_stage:
+          $ref: '#/components/schemas/MediaRequestLifecycleStage'
+          default: searching
+        download_retry_information:
+          $ref: '#/components/schemas/RetryInformation'
+        youtube_music_retry_information:
+          $ref: '#/components/schemas/RetryInformation'
+        failure_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Failure Reason
+        rejected:
+          default: false
+          title: Rejected
+          type: boolean
+        playlist_id:
+          title: Playlist Id
+          type: integer
+      required:
+      - guild_id
+      - channel_id
+      - requester_name
+      - requester_id
+      - search_result
+      - playlist_id
+      title: PlaylistAddRequest
+      type: object
+    RetryInformation:
+      description: Retry information for media requests
+      properties:
+        retry_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Retry Reason
+        retry_count:
+          default: 0
+          title: Retry Count
+          type: integer
+        retry_max:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Retry Max
+        retry_backoff_seconds:
+          default: 0
+          title: Retry Backoff Seconds
+          type: integer
+        retry_reason_sent:
+          default: false
+          title: Retry Reason Sent
+          type: boolean
+      title: RetryInformation
+      type: object
+    SearchInputRequest:
+      description: 'One input for the search pod to queue: a search to expand, or tracks that are already
+        expanded.
+
+
+        Exactly one of `search` and `tracks`. `playlist queue` and `random play` read a playlist''s items
+
+        from the db pod themselves, so what they hand over is a list of tracks and the expand stage is
+
+        skipped; the track items are written straight from it. Each track carries the uuid, the
+
+        requester and, for history, `added_from_history` and `history_playlist_item_id`, all assigned
+
+        once by the caller, so a redelivery never has to rebuild them.'
+      properties:
+        request_id:
+          description: Idempotency key chosen by the caller; the same id is the same input
+          title: Request Id
+          type: string
+        guild_id:
+          description: Guild the command was issued in
+          title: Guild Id
+          type: integer
+        channel_id:
+          description: Text channel the command was issued in; replies go here
+          title: Channel Id
+          type: integer
+        requester_id:
+          description: User who issued the command
+          title: Requester Id
+          type: integer
+        requester_name:
+          description: How the requester is shown in the guild
+          title: Requester Name
+          type: string
+        bundle_uuid:
+          description: The bundle the commands pod already created for this input
+          title: Bundle Uuid
+          type: string
+        search:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          description: 'What the user typed after the command: a search, a URL or a playlist'
+          title: Search
+        add_to_playlist:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          description: 'With `search`: add what it finds to this playlist instead of playing it'
+          title: Add To Playlist
+        tracks:
+          anyOf:
+          - items:
+              discriminator:
+                mapping:
+                  'false': '#/components/schemas/PlaylistAddRequest'
+                  'true': '#/components/schemas/MediaRequest'
+                propertyName: download_file
+              oneOf:
+              - $ref: '#/components/schemas/MediaRequest'
+              - $ref: '#/components/schemas/PlaylistAddRequest'
+            type: array
+          - type: 'null'
+          default: null
+          description: Already-expanded tracks to queue as they are; the expand stage is skipped
+          title: Tracks
+        span_context:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          default: null
+          description: Serialised span context of the command, so the track traces link back to it
+          title: Span Context
+      required:
+      - request_id
+      - guild_id
+      - channel_id
+      - requester_id
+      - requester_name
+      - bundle_uuid
+      title: SearchInputRequest
+      type: object
+    SearchInputResponse:
+      description: 202 once the input is stored; nothing is lost after this, whichever pod dies next.
+      properties:
+        request_id:
+          description: Echo of the request id
+          title: Request Id
+          type: string
+        duplicate:
+          default: false
+          description: True when this request id had already been accepted
+          title: Duplicate
+          type: boolean
+      required:
+      - request_id
+      title: SearchInputResponse
+      type: object
+    SearchResult:
+      description: SearchClient search results
+      properties:
+        search_type:
+          $ref: '#/components/schemas/SearchType'
+        raw_search_string:
+          title: Raw Search String
+          type: string
+        proper_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Proper Name
+        youtube_music_search_string:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Youtube Music Search String
+      required:
+      - search_type
+      - raw_search_string
+      title: SearchResult
+      type: object
+    SearchType:
+      description: Search Types Supported
+      enum:
+      - youtube
+      - direct
+      - search
+      title: SearchType
+      type: string
     SpotifySourceRequest:
       description: 'POST /search/spotify: exactly one of a playlist, album or track id.'
       properties:

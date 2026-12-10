@@ -8,6 +8,7 @@ from pathlib import Path
 from aiohttp import web
 from opentelemetry.propagate import extract
 from opentelemetry.trace import SpanKind
+from pydantic import ValidationError
 
 from discord_core.routes.route import Route
 from discord_core.servers.base import AiohttpServerBase
@@ -20,7 +21,7 @@ from discord_core.utils.otel import (otel_span_wrapper, create_observable_gauge,
 
 from discord_core.routes import broker as broker_routes
 from discord_core.routes.cache_corrupt import REPORT_CORRUPT_CACHE_OBJECT
-from discord_core.types import broker_responses
+from discord_core.types import broker_bundles, broker_responses
 from discord_core.types.player_session import PlayerSession
 
 from discord_broker.interfaces.broker_protocols import (DownloadResultQueue, SearchResultQueue,
@@ -69,6 +70,9 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         GET    /bundles?guild_id=N        list_bundles_for_guild
         POST   /bundles                   create_bundle
         POST   /bundles/{uuid}/finalize   finalize_bundle
+        POST   /bundles/{uuid}/total      set_bundle_total
+        POST   /bundles/{uuid}/stop       stop_bundle
+        POST   /bundles/{uuid}/input-failure  fail_bundle_input
         DELETE /bundles/{uuid}            delete_bundle
 
     checkout serialises whatever the engine returns: RedisBroker yields
@@ -137,6 +141,9 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
             broker_routes.LIST_BUNDLES: self._handle_list_bundles_for_guild,
             broker_routes.CREATE_BUNDLE: self._handle_create_bundle,
             broker_routes.FINALIZE_BUNDLE: self._handle_finalize_bundle,
+            broker_routes.SET_BUNDLE_TOTAL: self._handle_set_bundle_total,
+            broker_routes.STOP_BUNDLE: self._handle_stop_bundle,
+            broker_routes.FAIL_BUNDLE_INPUT: self._handle_fail_bundle_input,
             broker_routes.DELETE_BUNDLE: self._handle_delete_bundle,
             broker_routes.LIST_SESSIONS: self._handle_list_player_sessions,
             broker_routes.SAVE_SESSION: self._handle_save_player_session,
@@ -357,12 +364,16 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
             channel_id = int(body['channel_id'])
             input_string = body.get('input_string')
             has_search_banner = bool(body.get('has_search_banner', False))
+            requested_uuid = body.get('uuid')
+            if requested_uuid is not None:
+                requested_uuid = str(requested_uuid)
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
         with otel_span_wrapper('broker.create_bundle', context=ctx, kind=SpanKind.SERVER):
             uuid = await self._broker.create_bundle(
                 guild_id, channel_id,
                 input_string=input_string, has_search_banner=has_search_banner,
+                bundle_uuid=requested_uuid,
             )
         return web.json_response(broker_responses.CreateBundleResponse(uuid=uuid).model_dump(), status=201)
 
@@ -372,6 +383,32 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         with otel_span_wrapper('broker.finalize_bundle', context=ctx, kind=SpanKind.SERVER):
             await self._broker.finalize_bundle(bundle_uuid)
         return web.json_response(broker_responses.FinalizeBundleResponse().model_dump())
+
+    async def _handle_set_bundle_total(self, request: web.Request) -> web.Response:
+        ctx, body = await self._read_body(request)
+        try:
+            total = broker_bundles.SetBundleTotalRequest.model_validate(body).total
+        except ValidationError as exc:
+            raise web.HTTPUnprocessableEntity() from exc
+        with otel_span_wrapper('broker.set_bundle_total', context=ctx, kind=SpanKind.SERVER):
+            await self._broker.set_bundle_total(request.match_info['uuid'], total)
+        return web.json_response(broker_responses.SetBundleTotalResponse().model_dump())
+
+    async def _handle_stop_bundle(self, request: web.Request) -> web.Response:
+        ctx = extract(request.headers)
+        with otel_span_wrapper('broker.stop_bundle', context=ctx, kind=SpanKind.SERVER):
+            await self._broker.stop_bundle(request.match_info['uuid'])
+        return web.json_response(broker_responses.StopBundleResponse().model_dump())
+
+    async def _handle_fail_bundle_input(self, request: web.Request) -> web.Response:
+        ctx, body = await self._read_body(request)
+        try:
+            message = broker_bundles.BundleInputFailureRequest.model_validate(body).message
+        except ValidationError as exc:
+            raise web.HTTPUnprocessableEntity() from exc
+        with otel_span_wrapper('broker.fail_bundle_input', context=ctx, kind=SpanKind.SERVER):
+            await self._broker.fail_bundle_input(request.match_info['uuid'], message)
+        return web.json_response(broker_responses.FailBundleInputResponse().model_dump())
 
     async def _handle_delete_bundle(self, request: web.Request) -> web.Response:
         ctx = extract(request.headers)

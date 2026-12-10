@@ -145,7 +145,56 @@ class ClaimedTrack:
     checkout: CheckoutResult
 
 
-class MediaBrokerBase(PlayerSessionStore, ABC):
+class BundleFlowMixin:
+    '''The bundle calls the search pod makes while it expands a `!play` input (#1356).
+
+    Kept apart from MediaBrokerBase so that class stays under the public-method limit. It leans on the
+    base's bundle storage and lock, which every subclass of both provides.
+    '''
+
+    async def set_bundle_total(self, bundle_uuid: str, total: int) -> None:
+        '''Record how many requests the bundle will receive.
+
+        The bundle finalizes itself when that many are attached, which may be right now.
+        An unknown bundle is a no-op (it already finished and was dropped, or was deleted).
+        '''
+        async with self._bundle_lock(bundle_uuid):
+            state = await self._load_bundle(bundle_uuid)
+            if state is None:
+                logger.warning('set_bundle_total called for unknown bundle %s', bundle_uuid)
+                return
+            renderer = BundleRenderer(state)
+            renderer.set_expected_total(total)
+            await self._save_bundle(renderer.state)
+            await self._render_and_dispatch_bundle_locked(bundle_uuid)
+
+    async def stop_bundle(self, bundle_uuid: str) -> None:
+        '''Mark the bundle stopped: requests registered on it from now on are discarded.'''
+        async with self._bundle_lock(bundle_uuid):
+            state = await self._load_bundle(bundle_uuid)
+            if state is None:
+                logger.warning('stop_bundle called for unknown bundle %s', bundle_uuid)
+                return
+            state.stopped = True
+            await self._save_bundle(state)
+
+    async def fail_bundle_input(self, bundle_uuid: str, message: str) -> None:
+        '''The input behind this bundle could not be expanded: drop the bundle and tell the channel why.'''
+        async with self._bundle_lock(bundle_uuid):
+            state = await self._load_bundle(bundle_uuid)
+            if state is None:
+                logger.warning('fail_bundle_input called for unknown bundle %s', bundle_uuid)
+                return
+            if self.dispatcher is not None:
+                self.dispatcher.remove_mutable(f'request_bundle-{bundle_uuid}')
+                self.dispatcher.send_message(
+                    state.guild_id, state.channel_id, message,
+                    delete_after=self.message_delete_after,
+                )
+            await self._drop_bundle(bundle_uuid)
+
+
+class MediaBrokerBase(BundleFlowMixin, PlayerSessionStore, ABC):
     '''
     Abstract base for media broker implementations.
 
@@ -430,18 +479,26 @@ class MediaBrokerBase(PlayerSessionStore, ABC):
 
     async def create_bundle(self, guild_id: int, channel_id: int,
                             input_string: str | None = None,
-                            has_search_banner: bool = False) -> str:
+                            has_search_banner: bool = False,
+                            bundle_uuid: str | None = None) -> str:
         '''Create a new bundle and return its uuid.
 
         input_string drives the placeholder / banner row; has_search_banner
         flips the bundle into multi-track mode where the banner persists and
         carries progress counters.
+
+        bundle_uuid lets the caller pick the uuid, so a retried create is the same bundle:
+        when one with that uuid already exists it is returned untouched and nothing is
+        dispatched again.
         '''
-        state = BundleState(
-            guild_id=guild_id, channel_id=channel_id,
-            input_string=input_string, has_search_banner=has_search_banner,
-        )
+        fields = {'guild_id': guild_id, 'channel_id': channel_id,
+                  'input_string': input_string, 'has_search_banner': has_search_banner}
+        if bundle_uuid is not None:
+            fields['uuid'] = bundle_uuid
+        state = BundleState(**fields)
         async with self._bundle_lock(state.uuid):
+            if bundle_uuid is not None and await self._load_bundle(bundle_uuid) is not None:
+                return bundle_uuid
             # Constructing the renderer seeds row 0 (placeholder or banner);
             # we only persist the BundleState — the table is rebuilt on demand.
             BundleRenderer(state)

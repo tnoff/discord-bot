@@ -1,6 +1,8 @@
 '''Tests for BundleState serialisation and BundleRenderer behaviour.'''
 import json
 
+from unittest.mock import patch
+
 import pytest
 
 from discord_core.cogs.music_helpers.common import MediaRequestLifecycleStage, SearchType
@@ -128,6 +130,56 @@ def test_add_media_request_refused_after_finalize(fake_context):  # pylint: disa
     assert renderer.add_media_request(late) is False
     assert renderer.state.total == 1
     assert late.bundle_uuid is None
+
+
+def test_expected_total_finalizes_on_the_last_request(fake_context):  # pylint: disable=redefined-outer-name
+    '''With a total set, the bundle finalizes itself when that many requests have been attached.'''
+    renderer = BundleRenderer.new(fake_context['guild'].id, fake_context['channel'].id)
+    renderer.set_expected_total(2)
+    assert renderer.state.all_requests_enqueued is False
+    for _ in range(2):
+        mr = fake_source_dict(fake_context)
+        mr.state_machine.mark_queued()
+        assert renderer.state.all_requests_enqueued is False
+        renderer.add_media_request(mr)
+    assert renderer.state.all_requests_enqueued is True
+
+
+def test_expected_total_already_met_finalizes_when_set(fake_context):  # pylint: disable=redefined-outer-name
+    '''Requests that arrived before the total was known finalize the bundle when it is set.'''
+    renderer = BundleRenderer.new(fake_context['guild'].id, fake_context['channel'].id)
+    mr = fake_source_dict(fake_context)
+    mr.state_machine.mark_queued()
+    renderer.add_media_request(mr)
+    renderer.set_expected_total(1)
+    assert renderer.state.all_requests_enqueued is True
+
+
+def test_expected_total_zero_finalizes_an_empty_bundle(fake_context):  # pylint: disable=redefined-outer-name
+    '''An input that expanded to nothing leaves nothing to wait for.'''
+    renderer = BundleRenderer.new(fake_context['guild'].id, fake_context['channel'].id)
+    renderer.set_expected_total(0)
+    assert renderer.state.all_requests_enqueued is True
+
+
+def test_finalize_if_complete_is_a_no_op_once_finalized(fake_context):  # pylint: disable=redefined-outer-name
+    '''A second call after finalizing does not run the finalize steps again.'''
+    renderer = BundleRenderer.new(fake_context['guild'].id, fake_context['channel'].id)
+    renderer.set_expected_total(0)
+    with patch.object(renderer, 'all_requests_added') as finalize:
+        renderer.finalize_if_complete()
+    finalize.assert_not_called()
+
+
+def test_stopped_bundle_discards_requests_registered_after_the_stop(fake_context):  # pylint: disable=redefined-outer-name
+    '''Once stopped, a request attached to the bundle counts as discarded and gets no row.'''
+    renderer = BundleRenderer.new(fake_context['guild'].id, fake_context['channel'].id)
+    renderer.state.stopped = True
+    mr = fake_source_dict(fake_context)
+    mr.state_machine.mark_queued()
+    assert renderer.add_media_request(mr) is True
+    assert renderer.state.discarded == 1
+    assert renderer.state.bundled_requests[0].table_index is None
 
 
 def test_add_media_request_skips_row_for_discarded(fake_context):  # pylint: disable=redefined-outer-name

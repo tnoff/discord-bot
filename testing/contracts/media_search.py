@@ -13,6 +13,7 @@ every reply), and the commands pod's client is tested against a stub that serves
 '''
 from discord_core.routes import media_search as media_search_routes
 from discord_core.types.media_search import MediaSearchResponse, SpotifySourceRequest, YoutubeSourceRequest
+from discord_core.types.search_input import SearchInputRequest, SearchInputResponse
 
 from testing.contracts.model import Contract, reply
 
@@ -26,4 +27,10 @@ CONTRACTS = {
         'Expand a YouTube playlist.', request=YoutubeSourceRequest,
         replies=(reply(200, MediaSearchResponse, doc='A `catalog`, or an `error` from the provider.'),
                  reply(422, doc='No playlist_id.'))),
+    media_search_routes.INPUT: Contract(
+        'Hand a `!play` input to the search pod, which expands it and queues each track.',
+        request=SearchInputRequest,
+        replies=(reply(202, SearchInputResponse, doc='Stored; `duplicate` when the request id was already accepted.'),
+                 reply(422, doc='Not exactly one of search and tracks, or not an input.'),
+                 reply(503, doc='This pod has no input queue.'))),
 }

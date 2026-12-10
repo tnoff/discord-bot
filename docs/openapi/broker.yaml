@@ -79,6 +79,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FinalizeBundleResponse'
+  /v1/bundles/{uuid}/input-failure:
+    post:
+      operationId: post-v1-bundles-by-uuid-input-failure
+      summary: 'The bundle''s input could not be expanded: delete the bundle and tell the channel why.'
+      parameters:
+      - name: uuid
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BundleInputFailureRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailBundleInputResponse'
+        '422':
+          description: message missing.
+  /v1/bundles/{uuid}/stop:
+    post:
+      operationId: post-v1-bundles-by-uuid-stop
+      summary: Discard every request registered on a bundle from now on.
+      parameters:
+      - name: uuid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StopBundleResponse'
+  /v1/bundles/{uuid}/total:
+    post:
+      operationId: post-v1-bundles-by-uuid-total
+      summary: Say how many requests a bundle will get; it finalizes itself when they have all arrived.
+      parameters:
+      - name: uuid
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetBundleTotalRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetBundleTotalResponse'
+        '422':
+          description: total missing or negative.
   /v1/cache/check:
     post:
       operationId: post-v1-cache-check
@@ -831,6 +898,17 @@ components:
       - bumped
       title: BumpQueuedTrackResponse
       type: object
+    BundleInputFailureRequest:
+      description: Why the input behind a bundle could not be expanded.
+      properties:
+        message:
+          description: What to tell the user in the bundle's channel
+          title: Message
+          type: string
+      required:
+      - message
+      title: BundleInputFailureRequest
+      type: object
     CacheCleanupResponse:
       description: Whether the cleanup pass removed anything.
       properties:
@@ -1089,6 +1167,12 @@ components:
           default: false
           title: Has Search Banner
           type: boolean
+        uuid:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Uuid
       required:
       - guild_id
       - channel_id
@@ -1274,6 +1358,16 @@ components:
       required:
       - result
       title: EnqueueTrackResponse
+      type: object
+    FailBundleInputResponse:
+      description: 200 from the bundle input-failure route.
+      properties:
+        status:
+          const: ok
+          default: ok
+          title: Status
+          type: string
+      title: FailBundleInputResponse
       type: object
     FinalizeBundleResponse:
       description: 200 from the finalize-bundle route.
@@ -2125,6 +2219,28 @@ components:
       - search
       title: SearchType
       type: string
+    SetBundleTotalRequest:
+      description: How many tracks the bundle will receive.
+      properties:
+        total:
+          description: Number of tracks that will be registered on the bundle
+          minimum: 0
+          title: Total
+          type: integer
+      required:
+      - total
+      title: SetBundleTotalRequest
+      type: object
+    SetBundleTotalResponse:
+      description: 200 from the set-bundle-total route.
+      properties:
+        status:
+          const: ok
+          default: ok
+          title: Status
+          type: string
+      title: SetBundleTotalResponse
+      type: object
     ShuffleQueueResponse:
       description: False only if the queue kept changing under every attempt to shuffle it.
       properties:
@@ -2150,6 +2266,16 @@ components:
       required:
       - result
       title: SkipTrackResponse
+      type: object
+    StopBundleResponse:
+      description: 200 from the stop-bundle route.
+      properties:
+        status:
+          const: ok
+          default: ok
+          title: Status
+          type: string
+      title: StopBundleResponse
       type: object
     SubmitIntentBody:
       description: POST /guilds/{guild_id}/intents

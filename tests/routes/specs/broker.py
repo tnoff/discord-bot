@@ -15,6 +15,7 @@ from discord_core.routes import broker as broker_routes
 from discord_core.routes import cache_corrupt as corrupt_routes
 from discord_core.routes import gateway_intents as intent_routes
 from discord_core.routes import guild_queue as queue_routes
+from discord_core.types import broker_bundles
 from discord_core.types import broker_responses as out
 from discord_core.types.download import DownloadResult, DownloadStatus, LifecycleStatusUpdate
 from discord_core.types.gateway_intents import IntentKind
@@ -65,6 +66,7 @@ class CreateBundleBody(BaseModel):
     channel_id: int
     input_string: str | None = None
     has_search_banner: bool = False
+    uuid: str | None = None
 
 
 class TrackBody(BaseModel):
@@ -340,6 +342,22 @@ OPERATIONS = {
         'Close a bundle to new requests.',
         replies=(reply(200, out.FinalizeBundleResponse),),
         calls=(Call(200, path=UUID, arrange=bundle),)),
+    broker_routes.SET_BUNDLE_TOTAL: Operation(
+        'Say how many requests a bundle will get; it finalizes itself when they have all arrived.',
+        request=broker_bundles.SetBundleTotalRequest, path={'uuid': str},
+        replies=(reply(200, out.SetBundleTotalResponse), reply(422, doc='total missing or negative.')),
+        calls=(Call(200, body={'total': 3}, path=UUID, arrange=bundle),
+               Call(422, body=EMPTY_BODY, path=UUID, arrange=bundle))),
+    broker_routes.STOP_BUNDLE: Operation(
+        'Discard every request registered on a bundle from now on.', path={'uuid': str},
+        replies=(reply(200, out.StopBundleResponse),),
+        calls=(Call(200, path=UUID, arrange=bundle),)),
+    broker_routes.FAIL_BUNDLE_INPUT: Operation(
+        "The bundle's input could not be expanded: delete the bundle and tell the channel why.",
+        request=broker_bundles.BundleInputFailureRequest, path={'uuid': str},
+        replies=(reply(200, out.FailBundleInputResponse), reply(422, doc='message missing.')),
+        calls=(Call(200, body={'message': 'could not expand'}, path=UUID, arrange=bundle),
+               Call(422, body=EMPTY_BODY, path=UUID, arrange=bundle))),
     broker_routes.DELETE_BUNDLE: Operation(
         'Delete a bundle.',
         replies=(reply(200, out.DeleteBundleResponse),),

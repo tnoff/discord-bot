@@ -165,13 +165,27 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
 
     async def create_bundle(self, guild_id: int, channel_id: int,
                             input_string: str | None = None,
-                            has_search_banner: bool = False) -> str:
+                            has_search_banner: bool = False,
+                            bundle_uuid: str | None = None) -> str:
         '''Delegate to broker.create_bundle.'''
         return await self._broker.create_bundle(
             guild_id, channel_id,
             input_string=input_string,
             has_search_banner=has_search_banner,
+            bundle_uuid=bundle_uuid,
         )
+
+    async def set_bundle_total(self, bundle_uuid: str, total: int) -> None:
+        '''Delegate to broker.set_bundle_total.'''
+        await self._broker.set_bundle_total(bundle_uuid, total)
+
+    async def stop_bundle(self, bundle_uuid: str) -> None:
+        '''Delegate to broker.stop_bundle.'''
+        await self._broker.stop_bundle(bundle_uuid)
+
+    async def fail_bundle_input(self, bundle_uuid: str, message: str) -> None:
+        '''Delegate to broker.fail_bundle_input.'''
+        await self._broker.fail_bundle_input(bundle_uuid, message)
 
     async def finalize_bundle(self, bundle_uuid: str) -> None:
         '''Delegate to broker.finalize_bundle.'''
