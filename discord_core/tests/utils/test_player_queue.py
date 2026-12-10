@@ -1,3 +1,5 @@
+# TEMPORARY (#1356): commands' tests still hold copies; the follow-up PR deletes them and this disable together.
+# pylint: disable=duplicate-code
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
