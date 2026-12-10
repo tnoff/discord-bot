@@ -155,7 +155,12 @@ def dirs_for(repo_root: Path, kind: str, name: str | None = None) -> list:
 # module, which is the signal to delete it from this set: it is a queue of contracts waiting for a
 # second consumer, not a place for anything to live.
 #
-# Queued today: the `!play` input type of #1356 (the search pod expands an input itself and queues each
-# track). The commands and search pods adopt it when they pin the release that carries it, and the entry
+# Queued today, all for #1356 (the search pod expands an input itself and queues each track): the input
+# type, and the track queuer and player queue that moved out of the commands pod so the search pod shares
+# them. The commands and search pods adopt them when they pin the release that carries them, and each entry
 # comes out of this set once two images reach it.
-SHIPS_AHEAD_OF_CONSUMER = frozenset({'discord_core.types.search_input'})
+SHIPS_AHEAD_OF_CONSUMER = frozenset({
+    'discord_core.types.search_input',
+    'discord_core.utils.track_queuer',
+    'discord_core.utils.player_queue',
+})
