@@ -6,9 +6,6 @@ asks the broker whether the guild has an open play queue, queues the track there
 claim it with a wake intent. Moved out of the commands pod (#1356) so the search pod, which now queues
 every track of a `!play` input itself, shares the one copy.
 '''
-# TEMPORARY (#1356): the commands pod still holds its own copy until it pins the release that carries this
-# module. The follow-up PR deletes that copy and this disable together.
-# pylint: disable=duplicate-code
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.types.download import LifecycleEvent
 from discord_core.types.gateway_intents import IntentKind
