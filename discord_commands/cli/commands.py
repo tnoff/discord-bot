@@ -36,6 +36,8 @@ from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, tracing_config_from_settings
+from discord_core.utils.player_queue import PlayerQueue
+from discord_core.utils.track_queuer import TrackQueuer
 
 from discord_commands.clients.http_guild_analytics_store import HttpGuildAnalyticsStore
 from discord_commands.clients.http_guild_roles_client import HttpGuildRolesClient
@@ -55,7 +57,7 @@ from discord_commands.loop_logic.music_results import MusicResultsLoop
 from discord_commands.servers.commands_health_server import CommandsHealthServer
 from discord_commands.servers.commands_server import CommandsHttpServer
 from discord_commands.types.role_config import RoleConfig
-from discord_commands.utils.media_enqueuer import MediaEnqueuer, TrackQueuer
+from discord_commands.utils.media_enqueuer import MediaEnqueuer
 from discord_commands.workers.command_executor import CommandExecutor
 from discord_commands.workers.dispatch_loops import DispatchLoopPair, build_dispatch_loops
 from discord_commands.workers.guild_teardown import GuildTeardown
@@ -168,8 +170,8 @@ def run(settings: dict, general_config: GeneralConfig):
     server_queue_priority = {int(item['server_id']): item['priority']
                              for item in music.get('download', {}).get('server_queue_priority') or []}
 
-    player_gateway = BrokerPlayerGateway(broker_client, download_client,
-                                         TrackQueuer(broker_client, logger, queue_max_size))
+    player_gateway = BrokerPlayerGateway(
+        broker_client, download_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
     enqueuer = MediaEnqueuer(
         broker_client, SearchClient(media_search_client), youtube_music_search_client, download_client,
         playlist_store, player_gateway, dispatcher, logger, queue_max_size, server_playlist_max_size,

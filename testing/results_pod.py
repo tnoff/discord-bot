@@ -16,8 +16,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
 
+from discord_core.utils.player_queue import PlayerQueue
+from discord_core.utils.track_queuer import TrackQueuer
+
 from discord_commands.clients.search_client import SearchClient
-from discord_commands.utils.media_enqueuer import MediaEnqueuer, TrackQueuer
+from discord_commands.utils.media_enqueuer import MediaEnqueuer
 
 from discord_commands.command_logic.broker_player_gateway import BrokerPlayerGateway
 from discord_commands.loop_logic.music_results import MusicResultsLoop
@@ -71,11 +74,12 @@ class ResultsPod:
         queue_max_size = self.pod_config.player.queue_max_size
         self.player_gateway = BrokerPlayerGateway(
             self.broker_client, self.download_client,
-            TrackQueuer(self.broker_client, self.logger, queue_max_size), poll_interval=0)
+            PlayerQueue(self.broker_client, TrackQueuer(self.broker_client, self.logger, queue_max_size)),
+            poll_interval=0)
 
         async def wake(guild_id: int) -> None:
             self.woken.append(guild_id)
-        self.player_gateway.wake = wake
+        self.player_gateway.player_queue.wake = wake
         # Source expansion is a round trip to the search pod; tests pass what answers it.
         self.search_client = source_search_client or SearchClient(MagicMock())
         self.enqueuer = MediaEnqueuer(

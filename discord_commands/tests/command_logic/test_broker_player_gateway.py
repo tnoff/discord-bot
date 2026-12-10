@@ -16,10 +16,12 @@ def make_gateway(queue=None, results=(), join_timeout=5.0):
     broker.get_intent_result.side_effect = list(results)
     download_client = AsyncMock()
     download_client.queue_size.return_value = 2
-    queuer = MagicMock()
-    queuer.enqueue_download = AsyncMock(return_value=True)
-    gateway = BrokerPlayerGateway(broker, download_client, queuer, join_timeout=join_timeout, poll_interval=0)
-    return gateway, broker, queuer
+    player_queue = MagicMock()
+    player_queue.has_live_player = AsyncMock(return_value=True)
+    player_queue.wake = AsyncMock()
+    player_queue.add_cached = AsyncMock(return_value=True)
+    gateway = BrokerPlayerGateway(broker, download_client, player_queue, join_timeout=join_timeout, poll_interval=0)
+    return gateway, broker, player_queue
 
 
 def open_queue(playing=None):
@@ -30,14 +32,12 @@ def open_queue(playing=None):
 async def test_status_of_a_guild_with_no_open_queue():
     gateway, _, _ = make_gateway()
     assert (await gateway.status(11)).exists is False
-    assert await gateway.has_live_player(11) is False
 
 
 @pytest.mark.asyncio
 async def test_status_of_a_closed_queue():
     gateway, _, _ = make_gateway(SimpleNamespace(text_channel_id=77, closed=True, playing=None))
     assert (await gateway.status(11)).exists is False
-    assert await gateway.has_live_player(11) is False
 
 
 @pytest.mark.asyncio
@@ -47,7 +47,6 @@ async def test_status_of_an_open_queue(playing):
     status = await gateway.status(11)
     assert (status.exists, status.voice_connected, status.is_playing, status.pending_downloads, status.text_channel_id) == \
         (True, True, playing is not None, 2, 77)
-    assert await gateway.has_live_player(11) is True
 
 
 @pytest.mark.asyncio
@@ -75,33 +74,25 @@ async def test_ensure_gives_up_on_a_join_nobody_claims():
 
 
 @pytest.mark.asyncio
-async def test_stop_move_messages_and_wake_are_asked_not_awaited():
+async def test_stop_and_move_messages_are_asked_not_awaited():
     gateway, broker, _ = make_gateway()
     await gateway.stop(11, 22)
     await gateway.move_messages(11, 23)
-    await gateway.wake(11)
     assert [call.args for call in broker.submit_intent.await_args_list] == [
         (11, IntentKind.STOP, {'text_channel_id': 22}),
         (11, IntentKind.MOVE_MESSAGES, {'text_channel_id': 23}),
-        (11, IntentKind.WAKE),
     ]
     broker.get_intent_result.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_add_cached_queues_the_track_and_wakes_the_player():
-    gateway, broker, queuer = make_gateway(open_queue())
+async def test_the_play_queue_calls_go_to_the_shared_player_queue():
+    '''has_live_player, wake and add_cached are core's PlayerQueue, which has its own tests.'''
+    gateway, _, player_queue = make_gateway()
     download = MagicMock()
+    assert await gateway.has_live_player(11) is True
+    await gateway.wake(11)
     assert await gateway.add_cached(11, download) is True
-    on_queued = queuer.enqueue_download.await_args.args[1]
-    queuer.enqueue_download.assert_awaited_once_with(download, on_queued)
-    broker.submit_intent.assert_not_called()
-    await on_queued()
-    broker.submit_intent.assert_awaited_once_with(11, IntentKind.WAKE)
-
-
-@pytest.mark.asyncio
-async def test_add_cached_without_a_player_does_nothing():
-    gateway, _, queuer = make_gateway()
-    assert await gateway.add_cached(11, MagicMock()) is False
-    queuer.enqueue_download.assert_not_called()
+    player_queue.has_live_player.assert_awaited_once_with(11)
+    player_queue.wake.assert_awaited_once_with(11)
+    player_queue.add_cached.assert_awaited_once_with(11, download)
