@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.18.1] - 2026-12-10
+
+### Changed
+
+- Bumped s3-client to v0.5.1 and installed it with the `oci` extra, so the downloader can reach Oracle Object Storage's native API directly (`S3_BACKEND=oci`, with the pod's resource principal) instead of through an rclone sidecar. Nothing changes until the environment sets `S3_BACKEND`: without it the pod still signs S3 requests exactly as before.
+
 ## [3.18.0] - 2026-12-10
 
 ### Changed

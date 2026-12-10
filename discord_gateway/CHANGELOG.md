@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.31] - 2026-12-10
+
+### Changed
+
+- Bumped s3-client to v0.5.1 and installed it with the `oci` extra, so the gateway can reach Oracle Object Storage's native API directly (`S3_BACKEND=oci`, with the pod's resource principal) instead of through an rclone sidecar. Nothing changes until the environment sets `S3_BACKEND`: without it the pod still signs S3 requests exactly as before.
+
 ## [3.17.30] - 2026-12-08
 
 ### Changed
