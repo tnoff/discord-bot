@@ -393,47 +393,42 @@ Message: "Processing '<playlist name>'"
 
 ### **Phase 2: Enqueue Media Requests**
 
-**Step 2.1: Route to Appropriate Queue**
+**Step 2.1: The search pod queues each track**
+
+The commands pod does not expand or queue anything itself. `!play`, `playlist item-add`,
+`playlist queue` and `random play` create their bundle, post ONE `SearchInputRequest` to the
+discord-search pod (`HttpMediaSearchClient.submit_input`) and return. The pod stores it durably in
+Redis (answering 202), so a command cut off afterwards strands nothing (#1356). If the pod cannot be
+reached the commands pod deletes the bundle and says so.
 
 ```
-enqueue_media_requests(ctx, entries, bundle_uuid, player)
+discord-search: input worker (lease 120s)
     ↓
-For each MediaRequest:
+Expand the input: a search, a Spotify/YouTube playlist, or the tracks `playlist queue` sent as they are
     ↓
-    Set media_request.bundle_uuid; register it with the broker
-    (broker_client.register_request() -- HTTP call, auto-attaches to the bundle)
+Write one track per MediaRequest with a deterministic uuid, then set the bundle's total
+(a collection gets a banner bundle that replaces the placeholder)
     ↓
-Check media_request.search_result.search_type:
+discord-search: track worker (lease 60s), for each track
+    ↓
+    Register it with the broker (broker_client.register_request(), HTTP -- auto-attaches to the bundle)
+    ↓
+    Check media_request.search_result.search_type:
     ↓
     ├─ NOT DIRECT or YOUTUBE (i.e. Spotify or a text search)?
     │   ↓
-    │   Submit to the discord-search pod over HTTP
-    │   (youtube_music_search_client.submit(), which enqueues per-guild Redis work)
-    │   ↓
-    │   discord-search's Process Search Results Loop, running in the bot pod,
-    │   will later pick up the resolution -- see background.md
+    │   Submit to the search queue (youtube_music_search_client.submit(), per-guild Redis work);
+    │   the commands pod's Process Search Results loop picks up the resolution -- see background.md
     │
     └─ DIRECT or YOUTUBE?
         ↓
-        Check cache via _enqueue_media_download_from_cache()
-        ↓
-        ├─ Cache HIT?
-        │   ↓
-        │   Create MediaDownload from cache, enqueue it in the broker's guild queue
-        │   ↓
-        │   Push a COMPLETED lifecycle event (the broker's bundle counts it)
-        │
-        └─ Cache MISS?
-            ↓
-            Submit to the discord-downloader pod over HTTP
-            (download_client.submit())
-            ↓
-            Push a QUEUED lifecycle event
+        Cache HIT?  -> hand it to the guild's player, push COMPLETED (the broker's bundle counts it)
+        Cache MISS? -> submit to the discord-downloader pod, push QUEUED
 ```
 
-On `PutsBlocked` (shutdown in progress) the whole bundle is deleted and the
-enqueue aborts; on `QueueFull` the individual request is marked `DISCARDED`
-and enqueue continues with the rest.
+Both workers claim by lease and ack when done, so a pod killed mid-playlist leaves the rest for the next
+claimer; a track delivered more than three times is FAILED. On `PutsBlocked` (shutdown) the track is
+released uncounted; on `QueueFull` the bundle is stopped and the track `DISCARDED`.
 
 **Step 2.2: Finalize Bundle**
 

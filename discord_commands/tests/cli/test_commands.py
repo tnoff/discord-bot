@@ -122,7 +122,7 @@ def test_run_gives_the_music_settings_to_the_logic(run_loop, mocker):
     assert (playlist.message_delete_after, playlist.server_playlist_max_size) == (60, 512)
     assert music_commands.message_delete_after == 60
     enqueuer = music_commands.enqueuer
-    assert (enqueuer.queue_max_size, enqueuer.server_queue_priority) == (9, {5: 2})
+    assert enqueuer.queue_max_size == 9
     assert enqueuer.player_gateway.player_queue.queuer.queue_max_size == 9
     run_loop.assert_called_once()
 
@@ -134,7 +134,7 @@ def test_run_defaults_the_music_settings(mocker):
     playlist, music_commands = build.call_args.args[4:6]
     assert (playlist.message_delete_after, playlist.server_playlist_max_size) == (300, 64)
     enqueuer = music_commands.enqueuer
-    assert (enqueuer.queue_max_size, enqueuer.server_queue_priority) == (128, {})
+    assert enqueuer.queue_max_size == 128
 
 
 def test_run_gives_the_role_config_and_the_dispatcher_to_the_role_logic(run_loop, mocker):

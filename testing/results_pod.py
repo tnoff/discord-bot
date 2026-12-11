@@ -16,6 +16,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, MagicMock
 
+from discord_core.cogs.music_helpers.common import SearchType
+from discord_core.types.download import LifecycleEvent
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 
@@ -82,14 +84,28 @@ class ResultsPod:
         # Handing an input to the search pod is a round trip; tests pass what answers it.
         self.search_input_client = search_input_client or MagicMock(submit_input=AsyncMock(return_value=False))
         self.enqueuer = MediaEnqueuer(
-            self.broker_client, self.search_input_client, self.youtube_music_search_client,
-            self.download_client, self.playlist_store, self.player_gateway, self.dispatcher, self.logger,
-            queue_max_size, self.pod_config.playlist.server_playlist_max_size,
-            self.pod_config.general.message_delete_after, self.server_queue_priority)
+            self.broker_client, self.search_input_client, self.playlist_store, self.player_gateway,
+            self.dispatcher, self.logger, queue_max_size, self.pod_config.playlist.server_playlist_max_size,
+            self.pod_config.general.message_delete_after)
         self.results = MusicResultsLoop(self.logger, self.broker_client, self.download_client, self.enqueuer,
                                         self.player_gateway, self.playlist_store, self.server_queue_priority)
         self.loops = ResultLoops(self.broker_client, self.results, self.logger, poll_interval=0)
         self.loops.stop_event = self.stop_event
+
+    async def queue_tracks(self, requests, bundle_uuid: str) -> None:
+        '''
+        What the search pod's track worker does with each track, for tests of the result loops that follow it:
+        register it, then the search queue for a search or the downloader for a link, then finalize the bundle.
+        '''
+        for media_request in requests:
+            media_request.bundle_uuid = bundle_uuid
+            await self.broker_client.register_request(media_request)
+            if media_request.search_result.search_type not in (SearchType.DIRECT, SearchType.YOUTUBE):
+                await self.youtube_music_search_client.submit(media_request.guild_id, media_request)
+            else:
+                await self.download_client.submit(media_request.guild_id, media_request)
+                await self.enqueuer.push_state(media_request, LifecycleEvent.QUEUED)
+        await self.broker_client.finalize_bundle(bundle_uuid)
 
     async def open_player(self, guild_id: int, text_channel_id: int) -> None:
         '''Open the guild's play queue, which is what makes the pod see a player.'''

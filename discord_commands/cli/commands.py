@@ -172,9 +172,9 @@ def run(settings: dict, general_config: GeneralConfig):
     player_gateway = BrokerPlayerGateway(
         broker_client, download_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
     enqueuer = MediaEnqueuer(
-        broker_client, media_search_client, youtube_music_search_client, download_client,
+        broker_client, media_search_client,
         playlist_store, player_gateway, dispatcher, logger, queue_max_size, server_playlist_max_size,
-        message_delete_after, server_queue_priority)
+        message_delete_after)
     playlist = PlaylistCommands(reply, logger, playlist_store, message_delete_after, server_playlist_max_size,
                                 broker_client, player_gateway, enqueuer)
     result_loops = ResultLoops(

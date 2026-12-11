@@ -32,15 +32,15 @@ you can navigate the full journey from a single request in your trace backend.
 
 ## How context is captured and carried
 
-### 1. Capture at enqueue time — `enqueue_media_requests()`
+### 1. Capture at enqueue time — `SearchInputRequest.span_context`
 
 ```
-discord_gateway/cogs/music.py :: enqueue_media_requests()
+discord_commands/utils/media_enqueuer.py :: _post_input()
 ```
 
-This is the single choke point through which all media requests pass before
-entering any queue. While the `@command_wrapper` span (e.g. `music.play_`)
-is still active, `capture_span_context()` snapshots the current span as a
+The commands pod hands the search pod one `SearchInputRequest` per command, and the
+context is captured into it there; the search pod writes it onto every track it
+queues. While the command's span (e.g. `music.play`) is still active, `capture_span_context()` snapshots the current span as a
 plain dict:
 
 ```python
@@ -57,7 +57,7 @@ and `discord-downloader` pods, since it's JSON-serialisable — so the link
 survives the pod boundary the same way it survived the old in-process queue
 boundary. The existing guard in `discord_downloader/interfaces/download_protocols.py`
 (`DownloadWorkerBase.submit()`) acts as a fallback for any path that
-bypasses `enqueue_media_requests`.
+bypasses the search pod's track worker.
 
 ### 2. Reconstruct links from context — `span_links_from_context()`
 
@@ -118,20 +118,20 @@ music.playlist play  (SERVER)
 
 #### Enqueue: one trace per item
 
-The gateway forwards the command to `discord-commands`, which registers each item
-with the broker and queues it (`MediaEnqueuer.enqueue_media_requests`). Those
-calls are synchronous HTTP, so they would normally be children of the command's
-span, and a 48-song playlist produced one 279-span trace across the gateway,
+The gateway forwards the command to `discord-commands`, which hands the input to the search
+pod. The pod's track worker (`SearchTrackWorker`) registers each item with the broker and
+queues it. Those calls are synchronous HTTP, so they would normally be children of one
+long-running span, and a 48-song playlist produced one 279-span trace across the gateway,
 commands, broker, search and dispatcher pods.
 
-Instead each item runs under its own root span, `commands.enqueue_media_request`
+Instead each item runs under its own root span, `search.enqueue_media_request`
 (INTERNAL), started with an empty context so it opens a new trace, with a span
 link back to the command's span:
 
 ```
 commands.run  (CONSUMER)                      ← the command, inside the /play trace (now small)
-  ├─ [link] commands.enqueue_media_request    ← item 1: broker.register_request, search submit, ...
-  ├─ [link] commands.enqueue_media_request    ← item 2
+  ├─ [link] search.enqueue_media_request    ← item 1: broker.register_request, search submit, ...
+  ├─ [link] search.enqueue_media_request    ← item 2
   └─ ...
 ```
 
@@ -237,7 +237,7 @@ W3C `traceparent` headers flow from cog pod → dispatcher pod → Redis payload
 - The request is then enqueued to Redis for async execution, so the handler
   span has already closed by the time a worker picks up the payload — there
   is no active parent to inherit from. Handlers reuse the same mechanism
-  `enqueue_media_requests()` uses above: the span context is captured into
+  the `SearchInputRequest` uses above: the span context is captured into
   the payload's `span_context` dict and reconstructed as a `trace.Link` via
   `span_links_from_context()` when the worker span opens
   (`discord_dispatcher/workers/message_dispatcher.py`).
@@ -304,7 +304,8 @@ any spans from it.
 |------|------|
 | `discord_core/utils/otel.py` | `capture_span_context()`, `span_links_from_context()` |
 | `discord_core/types/media_request.py` | `MediaRequest.span_context` field |
-| `discord_gateway/cogs/music.py` | Capture in `enqueue_media_requests()`; links in `add_source_to_player()` |
+| `discord_commands/utils/media_enqueuer.py` | Capture in `_post_input()` |
+| `discord_search/workers/search_track_worker.py` | Per-item `search.enqueue_media_request` root span, linked to the command |
 | `discord_commands/loop_logic/music_results.py` | Links in `process_download_result()`, `process_search_result()` |
 | `discord_search/workers/youtube_music_search_driver.py` | `music.search_youtube_music` span, `discord-search` pod |
 | `discord_downloader/interfaces/download_protocols.py` | Fallback capture in `DownloadWorkerBase.submit()`; `downloader.create_source` span, `discord-downloader` pod |

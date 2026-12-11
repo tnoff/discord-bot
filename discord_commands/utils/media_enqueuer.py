@@ -1,26 +1,17 @@
-from asyncio import QueueFull
-from enum import Enum
 from logging import Logger
 from typing import Awaitable, Callable
 from uuid import uuid4
 
-from opentelemetry.context import Context
-from opentelemetry.trace import SpanKind
-
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.interfaces.database_protocols import PlaylistStore
-from discord_core.interfaces.download_client_protocol import DownloadClient
-from discord_core.interfaces.youtube_music_search_protocols import YoutubeMusicSearchClient
 from discord_core.clients.dispatch_client_base import DispatchClientBase
-from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.download import LifecycleEvent
 from discord_core.types.media_download import MediaDownload
-from discord_core.types.media_request import MediaRequest, media_request_attributes
+from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist import PlaylistItemAddStatus, PlaylistItemWrite
 from discord_core.types.playlist_add_request import PlaylistAddRequest
-from discord_core.types.queue import PutsBlocked
 from discord_core.types.search_input import SearchInputRequest
-from discord_core.utils.otel import async_otel_span_wrapper, capture_span_context, span_links_from_context
+from discord_core.utils.otel import capture_span_context
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.interfaces.player_gateway import PlayerGateway
 from discord_core.utils.player_queue import PlayerQueue
@@ -31,39 +22,23 @@ from discord_commands.types.playlist_add_result import PlaylistAddResult
 from discord_commands.utils.playlist_view import playlist_public_view
 
 
-OTEL_SPAN_PREFIX = 'commands'
-
-
-class EnqueueOutcome(Enum):
-    '''What enqueue_media_requests does after one item: carry on, stop adding, or give up.'''
-    NEXT = 'next'
-    # The queue is full: this item is discarded and the rest are not attempted.
-    STOP = 'stop'
-    # Puts are blocked (shutdown): the bundle is deleted and the whole call reports failure.
-    ABORT = 'abort'
-
-
 class MediaEnqueuer:
     '''
-    Turns a search into media requests and routes them: to the search queue, to the download
-    queue, or straight to the player on a cache hit. Discord-free: see ``discord_core.types.command_envelope``.
+    Hands a `!play`-style input to the search pod, which expands it and queues each track (#1356).
+    Discord-free: see ``discord_core.types.command_envelope``.
 
-    The result loops that stay on the gateway (``process_search_results``,
-    ``process_download_results``) call ``enqueue_from_cache`` and ``add_playlist_item`` too, so
-    there is one copy of the cache-hit and playlist-add paths. The player is reached only through
+    The result loops (``process_search_results``, ``process_download_results``) call
+    ``enqueue_from_cache`` and ``add_playlist_item``, so there is one copy of the cache-hit and
+    playlist-add paths. The player is reached only through
     ``PlayerGateway.add_cached``.
     '''
 
     def __init__(self, broker_client: BrokerClient, search_input_client: HttpMediaSearchClient,
-                 youtube_music_search_client: YoutubeMusicSearchClient, download_client: DownloadClient,
                  playlist_store: PlaylistStore | None, player_gateway: PlayerGateway,
                  dispatcher: DispatchClientBase, logger: Logger, queue_max_size: int,
-                 server_playlist_max_size: int, message_delete_after: int,
-                 server_queue_priority: dict[int, int]):
+                 server_playlist_max_size: int, message_delete_after: int):
         self.broker_client = broker_client
         self.search_input_client = search_input_client
-        self.youtube_music_search_client = youtube_music_search_client
-        self.download_client = download_client
         self.playlist_store = playlist_store
         self.player_gateway = player_gateway
         self.dispatcher = dispatcher
@@ -71,7 +46,6 @@ class MediaEnqueuer:
         self.queue_max_size = queue_max_size
         self.server_playlist_max_size = server_playlist_max_size
         self.message_delete_after = message_delete_after
-        self.server_queue_priority = server_queue_priority
         self.queuer = TrackQueuer(broker_client, logger, queue_max_size)
         self.player_queue = PlayerQueue(broker_client, self.queuer)
 
@@ -138,80 +112,6 @@ class MediaEnqueuer:
     async def enqueue_download(self, media_download: MediaDownload, on_queued: Callable[[], Awaitable[None]]) -> bool:
         '''Queue a downloaded track in the broker for the guild's player; see ``TrackQueuer``.'''
         return await self.queuer.enqueue_download(media_download, on_queued)
-
-    async def enqueue_media_requests(self, env: CommandEnvelope, entries: list[MediaRequest],
-                                     bundle_uuid: str) -> bool:
-        '''
-        Enqueue media requests to the search or download queue, or the player on a cache hit.
-
-        entries: Each one is registered with the broker (which auto-attaches it to bundle_uuid)
-            and routed to either the search or download queue based on its search type.
-
-        Returns true if all items added, false if some were not.
-        '''
-        ctx_span_context = capture_span_context()
-        for media_request in entries:
-            if media_request.span_context is None:
-                media_request.span_context = ctx_span_context
-            media_request.bundle_uuid = bundle_uuid
-            # Each item is a trace of its own, linked back to this command. Left under the
-            # command's span, the broker, search and download calls for every item land in
-            # ONE trace, so a 48-song playlist made a 279-span trace spanning five pods.
-            # `context=Context()` starts a new root instead of a child; the link keeps the
-            # click-through to the command, the same way the download and search spans
-            # already reach it through media_request.span_context.
-            async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.enqueue_media_request',
-                                               kind=SpanKind.INTERNAL, context=Context(),
-                                               attributes=media_request_attributes(media_request),
-                                               links=span_links_from_context(ctx_span_context)):
-                outcome = await self._enqueue_one(env, media_request, bundle_uuid)
-            if outcome is EnqueueOutcome.ABORT:
-                return False
-            if outcome is EnqueueOutcome.STOP:
-                break
-
-        # Lock pagination on the bundle and trigger a final render.
-        await self.broker_client.finalize_bundle(bundle_uuid)
-        return True
-
-    async def _enqueue_one(self, env: CommandEnvelope, media_request: MediaRequest,
-                           bundle_uuid: str) -> EnqueueOutcome:
-        '''
-        Register one media request with the broker and route it: the search queue, the player on
-        a cache hit, or the download queue. Says what the caller's loop should do next.
-        '''
-        await self.broker_client.register_request(media_request)
-        self.logger.debug(f'Running enqueue for media request "{str(media_request)}, uuid: {media_request.uuid}, bundle: {bundle_uuid}')
-        # Unless a direct or youtube url, pass into the search queue
-        if media_request.search_result.search_type not in [SearchType.DIRECT, SearchType.YOUTUBE]:
-            try:
-                await self.youtube_music_search_client.submit(media_request.guild_id, media_request, priority=self.server_queue_priority.get(media_request.guild_id, None))
-            except PutsBlocked:
-                self.logger.info(f'Puts to search queue in guild {env.guild_id} are currently blocked, assuming shutdown')
-                await self.broker_client.delete_bundle(bundle_uuid)
-                return EnqueueOutcome.ABORT
-            except QueueFull:
-                self.logger.info(f'Search Queue full in guild {env.guild_id}, cannot add more media requests')
-                await self.push_state(media_request, LifecycleEvent.DISCARDED)
-                return EnqueueOutcome.STOP
-            return EnqueueOutcome.NEXT
-        # Else directly add to download queue
-        if await self.enqueue_from_cache(media_request):
-            # Cache hit: mark the current request completed (broker bundle counts it)
-            await self.push_state(media_request, LifecycleEvent.COMPLETED)
-            return EnqueueOutcome.NEXT
-        try:
-            await self.download_client.submit(media_request.guild_id, media_request)
-            await self.push_state(media_request, LifecycleEvent.QUEUED)
-        except PutsBlocked:
-            await self.broker_client.delete_bundle(bundle_uuid)
-            self.logger.info(f'Puts to download queue in guild {env.guild_id} are currently blocked, assuming shutdown')
-            return EnqueueOutcome.ABORT
-        except QueueFull:
-            self.logger.info(f'Download Queue full in guild {env.guild_id}, cannot add more media requests')
-            await self.push_state(media_request, LifecycleEvent.DISCARDED)
-            return EnqueueOutcome.STOP
-        return EnqueueOutcome.NEXT
 
     async def generate_media_requests_from_search(self, env: CommandEnvelope, search: str,
                                                   add_to_playlist: int = None) -> None:
