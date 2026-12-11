@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.3] - 2026-12-11
+
+### Changed
+
+- Documents `music.download_client.url` and `music.player.queue_max_size` in the pod's config reference, and that the `!play` workers need the first (#1356).
+
 ## [3.5.2] - 2026-12-11
 
 ### Changed
