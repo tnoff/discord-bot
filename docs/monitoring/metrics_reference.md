@@ -40,6 +40,8 @@ see — name, description, unit, and which pod.
 | `queue_worker_failures` | Failures in the shared search failure queue | `1` | search | `discord_core/workers/queue_metrics.py:55` |
 | `result_queue_depth` | Pending results on the broker bot-ready queues, by result type | `1` | broker | `discord_broker/workers/broker_metrics.py:75` |
 | `seam_contract_breach` | 1 when a peer has been missing a called route longer than the grace window | `1` | core (shared) | `discord_core/clients/seam_contract.py:307` |
+| `search_expansion_oldest_waiting_seconds` | Seconds the longest-waiting !play input or track has waited | `s` | search | `discord_search/workers/expansion_metrics.py:45` |
+| `search_expansion_queue_depth` | !play inputs and tracks waiting or held by a worker | `1` | search | `discord_search/workers/expansion_metrics.py:43` |
 | `voice_sessions` | Voice sessions, by what counted them | `1` | gateway | `discord_gateway/cogs/music.py:234` |
 
 <!-- END GENERATED(metric-census) -->

@@ -103,3 +103,18 @@ async def test_an_item_whose_payload_expired_is_skipped():
     await queue._client.delete(queue._key('item', 'gone'))
     assert (await queue.claim(60)).item_id == 'kept'
     assert await queue._client.hget(queue._key('deliveries'), 'gone') is None
+
+
+@pytest.mark.asyncio
+async def test_oldest_waiting_age_is_how_long_the_longest_waiter_has_waited():
+    queue, clock = make_queue()
+    assert await queue.oldest_waiting_age() == 0.0
+    await queue.put('old', 'p')
+    clock['now'] += 30
+    await queue.put('new', 'p')
+    clock['now'] += 10
+    assert await queue.oldest_waiting_age() == 40.0
+    await queue.claim(60)
+    assert await queue.oldest_waiting_age() == 10.0
+    clock['now'] -= 500
+    assert await queue.oldest_waiting_age() == 0.0

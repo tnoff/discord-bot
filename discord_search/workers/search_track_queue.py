@@ -52,3 +52,7 @@ class SearchTrackQueue:
     async def depth(self) -> tuple[int, int]:
         '''(waiting, leased) tracks.'''
         return await self._queue.depth()
+
+    async def oldest_waiting_age(self) -> float:
+        '''Seconds the longest-waiting of the tracks has waited, 0 when none is.'''
+        return await self._queue.oldest_waiting_age()

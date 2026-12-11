@@ -48,6 +48,7 @@ def _patch_collaborators(mocker):
         'MediaSearchHttpServer': mocker.patch.object(search_cli, 'MediaSearchHttpServer'),
         'RedisPingHealthServer': mocker.patch.object(worker_pod, 'RedisPingHealthServer'),
         'SearchMetrics': mocker.patch.object(search_cli, 'SearchMetrics'),
+        'ExpansionMetrics': mocker.patch.object(search_cli, 'ExpansionMetrics'),
         'YoutubeMusicSearchDriver': mocker.patch.object(search_cli, 'YoutubeMusicSearchDriver'),
         'run_search': mocker.patch.object(search_cli, 'run_search'),
     }
@@ -130,7 +131,9 @@ def test_run_wires_collaborators(mocker):
     # broker_client is forwarded so the drain path can close its session, and the
     # worker so the pod can sweep stale guild blocks before it serves.
     # No music.download_client.url in these settings, so the pod does not consume `!play` inputs.
-    assert run_kwargs == {'broker_client': broker_client, 'worker': worker, 'expansion_driver': None}
+    expansion_metrics = mocks['ExpansionMetrics'].return_value
+    assert run_kwargs == {'broker_client': broker_client, 'worker': worker, 'expansion_driver': None,
+                          'expansion_metrics': expansion_metrics}
 
     # Both families are fronted on the one bind, and marking the composite up
     # marks each child up with it -- otherwise their heartbeats read 0 on a
@@ -419,7 +422,8 @@ def test_run_search_delegates_to_run_loop(mocker):
         object(), object(), object(), object(), object())
     search_cli.run_search(driver, server, health, redis_manager, metrics)
     main_loop.assert_called_once_with(driver, server, health, redis_manager, metrics,
-                                      broker_client=None, worker=None, expansion_driver=None)
+                                      broker_client=None, worker=None, expansion_driver=None,
+                                      expansion_metrics=None)
     run_loop.assert_called_once_with(sentinel)
 
 
@@ -447,8 +451,8 @@ def _build_driver(mocker, settings):
     download_cls = mocker.patch.object(search_cli, 'HttpDownloadClient')
     general = GeneralConfig()
     driver = search_cli.build_expansion_driver(
-        settings, general, mocks['HttpBrokerClient'].return_value, mocker.Mock(),
-        mocks['RedisYoutubeMusicSearchWorker'].return_value, mocker.Mock(), mocker.Mock(), {1: 5})
+        settings, general, mocks['HttpBrokerClient'].return_value,
+        mocks['RedisYoutubeMusicSearchWorker'].return_value, mocker.Mock(), mocker.Mock(), mocker.Mock(), {1: 5})
     return driver, general, download_cls
 
 
@@ -512,3 +516,22 @@ async def test_main_loop_runs_the_expansion_driver_beside_the_search_loop(mocker
         fire_sigterm(captured),
     )
     assert seen['health'] is not None
+
+
+@pytest.mark.asyncio
+async def test_main_loop_polls_the_expansion_queues_even_with_no_workers(mocker):
+    '''Inputs piling up behind a pod that is not consuming is the case the gauges are for.'''
+    driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
+    captured = capture_signals(mocker)
+    polled = []
+
+    async def run(stop_event):
+        polled.append(True)
+        await stop_event.wait()
+
+    await asyncio.gather(
+        search_cli.main_loop(driver, server, None, redis_manager, metrics,
+                             expansion_metrics=mocker.Mock(run=run)),
+        fire_sigterm(captured),
+    )
+    assert polled == [True]
