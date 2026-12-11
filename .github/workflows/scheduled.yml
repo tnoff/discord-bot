@@ -50,7 +50,7 @@ jobs:
     name: Tox (full suite)
     # A manual run is usually just to kick Renovate, so it skips this unless asked.
     if: inputs.run_tests
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@e8006d0569a4bf33444014220d7ec6008bbe2e09  # tox-v1.2.1
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@c85d17977e5ca275c18557624a0d3c1c9ac9a4db  # tox-v1.2.1
     with:
       container_image: 'ghcr.io/tnoff/ci-base-images:{0}'
 
@@ -63,7 +63,7 @@ jobs:
   # refresh it by hand. Same pin as the job above; keep them in step.
   tox-cache:
     name: Tox cache warm-up
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@e8006d0569a4bf33444014220d7ec6008bbe2e09  # tox-v1.2.1
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@c85d17977e5ca275c18557624a0d3c1c9ac9a4db  # tox-v1.2.1
     with:
       warm_only: true
       container_image: 'ghcr.io/tnoff/ci-base-images:{0}'

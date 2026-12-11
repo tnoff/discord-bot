@@ -82,7 +82,7 @@ jobs:
     # `tests_skippable` is a superset of `only`, so this also skips on a
     # metadata-only PR.
     if: needs.metadata.outputs.tests_skippable != 'true'
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@e8006d0569a4bf33444014220d7ec6008bbe2e09  # tox-v1.2.1
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@c85d17977e5ca275c18557624a0d3c1c9ac9a4db  # tox-v1.2.1
     with:
       # Runs in the prebuilt image (tnoff/ci-base-images, amd64), which carries
       # ffmpeg, git and tox. {0} is the matrix Python minor.
