@@ -50,9 +50,9 @@ jobs:
     name: Tox (full suite)
     # A manual run is usually just to kick Renovate, so it skips this unless asked.
     if: inputs.run_tests
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@b5a2e81c9eebf96f54d1f26e09a7e941a7a6e53d  # tox-v1.2.0
     with:
-      extra_apt: 'ffmpeg'
+      container_image: 'ghcr.io/tnoff/ci-base-images:{0}'
 
   # The one place the .tox cache is saved (ci.yml's tox job restores only).
   # Builds the three interpreter environments and runs no tests, so it needs no
@@ -63,6 +63,7 @@ jobs:
   # refresh it by hand. Same pin as the job above; keep them in step.
   tox-cache:
     name: Tox cache warm-up
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@b5a2e81c9eebf96f54d1f26e09a7e941a7a6e53d  # tox-v1.2.0
     with:
       warm_only: true
+      container_image: 'ghcr.io/tnoff/ci-base-images:{0}'
