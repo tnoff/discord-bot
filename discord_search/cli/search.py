@@ -41,6 +41,11 @@ Configure with:
     music.download.failure_tracking_max_size / _max_age_seconds — failure queue
     music.download.server_queue_priority — [{server_id, priority}] used when a
                                          retried request is re-enqueued
+    music.download_client.url          — Downloader pod URL; the `!play` input and track
+                                         workers route tracks to it. Absent means the pod
+                                         runs NO workers and leaves inputs waiting
+    music.player.queue_max_size        — longest play queue, enforced here for `!play`
+                                         (default 128; keep equal to the commands pod's)
 '''
 import asyncio
 import logging

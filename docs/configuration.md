@@ -184,6 +184,11 @@ Configure with:
     music.download.failure_tracking_max_size / _max_age_seconds — failure queue
     music.download.server_queue_priority — [{server_id, priority}] used when a
                                          retried request is re-enqueued
+    music.download_client.url          — Downloader pod URL; the `!play` input and track
+                                         workers route tracks to it. Absent means the pod
+                                         runs NO workers and leaves inputs waiting
+    music.player.queue_max_size        — longest play queue, enforced here for `!play`
+                                         (default 128; keep equal to the commands pod's)
 ```
 
 ### discord-db
@@ -221,7 +226,7 @@ Configure with:
     music.broker_client.url — broker pod URL: the play queue and history, gateway intents (required)
     music.download_client.url — downloader pod URL (required)
     music.youtube_music_search_client.url — search pod URL, for the search queue (required)
-    music.media_search_client.url — search pod URL, for expanding Spotify and YouTube links (required)
+    music.media_search_client.url — search pod URL, where `!play` inputs are posted (required)
     music.player.queue_max_size — longest play queue (default 128)
     music.download.server_queue_priority — [{server_id, priority}] download priority per guild
     general.commands_server   — {host, port} for the HTTP server (default 0.0.0.0:8086)

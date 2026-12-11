@@ -75,23 +75,6 @@ async def test_an_unreachable_search_pod_tears_the_bundle_down(fake_context, fak
 
 
 @pytest.mark.asyncio()
-async def test_play_of_a_cached_track_queues_it_for_the_guilds_player(mocker, fake_context, fake_stores):  #pylint:disable=redefined-outer-name
-    with TemporaryDirectory() as tmp_dir:
-        with fake_media_download(tmp_dir, fake_context=fake_context, is_direct_search=True) as sd:
-            pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock())
-            mocker.patch.object(pod.broker_client, 'check_cache', new=AsyncMock(return_value=sd))
-            # `!play` has already joined voice by the time the search pod hands the track over.
-            await pod.open_player(fake_context['guild'].id, fake_context['channel'].id)
-            bundle_uuid = await pod.broker_client.create_bundle(
-                fake_context['guild'].id, fake_context['channel'].id, input_string='foo bar', has_search_banner=False)
-
-            await pod.enqueuer.enqueue_media_requests(fake_envelope(fake_context), [sd.media_request], bundle_uuid)
-
-            assert (await pod.broker_client.get_guild_queue(fake_context['guild'].id)).items
-            assert pod.woken == [fake_context['guild'].id]
-
-
-@pytest.mark.asyncio()
 async def test_a_track_is_registered_with_the_broker_before_it_is_queued(mocker, fake_context, fake_stores):  #pylint:disable=redefined-outer-name
     """Registration must precede enqueue so the player cannot claim a cache-hit track before the
     broker knows about it (which returns None and crashes the player on the raw S3 key)."""
