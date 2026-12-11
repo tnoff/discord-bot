@@ -1,7 +1,3 @@
-# TEMPORARY (#1356): commands' integration test still holds a copy; the commands PR that deletes its SearchClient
-# deletes that test and this disable together.
-# pylint: disable=duplicate-code
-
 from googleapiclient.errors import HttpError
 import pytest
 from spotipy.exceptions import SpotifyException, SpotifyOauthError
@@ -10,7 +6,7 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.search import SearchResult, SearchCollection
 
 from discord_core.types.catalog import CatalogResponse, CatalogItem
-from discord_core.utils.integrations.common import YOUTUBE_VIDEO_PREFIX
+from discord_search.utils.integrations.common import YOUTUBE_VIDEO_PREFIX
 
 from discord_search.utils.search_client import SearchClient, InvalidSearchURL, ThirdPartyException
 from discord_search.clients.media_search_client import LocalMediaSearchClient

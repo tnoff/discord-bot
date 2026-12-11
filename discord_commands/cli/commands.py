@@ -46,7 +46,6 @@ from discord_commands.clients.http_markov_store import HttpMarkovStore
 from discord_commands.clients.http_media_search_client import HttpMediaSearchClient
 from discord_commands.clients.http_playlist_store import HttpPlaylistStore
 from discord_commands.clients.http_youtube_music_search_client import HttpYoutubeMusicSearchClient
-from discord_commands.clients.search_client import SearchClient
 from discord_commands.command_logic.broker_player_gateway import BrokerPlayerGateway
 from discord_commands.command_logic.music import MusicCommands
 from discord_commands.command_logic.playlist import PlaylistCommands
@@ -173,7 +172,7 @@ def run(settings: dict, general_config: GeneralConfig):
     player_gateway = BrokerPlayerGateway(
         broker_client, download_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
     enqueuer = MediaEnqueuer(
-        broker_client, SearchClient(media_search_client), youtube_music_search_client, download_client,
+        broker_client, media_search_client, youtube_music_search_client, download_client,
         playlist_store, player_gateway, dispatcher, logger, queue_max_size, server_playlist_max_size,
         message_delete_after, server_queue_priority)
     playlist = PlaylistCommands(reply, logger, playlist_store, message_delete_after, server_playlist_max_size,

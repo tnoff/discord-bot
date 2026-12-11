@@ -4,73 +4,71 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from aiohttp import ClientConnectionError
 
-from testing.fakes.pipeline_fakes import (fake_envelope, yield_search_client_check_source,
-                                        yield_search_client_check_source_raises,
-                                        yield_search_client_check_source_raises_transport)
+from testing.fakes.pipeline_fakes import fake_envelope
 from testing.helpers import fake_media_download, fake_source_dict
 from testing.helpers import fake_context  #pylint:disable=unused-import
 from testing.db_helpers import fake_engine, fake_stores  #pylint:disable=unused-import
-from testing.results_pod import ResultsPod, music_settings
+from testing.results_pod import ResultsPod
 
 
 @pytest.mark.asyncio()
-async def test_play_with_downloads_blocked_tears_the_bundle_down(mocker, fake_context, fake_stores):  #pylint:disable=redefined-outer-name
-    s = fake_source_dict(fake_context, is_direct_search=True)
-    s1 = fake_source_dict(fake_context, is_direct_search=True)
-    pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock(),
-                     source_search_client=yield_search_client_check_source([s, s1])())
-    delete_bundle = mocker.spy(pod.broker_client, 'delete_bundle')
-    # The guild's queue exists once something has been queued for it, so there is one to block.
-    await pod.download_client.submit(fake_context['guild'].id, s)
-    await pod.download_client.block_guild(fake_context['guild'].id)
+async def test_play_hands_the_search_pod_one_input_and_leaves_a_placeholder_bundle(fake_context, fake_stores):  #pylint:disable=redefined-outer-name
+    pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock())
 
     await pod.enqueuer.generate_media_requests_from_search(fake_envelope(fake_context), 'foo bar')
 
-    # Puts are blocked, so the bundle the search made is torn down rather than left unresolved.
-    delete_bundle.assert_awaited_once()
+    pod.search_input_client.submit_input.assert_awaited_once()
+    sent = pod.search_input_client.submit_input.await_args.args[0]
+    bundles = await pod.broker_client.list_bundles_for_guild(fake_context['guild'].id)
+    assert bundles == [sent.bundle_uuid]
+    assert (sent.search, sent.add_to_playlist, sent.tracks) == ('foo bar', None, None)
+    assert (sent.guild_id, sent.channel_id) == (fake_context['guild'].id, fake_context['channel'].id)
 
 
 @pytest.mark.asyncio()
-async def test_play_past_the_search_queue_limit_stops_queueing(fake_context, fake_stores):  #pylint:disable=redefined-outer-name
-    """The search queue holds twice the player's queue limit; what does not fit is dropped, not raised."""
-    sources = [fake_source_dict(fake_context) for _ in range(3)]
-    pod = ResultsPod(fake_context, fake_stores, music=music_settings({'player': {'queue_max_size': 1}}),
-                     dispatcher=Mock(), with_search=True,
-                     source_search_client=yield_search_client_check_source(sources)())
+async def test_item_add_hands_the_search_pod_the_playlist_to_add_to(fake_context, fake_stores):  #pylint:disable=redefined-outer-name
+    pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock())
 
-    await pod.enqueuer.generate_media_requests_from_search(fake_envelope(fake_context), 'foo bar')
+    await pod.enqueuer.generate_media_requests_from_search(fake_envelope(fake_context), 'foo bar', add_to_playlist=7)
 
-    assert await pod.youtube_music_search_client.queue_size(fake_context['guild'].id) == 2
+    assert pod.search_input_client.submit_input.await_args.args[0].add_to_playlist == 7
 
 
 @pytest.mark.asyncio()
-async def test_a_search_that_fails_tells_the_channel_and_tears_the_bundle_down(fake_context, fake_stores):  #pylint:disable=redefined-outer-name
-    pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock(),
-                     source_search_client=yield_search_client_check_source_raises()())
+async def test_a_playlist_queue_hands_the_search_pod_its_tracks_under_a_banner_bundle(fake_context, fake_stores):  #pylint:disable=redefined-outer-name
+    pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock())
+    tracks = [fake_source_dict(fake_context) for _ in range(2)]
 
-    await pod.enqueuer.generate_media_requests_from_search(fake_envelope(fake_context), 'foo bar')
+    await pod.enqueuer.queue_tracks(fake_envelope(fake_context), tracks, 'mine')
 
-    pod.dispatcher.send_message.assert_called()
-    assert pod.dispatcher.send_message.call_args[0][2] == 'Error searching input "foo bar", message: woopsie'
-    assert await pod.broker_client.list_bundles_for_guild(fake_context['guild'].id) == []
+    sent = pod.search_input_client.submit_input.await_args.args[0]
+    assert [track.uuid for track in sent.tracks] == [track.uuid for track in tracks]
+    assert sent.search is None
+    bundles = await pod.broker_client.list_bundles_for_guild(fake_context['guild'].id)
+    assert bundles == [sent.bundle_uuid]
+    assert pod.broker_client.local_broker.get_bundle_state(bundles[0]).has_search_banner is True
 
 
 @pytest.mark.asyncio()
-async def test_play_tears_down_the_bundle_when_the_search_pod_is_unreachable(fake_context, fake_stores):  #pylint:disable=redefined-outer-name
+@pytest.mark.parametrize('hand_over', [
+    lambda pod, env, tracks: pod.enqueuer.generate_media_requests_from_search(env, 'foo bar'),
+    lambda pod, env, tracks: pod.enqueuer.queue_tracks(env, tracks, 'foo bar'),
+])
+async def test_an_unreachable_search_pod_tears_the_bundle_down(fake_context, fake_stores, hand_over):  #pylint:disable=redefined-outer-name
     '''
-    A transport failure out of check_source must not strand the bundle.
+    A transport failure out of the hand-over must not strand the bundle.
 
-    create_bundle runs before check_source, so the placeholder row is already rendered when the
-    call fails. check_source is an HTTP round trip, so it can raise out of aiohttp as well as
-    SearchException, and an uncaught one leaves a row that never resolves and never errors.
+    The bundle is made before the input is posted, so its placeholder row is already rendered when the post
+    fails, and nothing else would ever resolve it.
     '''
     pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock(),
-                     source_search_client=yield_search_client_check_source_raises_transport()())
+                     search_input_client=Mock(submit_input=AsyncMock(
+                         side_effect=ClientConnectionError('search pod is not accepting connections'))))
 
     # Re-raised, not swallowed: the command span stays ERROR and the failure is still visible as
     # one rather than being downgraded to a user message.
     with pytest.raises(ClientConnectionError):
-        await pod.enqueuer.generate_media_requests_from_search(fake_envelope(fake_context), 'foo bar')
+        await hand_over(pod, fake_envelope(fake_context), [fake_source_dict(fake_context)])
 
     assert pod.dispatcher.send_message.call_args[0][2] == 'Error searching input "foo bar", the search backend is unavailable'
     assert await pod.broker_client.list_bundles_for_guild(fake_context['guild'].id) == []
@@ -80,13 +78,14 @@ async def test_play_tears_down_the_bundle_when_the_search_pod_is_unreachable(fak
 async def test_play_of_a_cached_track_queues_it_for_the_guilds_player(mocker, fake_context, fake_stores):  #pylint:disable=redefined-outer-name
     with TemporaryDirectory() as tmp_dir:
         with fake_media_download(tmp_dir, fake_context=fake_context, is_direct_search=True) as sd:
-            pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock(),
-                             source_search_client=yield_search_client_check_source([sd.media_request])())
+            pod = ResultsPod(fake_context, fake_stores, dispatcher=Mock())
             mocker.patch.object(pod.broker_client, 'check_cache', new=AsyncMock(return_value=sd))
-            # `!play` has already joined voice by the time the pod searches.
+            # `!play` has already joined voice by the time the search pod hands the track over.
             await pod.open_player(fake_context['guild'].id, fake_context['channel'].id)
+            bundle_uuid = await pod.broker_client.create_bundle(
+                fake_context['guild'].id, fake_context['channel'].id, input_string='foo bar', has_search_banner=False)
 
-            await pod.enqueuer.generate_media_requests_from_search(fake_envelope(fake_context), 'foo bar')
+            await pod.enqueuer.enqueue_media_requests(fake_envelope(fake_context), [sd.media_request], bundle_uuid)
 
             assert (await pod.broker_client.get_guild_queue(fake_context['guild'].id)).items
             assert pod.woken == [fake_context['guild'].id]

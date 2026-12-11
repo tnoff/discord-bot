@@ -1,7 +1,7 @@
 import pytest
 from aiohttp import ClientConnectionError
 
-from testing.fakes.pipeline_fakes import fake_envelope, yield_search_client_check_source
+from testing.fakes.pipeline_fakes import fake_envelope
 from testing.helpers import fake_source_dict
 from testing.helpers import fake_context  #pylint:disable=unused-import
 from testing.db_helpers import fake_engine, fake_stores  #pylint:disable=unused-import
@@ -9,10 +9,11 @@ from testing.results_pod import ResultsPod
 
 
 async def search_for(fake_context, fake_stores, *requests):  #pylint:disable=redefined-outer-name
-    '''A pod whose source search answers with ``requests``, after one pass of its search driver.'''
-    pod = ResultsPod(fake_context, fake_stores, with_search=True,
-                     source_search_client=yield_search_client_check_source(list(requests))())
-    await pod.enqueuer.generate_media_requests_from_search(fake_envelope(fake_context), 'foo bar')
+    '''A pod with ``requests`` enqueued in a bundle, after one pass of its search driver.'''
+    pod = ResultsPod(fake_context, fake_stores, with_search=True)
+    bundle_uuid = await pod.broker_client.create_bundle(
+        fake_context['guild'].id, fake_context['channel'].id, input_string='foo bar', has_search_banner=False)
+    await pod.enqueuer.enqueue_media_requests(fake_envelope(fake_context), list(requests), bundle_uuid)
     await pod.search_driver.run_once(pod.stop_event)
     return pod
 

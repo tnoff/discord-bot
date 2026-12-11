@@ -8,11 +8,12 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist import PlaylistItemWrite
+from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.search import SearchResult
 
 
 from testing.fakes.pipeline_fakes import (fake_envelope, yield_download_worker_download_exception,
-                                        yield_fake_download_worker, yield_fake_search_client)
+                                        yield_fake_download_worker)
 from testing.helpers import fake_media_download, fake_source_dict
 from testing.db_helpers import async_mock_session, Playlist, PlaylistItem
 from testing.helpers import fake_context  #pylint:disable=unused-import
@@ -25,12 +26,15 @@ async def test_playlist_add_flows_through_both_result_loops(fake_engine, fake_co
     s = fake_source_dict(fake_context)
     sd = MediaDownload(None, {'webpage_url': 'https://foo.example'}, s)
     pod = ResultsPod(fake_context, fake_stores, with_search=True,
-                     download_worker_cls=yield_fake_download_worker(sd),
-                     source_search_client=yield_fake_search_client(s)())
+                     download_worker_cls=yield_fake_download_worker(sd))
     playlist_id = (await fake_stores.playlist.create_playlist(fake_context['guild'].id, 'new-playlist')).id
-    # What `!playlist item-add` does in the commands pod once it has found the playlist.
-    await pod.enqueuer.generate_media_requests_from_search(
-        fake_envelope(fake_context), 'https://foo.example', add_to_playlist=playlist_id)
+    # What the search pod hands the commands pod's result loops for a `!playlist item-add`: one playlist-add request.
+    add_request = PlaylistAddRequest(
+        guild_id=s.guild_id, channel_id=s.channel_id, requester_name=s.requester_name, requester_id=s.requester_id,
+        search_result=s.search_result, playlist_id=playlist_id)
+    bundle_uuid = await pod.broker_client.create_bundle(
+        fake_context['guild'].id, fake_context['channel'].id, input_string='https://foo.example', has_search_banner=False)
+    await pod.enqueuer.enqueue_media_requests(fake_envelope(fake_context), [add_request], bundle_uuid)
     await pod.search_driver.run_once(pod.stop_event)
     await pod.loops.process_search_results()
     await pod.download_client.run(pod.stop_event)

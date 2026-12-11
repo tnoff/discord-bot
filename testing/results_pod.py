@@ -14,12 +14,11 @@ from asyncio import Event
 from logging import getLogger
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 
-from discord_commands.clients.search_client import SearchClient
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
 
 from discord_commands.command_logic.broker_player_gateway import BrokerPlayerGateway
@@ -50,7 +49,7 @@ class ResultsPod:
     '''A commands pod's result-loop wiring over the in-process broker, download and search doubles.'''
 
     def __init__(self, fake_context, fake_stores, music: dict | None = None, download_worker_cls=None,
-                 source_search_client=None, ytm_client=None, with_search: bool = False,
+                 search_input_client=None, ytm_client=None, with_search: bool = False,
                  dispatcher=_FROM_CONTEXT, db_engine=None):
         self.pod_config = PodMusicConfig.model_validate(music or music_settings())
         self.logger = getLogger('results_pod')
@@ -80,10 +79,10 @@ class ResultsPod:
         async def wake(guild_id: int) -> None:
             self.woken.append(guild_id)
         self.player_gateway.player_queue.wake = wake
-        # Source expansion is a round trip to the search pod; tests pass what answers it.
-        self.search_client = source_search_client or SearchClient(MagicMock())
+        # Handing an input to the search pod is a round trip; tests pass what answers it.
+        self.search_input_client = search_input_client or MagicMock(submit_input=AsyncMock(return_value=False))
         self.enqueuer = MediaEnqueuer(
-            self.broker_client, self.search_client, self.youtube_music_search_client,
+            self.broker_client, self.search_input_client, self.youtube_music_search_client,
             self.download_client, self.playlist_store, self.player_gateway, self.dispatcher, self.logger,
             queue_max_size, self.pod_config.playlist.server_playlist_max_size,
             self.pod_config.general.message_delete_after, self.server_queue_priority)
