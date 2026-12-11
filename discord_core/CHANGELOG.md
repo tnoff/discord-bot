@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.44.2] - 2026-12-11
+
+### Changed
+
+- Moves the media-search Protocol and the YouTube prefix constants into the search pod, the only image that still reaches them now that the commands pod hands `!play` inputs to it instead of expanding them (#1356).
+
 ## [3.44.1] - 2026-12-11
 
 ### Changed
