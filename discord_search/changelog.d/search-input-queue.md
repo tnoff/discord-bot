@@ -1,0 +1,1 @@
+Stores `!play` inputs posted to `/search/input` in a Redis lease queue keyed by request id, so a retried POST is a duplicate and an input survives the pod that accepted it (#1356). Nothing claims them yet.
