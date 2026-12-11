@@ -232,7 +232,7 @@ class QueuePollerSuite(QueueClientBase):
         '''str() of a timeout is empty, so the warning names the type rather than trailing off after the colon.'''
         client = self.make_client()
         mocker.patch.object(client, '_http', side_effect=asyncio.TimeoutError())
-        warn = mocker.patch('discord_commands.clients.http_queue_worker_client.logger.warning')
+        warn = mocker.patch(f'{self.client_cls.submit.__module__}.logger.warning')
         await client._poll_status_loop_once()  # pylint: disable=protected-access
         warn.assert_called_once_with('%s status poller error: %s', self.client_cls.SPAN_PREFIX, 'TimeoutError')
 
@@ -241,7 +241,7 @@ class QueuePollerSuite(QueueClientBase):
         '''A connector message is passed through unchanged, with no type-name prefix.'''
         client = self.make_client()
         mocker.patch.object(client, '_http', side_effect=RuntimeError('Cannot connect to host'))
-        warn = mocker.patch('discord_commands.clients.http_queue_worker_client.logger.warning')
+        warn = mocker.patch(f'{self.client_cls.submit.__module__}.logger.warning')
         await client._poll_status_loop_once()  # pylint: disable=protected-access
         warn.assert_called_once_with('%s status poller error: %s', self.client_cls.SPAN_PREFIX,
                                      'Cannot connect to host')

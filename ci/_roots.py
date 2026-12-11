@@ -157,10 +157,13 @@ def dirs_for(repo_root: Path, kind: str, name: str | None = None) -> list:
 #
 # Queued today, all for #1356 (the search pod expands an input itself and queues each track): the input
 # type, and the track queuer and player queue that moved out of the commands pod so the search pod shares
-# them. The commands and search pods adopt them when they pin the release that carries them, and each entry
+# them, and the HTTP queue-worker and download clients the search pod's track worker needs to reach the
+# downloader. The commands and search pods adopt them when they pin the release that carries them, and each entry
 # comes out of this set once two images reach it.
 SHIPS_AHEAD_OF_CONSUMER = frozenset({
     'discord_core.types.search_input',
     'discord_core.utils.track_queuer',
     'discord_core.utils.player_queue',
+    'discord_core.clients.http_queue_worker_client',
+    'discord_core.clients.http_download_client',
 })
