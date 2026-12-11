@@ -4,36 +4,13 @@ Stand-ins for the search and download workers, for tests of the music request pi
 Each ``yield_*`` returns a class to patch in where the real client or worker would be built.
 '''
 from pathlib import Path
-from typing import List
 
-from aiohttp import ClientConnectionError
-
-from discord_commands.clients.search_client import SearchException
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.download import DownloadErrorType, DownloadResult, DownloadStatus
 from discord_core.types.media_download import MediaDownload
-from discord_core.types.media_request import MediaRequest
-from discord_core.types.search import SearchCollection, SearchResult
 
 from testing.fakes.asyncio_download_worker import AsyncioDownloadWorker
 
-
-def yield_fake_search_client(media_request: MediaRequest = None):
-    class FakeSearchClient():
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        async def check_source(self, *_args, **_kwargs):
-            if media_request:
-                # Convert MediaRequest to SearchResult
-                search_result = SearchResult(
-                    search_type=media_request.search_result.search_type,
-                    raw_search_string=media_request.search_result.raw_search_string
-                )
-                return SearchCollection(search_results=[search_result])
-            return SearchCollection(search_results=[])
-
-    return FakeSearchClient
 
 def yield_fake_download_worker(media_download: MediaDownload):
 
@@ -103,53 +80,6 @@ def yield_download_worker_download_error():
             return result
 
     return FakeDownloadWorker
-
-def yield_search_client_check_source(source_dict_list: List[MediaRequest]):
-    class FakeSearchClient():
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        async def check_source(self, *_args, **_kwargs):
-            # Convert MediaRequest list to SearchResult list
-            search_results = []
-            for media_request in source_dict_list:
-                search_result = SearchResult(
-                    search_type=media_request.search_result.search_type,
-                    raw_search_string=media_request.search_result.raw_search_string
-                )
-                search_results.append(search_result)
-            return SearchCollection(search_results=search_results)
-
-    return FakeSearchClient
-
-def yield_search_client_check_source_raises():
-    class FakeSearchClient():
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        async def check_source(self, *_args, **_kwargs):
-            raise SearchException('foo', user_message='woopsie')
-
-    return FakeSearchClient
-
-def yield_search_client_check_source_raises_transport():
-    '''
-    check_source failing the way the search pod failing looks.
-
-    Not a SearchException: since the media_search cutover check_source is an HTTP
-    round trip, so a pod that is rolling, draining or gone raises out of aiohttp
-    instead, which is the exact class of failure the SearchException clause was
-    never written to catch.
-    '''
-    class FakeSearchClient():
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        async def check_source(self, *_args, **_kwargs):
-            raise ClientConnectionError('search pod is not accepting connections')
-
-    return FakeSearchClient
-
 
 def _worker_returning(make_result):
     '''A download worker whose every download ends in ``make_result(media_request)``.'''

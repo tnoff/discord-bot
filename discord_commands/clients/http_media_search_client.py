@@ -29,6 +29,7 @@ from discord_core.utils.otel import async_otel_span_wrapper
 from discord_core.routes import media_search as media_search_routes
 from discord_core.types.catalog import CatalogResponse
 from discord_core.types.media_search import MediaSearchResponse, SpotifySourceRequest, YoutubeSourceRequest
+from discord_core.types.search_input import SearchInputRequest, SearchInputResponse
 
 logger = logging.getLogger(__name__)
 
@@ -101,3 +102,14 @@ class HttpMediaSearchClient(HttpClientMixin):
         async with async_otel_span_wrapper(f'{SPAN_PREFIX}.youtube', kind=SpanKind.CLIENT):
             return await self._expand(media_search_routes.YOUTUBE,
                                       YoutubeSourceRequest(playlist_id=playlist_id).model_dump())
+
+    async def submit_input(self, request: SearchInputRequest) -> bool:
+        '''
+        Hand the search pod a `!play` input to expand and queue, returning whether it had already been accepted.
+
+        The pod answers once the input is stored, and nothing after that depends on this process. A
+        retry sends the same request id, so it can never queue the input twice.
+        '''
+        async with async_otel_span_wrapper(f'{SPAN_PREFIX}.submit_input', kind=SpanKind.CLIENT):
+            payload = await self._call_route(media_search_routes.INPUT, request.model_dump(mode='json'))
+        return self._validate(SearchInputResponse, payload).duplicate

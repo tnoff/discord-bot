@@ -315,11 +315,6 @@ class PlaylistCommands:
             if max_num < len(playlist_items):
                 playlist_items = playlist_items[:max_num]
 
-        bundle_uuid = await self.broker_client.create_bundle(
-            env.guild_id, env.channel_id, input_string=playlist_name, has_search_banner=True)
-        finished_all = await self.enqueuer.enqueue_media_requests(env, playlist_items, bundle_uuid)
-
-        if not finished_all:
-            await self._say(env, f'Added as many videos in playlist "{playlist_name}" to queue as possible, but hit limit')
-
+        # The search pod queues the tracks; once it has them the playlist counts as queued.
+        await self.enqueuer.queue_tracks(env, playlist_items, playlist_name)
         await self.playlist_store.mark_queued(playlist_id)

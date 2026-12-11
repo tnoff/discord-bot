@@ -38,11 +38,12 @@ from discord_core.exceptions import MediaSearchError
 from discord_core.servers.base import AiohttpServerBase
 from discord_core.utils.otel import otel_span_wrapper
 
-from discord_core.interfaces.media_search_protocols import MediaSearchClient
 from discord_core.routes import media_search as media_search_routes
 from discord_core.types.media_search import (MediaSearchErrorBody, MediaSearchResponse, SpotifySourceRequest,
                                              YoutubeSourceRequest)
 from discord_core.types.search_input import SearchInputRequest, SearchInputResponse
+
+from discord_search.clients.media_search_protocols import MediaSearchClient
 
 logger = logging.getLogger(__name__)
 

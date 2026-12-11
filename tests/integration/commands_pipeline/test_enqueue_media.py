@@ -1,13 +1,11 @@
 from asyncio import QueueFull
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from discord_core.cogs.music_helpers.common import MediaRequestLifecycleStage, SearchType
 from discord_core.types.queue import PutsBlocked
-from discord_core.types.search import SearchResult
 from discord_core.utils import otel
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
 
@@ -233,23 +231,6 @@ async def test_enqueue_media_requests_search_queue_blocked_deletes_bundle(mocker
 
     assert result is False
     assert pod.broker_client.local_broker.get_bundle_state(bundle_uuid) is None
-
-
-@pytest.mark.asyncio()
-async def test_generate_media_requests_collection_creates_multitrack_bundle(mocker, fake_context, fake_stores):  #pylint:disable=redefined-outer-name
-    """A named collection drops the single-search bundle and opens a multi-track banner bundle."""
-    pod = ResultsPod(fake_context, fake_stores, with_search=True)
-    collection = SimpleNamespace(
-        collection_name='Mock Album',
-        search_results=[SearchResult(search_type=SearchType.SEARCH, raw_search_string='track one')],
-    )
-    mocker.patch.object(pod.search_client, 'check_source', new=AsyncMock(return_value=collection))
-
-    await pod.enqueuer.generate_media_requests_from_search(fake_envelope(fake_context), 'some album')
-
-    bundles = await pod.broker_client.list_bundles_for_guild(fake_context['guild'].id)
-    assert len(bundles) == 1
-    assert pod.broker_client.local_broker.get_bundle_state(bundles[0]).has_search_banner is True
 
 
 @pytest.mark.asyncio()

@@ -1,0 +1,1 @@
+Moves the media-search Protocol and the YouTube prefix constants into the search pod, the only image that still reaches them now that the commands pod hands `!play` inputs to it instead of expanding them (#1356).

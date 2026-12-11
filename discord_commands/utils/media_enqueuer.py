@@ -2,6 +2,7 @@ from asyncio import QueueFull
 from enum import Enum
 from logging import Logger
 from typing import Awaitable, Callable
+from uuid import uuid4
 
 from opentelemetry.context import Context
 from opentelemetry.trace import SpanKind
@@ -18,13 +19,14 @@ from discord_core.types.media_request import MediaRequest, media_request_attribu
 from discord_core.types.playlist import PlaylistItemAddStatus, PlaylistItemWrite
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.queue import PutsBlocked
+from discord_core.types.search_input import SearchInputRequest
 from discord_core.utils.otel import async_otel_span_wrapper, capture_span_context, span_links_from_context
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.interfaces.player_gateway import PlayerGateway
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 
-from discord_commands.clients.search_client import SearchClient, SearchException
+from discord_commands.clients.http_media_search_client import HttpMediaSearchClient
 from discord_commands.types.playlist_add_result import PlaylistAddResult
 from discord_commands.utils.playlist_view import playlist_public_view
 
@@ -52,14 +54,14 @@ class MediaEnqueuer:
     ``PlayerGateway.add_cached``.
     '''
 
-    def __init__(self, broker_client: BrokerClient, search_client: SearchClient,
+    def __init__(self, broker_client: BrokerClient, search_input_client: HttpMediaSearchClient,
                  youtube_music_search_client: YoutubeMusicSearchClient, download_client: DownloadClient,
                  playlist_store: PlaylistStore | None, player_gateway: PlayerGateway,
                  dispatcher: DispatchClientBase, logger: Logger, queue_max_size: int,
                  server_playlist_max_size: int, message_delete_after: int,
                  server_queue_priority: dict[int, int]):
         self.broker_client = broker_client
-        self.search_client = search_client
+        self.search_input_client = search_input_client
         self.youtube_music_search_client = youtube_music_search_client
         self.download_client = download_client
         self.playlist_store = playlist_store
@@ -214,50 +216,43 @@ class MediaEnqueuer:
     async def generate_media_requests_from_search(self, env: CommandEnvelope, search: str,
                                                   add_to_playlist: int = None) -> None:
         '''
-        Generate media requests and a broker-owned bundle from a search input.
+        Hand a search input to the search pod, which expands it and queues each track.
 
         search: Original Search string
         add_to_playlist: If came from playlist item-add, pass the playlist id here
+
+        The bundle is made here so the channel has its placeholder row at once. Once the pod has the
+        input, nothing is lost whichever pod dies next, and an input it cannot expand tells the channel
+        itself.
         '''
-        # Single-search bundle — broker renders the placeholder row immediately.
         bundle_uuid = await self.broker_client.create_bundle(
             env.guild_id, env.channel_id, input_string=search, has_search_banner=False)
+        await self._post_input(env, bundle_uuid, search, search=search, add_to_playlist=add_to_playlist)
 
+    async def queue_tracks(self, env: CommandEnvelope, media_requests: list[MediaRequest], name: str) -> None:
+        '''
+        Hand already-expanded tracks to the search pod to queue, under a bundle named ``name``.
+
+        The pod skips the expand stage, so each track keeps the uuid and history fields it was built with.
+        '''
+        bundle_uuid = await self.broker_client.create_bundle(
+            env.guild_id, env.channel_id, input_string=name, has_search_banner=True)
+        await self._post_input(env, bundle_uuid, name, tracks=media_requests)
+
+    async def _post_input(self, env: CommandEnvelope, bundle_uuid: str, label: str, **source) -> None:
+        '''
+        Post one SearchInputRequest for a bundle that already exists.
+
+        If the pod cannot be reached the bundle is already rendered, so it is torn down rather than left as a
+        row that never resolves. The error is re-raised so the command span stays ERROR.
+        '''
+        request = SearchInputRequest(
+            request_id=str(uuid4()), guild_id=env.guild_id, channel_id=env.channel_id,
+            requester_id=env.author_id, requester_name=env.author_display_name, bundle_uuid=bundle_uuid,
+            span_context=capture_span_context(), **source)
         try:
-            collection = await self.search_client.check_source(search, self.queue_max_size)
-        except SearchException as exc:
-            self.logger.info(f'Received download client exception for search "{search}", {str(exc)}')
-            await self.broker_client.delete_bundle(bundle_uuid)
-            self._send(env, f'Error searching input "{search}", message: {str(exc.user_message)}')
-            return
+            await self.search_input_client.submit_input(request)
         except Exception:
-            # check_source stopped being an in-process call at the media_search
-            # cutover: it is a round trip to the search pod now, so it can fail with
-            # a transport error that is not a SearchException and that the clause
-            # above was never written to see. The bundle above is already created
-            # and rendered, so letting one through leaves a placeholder row that
-            # never resolves -- the same stranded-row failure as a dropped search
-            # resolution, reached from the other end of the pipeline.
             await self.broker_client.delete_bundle(bundle_uuid)
-            self._send(env, f'Error searching input "{search}", the search backend is unavailable')
+            self._send(env, f'Error searching input "{label}", the search backend is unavailable')
             raise
-
-        # Multi-item collection — drop the single-search bundle and create a
-        # multi-track bundle whose banner persists across renders.
-        if collection.collection_name:
-            await self.broker_client.delete_bundle(bundle_uuid)
-            bundle_uuid = await self.broker_client.create_bundle(
-                env.guild_id, env.channel_id,
-                input_string=collection.collection_name, has_search_banner=True,
-            )
-
-        media_requests = []
-        for search_result in collection.search_results:
-            if add_to_playlist:
-                mr = PlaylistAddRequest(guild_id=env.guild_id, channel_id=env.channel_id, requester_name=env.author_display_name, requester_id=env.author_id,
-                                        search_result=search_result, playlist_id=add_to_playlist)
-            else:
-                mr = MediaRequest(guild_id=env.guild_id, channel_id=env.channel_id, requester_name=env.author_display_name, requester_id=env.author_id,
-                                  search_result=search_result)
-            media_requests.append(mr)
-        await self.enqueue_media_requests(env, media_requests, bundle_uuid)

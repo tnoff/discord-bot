@@ -18,6 +18,7 @@ from discord_core.exceptions import MediaSearchError
 from discord_core.routes import media_search as routes
 from discord_core.types.catalog import CatalogItem, CatalogResponse
 from discord_core.types.media_search import MediaSearchErrorBody, MediaSearchResponse
+from discord_core.types.search_input import SearchInputRequest, SearchInputResponse
 
 from discord_commands.clients.http_media_search_client import HttpMediaSearchClient
 
@@ -160,3 +161,18 @@ def test_http_client_pulls_in_no_provider_sdk():
     imported = set(measure('discord_commands.clients.http_media_search_client')['packages'])
     assert 'spotipy' not in imported
     assert 'googleapiclient' not in imported
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('duplicate', [False, True])
+async def test_submit_input_sends_the_input_and_says_whether_it_was_a_repeat(duplicate):
+    '''The input goes out as the contract describes it, and the pod's duplicate flag comes back.'''
+    request = SearchInputRequest(request_id='r-1', guild_id=11, channel_id=22, requester_id=33, requester_name='Tyler',
+                                 bundle_uuid='b-1', search='foo bar')
+    stub = ContractStub(CONTRACTS)
+    stub.script(routes.INPUT, SearchInputResponse(request_id='r-1', duplicate=duplicate), status=202)
+    async with serving(stub) as tc:
+        result = await _client(tc).submit_input(request)
+    assert result is duplicate
+    assert stub.calls_to(routes.INPUT)[0]['request_id'] == 'r-1'
+    assert stub.calls_to(routes.INPUT)[0]['search'] == 'foo bar'

@@ -1,6 +1,3 @@
-# TEMPORARY (#1356): the commands pod still holds its own copy until its `!play` posts a SearchInputRequest
-# instead of expanding. That PR deletes the copy and this disable together.
-# pylint: disable=duplicate-code
 '''
 Expanding a `!play` input into the tracks it names, in the search pod (#1356).
 '''
@@ -18,8 +15,8 @@ from discord_core.exceptions import (
 from discord_core.types.search import SearchResult, SearchCollection
 from discord_core.utils.otel import async_otel_span_wrapper, MediaRequestNaming
 
-from discord_core.interfaces.media_search_protocols import MediaSearchClient
-from discord_core.utils.integrations.common import YOUTUBE_SHORT_PREFIX, YOUTUBE_VIDEO_PREFIX
+from discord_search.clients.media_search_protocols import MediaSearchClient
+from discord_search.utils.integrations.common import YOUTUBE_SHORT_PREFIX, YOUTUBE_VIDEO_PREFIX
 
 SPOTIFY_PLAYLIST_REGEX = r'^https://open.spotify.com/playlist/(?P<playlist_id>([a-zA-Z0-9]+))(?P<extra_query>(\?[a-zA-Z0-9=&_-]+)?)(?P<shuffle>( *shuffle)?)'
 SPOTIFY_ALBUM_REGEX = r'^https://open.spotify.com/album/(?P<album_id>([a-zA-Z0-9]+))(?P<extra_query>(\?[a-zA-Z0-9=&_-]+)?)(?P<shuffle>( *shuffle)?)'

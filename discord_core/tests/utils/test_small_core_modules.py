@@ -14,7 +14,6 @@ from discord_core.exceptions import (
 )
 from discord_core.utils import otel
 from discord_core.utils.common import SeamContractConfig, seam_contract_from_settings
-from discord_core.utils.integrations import common as integration_common
 from discord_core.utils.loop_health import LOOP_HEALTH
 
 
@@ -42,11 +41,9 @@ def test_database_unavailable_formats_the_detail():
     assert str(error) == 'database tier unavailable: pool exhausted'
 
 
-def test_shared_constants_describe_discord_and_youtube_limits():
+def test_shared_constants_describe_the_discord_limit():
     '''The constant modules hold the documented values'''
     assert common.DISCORD_MAX_MESSAGE_LENGTH == 2000
-    assert integration_common.YOUTUBE_VIDEO_PREFIX == 'https://www.youtube.com/watch?v='
-    assert integration_common.YOUTUBE_SHORT_PREFIX == 'https://www.youtube.com/shorts/'
 
 
 def test_seam_contract_settings_default_when_the_block_is_absent():
