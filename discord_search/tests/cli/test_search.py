@@ -9,6 +9,7 @@ import pytest
 from discord_core.cli._lib import worker_pod
 from discord_core.utils.loop_health import LOOP_HEALTH
 
+from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.cli import search as search_cli
 from discord_search.servers.composite_server import CompositeHttpServer
 
@@ -133,6 +134,7 @@ def test_run_wires_collaborators(mocker):
     # healthy pod, which is the whole reason CompositeHttpServer exists.
     media_args, media_kwargs = mocks['MediaSearchHttpServer'].call_args
     assert media_args[0] is not None
+    assert isinstance(media_kwargs.pop('input_sink'), SearchInputQueue)
     assert media_kwargs == {'host': '0.0.0.0', 'port': 8084}
     composite.set_serving(True)
     server.set_serving.assert_called_with(True)
