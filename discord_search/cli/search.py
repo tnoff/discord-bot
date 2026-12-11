@@ -44,6 +44,7 @@ Configure with:
 '''
 import asyncio
 import logging
+from typing import Awaitable, Callable
 
 import click
 
@@ -58,7 +59,10 @@ from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LoopHealth
 
 from discord_core.clients.http_broker_client import HttpBrokerClient
+from discord_core.clients.http_download_client import HttpDownloadClient
 from discord_core.utils.failure_queue import FailureQueue
+from discord_core.utils.player_queue import PlayerQueue
+from discord_core.utils.track_queuer import TrackQueuer
 
 from discord_search.clients.media_search_client import build_media_search_client
 from discord_search.servers.composite_server import CompositeHttpServer
@@ -66,8 +70,12 @@ from discord_search.servers.media_search_server import MediaSearchHttpServer
 from discord_search.servers.youtube_music_search_server import YoutubeMusicSearchHttpServer
 from discord_search.utils.integrations.youtube_music import YoutubeMusicClient
 from discord_search.workers.redis_youtube_music_search_worker import RedisYoutubeMusicSearchWorker
+from discord_search.utils.search_client import SearchClient
 from discord_search.workers.search_input_queue import SearchInputQueue
+from discord_search.workers.search_input_worker import SearchInputWorker
 from discord_search.workers.search_metrics import SearchMetrics
+from discord_search.workers.search_track_queue import SearchTrackQueue
+from discord_search.workers.search_track_worker import SearchTrackWorker
 from discord_search.workers.youtube_music_search_driver import YoutubeMusicSearchDriver
 
 logger = logging.getLogger(__name__)
@@ -111,11 +119,39 @@ async def _drive_search(driver: YoutubeMusicSearchDriver, stop_event: asyncio.Ev
                      'Search :: worker loop error, backing off')
 
 
+class Expansion:
+    '''
+    The `!play` input worker and the track worker, driven side by side (#1356).
+
+    Two loops, not one, so a long expansion never holds up routing tracks that are already stored. They share
+    the pod's one LoopHealth entry, as drive_loop allows. The downloader client is closed once both have
+    stopped, ahead of the broker client the main loop closes.
+    '''
+
+    def __init__(self, input_worker: SearchInputWorker, track_worker: SearchTrackWorker,
+                 download_client: HttpDownloadClient):
+        self.input_worker = input_worker
+        self.track_worker = track_worker
+        self.download_client = download_client
+
+    async def drive(self, stop_event: asyncio.Event, health: LoopHealth) -> None:
+        '''Drive both workers until shutdown.'''
+        try:
+            await asyncio.gather(
+                drive_loop(self.input_worker.run_once, stop_event, logger, health,
+                           'Search :: input worker loop error, backing off'),
+                drive_loop(self.track_worker.run_once, stop_event, logger, health,
+                           'Search :: track worker loop error, backing off'))
+        finally:
+            await self.download_client.close()
+
+
 async def main_loop(driver: YoutubeMusicSearchDriver,
                     search_http_server: AiohttpServerBase,
                     health_server, redis_manager: RedisManager,
                     search_metrics: SearchMetrics, broker_client=None,
-                    worker: RedisYoutubeMusicSearchWorker | None = None):
+                    worker: RedisYoutubeMusicSearchWorker | None = None,
+                    expansion_driver: Callable[[asyncio.Event, LoopHealth], Awaitable] | None = None):
     '''
     Run the search pod until SIGTERM/SIGINT, then drain the HTTP server and Redis.
 
@@ -126,11 +162,14 @@ async def main_loop(driver: YoutubeMusicSearchDriver,
     its own LoopHealth.
     '''
     def _tasks(stop_event, search_health):
-        return [
+        tasks = [
             _drive_search(driver, stop_event, logger, search_health),
             # Metrics poller exits on its own when stop_event is set.
             search_metrics.run(stop_event),
         ]
+        if expansion_driver is not None:
+            tasks.append(expansion_driver(stop_event, search_health))
+        return tasks
 
     await worker_pod_main_loop(search_http_server, health_server, redis_manager,
                                LOOP_SEARCH_WORKER, 'Search', _tasks,
@@ -140,10 +179,40 @@ async def main_loop(driver: YoutubeMusicSearchDriver,
 def run_search(driver: YoutubeMusicSearchDriver,
                search_http_server: AiohttpServerBase,
                health_server, redis_manager: RedisManager, search_metrics: SearchMetrics,
-               broker_client=None, worker: RedisYoutubeMusicSearchWorker | None = None):
+               broker_client=None, worker: RedisYoutubeMusicSearchWorker | None = None,
+               expansion_driver: Callable[[asyncio.Event, LoopHealth], Awaitable] | None = None):
     '''Schedule main_loop on an event loop.'''
     run_loop(main_loop(driver, search_http_server, health_server, redis_manager,
-                       search_metrics, broker_client=broker_client, worker=worker))
+                       search_metrics, broker_client=broker_client, worker=worker,
+                       expansion_driver=expansion_driver))
+
+
+def build_expansion_driver(settings: dict, general_config: GeneralConfig, broker_client: HttpBrokerClient,
+                           redis_manager: RedisManager, worker: RedisYoutubeMusicSearchWorker,
+                           media_search_client, input_queue: SearchInputQueue,
+                           queue_priority: dict[int, int]) -> Expansion | None:
+    '''
+    Build the `!play` input worker and track worker (#1356).
+
+    They need the downloader, so music.download_client.url gates them: a pod rolled before that is configured
+    keeps serving everything else and leaves stored inputs waiting, rather than failing to start.
+    Returns None when the url is absent.
+    '''
+    music = settings.get('music', {})
+    download_url = (music.get('download_client') or {}).get('url')
+    if not download_url:
+        logger.warning('Search :: music.download_client.url not set, not consuming !play inputs')
+        return None
+    queue_max_size = music.get('player', {}).get('queue_max_size', 128)
+    download_client = HttpDownloadClient(download_url, seam_contract=general_config.seam_contract)
+    queuer = TrackQueuer(broker_client, logger, queue_max_size, span_prefix='search')
+    track_queue = SearchTrackQueue(redis_manager)
+    input_worker = SearchInputWorker(input_queue, track_queue, broker_client, SearchClient(media_search_client),
+                                     logger, queue_max_size)
+    track_worker = SearchTrackWorker(track_queue, broker_client, download_client, worker,
+                                     PlayerQueue(broker_client, queuer), queuer, logger,
+                                     queue_priority=queue_priority)
+    return Expansion(input_worker, track_worker, download_client)
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -208,14 +277,15 @@ def run(settings: dict, general_config: GeneralConfig):
     )
 
     # `!play` inputs POSTed to /search/input are stored in Redis under their request_id and claimed by
-    # lease, so an input survives the pod that accepted it (#1356). The workers that claim them come next.
+    # lease, so an input survives the pod that accepted it (#1356).
+    input_queue = SearchInputQueue(redis_manager)
     # One bind, two route families. See servers/composite_server.py for why the
     # children's serving state has to be driven from here.
     search_http_server = CompositeHttpServer(
         [
             YoutubeMusicSearchHttpServer(worker, host=host, port=port),
             MediaSearchHttpServer(media_search_client, host=host, port=port,
-                                  input_sink=SearchInputQueue(redis_manager)),
+                                  input_sink=input_queue),
         ],
         host=host,
         port=port,
@@ -225,8 +295,11 @@ def run(settings: dict, general_config: GeneralConfig):
 
     search_metrics = SearchMetrics(worker)
 
+    expansion = build_expansion_driver(settings, general_config, broker_client, redis_manager, worker,
+                                              media_search_client, input_queue, queue_priority)
+
     run_search(driver, search_http_server, health_server, redis_manager, search_metrics,
-               broker_client=broker_client, worker=worker)
+               broker_client=broker_client, worker=worker, expansion_driver=expansion.drive if expansion else None)
 
 
 if __name__ == '__main__':  # pragma: no cover

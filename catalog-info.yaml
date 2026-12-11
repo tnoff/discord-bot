@@ -129,7 +129,7 @@ kind: Component
 metadata:
   name: discord-search
   description: >-
-    Consumes the Redis search queue and resolves media metadata. Held at one replica by the
+    Consumes the Redis search queue and resolves media metadata, and expands `!play` inputs and routes their tracks. Held at one replica by the
     ytmusic rate limit rather than by any safety concern.
   # Deployment label `tier: search`, Service port 8084
 spec:
@@ -139,12 +139,14 @@ spec:
   system: discord
   dependsOn:
     - component:default/discord-broker
+    - component:default/discord-downloader
     - resource:default/redis
   providesApis:
     - api:default/media-search
     - api:default/queue-worker-ytmusic
   consumesApis:
     - api:default/broker
+    - api:default/queue-worker-downloads
 
 ---
 apiVersion: backstage.io/v1alpha1
