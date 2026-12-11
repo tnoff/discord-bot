@@ -73,6 +73,7 @@ from discord_search.workers.redis_youtube_music_search_worker import RedisYoutub
 from discord_search.utils.search_client import SearchClient
 from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.workers.search_input_worker import SearchInputWorker
+from discord_search.workers.expansion_metrics import ExpansionMetrics
 from discord_search.workers.search_metrics import SearchMetrics
 from discord_search.workers.search_track_queue import SearchTrackQueue
 from discord_search.workers.search_track_worker import SearchTrackWorker
@@ -151,7 +152,8 @@ async def main_loop(driver: YoutubeMusicSearchDriver,
                     health_server, redis_manager: RedisManager,
                     search_metrics: SearchMetrics, broker_client=None,
                     worker: RedisYoutubeMusicSearchWorker | None = None,
-                    expansion_driver: Callable[[asyncio.Event, LoopHealth], Awaitable] | None = None):
+                    expansion_driver: Callable[[asyncio.Event, LoopHealth], Awaitable] | None = None,
+                    expansion_metrics: ExpansionMetrics | None = None):
     '''
     Run the search pod until SIGTERM/SIGINT, then drain the HTTP server and Redis.
 
@@ -169,6 +171,9 @@ async def main_loop(driver: YoutubeMusicSearchDriver,
         ]
         if expansion_driver is not None:
             tasks.append(expansion_driver(stop_event, search_health))
+        if expansion_metrics is not None:
+            # Polled even with no workers, which is when inputs piling up matters most.
+            tasks.append(expansion_metrics.run(stop_event))
         return tasks
 
     await worker_pod_main_loop(search_http_server, health_server, redis_manager,
@@ -180,16 +185,17 @@ def run_search(driver: YoutubeMusicSearchDriver,
                search_http_server: AiohttpServerBase,
                health_server, redis_manager: RedisManager, search_metrics: SearchMetrics,
                broker_client=None, worker: RedisYoutubeMusicSearchWorker | None = None,
-               expansion_driver: Callable[[asyncio.Event, LoopHealth], Awaitable] | None = None):
+               expansion_driver: Callable[[asyncio.Event, LoopHealth], Awaitable] | None = None,
+               expansion_metrics: ExpansionMetrics | None = None):
     '''Schedule main_loop on an event loop.'''
     run_loop(main_loop(driver, search_http_server, health_server, redis_manager,
                        search_metrics, broker_client=broker_client, worker=worker,
-                       expansion_driver=expansion_driver))
+                       expansion_driver=expansion_driver, expansion_metrics=expansion_metrics))
 
 
 def build_expansion_driver(settings: dict, general_config: GeneralConfig, broker_client: HttpBrokerClient,
-                           redis_manager: RedisManager, worker: RedisYoutubeMusicSearchWorker,
-                           media_search_client, input_queue: SearchInputQueue,
+                           worker: RedisYoutubeMusicSearchWorker,
+                           media_search_client, input_queue: SearchInputQueue, track_queue: SearchTrackQueue,
                            queue_priority: dict[int, int]) -> Expansion | None:
     '''
     Build the `!play` input worker and track worker (#1356).
@@ -206,7 +212,6 @@ def build_expansion_driver(settings: dict, general_config: GeneralConfig, broker
     queue_max_size = music.get('player', {}).get('queue_max_size', 128)
     download_client = HttpDownloadClient(download_url, seam_contract=general_config.seam_contract)
     queuer = TrackQueuer(broker_client, logger, queue_max_size, span_prefix='search')
-    track_queue = SearchTrackQueue(redis_manager)
     input_worker = SearchInputWorker(input_queue, track_queue, broker_client, SearchClient(media_search_client),
                                      logger, queue_max_size)
     track_worker = SearchTrackWorker(track_queue, broker_client, download_client, worker,
@@ -295,11 +300,13 @@ def run(settings: dict, general_config: GeneralConfig):
 
     search_metrics = SearchMetrics(worker)
 
-    expansion = build_expansion_driver(settings, general_config, broker_client, redis_manager, worker,
-                                              media_search_client, input_queue, queue_priority)
+    track_queue = SearchTrackQueue(redis_manager)
+    expansion = build_expansion_driver(settings, general_config, broker_client, worker,
+                                       media_search_client, input_queue, track_queue, queue_priority)
 
     run_search(driver, search_http_server, health_server, redis_manager, search_metrics,
-               broker_client=broker_client, worker=worker, expansion_driver=expansion.drive if expansion else None)
+               broker_client=broker_client, worker=worker, expansion_driver=expansion.drive if expansion else None,
+               expansion_metrics=ExpansionMetrics(input_queue, track_queue))
 
 
 if __name__ == '__main__':  # pragma: no cover

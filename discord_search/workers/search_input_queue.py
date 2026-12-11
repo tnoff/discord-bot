@@ -43,3 +43,7 @@ class SearchInputQueue:
     async def depth(self) -> tuple[int, int]:
         '''(waiting, leased) inputs.'''
         return await self._queue.depth()
+
+    async def oldest_waiting_age(self) -> float:
+        '''Seconds the longest-waiting of the inputs has waited, 0 when none is.'''
+        return await self._queue.oldest_waiting_age()
