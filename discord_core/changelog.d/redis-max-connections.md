@@ -1,0 +1,1 @@
+Sets `max_connections` on the Redis pool explicitly (default 100, `RedisManager(max_connections=...)`) instead of inheriting it from redis-py (#1378). Reaches the pods when their `discord-core` pin is bumped.
