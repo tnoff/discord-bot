@@ -11,9 +11,6 @@ import boundary is what would catch a regression here.
 
 Re-exported from clients/download_client, so existing imports keep working.
 '''
-# TEMPORARY (#1356): the commands pod still holds its own copy until it pins the release that carries this
-# module. The follow-up PR deletes that copy and this disable together.
-# pylint: disable=duplicate-code
 from typing import ClassVar
 
 from discord_core.routes import queue_worker as queue_worker_routes

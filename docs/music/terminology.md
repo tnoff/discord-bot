@@ -80,7 +80,7 @@ This document defines all key components, types, and concepts used throughout th
   lives in the standalone `discord-downloader` pod
   (`discord_downloader/interfaces/download_protocols.py`,
   `discord_downloader/workers/redis_download_worker.py`); the gateway holds
-  only a thin HTTP client (`discord_commands/clients/http_download_client.py`)
+  only a thin HTTP client (`discord_core/clients/http_download_client.py`)
   that submits requests and polls for results
 - Handles download errors and raises appropriate exceptions
 - Distinguishes between retryable errors (timeouts, TLS issues) and permanent failures

@@ -327,12 +327,6 @@ which constructs it does and does not follow.
 
 | Source | Why | Expression |
 |---|---|---|
-| `discord_commands/clients/http_queue_worker_client.py:149` | span name not statically determinable | `f'{self.SPAN_PREFIX}.submit'` |
-| `discord_commands/clients/http_queue_worker_client.py:167` | span name not statically determinable | `f'{self.SPAN_PREFIX}.block'` |
-| `discord_commands/clients/http_queue_worker_client.py:186` | span name not statically determinable | `f'{self.SPAN_PREFIX}.clear'` |
-| `discord_core/clients/http_queue_worker_client.py:152` | span name not statically determinable | `f'{self.SPAN_PREFIX}.submit'` |
-| `discord_core/clients/http_queue_worker_client.py:170` | span name not statically determinable | `f'{self.SPAN_PREFIX}.block'` |
-| `discord_core/clients/http_queue_worker_client.py:189` | span name not statically determinable | `f'{self.SPAN_PREFIX}.clear'` |
 | `discord_core/clients/http_store_base.py:101` | span name not statically determinable | `f'{self.SPAN_PREFIX}.{route}'` |
 | `discord_core/utils/track_queuer.py:54` | span name not statically determinable | `f'{self.span_prefix}.add_source_to_player'` |
 | `discord_db/servers/database_server.py:234` | span name not statically determinable | `f'{SPAN_PREFIX}.{span_name}'` |
