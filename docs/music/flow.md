@@ -138,14 +138,15 @@ NO:  Create new player
 
 #### **Phase 2A: Search & URL Resolution**
 
+> This phase now runs in the **search pod's input worker** (`discord_search/utils/search_client.py`),
+> not in the commands pod: the command posts the input and returns (see Phase 2 below).
+
 **Step 2.1: Parse Search Input**
 
 The search client analyzes the input to determine type:
 
 ```
-search_client.check_source(search, loop, max_results)
-    ↓
-__check_source_types(search, loop)
+search_client.check_source(search, max_results)
     ↓
 Pattern matching:
     - Spotify playlist? → Extract playlist ID
@@ -747,13 +748,12 @@ Exit immediately
 
 ### **Search Exception**
 ```
-search_client.check_source() raises SearchException
+search pod: search_client.check_source() raises SearchException
     ↓
-bundle.set_multi_input_request(error_message=...)
+broker_client.fail_bundle_input(bundle_uuid, "Error searching input ...")
     ↓
-Display error to user
-    ↓
-Bundle marked finished
+The broker shows the error on the bundle and marks it finished
+(an input delivered more than three times fails the same way, with a "gave up" message)
 ```
 
 ### **Download Failed**

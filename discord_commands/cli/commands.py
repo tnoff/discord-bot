@@ -17,7 +17,7 @@ Configure with:
     music.broker_client.url — broker pod URL: the play queue and history, gateway intents (required)
     music.download_client.url — downloader pod URL (required)
     music.youtube_music_search_client.url — search pod URL, for the search queue (required)
-    music.media_search_client.url — search pod URL, for expanding Spotify and YouTube links (required)
+    music.media_search_client.url — search pod URL, where `!play` inputs are posted (required)
     music.player.queue_max_size — longest play queue (default 128)
     music.download.server_queue_priority — [{server_id, priority}] download priority per guild
     general.commands_server   — {host, port} for the HTTP server (default 0.0.0.0:8086)

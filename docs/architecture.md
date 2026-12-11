@@ -51,10 +51,11 @@ flowchart LR
     COMMANDS -->|"replies, history / emoji / role fetches, deletes"| DISPATCHER
     COMMANDS -->|"markov / playlists / analytics"| DB
     COMMANDS -->|"play queue, results, gateway intents"| BROKER
-    COMMANDS -->|"source expansion, search queue"| SEARCH
+    COMMANDS -->|"!play inputs, search queue"| SEARCH
     COMMANDS -->|"download queue, teardown"| DOWNLOADER
     DOWNLOADER -->|upload files| BROKER
     SEARCH -->|lifecycle updates| BROKER
+    SEARCH -->|"track routing"| DOWNLOADER
     BROKER -.->|"bundle UI updates (optional)"| DISPATCHER
     BROKER -.->|"video cache catalog (optional)"| DB
 
@@ -334,9 +335,10 @@ Discord for roles and members through the dispatcher (see [Awaitable
 fetches](#awaitable-fetches-channel-history-guild-emojis-guild-roles)), since the
 pod has no guild cache.
 
-Because the executor runs a guild's commands one at a time, a `play` that is
-still searching a large playlist holds up that guild's next command (a
-`skip`, say) until it finishes enqueuing.
+Because the executor runs a guild's commands one at a time, a `play` holds that
+guild's next command only for the short part: joining voice, making the bundle and
+posting one input to the search pod. The search pod expands the input and queues each
+track on its own (#1356), so a large playlist no longer holds up a `skip`.
 
 ---
 
@@ -545,7 +547,7 @@ core services have no profile and always start:
 | `postgres` | — | `postgres:16-alpine` | Bare postgres — **no `discord-db` service sits on top of it** (see caveat below) |
 | `dispatcher` | — | `Dockerfile.dispatcher` | HTTP server + Redis worker; makes outbound Discord REST calls on the bot's behalf |
 | `broker` | — | `Dockerfile.broker` | S3 media checkout/release; persists and serves download/search results to the bot |
-| `search` | — | `Dockerfile.search` | Standalone search tier; the commands pod's search and media-search clients call it, and resolutions return via the broker |
+| `search` | — | `Dockerfile.search` | Standalone search tier; the commands pod posts `!play` inputs and search-queue work to it, it expands inputs and queues each track (to the downloader, the player on a cache hit, or its own search queue), and resolutions return via the broker |
 | `commands` | — | `Dockerfile.commands` | Runs the commands the gateway forwards and the music, markov and delete-messages loops (no Discord token); replies through the dispatcher |
 | `bot` | — | `Dockerfile.gateway` | Holds the actual Discord gateway connection and the voice player; parses commands and forwards them; plays what the broker has queued |
 | `downloader-direct` | `local` | `Dockerfile.downloader` | Download worker with no tunnel — default egress, **no Mullvad key** |
