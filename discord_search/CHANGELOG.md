@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.0] - 2026-12-11
+
+### Changed
+
+- Stores `!play` inputs posted to `/search/input` in a Redis lease queue keyed by request id, so a retried POST is a duplicate and an input survives the pod that accepted it (#1356). Nothing claims them yet.
+
 ## [3.3.1] - 2026-12-10
 
 ### Changed

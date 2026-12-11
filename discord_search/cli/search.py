@@ -66,6 +66,7 @@ from discord_search.servers.media_search_server import MediaSearchHttpServer
 from discord_search.servers.youtube_music_search_server import YoutubeMusicSearchHttpServer
 from discord_search.utils.integrations.youtube_music import YoutubeMusicClient
 from discord_search.workers.redis_youtube_music_search_worker import RedisYoutubeMusicSearchWorker
+from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.workers.search_metrics import SearchMetrics
 from discord_search.workers.youtube_music_search_driver import YoutubeMusicSearchDriver
 
@@ -206,12 +207,15 @@ def run(settings: dict, general_config: GeneralConfig):
         youtube_api_key=download_cfg.get('youtube_api_key'),
     )
 
+    # `!play` inputs POSTed to /search/input are stored in Redis under their request_id and claimed by
+    # lease, so an input survives the pod that accepted it (#1356). The workers that claim them come next.
     # One bind, two route families. See servers/composite_server.py for why the
     # children's serving state has to be driven from here.
     search_http_server = CompositeHttpServer(
         [
             YoutubeMusicSearchHttpServer(worker, host=host, port=port),
-            MediaSearchHttpServer(media_search_client, host=host, port=port),
+            MediaSearchHttpServer(media_search_client, host=host, port=port,
+                                  input_sink=SearchInputQueue(redis_manager)),
         ],
         host=host,
         port=port,
