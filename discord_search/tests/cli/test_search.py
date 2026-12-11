@@ -10,6 +10,8 @@ from discord_core.cli._lib import worker_pod
 from discord_core.utils.loop_health import LOOP_HEALTH
 
 from discord_search.workers.search_input_queue import SearchInputQueue
+from discord_search.workers.search_input_worker import SearchInputWorker
+from discord_search.workers.search_track_worker import SearchTrackWorker
 from discord_search.cli import search as search_cli
 from discord_search.servers.composite_server import CompositeHttpServer
 
@@ -127,7 +129,8 @@ def test_run_wires_collaborators(mocker):
     assert run_args[4] is mocks['SearchMetrics'].return_value
     # broker_client is forwarded so the drain path can close its session, and the
     # worker so the pod can sweep stale guild blocks before it serves.
-    assert run_kwargs == {'broker_client': broker_client, 'worker': worker}
+    # No music.download_client.url in these settings, so the pod does not consume `!play` inputs.
+    assert run_kwargs == {'broker_client': broker_client, 'worker': worker, 'expansion_driver': None}
 
     # Both families are fronted on the one bind, and marking the composite up
     # marks each child up with it -- otherwise their heartbeats read 0 on a
@@ -416,7 +419,7 @@ def test_run_search_delegates_to_run_loop(mocker):
         object(), object(), object(), object(), object())
     search_cli.run_search(driver, server, health, redis_manager, metrics)
     main_loop.assert_called_once_with(driver, server, health, redis_manager, metrics,
-                                      broker_client=None, worker=None)
+                                      broker_client=None, worker=None, expansion_driver=None)
     run_loop.assert_called_once_with(sentinel)
 
 
@@ -428,3 +431,84 @@ def test_main_parses_config_and_runs(mocker):
     search_cli.main.callback('cfg.yml')
     parse.assert_called_once_with('cfg.yml')
     run.assert_called_once_with({'k': 'v'}, 'general')
+
+
+def _expansion_settings(url='http://downloader:8083', queue_max_size=None):
+    settings = _settings()
+    if url:
+        settings['music']['download_client'] = {'url': url}
+    if queue_max_size:
+        settings['music']['player'] = {'queue_max_size': queue_max_size}
+    return settings
+
+
+def _build_driver(mocker, settings):
+    mocks = _patch_collaborators(mocker)
+    download_cls = mocker.patch.object(search_cli, 'HttpDownloadClient')
+    general = GeneralConfig()
+    driver = search_cli.build_expansion_driver(
+        settings, general, mocks['HttpBrokerClient'].return_value, mocker.Mock(),
+        mocks['RedisYoutubeMusicSearchWorker'].return_value, mocker.Mock(), mocker.Mock(), {1: 5})
+    return driver, general, download_cls
+
+
+def test_no_download_client_url_means_no_expansion_driver(mocker):
+    '''A pod rolled before the downloader url is configured keeps serving and leaves inputs waiting.'''
+    driver, _, _ = _build_driver(mocker, _expansion_settings(url=None))
+    assert driver is None
+
+
+def test_the_expansion_driver_is_built_over_the_downloader_and_the_play_queue_size(mocker):
+    driver, general, download_cls = _build_driver(mocker, _expansion_settings(queue_max_size=50))
+    input_worker, track_worker, download_client = driver.input_worker, driver.track_worker, driver.download_client
+    assert isinstance(input_worker, SearchInputWorker) and isinstance(track_worker, SearchTrackWorker)
+    assert input_worker.queue_max_size == 50
+    assert track_worker.queue_priority == {1: 5}
+    download_cls.assert_called_once_with('http://downloader:8083', seam_contract=general.seam_contract)
+    assert download_client is download_cls.return_value
+    assert track_worker.queuer.span_prefix == 'search'
+
+
+@pytest.mark.asyncio
+async def test_both_workers_are_driven_and_the_downloader_client_closed_after(mocker):
+    stop_event = asyncio.Event()
+    calls = []
+
+    async def run_input(_evt):
+        calls.append('input')
+        stop_after_both()
+        await asyncio.sleep(0)
+
+    async def run_track(_evt):
+        calls.append('track')
+        stop_after_both()
+        await asyncio.sleep(0)
+
+    def stop_after_both():
+        if {'input', 'track'} <= set(calls):
+            stop_event.set()
+
+    input_worker = mocker.Mock(run_once=run_input)
+    track_worker = mocker.Mock(run_once=run_track)
+    download_client = mocker.Mock(close=mocker.AsyncMock())
+    health = mocker.Mock()
+    await search_cli.Expansion(input_worker, track_worker, download_client).drive(stop_event, health)
+    assert set(calls) == {'input', 'track'}
+    download_client.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_main_loop_runs_the_expansion_driver_beside_the_search_loop(mocker):
+    driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
+    captured = capture_signals(mocker)
+    seen = {}
+
+    async def expansion(stop_event, health):
+        seen['health'] = health
+        await stop_event.wait()
+
+    await asyncio.gather(
+        search_cli.main_loop(driver, server, None, redis_manager, metrics, expansion_driver=expansion),
+        fire_sigterm(captured),
+    )
+    assert seen['health'] is not None

@@ -39,7 +39,7 @@ BUILT_CLIENTS = {
         'HttpVideoCacheStore',
     },
     'discord-downloader': {'HttpBrokerClient'},
-    'discord-search': {'HttpBrokerClient'},
+    'discord-search': {'HttpBrokerClient', 'HttpDownloadClient'},
     # Serve-only pods. Empty sets, not absent keys: "this image calls nothing"
     # is a claim worth stating, and an absent key would read as an oversight.
     'discord-db': set(),

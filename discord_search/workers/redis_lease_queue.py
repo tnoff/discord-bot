@@ -17,14 +17,24 @@ Redis schema (all keys under `<prefix>:`):
 Atomicity is a short-lived SET NX lock over claim(), as in the other Redis queues here: the pinned
 fakeredis test stack has no Lua, so there is no EVAL script to lean on.
 '''
+import asyncio
 import time
 from dataclasses import dataclass
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.redis_guild_queue import redis_pop_lock
 
+IDLE_WAIT_SECONDS = 1.0
 ITEM_TTL_SECONDS = 86400
 SEEN_TTL_SECONDS = 86400
+
+
+async def idle(stop_event: asyncio.Event) -> None:
+    '''Wait out an empty queue: a second, or until shutdown, whichever comes first.'''
+    try:
+        await asyncio.wait_for(stop_event.wait(), IDLE_WAIT_SECONDS)
+    except asyncio.TimeoutError:
+        pass
 
 
 @dataclass(frozen=True)

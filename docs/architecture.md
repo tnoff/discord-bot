@@ -173,6 +173,7 @@ composite app.
 | `discord-gateway` | `discord-commands` | commands | — | `HttpCommandsClient` | 2 |
 | `discord-gateway` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-search` | `discord-broker` | broker | — | `HttpBrokerClient` | 43 |
+| `discord-search` | `discord-downloader` | queue_worker | `/v1/downloads` | `HttpDownloadClient` | 4 |
 
 #### Seams
 
@@ -183,7 +184,7 @@ composite app.
 | database | `discord-db` | `discord-broker`, `discord-commands` | 33 |
 | dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-gateway` | 12 |
 | media_search | `discord-search` | `discord-commands` | 3 |
-| queue_worker | `discord-downloader`, `discord-search` | `discord-commands` | 8 |
+| queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 8 |
 
 #### API versions
 
