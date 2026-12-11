@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.44.1] - 2026-12-11
+
+### Changed
+
+- Dropped the temporary pylint duplicate-code disables from the HTTP queue-worker and download clients and their test; the commands pod no longer holds a copy (#1356).
+
 ## [3.44.0] - 2026-12-11
 
 ### Changed

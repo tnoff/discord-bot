@@ -1,4 +1,10 @@
 # Changelog
+## [0.14.1] - 2026-12-11
+
+### Changed
+
+- Uses discord_core's HTTP queue-worker and download clients instead of its own copies, and pins core-v3.44.0 (#1356).
+
 ## [0.14.0] - 2026-12-10
 
 ### Changed
