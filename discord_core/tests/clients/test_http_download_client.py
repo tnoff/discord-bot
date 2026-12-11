@@ -12,6 +12,11 @@ tests/integration/commands_to_downloader/test_download_round_trip.py.
 import asyncio
 
 import pytest
+from aiohttp import ClientResponseError
+
+from discord_core.cogs.music_helpers.common import SearchType
+from discord_core.types.media_request import MediaRequest
+from discord_core.types.search import SearchResult
 
 from discord_core.clients.http_download_client import HttpDownloadClient
 from discord_core.clients.http_queue_worker_client import _exception_detail
@@ -54,3 +59,16 @@ def test_message_less_exception_logs_its_type():
 def test_a_described_exception_is_passed_through():
     '''The informative case stays byte-identical, with no type-name prefix.'''
     assert _exception_detail(RuntimeError('Cannot connect to host x:8083')) == 'Cannot connect to host x:8083'
+
+
+@pytest.mark.asyncio
+async def test_a_status_with_no_rejection_type_is_raised_as_is(mocker):
+    '''Only the statuses SUBMIT_REJECTION_BY_STATUS names become rejections; a 500 is the caller's error to see.'''
+    client = HttpDownloadClient('http://localhost:9999')
+    error = ClientResponseError(request_info=mocker.MagicMock(), history=(), status=500)
+    mocker.patch.object(client, '_call_route', side_effect=error)
+    with pytest.raises(ClientResponseError) as raised:
+        await client.submit(1, MediaRequest(guild_id=1, channel_id=2, requester_name='a', requester_id=3,
+                                            search_result=SearchResult(search_type=SearchType.DIRECT,
+                                                                       raw_search_string='https://example.com/x')))
+    assert raised.value is error
