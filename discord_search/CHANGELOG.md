@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.2] - 2026-12-11
+
+### Changed
+
+- Adds `search_expansion_queue_depth` (waiting and leased, for the input and track queues) and `search_expansion_oldest_waiting_seconds`, so a pod that stops consuming `!play` inputs shows as a growing queue and a rising age. They are polled even when the workers are not running (#1356).
+
 ## [3.5.1] - 2026-12-11
 
 ### Changed
