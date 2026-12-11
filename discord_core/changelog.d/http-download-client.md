@@ -1,0 +1,1 @@
+Added `discord_core.clients.http_queue_worker_client` and `http_download_client`: the HTTP client for the downloader pod, so the search pod can submit downloads too. They are the commands pod's copies, to be removed there when it pins this release (#1356).
