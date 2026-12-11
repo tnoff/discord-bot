@@ -22,9 +22,6 @@ utils/loop_health.py exists to prevent.  What a stall could actually come from i
 an unbounded request, so each poll carries its own timeout instead
 (STATUS_REQUEST_TIMEOUT_SECONDS).
 '''
-# TEMPORARY (#1356): the commands pod still holds its own copy until it pins the release that carries this
-# module. The follow-up PR deletes that copy and this disable together.
-# pylint: disable=duplicate-code
 import asyncio
 import logging
 from typing import Callable, ClassVar

@@ -38,10 +38,10 @@ from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, tracing_config_from_settings
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
+from discord_core.clients.http_download_client import HttpDownloadClient
 
 from discord_commands.clients.http_guild_analytics_store import HttpGuildAnalyticsStore
 from discord_commands.clients.http_guild_roles_client import HttpGuildRolesClient
-from discord_commands.clients.http_download_client import HttpDownloadClient
 from discord_commands.clients.http_markov_store import HttpMarkovStore
 from discord_commands.clients.http_media_search_client import HttpMediaSearchClient
 from discord_commands.clients.http_playlist_store import HttpPlaylistStore

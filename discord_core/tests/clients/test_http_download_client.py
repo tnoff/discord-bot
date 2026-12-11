@@ -4,8 +4,6 @@ The shared cases are `testing/queue_client_suite.py`; what the downloader pod do
 discord_downloader/tests/servers/test_download_server.py, and that the two agree is
 tests/integration/commands_to_downloader/test_download_round_trip.py.
 '''
-# TEMPORARY (#1356): commands' test still holds a copy; the follow-up PR deletes it and this disable together.
-# pylint: disable=duplicate-code
 # NOTE: test names here deliberately avoid being exactly 40 characters long.
 # trufflehog's Lob detector matches `test_` + 35 chars, so a 40-char test
 # function name is reported as a VERIFIED secret and fails pr-check:secrets.

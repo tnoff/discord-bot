@@ -17,7 +17,7 @@ requires-python = ">=3.13"
 dependencies = [
     # discord_core, pinned to a real released tag. Every pod pins the IDENTICAL tag string;
     # tests/checks/test_package_pins.py enforces that they never drift apart.
-    "discord-core @ https://github.com/tnoff/discord-bot/archive/refs/tags/core-v3.43.0.tar.gz#subdirectory=discord_core",
+    "discord-core @ https://github.com/tnoff/discord-bot/archive/refs/tags/core-v3.44.0.tar.gz#subdirectory=discord_core",
     "dappertable @ https://github.com/tnoff/dappertable/archive/refs/tags/v1.1.15.tar.gz",
     "beautifulsoup4==4.15.0",
 ]
