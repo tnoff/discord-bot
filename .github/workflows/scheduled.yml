@@ -52,7 +52,7 @@ jobs:
     if: inputs.run_tests
     uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
     with:
-      extra_apt: 'ffmpeg'
+      container_image: '${{ vars.OCI_REGISTRY }}/${{ vars.OCI_NAMESPACE }}/ci-base-images:{0}'
 
   # The one place the .tox cache is saved (ci.yml's tox job restores only).
   # Builds the three interpreter environments and runs no tests, so it needs no
@@ -66,3 +66,4 @@ jobs:
     uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
     with:
       warm_only: true
+      container_image: '${{ vars.OCI_REGISTRY }}/${{ vars.OCI_NAMESPACE }}/ci-base-images:{0}'

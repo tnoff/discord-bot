@@ -84,11 +84,9 @@ jobs:
     if: needs.metadata.outputs.tests_skippable != 'true'
     uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
     with:
-      # ffmpeg is NOT optional here, unlike the other repos ported from the same
-      # ci-base-images base. Two tests shell out to it directly
-      # (FileNotFoundError: 'ffmpeg'), which is what the first run of this
-      # workflow caught: 2 failed, 2184 passed.
-      extra_apt: 'ffmpeg'
+      # Runs in the prebuilt image (tnoff/ci-base-images, amd64, public on OCIR),
+      # which carries ffmpeg, git and tox. {0} is the matrix Python minor.
+      container_image: '${{ vars.OCI_REGISTRY }}/${{ vars.OCI_NAMESPACE }}/ci-base-images:{0}'
       # This workflow only runs on pull_request, and a cache saved by a PR is
       # readable by that PR alone, so saving here bought nothing past the PR's
       # own re-runs while every PR added ~330 MB (three interpreters). That
