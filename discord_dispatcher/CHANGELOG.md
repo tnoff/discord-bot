@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.0] - 2026-12-12
+
+### Changed
+
+- Runs the delete-messages loop in the dispatcher, switched on by a `delete_messages` config section. It schedules old messages in the durable delete schedule (one replica scans per interval), so deletes survive a restart and take two fewer HTTP hops per channel. Moves `delete_message_check` here and drops `delete_message_result` (#1351).
+
 ## [3.2.36] - 2026-12-12
 
 ### Changed

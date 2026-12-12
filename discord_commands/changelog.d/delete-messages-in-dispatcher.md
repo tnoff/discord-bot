@@ -1,1 +1,0 @@
-Removes the delete-messages loop, which now runs in the dispatcher: `general.include.delete_messages` and the `delete_messages` section are ignored here. Turn it off here after releasing the dispatcher with the section in its config (#1351).

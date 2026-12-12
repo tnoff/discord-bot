@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.38] - 2026-12-12
+
+### Changed
+
+- Points the config reference at the dispatcher for `delete_messages` (#1351).
+
 ## [3.17.37] - 2026-12-12
 
 ### Changed
