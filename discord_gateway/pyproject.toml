@@ -37,7 +37,7 @@ dependencies = [
     "PyNaCl==1.6.2",
     # 0.2 needs discord_gateway/utils/dave_compat.py until discord.py releases support for it
     # (Rapptz/discord.py#10548); the patch is a no-op once it does.
-    "davey==0.2.0",
+    "davey==0.2.1",
     "async-timeout==5.0.1",
 ]
 
