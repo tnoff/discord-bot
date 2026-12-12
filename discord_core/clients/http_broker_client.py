@@ -109,7 +109,6 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
         result onto its bot-ready queue.  Consumers fetch via next_result.'''
         async with async_otel_span_wrapper('broker.register_download', kind=SpanKind.CLIENT):
             await self._call_route(broker_routes.REGISTER_DOWNLOAD, result.model_dump(mode='json'))
-        return None
 
     def _log_missing_route(self, status: int, route: str) -> None:
         '''Log a peer-not-upgraded 404 once per occurrence, at WARNING.

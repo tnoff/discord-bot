@@ -61,7 +61,8 @@ async def run_retry_loop(span_cm, func: Callable[[], Awaitable], max_retries: in
     chain of ``except`` clauses encodes.
     '''
     async with span_cm as span:
-        for retry in range(max_retries + 1):
+        retry = 0
+        while True:
             span.set_attributes({AttributeNaming.RETRY_COUNT.value: retry})
             try:
                 result = await func()
@@ -78,6 +79,7 @@ async def run_retry_loop(span_cm, func: Callable[[], Awaitable], max_retries: in
                     span.record_exception(ex)
                     raise
                 await async_sleep(outcome)
+                retry += 1
 
 
 async def async_retry_command(func: Callable[[], Awaitable], max_retries: int = 3,

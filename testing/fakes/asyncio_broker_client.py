@@ -112,7 +112,6 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
         if result.status.success and result.file_name is not None:
             await self._broker.register_download_result(result)
         await self._result_queue.put(result)
-        return None
 
     async def next_result(self) -> DownloadResult | None:
         '''Pop the next ready DownloadResult; returns None if the queue is empty.'''
