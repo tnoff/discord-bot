@@ -188,7 +188,8 @@ def build_dispatch_loops(settings: dict, dispatcher: DispatchClientBase, markov_
         config = DeleteMessagesConfig.model_validate(settings.get('delete_messages', {}))
         delete_messages = DeleteMessagesLoop(
             logger, [channel.model_dump() for channel in config.discord_channels], config.loop_sleep_interval,
-            history_requester(dispatcher, COG_DELETE_MESSAGES), delete_requester(dispatcher))
+            history_requester(dispatcher, COG_DELETE_MESSAGES), delete_requester(dispatcher),
+            config.max_deletes_per_check)
 
         async def process_delete(result) -> None:
             if isinstance(result, ChannelHistoryResult):

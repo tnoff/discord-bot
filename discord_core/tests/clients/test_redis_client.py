@@ -101,6 +101,7 @@ async def test_redis_manager_start_opens_connection(mocker):
     args, kwargs = mock_from_url.call_args
     assert args == ('redis://localhost:6379/0',)
     assert kwargs['decode_responses'] is True
+    assert kwargs['max_connections'] == redis_client_module.DEFAULT_MAX_CONNECTIONS
     assert kwargs['health_check_interval'] == 30
     assert kwargs['socket_keepalive'] is True
     assert kwargs['socket_connect_timeout'] == 5
@@ -217,3 +218,12 @@ async def test_from_general_config_falls_back_to_url(mocker):
     await manager.start()
     args, _ = mock_from_url.call_args
     assert args == ('redis://localhost:6379/0',)
+
+
+@pytest.mark.asyncio
+async def test_redis_manager_max_connections_is_configurable(mocker):
+    '''A max_connections passed to the manager reaches the connection pool.'''
+    mock_from_url = mocker.patch('discord_core.clients.redis_client.aioredis.from_url', return_value=AsyncMock())
+    manager = RedisManager('redis://localhost:6379/0', max_connections=7)
+    await manager.start()
+    assert mock_from_url.call_args.kwargs['max_connections'] == 7
