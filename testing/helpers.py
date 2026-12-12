@@ -289,7 +289,6 @@ class FakeMessage():
     async def edit(self, content: str, delete_after: Optional[int] = None) -> None:
         self.content = content
         self.delete_after = delete_after
-        return None
 
 class FakeRole():
     def __init__(self, id: Optional[int] = None, name: Optional[str] = None) -> None:

@@ -82,7 +82,6 @@ class _RecordingStore(RecordingStoreBase):
 
     async def get_webpage_url_item(self, media_request):
         self._record('get_webpage_url_item', media_request)
-        return None
 
     async def remove_video_cache(self, video_cache_ids, base_paths=None):
         self._record('remove_video_cache', video_cache_ids, base_paths)

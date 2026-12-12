@@ -55,15 +55,12 @@ class _RecordingStore(RecordingStoreBase):
 
     async def get_playlist(self, playlist_id):
         self._record('get_playlist', playlist_id)
-        return None
 
     async def get_playlist_by_name(self, guild_id, name):
         self._record('get_playlist_by_name', guild_id, name)
-        return None
 
     async def get_history_playlist(self, guild_id):
         self._record('get_history_playlist', guild_id)
-        return None
 
     async def ensure_history_playlist(self, guild_id):
         self._record('ensure_history_playlist', guild_id)
@@ -105,7 +102,6 @@ class _RecordingStore(RecordingStoreBase):
 
     async def delete_item_by_index(self, playlist_id, index):
         self._record('delete_item_by_index', playlist_id, index)
-        return None
 
     async def record_history_item(self, playlist_id, item, max_size):
         self._record('record_history_item', playlist_id, item, max_size)

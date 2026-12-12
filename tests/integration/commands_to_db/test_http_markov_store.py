@@ -45,7 +45,6 @@ class _RecordingStore(RecordingStoreBase):
 
     async def get_channel(self, guild_id, channel_id):
         self._record('get_channel', guild_id, channel_id)
-        return None
 
     async def add_channel(self, guild_id, channel_id):
         self._record('add_channel', guild_id, channel_id)
