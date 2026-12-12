@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.36] - 2026-12-12
+
+### Changed
+
+- Bumped davey to v0.2.1
+
 ## [3.17.35] - 2026-12-12
 
 ### Changed
