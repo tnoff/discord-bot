@@ -82,13 +82,11 @@ jobs:
     # `tests_skippable` is a superset of `only`, so this also skips on a
     # metadata-only PR.
     if: needs.metadata.outputs.tests_skippable != 'true'
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
     with:
-      # ffmpeg is NOT optional here, unlike the other repos ported from the same
-      # ci-base-images base. Two tests shell out to it directly
-      # (FileNotFoundError: 'ffmpeg'), which is what the first run of this
-      # workflow caught: 2 failed, 2184 passed.
-      extra_apt: 'ffmpeg'
+      # Runs in the prebuilt image (tnoff/ci-base-images, amd64), which carries
+      # ffmpeg, git and tox. {0} is the matrix Python minor.
+      container_image: 'ghcr.io/tnoff/ci-base-images:{0}'
       # This workflow only runs on pull_request, and a cache saved by a PR is
       # readable by that PR alone, so saving here bought nothing past the PR's
       # own re-runs while every PR added ~330 MB (three interpreters). That
