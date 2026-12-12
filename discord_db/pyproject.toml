@@ -18,7 +18,7 @@ dependencies = [
     # checkout path -- criterion 8 step 7. Every pod pins the IDENTICAL tag
     # string; tests/checks/test_package_pins.py enforces that they never drift
     # apart.
-    "discord-core @ https://github.com/tnoff/discord-bot/archive/refs/tags/core-v3.44.0.tar.gz#subdirectory=discord_core",
+    "discord-core @ https://github.com/tnoff/discord-bot/archive/refs/tags/core-v3.44.3.tar.gz#subdirectory=discord_core",
     "SQLAlchemy[asyncio]==2.1.10",
     # No import site. SQLAlchemy's async driver, named in the URL cli/_lib/db
     # builds ("postgresql+asyncpg"); absent, nothing can open the database.
@@ -29,7 +29,7 @@ dependencies = [
     # No import site. The migration CLI; this is the only image that COPYs
     # alembic/ and alembic.ini and can run `alembic upgrade head`.
     "alembic==1.20.1",
-    "dappertable @ https://github.com/tnoff/dappertable/archive/refs/tags/v1.1.15.tar.gz",
+    "dappertable @ https://github.com/tnoff/dappertable/archive/refs/tags/v1.1.16.tar.gz",
 ]
 
 [project.scripts]

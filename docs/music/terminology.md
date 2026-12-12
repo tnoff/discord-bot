@@ -69,11 +69,12 @@ This document defines all key components, types, and concepts used throughout th
 - Parses and resolves search inputs
 - Handles Spotify URLs, YouTube URLs, and text searches
 - Converts inputs to `SearchResult` objects
-- Delegates the actual Spotify/YouTube/YouTube Music API calls to the
-  standalone `discord-search` pod over HTTP — this class itself is a thin
-  gateway-side client, not where those integrations live
-- Returns list of `SearchResult` for each track found
-- Located in `discord_commands/clients/search_client.py`
+- Runs in the `discord-search` pod's input worker; the commands pod no longer expands anything, it posts a
+  `SearchInputRequest` and the pod expands and queues each track (#1356)
+- Delegates the Spotify/YouTube API calls to the `MediaSearchClient` it is built with
+- Returns a `SearchCollection` of `SearchResult` for the tracks found
+- Located in `discord_search/utils/search_client.py` (the commands pod keeps only `check_youtube_video`
+  in `discord_commands/clients/search_client.py`)
 
 ### **Download pipeline**
 - There is no single `DownloadClient` class any more — yt-dlp download logic

@@ -5,7 +5,13 @@ from redis.asyncio.sentinel import Sentinel
 from redis.backoff import ExponentialBackoff
 
 
-def _resilience_kwargs() -> dict:
+# Ceiling on pooled connections per process. This is redis-py's own default, set explicitly so the
+# limit is visible here rather than inherited (and shifted by a library upgrade). The dispatcher's
+# workers each hold one blocking dequeue open, and the rest is shared by everything else in the pod.
+DEFAULT_MAX_CONNECTIONS = 100
+
+
+def _resilience_kwargs(max_connections: int = DEFAULT_MAX_CONNECTIONS) -> dict:
     '''Connection kwargs shared by the direct-URL and Sentinel connection paths.
 
     These let a transient primary blip (a Valkey failover or a restart) self-heal
@@ -18,6 +24,7 @@ def _resilience_kwargs() -> dict:
     promotion is transparent to callers.
     '''
     return {
+        'max_connections': max_connections,
         'decode_responses': True,
         'retry': Retry(ExponentialBackoff(), 3),
         'retry_on_error': [redis.exceptions.ConnectionError, redis.exceptions.TimeoutError],
@@ -39,8 +46,10 @@ class RedisManager:
 
     def __init__(self, url: str | None = None, *,
                  sentinels: list[tuple[str, int]] | None = None,
-                 service_name: str | None = None):
+                 service_name: str | None = None,
+                 max_connections: int = DEFAULT_MAX_CONNECTIONS):
         self._url = url
+        self._max_connections = max_connections
         self._sentinels = sentinels
         self._service_name = service_name
         self._sentinel: Sentinel | None = None
@@ -60,9 +69,9 @@ class RedisManager:
                 self._sentinels,
                 sentinel_kwargs={'socket_connect_timeout': 5, 'socket_keepalive': True},
             )
-            self._client = self._sentinel.master_for(self._service_name, **_resilience_kwargs())
+            self._client = self._sentinel.master_for(self._service_name, **_resilience_kwargs(self._max_connections))
         else:
-            self._client = aioredis.from_url(self._url, **_resilience_kwargs())
+            self._client = aioredis.from_url(self._url, **_resilience_kwargs(self._max_connections))
 
     async def close(self) -> None:
         '''Close the Redis connection, and any Sentinel connections, if open.'''
@@ -79,6 +88,7 @@ class RedisManager:
         '''Create a RedisManager wrapping an already-open client (useful in tests).'''
         manager = cls.__new__(cls)
         manager._url = None
+        manager._max_connections = DEFAULT_MAX_CONNECTIONS
         manager._sentinels = None
         manager._service_name = None
         manager._sentinel = None

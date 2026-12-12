@@ -3,7 +3,7 @@ The config the pod's markov and delete-messages loops read (docs/markov.md, docs
 '''
 from pydantic import BaseModel, Field
 
-from discord_commands.loop_logic.delete_messages import DELETE_AFTER_DEFAULT
+from discord_commands.loop_logic.delete_messages import DELETE_AFTER_DEFAULT, MAX_DELETES_PER_CHECK_DEFAULT
 
 
 class MarkovConfig(BaseModel):
@@ -25,4 +25,6 @@ class DiscordChannelConfig(BaseModel):
 class DeleteMessagesConfig(BaseModel):
     '''Delete messages configuration'''
     loop_sleep_interval: float = 300.0
+    # Per channel, per check: see DeleteMessagesLoop.
+    max_deletes_per_check: int = Field(default=MAX_DELETES_PER_CHECK_DEFAULT, ge=1)
     discord_channels: list[DiscordChannelConfig]

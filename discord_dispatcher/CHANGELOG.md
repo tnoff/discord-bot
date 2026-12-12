@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.2.36] - 2026-12-12
+
+### Changed
+
+- Bumped tnoff/discord-bot to v3.44.3
+
+## [3.2.35] - 2026-12-12
+
+### Changed
+
+- Bounds the fire-and-forget enqueues to Redis (16 at once), logs a failed enqueue instead of leaving an unretrieved task error, and keys a delete on its message so a re-swept backlog does not queue duplicates (#1378).
+
 ## [3.2.34] - 2026-12-11
 
 ### Changed

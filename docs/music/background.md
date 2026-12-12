@@ -95,6 +95,23 @@ result was already reported or its guild was torn down meanwhile
 
 ---
 
+### 1b. **`!play` Input and Track Workers** (search pod)
+
+Added by #1356. The commands pod posts one `SearchInputRequest` per `!play`, `playlist item-add`,
+`playlist queue` or `random play` and returns; these two workers (`discord_search/workers/search_input_worker.py`,
+`search_track_worker.py`) do the rest, over lease queues in Redis (`redis_lease_queue.py`: claim, lease, ack,
+an expired lease goes back to the line).
+
+- **Input worker** (lease 120 s): expands the input (a search, a Spotify/YouTube playlist, or the tracks
+  `playlist queue` sent), writes one track per item under a deterministic uuid, then tells the broker the bundle's total.
+  An error goes to the channel through the bundle; an input delivered more than three times fails it.
+- **Track worker** (lease 60 s): registers the track, then routes it: a search to the YouTube Music search queue
+  below, a link to the player on a cache hit or to the downloader. A full queue stops the bundle and discards the track.
+- Both run only when `music.download_client.url` is set. Gauges: `search_expansion_queue_depth` and
+  `search_expansion_oldest_waiting_seconds` (see the metrics reference).
+
+---
+
 ### 2. **YouTube Music Search Loop**
 
 > **Where it runs**: the standalone search pod (`discord-search`), not the
@@ -436,7 +453,7 @@ Each loop reports its health through an OpenTelemetry observable gauge
 | `process_download_results` | Download result routing — **commands pod** |
 | `process_search_results` | Resolved-search consumer — **commands pod** |
 | `process_gateway_intents` | Gateway intent inbox consumer |
-| `youtube_music_search` | YouTube Music search — **search pod only**; the cog registers no such loop |
+| `youtube_music_search` | YouTube Music search, and the `!play` input and track workers, which share this one entry — **search pod only**; the cog registers no such loop |
 | `history_worker` | Play history/analytics recording — **broker pod only**; the cog registers no such loop |
 
 **Value**: `1` while the loop is completing iterations, `0` once it has gone its

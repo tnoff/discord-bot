@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.5.5] - 2026-12-12
+
+### Changed
+
+- Bumped google-api-python-client to v2.203.0
+
+## [3.5.4] - 2026-12-12
+
+### Changed
+
+- Bumped tnoff/discord-bot to v3.44.3
+
+## [3.5.3] - 2026-12-11
+
+### Changed
+
+- Documents `music.download_client.url` and `music.player.queue_max_size` in the pod's config reference, and that the `!play` workers need the first (#1356).
+
+## [3.5.2] - 2026-12-11
+
+### Changed
+
+- Adds `search_expansion_queue_depth` (waiting and leased, for the input and track queues) and `search_expansion_oldest_waiting_seconds`, so a pod that stops consuming `!play` inputs shows as a growing queue and a rising age. They are polled even when the workers are not running (#1356).
+
 ## [3.5.1] - 2026-12-11
 
 ### Changed

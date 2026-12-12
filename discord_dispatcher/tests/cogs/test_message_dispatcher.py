@@ -284,6 +284,72 @@ async def test_delete_message_enqueues_to_work_queue(fake_context):
 
 
 @pytest.mark.asyncio
+async def test_delete_message_for_the_same_message_collapses_to_one_queue_entry(fake_context):
+    '''Re-submitting a delete that is still queued (a backlog re-swept) adds no second entry.'''
+    dispatcher = make_dispatcher()
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+
+    dispatcher.delete_message(guild_id, channel.id, 12345)
+    dispatcher.delete_message(guild_id, channel.id, 12345)
+    dispatcher.delete_message(guild_id, channel.id, 54321)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+
+    q = dispatcher._work_queue._queue  # pylint: disable=protected-access
+    assert q.qsize() == 2
+
+
+@pytest.mark.asyncio
+async def test_spawn_enqueue_bounds_concurrent_enqueues(mocker):
+    '''Only _ENQUEUE_CONCURRENCY enqueues run at once; the rest wait for a slot.'''
+    mocker.patch('discord_dispatcher.workers.message_dispatcher._ENQUEUE_CONCURRENCY', 2)
+    dispatcher = make_dispatcher()
+    running = 0
+    peak = 0
+    release = asyncio.Event()
+
+    async def _enqueue():
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await release.wait()
+        running -= 1
+
+    for _ in range(6):
+        dispatcher._spawn_enqueue(_enqueue())  # pylint: disable=protected-access
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert peak == 2
+    release.set()
+    await dispatcher._flush_enqueue_tasks()  # pylint: disable=protected-access
+    assert peak == 2
+    assert running == 0
+
+
+@pytest.mark.asyncio
+async def test_spawn_enqueue_logs_a_failed_enqueue_and_keeps_going(mocker):
+    '''A failing enqueue (e.g. Redis MaxConnectionsError) is logged, not left as an unretrieved task error.'''
+    dispatcher = make_dispatcher()
+    dispatcher.logger = mocker.MagicMock()
+    done = []
+
+    async def _boom():
+        raise ConnectionError('Too many connections')
+
+    async def _ok():
+        done.append(True)
+
+    dispatcher._spawn_enqueue(_boom())  # pylint: disable=protected-access
+    dispatcher._spawn_enqueue(_ok())  # pylint: disable=protected-access
+    await dispatcher._flush_enqueue_tasks()  # pylint: disable=protected-access
+
+    assert dispatcher.logger.error.call_count == 1
+    assert done == [True]
+    assert not dispatcher._enqueue_tasks  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
 async def test_update_mutable_enqueues_unique_high_priority(fake_context):
     '''update_mutable puts a mutable: item into the queue at HIGH priority.'''
     dispatcher = make_dispatcher()

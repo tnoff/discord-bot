@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.17.37] - 2026-12-12
+
+### Changed
+
+- Satisfy pylint 4.2.0 inconsistent-return-statements in the command error handler.
+
+## [3.17.36] - 2026-12-12
+
+### Changed
+
+- Bumped davey to v0.2.1
+
+## [3.17.35] - 2026-12-12
+
+### Changed
+
+- Bumped tnoff/discord-bot to v3.44.3
+
 ## [3.17.34] - 2026-12-11
 
 ### Changed

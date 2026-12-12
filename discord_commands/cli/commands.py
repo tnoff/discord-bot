@@ -17,7 +17,7 @@ Configure with:
     music.broker_client.url — broker pod URL: the play queue and history, gateway intents (required)
     music.download_client.url — downloader pod URL (required)
     music.youtube_music_search_client.url — search pod URL, for the search queue (required)
-    music.media_search_client.url — search pod URL, for expanding Spotify and YouTube links (required)
+    music.media_search_client.url — search pod URL, where `!play` inputs are posted (required)
     music.player.queue_max_size — longest play queue (default 128)
     music.download.server_queue_priority — [{server_id, priority}] download priority per guild
     general.commands_server   — {host, port} for the HTTP server (default 0.0.0.0:8086)
@@ -172,9 +172,9 @@ def run(settings: dict, general_config: GeneralConfig):
     player_gateway = BrokerPlayerGateway(
         broker_client, download_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
     enqueuer = MediaEnqueuer(
-        broker_client, media_search_client, youtube_music_search_client, download_client,
+        broker_client, media_search_client,
         playlist_store, player_gateway, dispatcher, logger, queue_max_size, server_playlist_max_size,
-        message_delete_after, server_queue_priority)
+        message_delete_after)
     playlist = PlaylistCommands(reply, logger, playlist_store, message_delete_after, server_playlist_max_size,
                                 broker_client, player_gateway, enqueuer)
     result_loops = ResultLoops(

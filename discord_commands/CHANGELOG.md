@@ -1,4 +1,28 @@
 # Changelog
+## [0.15.4] - 2026-12-12
+
+### Changed
+
+- Bumped tnoff/dappertable to v1.1.16
+
+## [0.15.3] - 2026-12-12
+
+### Changed
+
+- Bumped tnoff/discord-bot to v3.44.3
+
+## [0.15.2] - 2026-12-12
+
+### Changed
+
+- Caps how many deletes one history result submits per channel (`delete_messages.max_deletes_per_check`, default 25), so a backlogged channel drains over several checks instead of flooding Discord with rate-limited deletes (#1378).
+
+## [0.15.1] - 2026-12-11
+
+### Changed
+
+- Removes the commands pod's own expand-and-queue path (`enqueue_media_requests`), now that the search pod queues each `!play` track (#1356). `MediaEnqueuer` no longer takes the search-queue and download clients or the queue-priority map. The config reference says `music.media_search_client.url` is where `!play` inputs are posted.
+
 ## [0.15.0] - 2026-12-11
 
 ### Changed

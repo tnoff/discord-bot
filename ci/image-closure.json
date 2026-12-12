@@ -736,6 +736,7 @@
         "discord_search.utils.integrations.youtube_music",
         "discord_search.utils.search_client",
         "discord_search.workers",
+        "discord_search.workers.expansion_metrics",
         "discord_search.workers.redis_lease_queue",
         "discord_search.workers.redis_youtube_music_search_worker",
         "discord_search.workers.search_input_queue",

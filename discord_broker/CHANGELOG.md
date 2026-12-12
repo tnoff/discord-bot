@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.10.4] - 2026-12-12
+
+### Changed
+
+- Bumped tnoff/dappertable to v1.1.16
+
+## [3.10.3] - 2026-12-12
+
+### Changed
+
+- Bumped tnoff/discord-bot to v3.44.3
+
 ## [3.10.2] - 2026-12-11
 
 ### Changed

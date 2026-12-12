@@ -124,6 +124,13 @@ class RedisLeaseQueue:
             await self._client.hincrby(self._key('deliveries'), item_id, -1)
             await self._client.zadd(self._key('pending'), {item_id: self._now()})
 
+    async def oldest_waiting_age(self) -> float:
+        '''Seconds the longest-waiting pending item has waited, 0 when nothing is pending, for a gauge.'''
+        oldest = await self._client.zrange(self._key('pending'), 0, 0, withscores=True)
+        if not oldest:
+            return 0.0
+        return max(0.0, self._now() - oldest[0][1])
+
     async def depth(self) -> tuple[int, int]:
         '''(waiting, leased) item counts, for a gauge.'''
         return (await self._client.zcard(self._key('pending')),

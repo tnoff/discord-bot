@@ -12,8 +12,7 @@ from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.search import SearchResult
 
 
-from testing.fakes.pipeline_fakes import (fake_envelope, yield_download_worker_download_exception,
-                                        yield_fake_download_worker)
+from testing.fakes.pipeline_fakes import yield_download_worker_download_exception, yield_fake_download_worker
 from testing.helpers import fake_media_download, fake_source_dict
 from testing.db_helpers import async_mock_session, Playlist, PlaylistItem
 from testing.helpers import fake_context  #pylint:disable=unused-import
@@ -34,7 +33,7 @@ async def test_playlist_add_flows_through_both_result_loops(fake_engine, fake_co
         search_result=s.search_result, playlist_id=playlist_id)
     bundle_uuid = await pod.broker_client.create_bundle(
         fake_context['guild'].id, fake_context['channel'].id, input_string='https://foo.example', has_search_banner=False)
-    await pod.enqueuer.enqueue_media_requests(fake_envelope(fake_context), [add_request], bundle_uuid)
+    await pod.queue_tracks([add_request], bundle_uuid)
     await pod.search_driver.run_once(pod.stop_event)
     await pod.loops.process_search_results()
     await pod.download_client.run(pod.stop_event)
@@ -62,8 +61,7 @@ async def test_failed_history_download_deletes_the_history_item(fake_engine, fak
             history_items = await fake_stores.playlist.list_items(history_playlist_id)
             bundle_uuid = await pod.broker_client.create_bundle(
                 guild_id, fake_context['channel'].id, input_string='Channel History', has_search_banner=True)
-            await pod.enqueuer.enqueue_media_requests(
-                fake_envelope(fake_context),
+            await pod.queue_tracks(
                 [MediaRequest(guild_id=guild_id, channel_id=fake_context['channel'].id,
                               requester_name='tyler', requester_id=1,
                               search_result=SearchResult(search_type=SearchType.YOUTUBE,

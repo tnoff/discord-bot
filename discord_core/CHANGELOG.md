@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.44.4] - 2026-12-12
+
+### Changed
+
+- Satisfy pylint 4.2.0 return checks on Python 3.15 (useless-return, inconsistent-return-statements).
+
+## [3.44.3] - 2026-12-12
+
+### Changed
+
+- Sets `max_connections` on the Redis pool explicitly (default 100, `RedisManager(max_connections=...)`) instead of inheriting it from redis-py (#1378). Reaches the pods when their `discord-core` pin is bumped.
+
 ## [3.44.2] - 2026-12-11
 
 ### Changed

@@ -27,10 +27,12 @@ class CommandErrorHandler(CogHelperBase):
         error_type = getattr(error, 'original', error)
 
         if isinstance(error_type, commands.CommandNotFound):
-            return await self.dispatch_message(ctx.guild.id, ctx.channel.id,
-                                               f'"{error}", use !help to show all commands')
+            await self.dispatch_message(ctx.guild.id, ctx.channel.id,
+                                        f'"{error}", use !help to show all commands')
+            return
         if isinstance(error_type, commands.MissingRequiredArgument):
-            return await self.dispatch_message(ctx.guild.id, ctx.channel.id,
-                                               f'Missing required arguments: {error}')
+            await self.dispatch_message(ctx.guild.id, ctx.channel.id,
+                                        f'Missing required arguments: {error}')
+            return
         self.logger.error('Exception on command "%s" in guild %s: %s',
                           ctx.command, ctx.guild.id, str(error_type), exc_info=error_type)

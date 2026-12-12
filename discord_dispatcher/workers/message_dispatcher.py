@@ -87,6 +87,12 @@ _MEMBER_FETCH_HISTORY = 'fetch_history:'
 _MEMBER_FETCH_EMOJIS = 'fetch_emojis:'
 _MEMBER_GUILD_ROLES = 'guild_roles:'
 
+# Most fire-and-forget enqueues allowed to talk to Redis at once. Each one holds a pooled
+# connection for its pipeline, and the Redis pool is finite (RedisManager max_connections, shared
+# with the workers' blocking dequeues), so a burst of submissions (a backlog sweep) must queue up
+# here instead of all grabbing a connection at the same time and losing with MaxConnectionsError.
+_ENQUEUE_CONCURRENCY = 16
+
 
 class DispatchPriority(IntEnum):
     '''Queue priority levels: lower value = higher priority.'''
@@ -321,6 +327,7 @@ class MessageDispatcher(DispatchClientBase):
         # one can be garbage-collected mid-flight, and stop() would have nothing
         # to wait on — dropping work the caller already believes succeeded.
         self._enqueue_tasks: set[asyncio.Task] = set()
+        self._enqueue_semaphore = asyncio.Semaphore(_ENQUEUE_CONCURRENCY)
         # Set in start(); shared by every worker in the pool.
         self._worker_health = None
 
@@ -351,9 +358,25 @@ class MessageDispatcher(DispatchClientBase):
 
     def _spawn_enqueue(self, coro) -> None:
         '''Schedule a fire-and-forget enqueue, tracked so stop() can flush it.'''
-        task = asyncio.create_task(coro)
+        task = asyncio.create_task(self._bounded_enqueue(coro))
         self._enqueue_tasks.add(task)
         task.add_done_callback(self._enqueue_tasks.discard)
+
+    async def _bounded_enqueue(self, coro) -> None:
+        '''
+        Run one enqueue under the concurrency bound, logging instead of dying unobserved.
+
+        The task is detached, so an exception here would only ever surface as asyncio's
+        "Task exception was never retrieved" with no hint of which work was dropped.
+        '''
+        try:
+            async with self._enqueue_semaphore:
+                await coro
+        except Exception as exc:  # pylint: disable=broad-except
+            self.logger.error('MessageDispatcher :: enqueue failed, work item dropped: %s', exc, exc_info=True)
+        finally:
+            # No-op once awaited; closes it cleanly if cancelled while waiting on the semaphore.
+            coro.close()
 
     async def _flush_enqueue_tasks(self) -> None:
         '''Wait for accepted fire-and-forget enqueues to reach the work queue.'''
@@ -508,9 +531,14 @@ class MessageDispatcher(DispatchClientBase):
 
     def delete_message(self, guild_id: int, channel_id: int, message_id: int,
                        span_context: dict | None = None):
-        '''Enqueue a message deletion at NORMAL priority.'''
-        self._spawn_enqueue(self._work_queue.enqueue(
-            f'{_MEMBER_DELETE}{uuid.uuid4()}',
+        '''
+        Enqueue a message deletion at NORMAL priority.
+
+        The member is keyed on the message, so asking again while a delete is still queued
+        (a backlog sweep re-submitting every loop) collapses to the one entry.
+        '''
+        self._spawn_enqueue(self._work_queue.enqueue_unique(
+            f'{_MEMBER_DELETE}{channel_id}:{message_id}',
             {'guild_id': guild_id, 'channel_id': channel_id,
              'message_id': message_id, 'span_context': span_context},
             DispatchPriority.NORMAL,
