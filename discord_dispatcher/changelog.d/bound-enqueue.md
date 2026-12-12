@@ -1,1 +1,0 @@
-Bounds the fire-and-forget enqueues to Redis (16 at once), logs a failed enqueue instead of leaving an unretrieved task error, and keys a delete on its message so a re-swept backlog does not queue duplicates (#1378).

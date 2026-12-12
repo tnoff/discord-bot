@@ -1,4 +1,10 @@
 # Changelog
+## [0.15.2] - 2026-12-12
+
+### Changed
+
+- Caps how many deletes one history result submits per channel (`delete_messages.max_deletes_per_check`, default 25), so a backlogged channel drains over several checks instead of flooding Discord with rate-limited deletes (#1378).
+
 ## [0.15.1] - 2026-12-11
 
 ### Changed
