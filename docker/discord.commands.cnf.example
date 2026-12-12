@@ -9,7 +9,6 @@ general:
   # the cogs it loads).
   include:
     markov: true
-    delete_messages: true
   commands_server:
     host: 0.0.0.0
     port: 8086
@@ -37,11 +36,9 @@ music:
     url: http://search:8084
   media_search_client:
     url: http://search:8084
-# The loops' settings, the same keys the cogs read (docs/markov.md, docs/delete_messages.md).
+# The markov loop's settings, the same keys the cog read (docs/markov.md). The delete_messages
+# loop runs in the dispatcher (docs/delete_messages.md).
 markov:
   loop_sleep_interval: 300
   message_check_limit: 16
   history_retention_days: 365
-delete_messages:
-  loop_sleep_interval: 300
-  discord_channels: []

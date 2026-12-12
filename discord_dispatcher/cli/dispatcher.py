@@ -13,6 +13,9 @@ Configure with:
     general.dispatch_server                    — {host, port} for the HTTP server
                                                  (default 0.0.0.0:8082)
     general.monitoring                         — optional OTLP / health-server config
+    delete_messages.*                          — discord_channels and loop_sleep_interval; the
+                                                 section's presence turns the loop on
+                                                 (see docs/delete_messages.md)
 '''
 import asyncio
 import logging
@@ -32,6 +35,7 @@ from discord_core.utils.common import GeneralConfig
 
 from discord_core.workers.redis_queues import RedisBundleStore, RedisWorkQueue
 
+from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, RedisScanLock
 from discord_dispatcher.workers.delete_schedule import RedisDeleteSchedule
 from discord_dispatcher.servers.dispatch_health_server import DispatchHealthServer
 from discord_dispatcher.servers.dispatch_server import DispatchHttpServer
@@ -100,8 +104,12 @@ def run(settings: dict, general_config: GeneralConfig):
 
     bot = build_bot(general_config)
     delete_schedule = RedisDeleteSchedule(redis_manager)
+    delete_messages = None
+    if settings.get('delete_messages') is not None:
+        delete_messages = DeleteMessagesConfig.model_validate(settings['delete_messages'])
     dispatcher = MessageDispatcher(bot, settings, bundle_store=bundle_store, work_queue=work_queue,
-                                   delete_schedule=delete_schedule)
+                                   delete_schedule=delete_schedule, delete_messages=delete_messages,
+                                   delete_messages_lock=RedisScanLock(redis_manager))
 
     cfg = settings.get('general', {}).get('dispatch_server', {})
     # bandit B104: '0.0.0.0' default is intentional — bot pods reach the dispatcher across the docker/k8s network; override via dispatch_server.host config

@@ -4,13 +4,19 @@ from tempfile import NamedTemporaryFile
 from unittest.mock import MagicMock, AsyncMock
 
 import pytest
+from pydantic import ValidationError
 from yaml import dump
 
 
 from discord_dispatcher.cli.dispatcher import main as dispatcher_main
 from discord_dispatcher.cli.dispatcher import main_loop as dispatcher_main_loop
+from discord_dispatcher.cli.dispatcher import run as dispatcher_run
 from discord_dispatcher.cli.dispatcher import run_bot as dispatcher_run_bot
+from discord_dispatcher.workers.delete_messages import RedisScanLock
 
+from discord_core.utils.common import GeneralConfig
+
+from testing.helpers import fake_bot_yielder
 from testing.pod_cli_support import invoke_main_with_health_server, invoke_with_config
 
 
@@ -203,3 +209,38 @@ def test_dispatcher_run_raises_when_redis_url_missing():
     '''cli/dispatcher.py run() raises DiscordBotException when redis_url is absent.'''
     result = invoke_with_config(dispatcher_main, {'general': {'discord_token': 'foo'}})
     assert 'Redis required' in str(result.exception)
+
+
+def _run_with_delete_messages(mocker, section):
+    '''Run the entrypoint's `run` on a config with the given delete_messages section (None: no section).'''
+    mocker.patch('discord_dispatcher.cli.dispatcher.run_bot')
+    mocker.patch('discord_dispatcher.cli.dispatcher.setup_observability')
+    mocker.patch('discord_core.cli._lib.gateway.Bot', side_effect=fake_bot_yielder(guilds=[]))
+    message_dispatcher = mocker.patch('discord_dispatcher.cli.dispatcher.MessageDispatcher')
+    settings = {'general': {'discord_token': 'foo', 'redis_url': 'redis://localhost:6379/0'}}
+    if section is not None:
+        settings['delete_messages'] = section
+    dispatcher_run(settings, GeneralConfig.model_validate(settings['general']))
+    return message_dispatcher.call_args.kwargs
+
+
+def test_dispatcher_run_has_no_delete_messages_loop_without_the_section(mocker):
+    '''No delete_messages section: the loop is not configured, whatever general.include says.'''
+    kwargs = _run_with_delete_messages(mocker, None)
+    assert kwargs['delete_messages'] is None
+
+
+def test_dispatcher_run_validates_the_delete_messages_section(mocker):
+    '''The section's presence turns the loop on, and its channels are validated.'''
+    kwargs = _run_with_delete_messages(mocker, {
+        'loop_sleep_interval': 30, 'discord_channels': [{'server_id': 1, 'channel_id': 2, 'delete_after': 3}]})
+    config = kwargs['delete_messages']
+    assert config.loop_sleep_interval == 30
+    assert [(c.server_id, c.channel_id, c.delete_after) for c in config.discord_channels] == [(1, 2, 3)]
+    assert isinstance(kwargs['delete_messages_lock'], RedisScanLock)
+
+
+def test_dispatcher_run_refuses_a_delete_messages_section_without_channels(mocker):
+    '''A section that does not validate stops the pod at startup rather than running with no channels.'''
+    with pytest.raises(ValidationError):
+        _run_with_delete_messages(mocker, {'loop_sleep_interval': 30})

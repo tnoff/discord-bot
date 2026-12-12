@@ -28,8 +28,9 @@ see — name, description, unit, and which pod.
 | `cache_filesystem_used_bytes` | Used size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:239` |
 | `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:107` |
 | `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:76` |
+| `heartbeat` | Delete message loop heartbeat | `1` | dispatcher | `discord_dispatcher/workers/delete_messages.py:100` |
 | `heartbeat` | Download HTTP server heartbeat | `1` | downloader | `discord_core/servers/queue_worker_server.py:76` |
-| `heartbeat` | Message dispatcher worker pool heartbeat | `1` | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:342` |
+| `heartbeat` | Message dispatcher worker pool heartbeat | `1` | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:354` |
 | `heartbeat` | Youtube music search HTTP server heartbeat | `1` | search | `discord_core/servers/queue_worker_server.py:76` |
 | `history_event_queue_depth` | Play records waiting for the broker history worker | `1` | broker | `discord_broker/workers/history_worker.py:79` |
 | `queue_worker_backoff_seconds` | Seconds remaining on the shared YouTube backoff window | `s` | downloader | `discord_core/workers/queue_metrics.py:52` |
@@ -59,8 +60,8 @@ gap in the resolver: see `ci/_otel_resolve.py`.
 
 | Source | Why | Expression |
 |---|---|---|
-| `discord_commands/workers/dispatch_loops.py:113` | description not statically determinable | `description` |
-| `discord_commands/workers/dispatch_loops.py:115` | description not statically determinable | `f'{self.description} dispatch result queue depth'` |
+| `discord_commands/workers/dispatch_loops.py:108` | description not statically determinable | `description` |
+| `discord_commands/workers/dispatch_loops.py:110` | description not statically determinable | `f'{self.description} dispatch result queue depth'` |
 | `discord_commands/workers/result_loops.py:95` | description not statically determinable | `description` |
 | `discord_core/cli/_lib/worker_pod.py:136` | description not statically determinable | `f'{pod_label} consumer loop heartbeat'` |
 | `discord_gateway/cogs/music.py:250` | description not statically determinable | `description` |
@@ -201,8 +202,7 @@ probes, so this metric and the pod's readiness can never disagree.
 | `message_dispatcher` | dispatcher pod | Dispatcher worker pool |
 | `markov_check` | bot | Markov producer loop (submits Discord fetch requests) |
 | `markov_result` | bot | Markov dispatch-result consumer |
-| `delete_message_check` | bot | Message-deletion producer loop |
-| `delete_message_result` | bot | Message-deletion result consumer |
+| `delete_message_check` | dispatcher pod | Message-deletion scan loop; ran in the commands pod (with a `delete_message_result` consumer and its result-queue-depth series) until #1351 |
 | `cleanup_players` | bot | Inactive music player cleanup (Music) |
 | `download_files` | downloader pod | Audio download loop — the bot no longer runs one, so the series only ever carries the pod's label set |
 | `process_download_results` | commands pod | Download result routing (Music); ran in the bot until the commands pod took the loops |

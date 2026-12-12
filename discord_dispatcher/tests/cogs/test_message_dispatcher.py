@@ -18,6 +18,7 @@ from discord_core.types.dispatch_request import (
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
 from discord_core.types.fetched_message import FetchedMessage
 
+from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, DeleteMessagesLoop, ScanLock
 from discord_dispatcher.workers.delete_schedule import PendingDelete, delete_member
 from discord_dispatcher.workers.message_dispatcher import (
     MessageDispatcher, MessageMutableBundle, MessageContext, DispatchPriority,
@@ -1292,6 +1293,23 @@ async def test_dispatch_history_and_collect_with_after():
 
 
 @pytest.mark.asyncio
+async def test_dispatch_history_and_collect_passes_before_to_discord(mocker):
+    '''A before ISO string becomes a datetime for channel.history, and an absent one stays None.'''
+    channel = FakeChannel(id=77)
+    history = mocker.spy(channel, 'history')
+    dispatcher = make_dispatcher(channels=[channel])
+    before_ts = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    payload = {'guild_id': channel.guild.id, 'channel_id': channel.id, 'limit': 10, 'oldest_first': False}
+
+    await dispatcher._dispatch_history_and_collect(payload | {'before': before_ts.isoformat()})  # pylint: disable=protected-access
+    assert history.call_args.kwargs['before'] == before_ts
+    assert history.call_args.kwargs['oldest_first'] is False
+
+    await dispatcher._dispatch_history_and_collect(payload)  # pylint: disable=protected-access
+    assert history.call_args.kwargs['before'] is None
+
+
+@pytest.mark.asyncio
 async def test_dispatch_emojis_and_collect():
     '''_dispatch_emojis_and_collect fetches guild emojis and returns a JSON-safe dict.'''
     fake_guild = FakeGuild()
@@ -2106,3 +2124,65 @@ async def test_delete_after_is_logged_on_enqueue(fake_context, caplog):
 
     assert 'delete_after=42' in caplog.text
     assert 'delete_after=43' in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# The delete_messages loop (#1351) starts and stops with the dispatcher
+# ---------------------------------------------------------------------------
+
+class _OpenLock(ScanLock):
+    async def acquire(self, ttl_seconds: float) -> bool:
+        return True
+
+
+def make_delete_messages_dispatcher(channel, lock=None):
+    bot = fake_bot_yielder(channels=[channel])()
+    config = DeleteMessagesConfig(loop_sleep_interval=0.01, discord_channels=[
+        {'server_id': channel.guild.id, 'channel_id': channel.id, 'delete_after': 1}])
+    schedule = AsyncioDeleteSchedule()
+    dispatcher = MessageDispatcher(bot, {}, AsyncioBundleStore(), AsyncioWorkQueue(idle_wait=0.02), schedule,
+                                   delete_messages=config, delete_messages_lock=lock or _OpenLock())
+    return dispatcher, schedule
+
+
+def test_no_delete_messages_loop_without_config():
+    assert make_dispatcher()._delete_messages_loop is None  # pylint: disable=protected-access
+
+
+def test_delete_messages_config_needs_a_lock():
+    config = DeleteMessagesConfig(discord_channels=[])
+    with pytest.raises(CogMissingRequiredArg):
+        MessageDispatcher(fake_bot_yielder()(), {}, AsyncioBundleStore(), AsyncioWorkQueue(), AsyncioDeleteSchedule(),
+                          delete_messages=config)
+
+
+@pytest.mark.asyncio
+async def test_delete_messages_loop_schedules_old_messages_while_running():
+    channel = FakeChannel(id=77)
+    old = FakeMessage(channel=channel, created_at=datetime(2024, 1, 1, tzinfo=timezone.utc))
+    channel.messages = [old]
+    dispatcher, schedule = make_delete_messages_dispatcher(channel)
+    assert isinstance(dispatcher._delete_messages_loop, DeleteMessagesLoop)  # pylint: disable=protected-access
+
+    await dispatcher.start()
+    for _ in range(100):
+        if schedule.pending():
+            break
+        await asyncio.sleep(0.01)
+    await dispatcher.stop()
+
+    assert delete_member(channel.guild.id, channel.id, old.id) in schedule.pending()
+
+
+@pytest.mark.asyncio
+async def test_stop_cancels_the_delete_messages_loop():
+    channel = FakeChannel(id=77)
+    dispatcher, _schedule = make_delete_messages_dispatcher(channel)
+    await dispatcher.start()
+    task = dispatcher._delete_messages_task  # pylint: disable=protected-access
+    assert task is not None and not task.done()
+
+    await dispatcher.stop()
+
+    assert task.cancelled()
+    assert dispatcher._delete_messages_task is None  # pylint: disable=protected-access

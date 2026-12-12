@@ -318,17 +318,17 @@ and the command executor, which runs the commands it already answered 202 for
 once the HTTP server has stopped accepting. The jobs drain side by side, so the
 shutdown is a few budgets long, not their sum.
 
-The **markov and delete-messages loops** run here too
-(`discord_commands/workers/dispatch_loops.py`), when `general.include.markov` /
-`delete_messages` are on in this pod's config. Each is a producer that asks the
-dispatcher for channel history (and, for markov, guild emojis) on a timer and a
-consumer of the per-cog result queue the dispatch client keeps; markov writes
-the messages to the db pod, and delete-messages sends delete requests back
-through the dispatcher. On shutdown the producer is cancelled at once and the
+The **markov loop** runs here too
+(`discord_commands/workers/dispatch_loops.py`), when `general.include.markov`
+is on in this pod's config. It is a producer that asks the dispatcher for
+channel history and guild emojis on a timer and a consumer of the per-cog
+result queue the dispatch client keeps; it writes the messages to the db pod.
+(The delete-messages loop used to run here too; it now runs in the dispatcher,
+see [docs/delete_messages.md](delete_messages.md).) On shutdown the producer is cancelled at once and the
 consumer finishes the result it holds (within its budget) but takes no other;
 results still queued are fetched again on the next sweep.
 Run in only one pod at a time: two markov loops would write the same messages
-twice. Their heartbeat and queue-depth series are published by `discord-commands`.
+twice. Its heartbeat and queue-depth series are published by `discord-commands`.
 
 The `role` commands read the `role` section of this pod's config and ask
 Discord for roles and members through the dispatcher (see [Awaitable
@@ -459,15 +459,12 @@ general:
   database_http_url: "http://db:8085"           # markov and playlist commands read and write here
   include:                                      # which background loops run in this pod
     markov: true
-    delete_messages: true
   commands_server:
     host: 0.0.0.0
     port: 8086
 markov:
   server_reject_list: []                        # guild ids markov refuses to run for
   loop_sleep_interval: 300                      # the markov loop's settings, as the cog had them
-delete_messages:
-  discord_channels: []                          # {server_id, channel_id, delete_after}
 role: {}                                        # per-guild role rules, see role.md
 music:
   general:
@@ -486,9 +483,9 @@ No `discord_token`, no `redis_url`. `discord_commands/cli/commands.py::run()`
 raises `DiscordBotException` at startup if `dispatch_http_url`,
 `database_http_url` or one of the four `music.*_client.url` keys is missing, and
 a `role` section that does not validate stops it too. The `music.*` settings,
-`markov.*`, `delete_messages.*` and `role.*` are read from this pod's config,
+`markov.*` and `role.*` are read from this pod's config,
 since those commands and loops run here (the pod has no cogs; it only reads
-these keys). Without `general.include`, neither loop runs.
+these keys). Without `general.include.markov`, the markov loop does not run.
 
 ### Bot / cog pod
 
@@ -507,8 +504,9 @@ music:
 ```
 
 The gateway's `include` decides which command stubs it loads; the commands pod's
-`include` decides which loops run. `delete_messages` is not a cog any more, so it
-belongs to the commands pod's config only.
+`include` decides which loops run. `delete_messages` is not a cog any more, and
+not a commands-pod loop either: the dispatcher runs it, switched on by its own
+`delete_messages` section.
 
 `dispatch_http_url` activates `HttpDispatchClient`, and `discord_gateway/cli/bot.py`
 refuses to start without it — equally for `commands_http_url`, which

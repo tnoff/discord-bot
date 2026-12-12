@@ -31,6 +31,7 @@ from discord_core.types.results import (
 )
 
 from discord_dispatcher.utils.discord_retry import async_retry_discord_message_command
+from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, DeleteMessagesLoop, ScanLock
 from discord_dispatcher.workers.delete_schedule import DeleteSchedule, PendingDelete
 from discord_dispatcher.workers.guild_roles import GuildRolesCalls
 
@@ -300,7 +301,9 @@ class MessageDispatcher(DispatchClientBase):
     def __init__(self, bot: Bot, settings: dict,
                  bundle_store: BundleStore,
                  work_queue: WorkQueue,
-                 delete_schedule: DeleteSchedule):
+                 delete_schedule: DeleteSchedule,
+                 delete_messages: DeleteMessagesConfig | None = None,
+                 delete_messages_lock: ScanLock | None = None):
         if not settings.get('general', {}).get('include', {}).get('message_dispatcher', True):
             raise CogMissingRequiredArg('MessageDispatcher not enabled')
 
@@ -320,6 +323,15 @@ class MessageDispatcher(DispatchClientBase):
         self._shutdown: asyncio.Event = asyncio.Event()
         self._worker_tasks: list[asyncio.Task] = []
         self._delete_sweeper_task: asyncio.Task | None = None
+        # The delete_messages loop: only built when its config section is present.
+        self._delete_messages_loop: DeleteMessagesLoop | None = None
+        self._delete_messages_task: asyncio.Task | None = None
+        if delete_messages is not None:
+            if delete_messages_lock is None:
+                raise CogMissingRequiredArg('delete_messages needs a scan lock')
+            self._delete_messages_loop = DeleteMessagesLoop(
+                self.logger, delete_messages, self._dispatch_history_and_collect, delete_schedule,
+                delete_messages_lock)
         # The fire-and-forget entry points (send/delete/mutable) are sync methods
         # that schedule their enqueue as a detached task, so HTTP callers get a
         # 202 without awaiting Redis. Hold a strong reference until each finishes:
@@ -355,6 +367,8 @@ class MessageDispatcher(DispatchClientBase):
         for _ in range(self._num_workers):
             self._worker_tasks.append(asyncio.create_task(self._worker_loop()))
         self._delete_sweeper_task = asyncio.create_task(self._delete_sweeper_loop())
+        if self._delete_messages_loop:
+            self._delete_messages_task = asyncio.create_task(self._delete_messages_loop.run())
 
     def _spawn_enqueue(self, coro) -> None:
         '''Schedule a fire-and-forget enqueue, tracked so stop() can flush it.'''
@@ -417,6 +431,13 @@ class MessageDispatcher(DispatchClientBase):
                 with contextlib.suppress(asyncio.CancelledError):
                     await asyncio.gather(*self._worker_tasks, return_exceptions=True)
             self._worker_tasks.clear()
+        if self._delete_messages_task:
+            # Nothing to drain: what a scan scheduled is durable, and a half-finished scan
+            # is redone on the next interval.
+            self._delete_messages_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._delete_messages_task
+            self._delete_messages_task = None
         if self._delete_sweeper_task:
             # Nothing to drain: a claimed delete is leased, so one cut off here is
             # picked up by the next pod when the lease runs out.
@@ -902,12 +923,14 @@ class MessageDispatcher(DispatchClientBase):
     async def _dispatch_history_and_collect(self, payload: dict) -> dict:
         '''Execute a channel history fetch and return a JSON-safe result dict.'''
         after_dt = datetime.fromisoformat(payload['after']) if payload.get('after') else None
+        before_dt = datetime.fromisoformat(payload['before']) if payload.get('before') else None
         channel = await self.bot.fetch_channel(int(payload['channel_id']))
         after_obj = after_dt
         if payload.get('after_message_id') is not None:
             after_obj = await channel.fetch_message(int(payload['after_message_id']))
         messages = [m async for m in channel.history(
             limit=int(payload['limit']),
+            before=before_dt,
             after=after_obj,
             oldest_first=bool(payload.get('oldest_first', True)),
         )]

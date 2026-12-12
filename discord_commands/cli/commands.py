@@ -8,9 +8,8 @@ Configure with:
     general.database_http_url — discord-db pod URL; the markov and playlist commands read and write
                                 through it (required — raises DiscordBotException if missing)
     markov.server_reject_list — optional guild ids markov refuses to run for
-    general.include           — which optional loops run here (markov, delete_messages), as for the cogs
+    general.include           — which optional loops run here (markov), as for the cogs
     markov.*                  — loop_sleep_interval, message_check_limit, history_retention_days (see docs/markov.md)
-    delete_messages.*         — discord_channels and loop_sleep_interval (see docs/delete_messages.md)
     role.*                    — per-guild role rules for the role commands, see docs/role.md (optional)
     music.playlist.server_playlist_max_size — most items a playlist holds (default 64; merge and save honour it)
     music.general.message_delete_after — seconds before music and playlist replies are removed (default 300)
@@ -88,7 +87,7 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
         queue_size reads from.
     result_loops : the search-result and download-result loops, started here and stopped first on
         shutdown so no popped result is dropped while the clients they use are closing.
-    dispatch_loops : the markov and delete-messages loops (general.include), started and stopped with
+    dispatch_loops : the markov loop (general.include), started and stopped with
         the result loops.
     '''
     logger = logging.getLogger('main')
