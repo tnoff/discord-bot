@@ -142,7 +142,6 @@
         "discord_commands.command_logic.urban",
         "discord_commands.handlers",
         "discord_commands.loop_logic",
-        "discord_commands.loop_logic.delete_messages",
         "discord_commands.loop_logic.markov",
         "discord_commands.loop_logic.music_results",
         "discord_commands.servers",
@@ -407,6 +406,7 @@
         "discord_dispatcher.utils",
         "discord_dispatcher.utils.discord_retry",
         "discord_dispatcher.workers",
+        "discord_dispatcher.workers.delete_messages",
         "discord_dispatcher.workers.delete_schedule",
         "discord_dispatcher.workers.guild_roles",
         "discord_dispatcher.workers.message_dispatcher"

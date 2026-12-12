@@ -18,3 +18,12 @@ general:
     health_server:
       enabled: true
       port: 8080
+# Optional: delete messages older than delete_after days from these channels (docs/delete_messages.md).
+# The section's presence turns the loop on.
+# delete_messages:
+#   loop_sleep_interval: 300
+#   max_deletes_per_check: 25
+#   discord_channels:
+#     - server_id: 123456789
+#       channel_id: 987654321
+#       delete_after: 7

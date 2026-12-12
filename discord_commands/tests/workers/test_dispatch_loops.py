@@ -3,27 +3,20 @@ from logging import getLogger
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pydantic import ValidationError
 
-from discord_core.types.dispatch_request import (
-    DeleteRequest, FetchChannelHistoryRequest, FetchGuildEmojisRequest,
-)
+from discord_core.types.dispatch_request import FetchChannelHistoryRequest, FetchGuildEmojisRequest
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import loop_heartbeat_observations
 
-from discord_commands.loop_logic.delete_messages import DeleteMessagesLoop
 from discord_commands.loop_logic.markov import MarkovLoop
 from discord_commands.workers.dispatch_loops import (
-    COG_DELETE_MESSAGES, COG_MARKOV, LOOP_DELETE_MESSAGE_CHECK, LOOP_DELETE_MESSAGE_RESULT, LOOP_MARKOV_CHECK,
-    LOOP_MARKOV_RESULT, DispatchLoopPair, build_dispatch_loops, delete_requester, emojis_requester,
+    COG_MARKOV, LOOP_MARKOV_CHECK, LOOP_MARKOV_RESULT, DispatchLoopPair, build_dispatch_loops, emojis_requester,
     history_requester,
 )
 
 LOGGER = getLogger('test')
 INCLUDE_BOTH = {'general': {'include': {'markov': True, 'delete_messages': True}},
-                'delete_messages': {'discord_channels': [{'server_id': 1, 'channel_id': 2, 'delete_after': 3}],
-                                    'loop_sleep_interval': 11},
                 'markov': {'loop_sleep_interval': 7, 'message_check_limit': 5, 'history_retention_days': 9}}
 
 
@@ -109,7 +102,7 @@ async def test_stop_cancels_the_loops_and_marks_them_stopped():
 
 @pytest.mark.asyncio()
 async def test_stop_lets_the_result_in_hand_finish_and_takes_no_other():
-    '''A markov write or a channel's deletes under way at SIGTERM completes; what is queued waits for the next pod.'''
+    '''A markov write under way at SIGTERM completes; what is queued waits for the next pod.'''
     gate = asyncio.Event()
     handled = []
 
@@ -190,7 +183,7 @@ async def test_history_requester_submits_a_history_request_for_the_cog():
 @pytest.mark.asyncio()
 async def test_history_requester_defaults_match_the_cogs():
     dispatcher = make_dispatcher()
-    await history_requester(dispatcher, 'deletemessages')(1, 2)
+    await history_requester(dispatcher, 'markov')(1, 2)
     request = dispatcher.submit_request.await_args.args[0]
     assert (request.limit, request.after, request.oldest_first) == (100, None, True)
 
@@ -204,14 +197,6 @@ async def test_emojis_requester_submits_an_emoji_request_for_the_cog():
                                               span_context=request.span_context)
 
 
-@pytest.mark.asyncio()
-async def test_delete_requester_submits_a_delete_request():
-    dispatcher = make_dispatcher()
-    await delete_requester(dispatcher)(1, 2, 3)
-    request = dispatcher.submit_request.await_args.args[0]
-    assert request == DeleteRequest(guild_id=1, channel_id=2, message_id=3, span_context=request.span_context)
-
-
 def test_nothing_runs_unless_included():
     assert not build_dispatch_loops({}, make_dispatcher(), MagicMock(), LOGGER)
     assert not build_dispatch_loops({'general': {'include': {'markov': False}}}, make_dispatcher(),
@@ -223,28 +208,15 @@ def test_only_the_included_loops_are_built():
     assert [(pair.cog_name, pair.check_job, pair.result_job) for pair in markov] == [
         (COG_MARKOV, LOOP_MARKOV_CHECK, LOOP_MARKOV_RESULT)]
     assert markov[0].sleep_interval == 300.0
-    deletes = build_dispatch_loops(INCLUDE_BOTH | {'general': {'include': {'delete_messages': True}}},
-                                   make_dispatcher(), MagicMock(), LOGGER)
-    assert [pair.cog_name for pair in deletes] == [COG_DELETE_MESSAGES]
 
 
-def test_both_loops_take_their_config():
+def test_the_markov_loop_takes_its_config_and_delete_messages_is_not_built_here():
     loops = build_dispatch_loops(INCLUDE_BOTH, make_dispatcher(), MagicMock(), LOGGER)
-    assert len(loops) == 2
-    markov, deletes = loops[0], loops[1]
+    assert len(loops) == 1
+    markov = loops[0]
     assert (markov.cog_name, markov.sleep_interval) == (COG_MARKOV, 7)
-    assert (deletes.cog_name, deletes.check_job, deletes.result_job, deletes.sleep_interval) == (
-        COG_DELETE_MESSAGES, LOOP_DELETE_MESSAGE_CHECK, LOOP_DELETE_MESSAGE_RESULT, 11)
     loop = markov.request.__self__
     assert (loop.loop_sleep_interval, loop.message_check_limit, loop.history_retention_days) == (7, 5, 9)
-    delete_loop = deletes.request.__self__
-    assert delete_loop.discord_channels == [{'server_id': 1, 'channel_id': 2, 'delete_after': 3}]
-
-
-def test_delete_messages_needs_its_channels():
-    settings = {'general': {'include': {'delete_messages': True}}}
-    with pytest.raises(ValidationError):
-        build_dispatch_loops(settings, make_dispatcher(), MagicMock(), LOGGER)
 
 
 @pytest.mark.asyncio()
@@ -258,13 +230,3 @@ async def test_markov_results_are_routed_by_type(mocker):
         await markov.process(result)
     emojis.assert_awaited_once_with(emoji_result)
     history.assert_awaited_once_with(history_result)
-
-
-@pytest.mark.asyncio()
-async def test_delete_results_are_routed_by_type(mocker):
-    process = mocker.patch.object(DeleteMessagesLoop, 'process_result', new_callable=AsyncMock)
-    deletes = build_dispatch_loops(INCLUDE_BOTH, make_dispatcher(), MagicMock(), LOGGER)[1]
-    history_result = ChannelHistoryResult(guild_id=1, channel_id=2, messages=[])
-    for result in (history_result, GuildEmojisResult(guild_id=1, emojis=[])):
-        await deletes.process(result)
-    process.assert_awaited_once_with(history_result)

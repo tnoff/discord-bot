@@ -18,7 +18,7 @@ Configure with:
                                 raises DiscordBotException if missing)
     general.include           — which optional cogs to load (markov, urban, music, role;
                                 default and message_dispatcher default on) — see IncludeConfig.
-                                delete_messages has no cog here: the commands pod runs it
+                                delete_messages has no cog here: the dispatcher runs it
     general.intents           — extra discord.py Intents to enable beyond
                                 Intents.default()
     general.rejectlist_guilds — guild IDs the bot leaves on sight (on_ready)
@@ -27,7 +27,7 @@ Configure with:
     markov.*                  — Markov cog (read by the commands pod), see docs/markov.md
     role.*                    — RoleAssignment cog (read by the commands pod), see docs/role.md
     urban.*                   — UrbanDictionary cog, see docs/urban.md
-    delete_messages.*         — read by the commands pod, see docs/delete_messages.md
+    delete_messages.*         — read by the dispatcher pod, see docs/delete_messages.md
 '''
 import logging
 

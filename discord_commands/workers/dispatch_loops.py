@@ -1,22 +1,23 @@
 '''
-The markov and delete-messages loops (#1030).
+The markov loop (#1030).
 
-Both are a producer that asks the dispatcher for Discord data on a timer (channel history, guild
-emojis) and a consumer that handles what comes back. They never needed the gateway connection: the
-fetches go through the dispatcher, the markov rows through the db pod, and a delete is a dispatcher
-request. They used to run in the gateway because the cogs that own the commands did.
+A producer that asks the dispatcher for Discord data on a timer (channel history, guild emojis) and
+a consumer that handles what comes back. It never needed the gateway connection: the fetches go
+through the dispatcher and the markov rows through the db pod. It used to run in the gateway
+because the cog that owns the commands did. The delete-messages loop that once ran beside it now
+runs in the dispatcher (#1351).
 
 A fetch result arrives on a per-cog queue the dispatch client keeps (``register_cog_queue``), the
 same one the gateway's cogs used, so the loop logic is unchanged and only its home moved.
 
 On shutdown the producer is cancelled at once: it only asks for fetches, and it spends most of its
 life in a sleep that does not watch the stop event, so waiting on it would only spend the budget.
-The consumer finishes the result it is handling (a markov write or a channel's deletes) for up to
+The consumer finishes the result it is handling (a markov write) for up to
 ``grace`` seconds, the same rule as every other job in the pod (workers/drain.py), and takes no
 other; one idle on the queue is cancelled at once. Results still queued are dropped: nothing here is destructive,
 so they are fetched again on the next sweep.
 
-Which loops run follows ``general.include`` (``markov``, ``delete_messages``) in the shared config,
+Which loops run follows ``general.include`` (``markov``) in the shared config,
 as it did for the cogs, so a deployment that left a feature off still has it off.
 '''
 from asyncio import Event, Queue, Task, create_task, gather
@@ -27,30 +28,24 @@ from typing import Awaitable, Callable
 from opentelemetry.metrics import Observation
 
 from discord_core.clients.dispatch_client_base import DispatchClientBase
-from discord_core.types.dispatch_request import (
-    DeleteRequest, FetchChannelHistoryRequest, FetchGuildEmojisRequest,
-)
+from discord_core.types.dispatch_request import FetchChannelHistoryRequest, FetchGuildEmojisRequest
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
 from discord_core.utils.common import is_peer_unavailable, return_loop_runner
 from discord_core.utils.loop_health import LOOP_HEALTH, health_aware_queue_get
 from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, capture_span_context,
                                      create_observable_gauge, loop_heartbeat_observations)
 
-from discord_commands.loop_logic.delete_messages import DeleteMessagesLoop
 from discord_commands.loop_logic.markov import MarkovLoop
-from discord_commands.types.loop_config import DeleteMessagesConfig, MarkovConfig
+from discord_commands.types.loop_config import MarkovConfig
 from discord_commands.workers.drain import DEFAULT_DRAIN_SECONDS, drain_tasks
 from discord_commands.workers.result_loops import StopEventBot
 
-# The cog names the dispatch client keys its result queues by, as the gateway's cogs had them.
+# The cog name the dispatch client keys the markov result queue by, as the gateway's cog had it.
 COG_MARKOV = 'markov'
-COG_DELETE_MESSAGES = 'deletemessages'
 
 # LoopHealth registry keys and heartbeat background_job values, unchanged by the move.
 LOOP_MARKOV_CHECK = 'markov_check'
 LOOP_MARKOV_RESULT = 'markov_result'
-LOOP_DELETE_MESSAGE_CHECK = 'delete_message_check'
-LOOP_DELETE_MESSAGE_RESULT = 'delete_message_result'
 
 
 class DispatchLoopPair:
@@ -156,15 +151,6 @@ def emojis_requester(dispatcher: DispatchClientBase, cog_name: str):
     return request
 
 
-def delete_requester(dispatcher: DispatchClientBase):
-    '''The delete-messages loop's ``delete_message``.'''
-    async def delete(guild_id: int, channel_id: int, message_id: int) -> None:
-        await dispatcher.submit_request(DeleteRequest(
-            guild_id=guild_id, channel_id=channel_id, message_id=message_id,
-            span_context=capture_span_context()))
-    return delete
-
-
 def build_dispatch_loops(settings: dict, dispatcher: DispatchClientBase, markov_store,
                          logger: Logger) -> list[DispatchLoopPair]:
     '''The loops the shared config turns on (``general.include``), each validated against its own section.'''
@@ -184,18 +170,4 @@ def build_dispatch_loops(settings: dict, dispatcher: DispatchClientBase, markov_
 
         loops.append(DispatchLoopPair(dispatcher, logger, COG_MARKOV, LOOP_MARKOV_CHECK, LOOP_MARKOV_RESULT,
                                       config.loop_sleep_interval, markov.request, process_markov, 'Markov'))
-    if include.get('delete_messages', False):
-        config = DeleteMessagesConfig.model_validate(settings.get('delete_messages', {}))
-        delete_messages = DeleteMessagesLoop(
-            logger, [channel.model_dump() for channel in config.discord_channels], config.loop_sleep_interval,
-            history_requester(dispatcher, COG_DELETE_MESSAGES), delete_requester(dispatcher),
-            config.max_deletes_per_check)
-
-        async def process_delete(result) -> None:
-            if isinstance(result, ChannelHistoryResult):
-                await delete_messages.process_result(result)
-
-        loops.append(DispatchLoopPair(
-            dispatcher, logger, COG_DELETE_MESSAGES, LOOP_DELETE_MESSAGE_CHECK, LOOP_DELETE_MESSAGE_RESULT,
-            config.loop_sleep_interval, delete_messages.request, process_delete, 'Delete message'))
     return loops
