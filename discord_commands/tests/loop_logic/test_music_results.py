@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from discord_core.types.download import DownloadErrorType, DownloadResult, DownloadStatus, LifecycleEvent
-from discord_core.types.search_resolution import SearchResolution
 
 from discord_commands.loop_logic.music_results import MusicResultsLoop
 from testing.fakes.broker_mock import enqueue_broker_mock
@@ -23,15 +22,8 @@ def make_loop(enqueue_result='ok', live_player=True):
     gateway.add_cached = AsyncMock(return_value=True)
     store = MagicMock()
     store.delete_item = AsyncMock()
-    loop = MusicResultsLoop(getLogger('test'), broker, MagicMock(), enqueue, gateway, store, {})
+    loop = MusicResultsLoop(getLogger('test'), broker, MagicMock(), enqueue, gateway, store)
     return loop, broker, enqueue, gateway, store, events
-
-
-@pytest.mark.asyncio
-async def test_requeue_search_result_logs_when_the_broker_is_down():
-    loop, broker, _, _, _, _ = make_loop()
-    broker.register_search_result = AsyncMock(side_effect=RuntimeError('down'))
-    await loop.requeue_search_result(MagicMock())
 
 
 def download_result(fake_context, success=True, history_item=None):  #pylint:disable=redefined-outer-name
@@ -117,17 +109,3 @@ async def test_a_download_result_that_cannot_be_put_back_is_logged_as_lost(fake_
     result = download_result(fake_context)
     await loop.requeue_download_result(result)
     assert 'the request is lost' in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_a_search_result_cancelled_before_the_download_submit_lands_is_put_back(fake_context):  #pylint:disable=redefined-outer-name
-    loop, broker, enqueue, _, _, _ = make_loop()
-    broker.register_search_result = AsyncMock()
-    enqueue.enqueue_from_cache = AsyncMock(return_value=False)
-    started = asyncio.Event()
-    loop.download_client.submit = AsyncMock(side_effect=_hang(started))
-    resolution = SearchResolution(media_request=fake_source_dict(fake_context))
-
-    await _cancel_while(lambda: loop.process_search_result(resolution), started)
-
-    broker.register_search_result.assert_awaited_once_with(resolution)

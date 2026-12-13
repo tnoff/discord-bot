@@ -237,9 +237,9 @@ today:
 - **Purpose**: Pull completed downloads back from the `discord-downloader`/broker pipeline and hand them to the guild's player queue, then wake the gateway's player with an intent
 - **Processes**: Results popped from the broker (`broker_client.next_result`); runs in `discord_commands/workers/result_loops.py`
 
-### **Process Search Results Loop** (`process_search_results`, commands pod)
-- **Purpose**: Pull completed YouTube Music search resolutions back from the `discord-search` pipeline, cache-check them and submit the downloads
-- **Processes**: Resolutions popped from the broker (`broker_client.next_search_result`); runs in `discord_commands/workers/result_loops.py`
+### **Search Track Worker** (`SearchTrackWorker`, search pod)
+- **Purpose**: Cache-check each track of a `!play` input, including those the YouTube Music search has resolved, and submit the downloads
+- **Processes**: Tracks claimed by lease from the search pod's track queue; runs in `discord_search/workers/search_track_worker.py`
 
 ### **History Worker** (`HistoryWorker`, broker pod)
 - **Purpose**: Record playback history/analytics to the `discord-db` pod after each track plays out — this replaced the gateway's `post_play_processing` loop when the player queue moved into the broker

@@ -30,6 +30,7 @@ see — name, description, unit, and which pod.
 | `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:76` |
 | `heartbeat` | Delete message loop heartbeat | `1` | dispatcher | `discord_dispatcher/workers/delete_messages.py:100` |
 | `heartbeat` | Download HTTP server heartbeat | `1` | downloader | `discord_core/servers/queue_worker_server.py:76` |
+| `heartbeat` | Download result processing loop heartbeat | `1` | commands | `discord_commands/workers/result_loops.py:79` |
 | `heartbeat` | Message dispatcher worker pool heartbeat | `1` | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:347` |
 | `heartbeat` | Youtube music search HTTP server heartbeat | `1` | search | `discord_core/servers/queue_worker_server.py:76` |
 | `history_event_queue_depth` | Play records waiting for the broker history worker | `1` | broker | `discord_broker/workers/history_worker.py:79` |
@@ -60,7 +61,6 @@ gap in the resolver: see `ci/_otel_resolve.py`.
 
 | Source | Why | Expression |
 |---|---|---|
-| `discord_commands/workers/result_loops.py:95` | description not statically determinable | `description` |
 | `discord_core/cli/_lib/worker_pod.py:136` | description not statically determinable | `f'{pod_label} consumer loop heartbeat'` |
 | `discord_db/workers/dispatch_loops.py:125` | description not statically determinable | `description` |
 | `discord_db/workers/dispatch_loops.py:127` | description not statically determinable | `f'{self.description} dispatch result queue depth'` |
@@ -162,7 +162,7 @@ waiting for a bot pod to submit them to the download pipeline
 - `background_job` = `broker`
 
 **Usage**: The search-side twin of the download queue. A sustained non-zero value
-means `process_search_results` in the commands pod is behind. Same scoping caveat: the bot
+stays at zero now that the search pod routes its own resolved searches (#1396); a non-zero value is a search result an older search pod left on the broker. Same scoping caveat: the bot
 pod's permanent-zero copy of this series is gone.
 
 ## MessageDispatcher Metrics
@@ -206,7 +206,6 @@ probes, so this metric and the pod's readiness can never disagree.
 | `cleanup_players` | bot | Inactive music player cleanup (Music) |
 | `download_files` | downloader pod | Audio download loop — the bot no longer runs one, so the series only ever carries the pod's label set |
 | `process_download_results` | commands pod | Download result routing (Music); ran in the bot until the commands pod took the loops |
-| `process_search_results` | commands pod | Resolved-search consumer, submits downloads (Music); ran in the bot until the commands pod took the loops |
 | `process_gateway_intents` | bot | Gateway intent inbox consumer: acts on what other pods ask the gateway to do, e.g. join voice (Music) |
 | `youtube_music_search` | search pod | YouTube Music search loop — the bot no longer runs one, so the series only ever carries the pod's label set |
 | `history_worker` | broker pod | Records played tracks to the db pod (history playlist and analytics); replaced the bot's `post_play_processing` loop |

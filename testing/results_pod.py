@@ -1,5 +1,5 @@
 '''
-The commands pod's result loops over in-process doubles, for tests of the music pipeline.
+The commands pod's result loop over in-process doubles, for tests of the music pipeline.
 
 The result loops used to run in the gateway cog, and the tests that drove them used the cog as a
 bag of doubles. ``ResultsPod`` is that bag for the pod: it has the attributes
@@ -59,8 +59,6 @@ class ResultsPod:
         self.download_dir = Path(TemporaryDirectory().name)  #pylint:disable=consider-using-with
         self.download_dir.mkdir(exist_ok=True, parents=True)
         self.dispatcher = fake_context['dispatcher'] if dispatcher is _FROM_CONTEXT else dispatcher
-        self.server_queue_priority = {int(item.server_id): item.priority
-                                      for item in self.pod_config.download.server_queue_priority}
         self.stop_event = Event()
         self.woken: list[int] = []
         self.playlist_store = fake_stores.playlist
@@ -88,7 +86,7 @@ class ResultsPod:
             self.dispatcher, self.logger, queue_max_size, self.pod_config.playlist.server_playlist_max_size,
             self.pod_config.general.message_delete_after)
         self.results = MusicResultsLoop(self.logger, self.broker_client, self.download_client, self.enqueuer,
-                                        self.player_gateway, self.playlist_store, self.server_queue_priority)
+                                        self.player_gateway, self.playlist_store)
         self.loops = ResultLoops(self.broker_client, self.results, self.logger, poll_interval=0)
         self.loops.stop_event = self.stop_event
 

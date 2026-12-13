@@ -21,21 +21,20 @@ from testing.results_pod import ResultsPod
 
 
 @pytest.mark.asyncio
-async def test_playlist_add_flows_through_both_result_loops(fake_engine, fake_context, fake_stores):  #pylint:disable=redefined-outer-name
+async def test_playlist_add_flows_through_the_download_result_loop(fake_engine, fake_context, fake_stores):  #pylint:disable=redefined-outer-name
     s = fake_source_dict(fake_context)
     sd = MediaDownload(None, {'webpage_url': 'https://foo.example'}, s)
-    pod = ResultsPod(fake_context, fake_stores, with_search=True,
+    pod = ResultsPod(fake_context, fake_stores,
                      download_worker_cls=yield_fake_download_worker(sd))
     playlist_id = (await fake_stores.playlist.create_playlist(fake_context['guild'].id, 'new-playlist')).id
-    # What the search pod hands the commands pod's result loops for a `!playlist item-add`: one playlist-add request.
+    # What the search pod hands the download-result loop for a `!playlist item-add`: one playlist-add request.
     add_request = PlaylistAddRequest(
         guild_id=s.guild_id, channel_id=s.channel_id, requester_name=s.requester_name, requester_id=s.requester_id,
-        search_result=s.search_result, playlist_id=playlist_id)
+        search_result=SearchResult(search_type=SearchType.DIRECT, raw_search_string='https://foo.example'),
+        playlist_id=playlist_id)
     bundle_uuid = await pod.broker_client.create_bundle(
         fake_context['guild'].id, fake_context['channel'].id, input_string='https://foo.example', has_search_banner=False)
     await pod.queue_tracks([add_request], bundle_uuid)
-    await pod.search_driver.run_once(pod.stop_event)
-    await pod.loops.process_search_results()
     await pod.download_client.run(pod.stop_event)
     await pod.loops.process_download_results()
     async with async_mock_session(fake_engine) as db_session:
@@ -47,7 +46,7 @@ async def test_failed_history_download_deletes_the_history_item(fake_engine, fak
     '''A history item whose video can no longer be fetched is removed from the history playlist.'''
     with TemporaryDirectory() as tmp_dir:
         with fake_media_download(tmp_dir, fake_context=fake_context) as sd:
-            pod = ResultsPod(fake_context, fake_stores, with_search=True,
+            pod = ResultsPod(fake_context, fake_stores,
                              download_worker_cls=yield_download_worker_download_exception())
             guild_id = fake_context['guild'].id
             await pod.open_player(guild_id, fake_context['channel'].id)
@@ -70,8 +69,6 @@ async def test_failed_history_download_deletes_the_history_item(fake_engine, fak
                               added_from_history=True, history_playlist_item_id=item.id)
                  for item in history_items],
                 bundle_uuid)
-            await pod.search_driver.run_once(pod.stop_event)
-            await pod.loops.process_search_results()
             await pod.download_client.run(pod.stop_event)
             await pod.loops.process_download_results()
             async with async_mock_session(fake_engine) as db_session:

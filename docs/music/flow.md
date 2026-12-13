@@ -24,11 +24,10 @@ flowchart TD
 
     subgraph SEARCH["discord-search pod"]
         SEARCHSUBMIT --> YTMSEARCH["YouTube Music Search worker<br/>resolve via YouTube Music API"]
-        YTMSEARCH --> POSTSEARCH["Post resolution to broker"]
+        YTMSEARCH --> POSTSEARCH["Put the resolved track back on the track queue"]
+        POSTSEARCH --> CACHE2{"Cache hit?"}
     end
 
-    POSTSEARCH --> PSRLOOP["Bot pod: Process Search Results Loop<br/>poll broker for resolved search"]
-    PSRLOOP --> CACHE2{"Cache hit?"}
     CACHE2 -->|HIT| PLAYQ
     CACHE2 -->|MISS| DLSUBMIT
 
@@ -419,7 +418,7 @@ discord-search: track worker (lease 60s), for each track
     ├─ NOT DIRECT or YOUTUBE (i.e. Spotify or a text search)?
     │   ↓
     │   Submit to the search queue (youtube_music_search_client.submit(), per-guild Redis work);
-    │   the commands pod's Process Search Results loop picks up the resolution -- see background.md
+    │   the search pod's track worker routes the resolution to the cache or the downloader -- see background.md
     │
     └─ DIRECT or YOUTUBE?
         ↓
@@ -465,13 +464,9 @@ Resolve search string via YouTube Music API
     ↓
 Convert result to YouTube URL: https://youtube.com/watch?v=...
     ↓
-Post the resolution back to the broker
+Put the resolved track back on the track queue
     ↓
---- pod boundary ---
-    ↓
-Commands pod: Process Search Results Loop (process_search_results)
-    ↓
-Poll the broker for the next resolved search
+discord-search pod: track worker claims it
     ↓
 Check cache again
     ↓
@@ -620,7 +615,7 @@ YES: Submit to the discord-search pod
     ↓
     Search converts to YouTube URL
     ↓
-    Bot's Process Search Results Loop then submits to discord-downloader
+    The search pod's track worker then submits to discord-downloader
 
 NO: Submit directly to the discord-downloader pod
     ↓
@@ -849,8 +844,8 @@ Enqueue each MediaRequest:
     ├─ Check cache first
     │   └─ HIT: Enqueue directly in the broker's guild queue
     ├─ Spotify/text search: submit to the discord-search pod over HTTP
-    │   └─ Search worker converts to YouTube URL → posts to broker →
-    │      bot's Process Search Results Loop submits to discord-downloader
+    │   └─ Search worker converts to YouTube URL → puts the track back on its track queue →
+    │      the track worker submits to discord-downloader
     └─ Direct/YouTube URL: submit to the discord-downloader pod over HTTP
     ↓
 discord-downloader pod processes downloads:
