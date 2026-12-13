@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import redis
@@ -11,12 +11,6 @@ from discord_core.exceptions import CogMissingRequiredArg
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import loop_heartbeat_observations
 
-from discord_core.clients.dispatch_client_base import DispatchRemoteError
-from discord_core.types.dispatch_request import (
-    FetchChannelHistoryRequest, FetchGuildEmojisRequest, SendRequest, DeleteRequest,
-)
-from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
-from discord_core.types.fetched_message import FetchedMessage
 
 from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, DeleteMessagesLoop, ScanLock
 from discord_dispatcher.workers.delete_schedule import PendingDelete, delete_member
@@ -502,63 +496,6 @@ async def test_fetch_object_passes_max_retries(fake_context):
 
     result = await dispatcher.fetch_object(guild_id, noop, max_retries=5)
     assert result == 42
-
-
-# ---------------------------------------------------------------------------
-# submit_request routing
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_submit_request_send_enqueues(fake_context):
-    '''submit_request(SendRequest) enqueues a send: item.'''
-    channel = fake_context['channel']
-    guild_id = fake_context['guild'].id
-    dispatcher = make_dispatcher(channels=[channel])
-
-    await dispatcher.submit_request(SendRequest(
-        guild_id=guild_id, channel_id=channel.id, content='via submit',
-    ))
-    await asyncio.sleep(0)
-
-    q = dispatcher._work_queue._queue  # pylint: disable=protected-access
-    _pri, _seq, member, payload = q.get_nowait()
-    assert member.startswith('send:')
-    assert payload['content'] == 'via submit'
-
-
-@pytest.mark.asyncio
-async def test_submit_request_delete_enqueues(fake_context):
-    '''submit_request(DeleteRequest) enqueues a delete: item.'''
-    channel = fake_context['channel']
-    guild_id = fake_context['guild'].id
-    msg = FakeMessage(channel=channel)
-    dispatcher = make_dispatcher(channels=[channel])
-
-    await dispatcher.submit_request(DeleteRequest(
-        guild_id=guild_id, channel_id=channel.id, message_id=msg.id,
-    ))
-    await asyncio.sleep(0)
-
-    q = dispatcher._work_queue._queue  # pylint: disable=protected-access
-    _pri, _seq, member, payload = q.get_nowait()
-    assert member.startswith('delete:')
-    assert payload['message_id'] == msg.id
-
-
-@pytest.mark.asyncio
-async def test_submit_request_history_creates_task(fake_context):
-    '''submit_request(FetchChannelHistoryRequest) starts a background task.'''
-    channel = fake_context['channel']
-    guild_id = fake_context['guild'].id
-    dispatcher = make_dispatcher(channels=[channel])
-    cog_name = 'testcog'
-    dispatcher.register_cog_queue(cog_name)
-
-    # Just verify it does not raise and creates a task
-    await dispatcher.submit_request(FetchChannelHistoryRequest(
-        guild_id=guild_id, channel_id=channel.id, limit=10, cog_name=cog_name,
-    ))
-    await asyncio.sleep(0)  # let task start
 
 
 # ---------------------------------------------------------------------------
@@ -1052,167 +989,94 @@ async def test_process_mutable_loads_existing_bundle():
 
 
 # ---------------------------------------------------------------------------
-# In-process fetch: history and emojis via asyncio.Event
+# Fetch workers: enqueue, a worker runs the fetch, the result is stored under the request id
 # ---------------------------------------------------------------------------
 
+async def stored_result(dispatcher, request_id, timeout=5.0):
+    '''Wait for the worker to store the result for *request_id* and return it.'''
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        result = await dispatcher._work_queue.get_result(request_id)  # pylint: disable=protected-access
+        if result is not None:
+            return result
+        await asyncio.sleep(0.01)
+    raise AssertionError(f'no result stored for {request_id}')
+
+
 @pytest.mark.asyncio
-async def test_submit_request_history_delivers_channel_history_result(fake_context):
-    '''submit_request(FetchChannelHistoryRequest) delivers ChannelHistoryResult to cog queue.'''
+async def test_fetch_history_worker_stores_the_messages(fake_context):
+    '''A queued fetch_history runs on a worker and its messages are stored under the request id.'''
     channel = fake_context['channel']
-    guild_id = fake_context['guild'].id
     msg = FakeMessage(channel=channel)
     channel.messages = [msg]
     dispatcher = make_dispatcher(channels=[channel])
     await dispatcher.start()
-
-    cog_name = 'testcog'
-    result_queue = dispatcher.register_cog_queue(cog_name)
-    await dispatcher.submit_request(FetchChannelHistoryRequest(
-        guild_id=guild_id, channel_id=channel.id, limit=10, cog_name=cog_name,
-    ))
-    result = await asyncio.wait_for(result_queue.get(), timeout=5.0)
+    await dispatcher.enqueue_fetch_history('req-ok', fake_context['guild'].id, channel.id, 10, None, None, True)
+    result = await stored_result(dispatcher, 'req-ok')
     await dispatcher.stop()
 
-    assert isinstance(result, ChannelHistoryResult)
-    assert len(result.messages) == 1
-    assert isinstance(result.messages[0], FetchedMessage)
-    assert result.messages[0].id == msg.id
+    assert 'error' not in result
+    assert [m['id'] for m in result['messages']] == [msg.id]
 
 
 @pytest.mark.asyncio
-async def test_submit_request_history_propagates_exception_as_result(fake_context):
-    '''When the channel fetch fails, a ChannelHistoryResult with error is delivered.'''
-    guild_id = fake_context['guild'].id
-    dispatcher = make_dispatcher()  # no channels → fetch_channel returns None → AttributeError
-    await dispatcher.start()
-
-    cog_name = 'testcog'
-    result_queue = dispatcher.register_cog_queue(cog_name)
-    await dispatcher.submit_request(FetchChannelHistoryRequest(
-        guild_id=guild_id, channel_id=999999, limit=10, cog_name=cog_name,
-    ))
-    result = await asyncio.wait_for(result_queue.get(), timeout=5.0)
-    await dispatcher.stop()
-
-    assert isinstance(result, ChannelHistoryResult)
-    assert result.error is not None
-
-
-@pytest.mark.asyncio
-async def test_submit_request_history_with_after_message_id(fake_context):
-    '''FetchChannelHistoryRequest with after_message_id is handled correctly.'''
+async def test_fetch_history_worker_reads_after_a_message_id(fake_context):
+    '''A fetch_history with after_message_id resolves that message and echoes the id in the result.'''
     channel = fake_context['channel']
-    guild_id = fake_context['guild'].id
     msg = FakeMessage(channel=channel)
     channel.messages = [msg]
     dispatcher = make_dispatcher(channels=[channel])
     await dispatcher.start()
-
-    cog_name = 'testcog'
-    result_queue = dispatcher.register_cog_queue(cog_name)
-    await dispatcher.submit_request(FetchChannelHistoryRequest(
-        guild_id=guild_id, channel_id=channel.id, limit=10, cog_name=cog_name,
-        after_message_id=msg.id,
-    ))
-    result = await asyncio.wait_for(result_queue.get(), timeout=5.0)
+    await dispatcher.enqueue_fetch_history('req-after', fake_context['guild'].id, channel.id, 10, None, msg.id, True)
+    result = await stored_result(dispatcher, 'req-after')
     await dispatcher.stop()
 
-    assert isinstance(result, ChannelHistoryResult)
-    assert result.after_message_id == msg.id
+    assert result['after_message_id'] == msg.id
 
 
 @pytest.mark.asyncio
-async def test_emoji_delivers_guild_emojis_result(fake_context):
-    '''submit_request(FetchGuildEmojisRequest) delivers GuildEmojisResult to cog queue.'''
+async def test_fetch_history_worker_stores_a_failure_as_the_result(fake_context):
+    '''A failed fetch_history stores an error result, so the caller polling for it is not left waiting.'''
+    dispatcher = make_dispatcher()  # no channels: fetch_channel finds nothing
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_history('req-bad', fake_context['guild'].id, 999999, 10, None, None, True)
+    result = await stored_result(dispatcher, 'req-bad')
+    await dispatcher.stop()
+
+    assert result['error']
+    assert 'error_detail' in result
+
+
+@pytest.mark.asyncio
+async def test_fetch_emojis_worker_stores_the_emojis(fake_context):
+    '''A queued fetch_emojis runs on a worker and its emojis are stored under the request id.'''
     guild = fake_context['guild']
-    guild_id = guild.id
-    fake_emoji = MagicMock()
-    fake_emoji.id = 1
-    fake_emoji.name = 'wave'
-    fake_emoji.animated = False
-    guild.emojis = [fake_emoji]
+    emoji = MagicMock()
+    emoji.id = 1
+    emoji.name = 'wave'
+    emoji.animated = False
+    guild.emojis = [emoji]
     dispatcher = make_dispatcher()
     dispatcher.bot.guilds = [guild]
     await dispatcher.start()
-
-    cog_name = 'testcog'
-    result_queue = dispatcher.register_cog_queue(cog_name)
-    await dispatcher.submit_request(FetchGuildEmojisRequest(
-        guild_id=guild_id, cog_name=cog_name,
-    ))
-    result = await asyncio.wait_for(result_queue.get(), timeout=5.0)
+    await dispatcher.enqueue_fetch_emojis('req-emoji', guild.id, 3)
+    result = await stored_result(dispatcher, 'req-emoji')
     await dispatcher.stop()
 
-    assert isinstance(result, GuildEmojisResult)
-    assert len(result.emojis) == 1
+    assert 'error' not in result
+    assert len(result['emojis']) == 1
 
 
 @pytest.mark.asyncio
-async def test_submit_request_emoji_error_delivers_result(fake_context):
-    '''When guild emoji fetch fails, GuildEmojisResult with error is delivered.'''
-    guild_id = fake_context['guild'].id
-    dispatcher = make_dispatcher()  # no guilds → fetch_guild returns None → AttributeError
+async def test_fetch_emojis_worker_stores_a_failure_as_the_result(fake_context):
+    '''A failed fetch_emojis stores an error result.'''
+    dispatcher = make_dispatcher()  # no guilds: fetch_guild finds nothing
     await dispatcher.start()
-
-    cog_name = 'testcog'
-    result_queue = dispatcher.register_cog_queue(cog_name)
-    await dispatcher.submit_request(FetchGuildEmojisRequest(
-        guild_id=guild_id, cog_name=cog_name,
-    ))
-    result = await asyncio.wait_for(result_queue.get(), timeout=5.0)
+    await dispatcher.enqueue_fetch_emojis('req-emoji-bad', fake_context['guild'].id, 3)
+    result = await stored_result(dispatcher, 'req-emoji-bad')
     await dispatcher.stop()
 
-    assert isinstance(result, GuildEmojisResult)
-    assert result.error is not None
-
-
-# ---------------------------------------------------------------------------
-# _do_fetch_history / _do_fetch_emojis — None result guard
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_do_fetch_history_raises_when_get_result_returns_none():
-    '''_do_fetch_history raises DispatchRemoteError when work_queue.get_result returns None.'''
-    dispatcher = make_dispatcher()
-
-    # Patch get_result to return None, then manually trigger the event after enqueueing.
-    async def _fake_get_result(_request_id):
-        return None
-
-    with patch.object(dispatcher._work_queue, 'get_result', side_effect=_fake_get_result):  # pylint: disable=protected-access
-        # Drive _do_fetch_history: it enqueues and waits for the event.
-        # We set the event manually so the coroutine proceeds to get_result.
-        async def _trigger_event_after_enqueue():
-            await asyncio.sleep(0)  # yield so _do_fetch_history registers its event first
-            for event in list(dispatcher._result_events.values()):  # pylint: disable=protected-access
-                event.set()
-
-        asyncio.create_task(_trigger_event_after_enqueue())
-        with pytest.raises(DispatchRemoteError, match='no result stored'):
-            await dispatcher._do_fetch_history(  # pylint: disable=protected-access
-                {'guild_id': 1, 'channel_id': 2, 'limit': 10}
-            )
-
-
-@pytest.mark.asyncio
-async def test_do_fetch_emojis_raises_when_get_result_returns_none():
-    '''_do_fetch_emojis raises DispatchRemoteError when work_queue.get_result returns None.'''
-    dispatcher = make_dispatcher()
-
-    async def _fake_get_result(_request_id):
-        return None
-
-    with patch.object(dispatcher._work_queue, 'get_result', side_effect=_fake_get_result):  # pylint: disable=protected-access
-        async def _trigger_event_after_enqueue():
-            await asyncio.sleep(0)
-            for event in list(dispatcher._result_events.values()):  # pylint: disable=protected-access
-                event.set()
-
-        asyncio.create_task(_trigger_event_after_enqueue())
-        with pytest.raises(DispatchRemoteError, match='no result stored'):
-            await dispatcher._do_fetch_emojis(  # pylint: disable=protected-access
-                {'guild_id': 1}
-            )
+    assert result['error']
 
 
 # ---------------------------------------------------------------------------
