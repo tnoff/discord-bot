@@ -21,9 +21,7 @@ from discord_core.utils.otel import (async_otel_span_wrapper, create_observable_
                                      DispatchNaming, loop_heartbeat_observations, METER_PROVIDER, MetricNaming,
                                      span_links_from_context)
 
-from discord_core.clients.dispatch_client_base import DispatchClientBase, DispatchRemoteError
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
-from discord_core.types.dispatch_request import DeleteRequest, SendRequest
 from discord_core.types.dispatch_result import encode_error
 from discord_core.types.fetched_message import FetchedMessage
 from discord_core.types.results import (
@@ -287,7 +285,7 @@ class MessageMutableBundle:
         return bundle
 
 
-class MessageDispatcher(DispatchClientBase):
+class MessageDispatcher:
     '''
     App-wide Discord message dispatcher.
 
@@ -314,11 +312,6 @@ class MessageDispatcher(DispatchClientBase):
         self._work_queue = work_queue
         self._delete_schedule = delete_schedule
         self._guild_roles = GuildRolesCalls(bot)
-
-        # DispatchClientBase: per-cog result delivery queues
-        self._cog_queues: dict[str, asyncio.Queue] = {}
-        # asyncio.Event per in-process fetch request, keyed by request_id
-        self._result_events: dict[str, asyncio.Event] = {}
 
         self._shutdown: asyncio.Event = asyncio.Event()
         self._worker_tasks: list[asyncio.Task] = []
@@ -453,64 +446,8 @@ class MessageDispatcher(DispatchClientBase):
         return int(self.settings.get('general', {}).get('dispatch_worker_count', 4))
 
     # ------------------------------------------------------------------
-    # DispatchClientBase transport implementations
-    # ------------------------------------------------------------------
-
-    async def _do_fetch_history(self, params: dict) -> dict:
-        '''Enqueue a fetch_history request and await the result in-process.'''
-        request_id = str(uuid.uuid4())
-        event = asyncio.Event()
-        self._result_events[request_id] = event
-        await self.enqueue_fetch_history(
-            request_id,
-            guild_id=int(params['guild_id']),
-            channel_id=int(params['channel_id']),
-            limit=int(params['limit']),
-            after=params.get('after'),
-            after_message_id=int(params['after_message_id']) if params.get('after_message_id') is not None else None,
-            oldest_first=bool(params.get('oldest_first', True)),
-            span_context=params.get('span_context'),
-        )
-        await event.wait()
-        self._result_events.pop(request_id, None)
-        result = await self._work_queue.get_result(request_id)
-        if result is None:
-            raise DispatchRemoteError(f'no result stored for request_id={request_id}')
-        if 'error' in result:
-            raise DispatchRemoteError.from_payload(result)
-        return result
-
-    async def _do_fetch_emojis(self, params: dict) -> dict:
-        '''Enqueue a fetch_emojis request and await the result in-process.'''
-        request_id = str(uuid.uuid4())
-        event = asyncio.Event()
-        self._result_events[request_id] = event
-        await self.enqueue_fetch_emojis(
-            request_id,
-            guild_id=int(params['guild_id']),
-            max_retries=int(params.get('max_retries', 3)),
-            span_context=params.get('span_context'),
-        )
-        await event.wait()
-        self._result_events.pop(request_id, None)
-        result = await self._work_queue.get_result(request_id)
-        if result is None:
-            raise DispatchRemoteError(f'no result stored for request_id={request_id}')
-        if 'error' in result:
-            raise DispatchRemoteError.from_payload(result)
-        return result
-
-    # ------------------------------------------------------------------
     # Public API — fire-and-forget (routes to work_queue)
     # ------------------------------------------------------------------
-
-    def _handle_send(self, request: SendRequest) -> None:
-        self.send_message(request.guild_id, request.channel_id, request.content,
-                          delete_after=request.delete_after, span_context=request.span_context)
-
-    def _handle_delete(self, request: DeleteRequest) -> None:
-        self.delete_message(request.guild_id, request.channel_id, request.message_id,
-                            span_context=request.span_context)
 
     def update_mutable(self, key: str, guild_id: int, content: List[str],
                        channel_id: int | None, sticky: bool = True, delete_after: int | None = None):
@@ -860,7 +797,7 @@ class MessageDispatcher(DispatchClientBase):
             await self._save_bundle_to_store(key, bundle)
 
     async def _process_fetch_history(self, request_id: str, payload: dict):
-        '''Execute channel history fetch, store result, signal any in-process waiter.'''
+        '''Execute channel history fetch and store the result under request_id.'''
         async with async_otel_span_wrapper('message_dispatcher.fetch_history',
                                            attributes={'discord.guild': payload['guild_id'],
                                                        'discord.channel': payload['channel_id']},
@@ -876,12 +813,9 @@ class MessageDispatcher(DispatchClientBase):
                 result = DispatchErrorResultBody(
                     error=str(exc), error_detail=encode_error(exc)).model_dump()
             await self._work_queue.store_result(request_id, result)
-            event = self._result_events.pop(request_id, None)
-            if event:
-                event.set()
 
     async def _process_fetch_emojis(self, request_id: str, payload: dict):
-        '''Execute guild emoji fetch, store result, signal any in-process waiter.'''
+        '''Execute guild emoji fetch and store the result under request_id.'''
         async with async_otel_span_wrapper('message_dispatcher.fetch_emojis',
                                            attributes={'discord.guild': payload['guild_id']},
                                            links=span_links_from_context(payload.get('span_context'))):
@@ -894,9 +828,6 @@ class MessageDispatcher(DispatchClientBase):
                 result = DispatchErrorResultBody(
                     error=str(exc), error_detail=encode_error(exc)).model_dump()
             await self._work_queue.store_result(request_id, result)
-            event = self._result_events.pop(request_id, None)
-            if event:
-                event.set()
 
     async def _process_guild_roles(self, request_id: str, payload: dict):
         '''Run one guild-roles call and store its result; a failure is stored as the result.'''

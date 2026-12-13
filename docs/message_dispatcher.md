@@ -277,9 +277,11 @@ architecture](./architecture.md#bot--cog-pod) for the complete example and
 
 ### HttpDispatchClient
 
-`HttpDispatchClient` (`discord_core/clients/http_dispatch_client.py`) is a
-drop-in replacement for `MessageDispatcher` with the same public API surface.
-It is what `discord_gateway/cli/bot.py::run()` injects into every cog as
+`HttpDispatchClient` (`discord_core/clients/http_dispatch_client.py`) is the
+client side of the dispatcher's HTTP API: it offers the cogs the same
+fire-and-forget methods `MessageDispatcher` serves, plus `submit_request` and
+`register_cog_queue` for the fetches. `MessageDispatcher` has no in-process client
+role of its own. It is what `discord_gateway/cli/bot.py::run()` injects into every cog as
 `self.dispatcher`.
 
 | Method | Behaviour |
