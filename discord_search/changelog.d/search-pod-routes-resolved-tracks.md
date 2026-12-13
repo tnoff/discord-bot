@@ -1,1 +1,0 @@
-A `!play` text or Spotify search now routes its own result in the search pod, through the track queue, instead of handing it to the commands pod (#1396). The track worker keeps the guild's queue priority on the download submit, which youtube and direct tracks had dropped since #1356.
