@@ -16,7 +16,6 @@ Configure with:
     music.youtube_music_search_client.url — search pod URL, for the search queue (required)
     music.media_search_client.url — search pod URL, where `!play` inputs are posted (required)
     music.player.queue_max_size — longest play queue (default 128)
-    music.download.server_queue_priority — [{server_id, priority}] download priority per guild
     general.commands_server   — {host, port} for the HTTP server (default 0.0.0.0:8086)
     general.monitoring        — optional OTLP / health-server config
 '''
@@ -81,7 +80,7 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
     closers : each client's close (or stop), awaited in order after the executor.
     download_client : started here, in the first async context, for the status poller that its
         queue_size reads from.
-    result_loops : the search-result and download-result loops, started here and stopped first on
+    result_loops : the download-result loop, started here and stopped first on
         shutdown so no popped result is dropped while the clients they use are closing.
     '''
     logger = logging.getLogger('main')
@@ -157,8 +156,6 @@ def run(settings: dict, general_config: GeneralConfig):
     message_delete_after = music.get('general', {}).get('message_delete_after', 300)
     server_playlist_max_size = music.get('playlist', {}).get('server_playlist_max_size', 64)
     queue_max_size = music.get('player', {}).get('queue_max_size', 128)
-    server_queue_priority = {int(item['server_id']): item['priority']
-                             for item in music.get('download', {}).get('server_queue_priority') or []}
 
     player_gateway = BrokerPlayerGateway(
         broker_client, download_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
@@ -170,8 +167,7 @@ def run(settings: dict, general_config: GeneralConfig):
                                 broker_client, player_gateway, enqueuer)
     result_loops = ResultLoops(
         broker_client,
-        MusicResultsLoop(logger, broker_client, download_client, enqueuer, player_gateway, playlist_store,
-                         server_queue_priority),
+        MusicResultsLoop(logger, broker_client, download_client, enqueuer, player_gateway, playlist_store),
         logger)
     music_commands = MusicCommands(reply, broker_client, analytics_store, player_gateway, logger,
                                    message_delete_after, enqueuer, playlist)

@@ -263,7 +263,8 @@ command has now moved:
 | `playlist create / list / show / delete / rename / item-remove / merge` | commands pod |
 | `play`, `join`, `stop`, `skip`, `clear`, `shuffle`, `remove`, `bump`, `move-messages`, `history`, `random-play`, `music-stats`, `playlist item-add / queue / save-queue / save-history` | commands pod |
 | `role list / users / available / add / remove` | commands pod (reads and changes roles through the dispatcher's REST fetches) |
-| music result loops (`process_search_results`, `process_download_results`) | commands pod |
+| music download-result loop (`process_download_results`) | commands pod |
+| cache check and download submit for each track, including resolved searches | search pod (`SearchTrackWorker`) |
 | markov history loop | db pod (`general.include.markov`), through the dispatcher's history and emoji fetches |
 
 The commands pod answers 501 for a known command it has no handler for, and
@@ -292,16 +293,14 @@ through `BrokerPlayerGateway`, the pod's implementation of the
 - **Cache hits.** A track found in the cache is registered and queued on the
   broker by the pod (`TrackQueuer`), then the player is woken.
 
-The pod also runs the two **result loops** (`discord_commands/workers/result_loops.py`).
-`process_search_results` pops a resolved search from the broker, cache-checks it
-and submits the download (the search pod no longer writes these: it routes its own resolved
-searches, #1396, so this loop only drains what an older search pod left, until it is removed); `process_download_results` pops a finished download
-and queues it for the guild's player through `BrokerPlayerGateway.add_cached`,
-which wakes the player with an intent. Both pops are destructive, so on shutdown
-the pod lets an iteration in flight finish before it cancels the loops, and a
-result cancelled before it was handed on is put back on the broker's queue. Their
-heartbeat series (`process_search_results`, `process_download_results`) are
-published by `discord-commands`, not the gateway.
+The pod also runs the **download-result loop** (`discord_commands/workers/result_loops.py`).
+`process_download_results` pops a finished download and queues it for the guild's player
+through `BrokerPlayerGateway.add_cached`, which wakes the player with an intent. The pop is
+destructive, so on shutdown the pod lets an iteration in flight finish before it cancels the
+loop, and a result cancelled before it was handed on is put back on the broker's queue. Its
+heartbeat series (`process_download_results`) is published by `discord-commands`, not the
+gateway. Resolved searches no longer pass through this pod: the search pod's track worker
+cache-checks them and submits the download (#1396).
 
 The pod also does a guild's **teardown** (`discord_commands/workers/guild_teardown.py`),
 so the gateway need not reach the downloader or the search pod. When a guild's
