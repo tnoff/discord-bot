@@ -1,1 +1,0 @@
-Stop serving the four markov routes the loop used to call (`list_channels`, `reset_channel`, `save_messages`, `prune_relations_before`), and with them `/v1`; the loop writes through the local client (#1358).
