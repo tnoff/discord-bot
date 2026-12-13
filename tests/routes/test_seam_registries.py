@@ -239,7 +239,7 @@ def test_database_wire_paths_are_unchanged():
     a POST at /database/<group>/<name>, so the group names and per-group counts are
     what a rename would move.'''
     assert {g.name: len(g.all) for g in database_routes.GROUPS} == {
-        'guild_analytics': 2, 'markov': 9, 'playlist': 16, 'video_cache': 6,
+        'guild_analytics': 2, 'markov': 5, 'playlist': 16, 'video_cache': 6,
     }
     for group in database_routes.GROUPS:
         for name, route in group.routes.items():

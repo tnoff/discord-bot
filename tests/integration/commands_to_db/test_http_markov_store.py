@@ -16,7 +16,6 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 
-from discord_core.interfaces.database_protocols import MarkovStore
 from discord_core.types.markov import MarkovChannelEntry, MarkovMessageWrite
 
 from discord_commands.clients.http_markov_store import HttpMarkovStore
@@ -84,11 +83,6 @@ def _message(pairs, message_id, hour=0) -> MarkovMessageWrite:
         message_timestamp=datetime(2026, 6, 1, hour, tzinfo=timezone.utc))
 
 
-def test_http_markov_satisfies_the_protocol():
-    '''HttpMarkovStore is a structural MarkovStore.'''
-    assert isinstance(HttpMarkovStore('http://db:8085'), MarkovStore)
-
-
 @pytest.mark.asyncio
 async def test_channel_lifecycle_over_the_wire(fake_engine):  #pylint:disable=redefined-outer-name
     '''Add, read, list and remove a channel, all through HTTP against real rows.'''
@@ -104,7 +98,6 @@ async def test_channel_lifecycle_over_the_wire(fake_engine):  #pylint:disable=re
         fetched = await client.get_channel(GUILD_ID, CHANNEL_ID)
         assert fetched.id == added.id
         assert await client.list_guild_channel_ids(GUILD_ID) == [CHANNEL_ID]
-        assert [entry.channel_id for entry in await client.list_channels()] == [CHANNEL_ID]
 
         assert await client.remove_channel(GUILD_ID, CHANNEL_ID) is True
         assert await client.get_channel(GUILD_ID, CHANNEL_ID) is None
@@ -123,9 +116,6 @@ async def test_an_untracked_channel_is_none_not_an_error(fake_engine):  #pylint:
     async with TestClient(TestServer(server.build_app())) as tc:
         client = HttpMarkovStore(str(tc.make_url('')), session=tc.session)
         assert await client.get_channel(GUILD_ID, CHANNEL_ID) is None
-        assert await client.reset_channel(GUILD_ID, CHANNEL_ID) is False
-        assert await client.save_messages(GUILD_ID, CHANNEL_ID, []) is None
-        assert not await client.list_channels()
 
         response = await tc.post(under('discord_db', '/database/markov/get_channel'),
                                  json={'guild_id': GUILD_ID, 'channel_id': CHANNEL_ID})
@@ -142,61 +132,19 @@ async def test_word_pairs_survive_the_json_round_trip(fake_engine):  #pylint:dis
     were meant to be pairs would generate silently wrong sentences rather than
     fail.
     '''
-    server = DatabaseHttpServer(markov_store=_live_store(fake_engine))
+    store = _live_store(fake_engine)
+    server = DatabaseHttpServer(markov_store=store)
     async with TestClient(TestServer(server.build_app())) as tc:
         client = HttpMarkovStore(str(tc.make_url('')), session=tc.session)
         await client.add_channel(GUILD_ID, CHANNEL_ID)
-        saved = await client.save_messages(GUILD_ID, CHANNEL_ID, [
+        # The loop writes in the db pod, through the local client; there is no write route to call.
+        saved = await store.save_messages(GUILD_ID, CHANNEL_ID, [
             _message([('hello', 'world'), ('world', 'again')], 11),
         ])
         assert saved == 1
         words = await client.generate_words(GUILD_ID, 5, first_word='hello')
 
     assert words[:2] == ['hello', 'world']
-
-
-@pytest.mark.asyncio
-async def test_the_prune_cutoff_keeps_its_utc_offset(fake_engine):  #pylint:disable=redefined-outer-name
-    '''A tz-aware cutoff crosses as ISO text and is compared as tz-aware.
-
-    A naive datetime on the pod side would compare against tz-aware column values
-    and raise, or worse, silently prune by the wrong offset.
-    '''
-    server = DatabaseHttpServer(markov_store=_live_store(fake_engine))
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpMarkovStore(str(tc.make_url('')), session=tc.session)
-        await client.add_channel(GUILD_ID, CHANNEL_ID)
-        await client.save_messages(GUILD_ID, CHANNEL_ID, [
-            _message([('old', 'pair')], 1),
-            _message([('new', 'pair')], 2, hour=12),
-        ])
-        assert await client.prune_relations_before(
-            datetime(2026, 6, 1, 6, tzinfo=timezone.utc)) is True
-        words = await client.generate_words(GUILD_ID, 5, first_word='old')
-        survivors = await client.generate_words(GUILD_ID, 5, first_word='new')
-
-    assert not words
-    assert survivors[:1] == ['new']
-
-
-@pytest.mark.asyncio
-async def test_a_malformed_batch_is_rejected_up_front():
-    '''A batch that is not MarkovMessageWrite-shaped gets 422, never the store.
-
-    Not the error envelope: it never reached the database, and re-sending the
-    same bytes cannot make it valid.
-    '''
-    store = _RecordingStore()
-    async with TestClient(TestServer(DatabaseHttpServer(markov_store=store).build_app())) as tc:
-        response = await tc.post(under('discord_db', '/database/markov/save_messages'), json={
-            'guild_id': GUILD_ID, 'channel_id': CHANNEL_ID,
-            'messages': [{'word_pairs': [['a', 'b']]}]})
-        assert response.status == 422
-        response = await tc.post(under('discord_db', '/database/markov/prune_relations_before'),
-                                 json={'cutoff': 'not-a-timestamp'})
-        assert response.status == 422
-
-    assert not store.calls
 
 
 @pytest.mark.asyncio
@@ -209,6 +157,7 @@ async def test_an_unconfigured_group_serves_no_routes():
     for seven seconds per call.
     '''
     async with TestClient(TestServer(DatabaseHttpServer(markov_store=_RecordingStore()).build_app())) as tc:
-        assert (await tc.post(under('discord_db', '/database/markov/list_channels'), json={})).status == 200
+        assert (await tc.post(under('discord_db', '/database/markov/list_guild_channel_ids'),
+                              json={'guild_id': 1})).status == 200
         assert (await tc.post(under('discord_db', '/database/guild_analytics/get_analytics'),
                               json={'guild_id': 1})).status == 404
