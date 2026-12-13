@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.18.9] - 2026-12-13
+
+### Changed
+
+- Bumped yt-dlp to v2026.12.12
+
 ## [3.18.8] - 2026-12-12
 
 ### Changed
