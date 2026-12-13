@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.3] - 2026-12-13
+
+### Changed
+
+- Pinned discord-core to core-v3.45.0 (database API v2). Logs through the 'main' logger so the server's lines reach Loki.
+
 ## [3.4.2] - 2026-12-13
 
 ### Changed

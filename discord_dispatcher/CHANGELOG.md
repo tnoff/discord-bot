@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.3] - 2026-12-13
+
+### Changed
+
+- Pinned discord-core to core-v3.45.0 (database API v2).
+
 ## [3.3.2] - 2026-12-13
 
 ### Changed
