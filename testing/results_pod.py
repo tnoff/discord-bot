@@ -72,7 +72,7 @@ class ResultsPod:
 
         queue_max_size = self.pod_config.player.queue_max_size
         self.player_gateway = BrokerPlayerGateway(
-            self.broker_client, self.download_client,
+            self.broker_client,
             PlayerQueue(self.broker_client, TrackQueuer(self.broker_client, self.logger, queue_max_size)),
             poll_interval=0)
 
@@ -85,7 +85,7 @@ class ResultsPod:
             self.broker_client, self.search_input_client, self.playlist_store, self.player_gateway,
             self.dispatcher, self.logger, queue_max_size, self.pod_config.playlist.server_playlist_max_size,
             self.pod_config.general.message_delete_after)
-        self.results = MusicResultsLoop(self.logger, self.broker_client, self.download_client, self.enqueuer,
+        self.results = MusicResultsLoop(self.logger, self.broker_client, self.enqueuer,
                                         self.player_gateway, self.playlist_store)
         self.loops = ResultLoops(self.broker_client, self.results, self.logger, poll_interval=0)
         self.loops.stop_event = self.stop_event

@@ -9,7 +9,6 @@ from asyncio import sleep
 from time import monotonic
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
-from discord_core.interfaces.download_client_protocol import DownloadClient
 from discord_core.interfaces.player_gateway import EnsureResult, PlayerStatus
 from discord_core.types.gateway_intents import IntentKind
 from discord_core.types.media_download import MediaDownload
@@ -32,11 +31,9 @@ class BrokerPlayerGateway:
     each is idempotent and the gateway claims them within a poll.
     '''
 
-    def __init__(self, broker_client: BrokerClient, download_client: DownloadClient,
-                 player_queue: PlayerQueue, join_timeout: float = JOIN_TIMEOUT_SECONDS,
+    def __init__(self, broker_client: BrokerClient, player_queue: PlayerQueue, join_timeout: float = JOIN_TIMEOUT_SECONDS,
                  poll_interval: float = JOIN_POLL_SECONDS):
         self.broker_client = broker_client
-        self.download_client = download_client
         self.player_queue = player_queue
         self.join_timeout = join_timeout
         self.poll_interval = poll_interval
@@ -52,7 +49,10 @@ class BrokerPlayerGateway:
             # one, and a player that lost it closes the queue as it tears down.
             voice_connected=True,
             is_playing=queue.playing is not None,
-            pending_downloads=await self.download_client.queue_size(guild_id),
+            # Tracks still on their way to the player. A guild's bundle lives from the command that
+            # made it until its last track is queued, so this also counts a track that is still in the
+            # search pod's queues, which the downloader's own queue size never saw.
+            pending_downloads=len(await self.broker_client.list_bundles_for_guild(guild_id)),
             text_channel_id=queue.text_channel_id,
         )
 
