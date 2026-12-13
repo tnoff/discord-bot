@@ -64,8 +64,8 @@ Each cog performs specific cleanup during `cog_unload()`:
   the broker for the next gateway to pick up)
 - Cancels its own loop-health-tracked loops: `cleanup_players` and
   `process_gateway_intents`, plus internal init/cleanup tasks (including the
-  one-shot session resume). The result loops (`process_download_results`,
-  `process_search_results`) run in the commands pod, not here
+  one-shot session resume). The download-result loop (`process_download_results`)
+  runs in the commands pod, not here
 - There is no message-sending loop or download-file loop to cancel any
   more — dispatch is HTTP-based (see
   [Message dispatcher](message_dispatcher.md)) and downloads run in the

@@ -131,7 +131,7 @@ an expired lease goes back to the line).
 - Pull queued search requests (per-guild Redis work, not an in-process queue)
 - Query YouTube Music API for best match
 - Convert search results to YouTube video URLs
-- Put each resolved request back on the search pod's track queue, where the track worker cache-checks it and submits the download (#1396). `process_search_results` in the commands pod only drains what an older search pod registered with the broker
+- Put each resolved request back on the search pod's track queue, where the track worker cache-checks it and submits the download (#1396). The commands pod no longer has a search-result loop
 
 **Rate-limit backoff**: A 429 arms a backoff window of `youtube_wait_period_minimum
 * 2**failures`. The loop waits that window out **before** popping, and only for
@@ -160,33 +160,29 @@ its guild was torn down meanwhile
 
 ---
 
-### 3. **Process Search Results Loop** (`process_search_results()`)
+### 3. **Search Track Worker** (`SearchTrackWorker`, search pod)
 
-**Where it runs**: the commands pod (`discord_commands/workers/result_loops.py`;
-it ran in the gateway until #1030's cleanup) — this is the tail of search
-resolution: cache-check then download submit, which runs wherever the download
-client and cache are reachable. Mirrors Process Download Results Loop below.
+**Where it runs**: the search pod (`discord_search/workers/search_track_worker.py`).
+It replaced the commands pod's `process_search_results` loop (#1396), so a resolved
+search no longer leaves the search pod and comes back.
 
-**Purpose**: Pick up resolved YouTube Music searches from the broker and
-either serve them from cache or hand them to the download pipeline.
+**Purpose**: Take each track of a `!play` input, and each track the YouTube Music
+search has resolved, and either serve it from cache or hand it to the downloader.
 
 **Key Responsibilities**:
-- Poll the broker for the next resolved search result (`broker_client.next_search_result()`)
-- Push a `QUEUED` lifecycle event for the media request
-- Check the video cache; on a hit, the request is already marked `COMPLETED`
+- Claim one track at a time from the track queue, by lease; a resolved track comes back
+  as a `{uuid}:resolved` entry
+- Register a new track with the broker, and send a text or Spotify track to the search queue
+- For a resolved or link track, check the video cache; on a hit, the request is marked
+  `COMPLETED`
 - On a cache miss, submit the request to the downloader
   (`download_client.submit()`), respecting per-guild queue priority
-- On `PutsBlocked`/`QueueFull` (the downloader answering, not failing to
-  answer), mark the request `DISCARDED`
-- On any other error (most often the downloader pod being unreachable
-  mid-rollout), requeue the search result to the broker and re-raise, so the
-  loop runner's backoff applies rather than busy-spinning against a pod
-  that is still down
+- On `PutsBlocked`, hand the track back uncounted; on `QueueFull`, discard it and
+  stop its bundle
+- A track delivered `MAX_DELIVERIES` times without finishing is marked `FAILED`
 
-**Shutdown Behavior**: Raises `ExitEarlyException` when the pod's stop event is set;
-the pod waits a few seconds for an iteration in flight, then cancels what is left. A
-result cancelled before it was handed on (submitted to the downloader) is put back on
-the broker's search-result queue, since the pop removed it
+**Shutdown Behavior**: a cancelled worker releases its claim, so the track is routed by
+the next pod (or the restarted one) instead of being lost.
 
 ### 4. **Process Download Results Loop** (`process_download_results()`)
 
@@ -402,7 +398,7 @@ User Command → MediaRequest Created
     ↓
 YouTube Music Search Loop (discord-search pod) → Convert search to URL
     ↓
-Process Search Results Loop (bot pod) → cache check, submit to downloader
+Track worker (discord-search pod) → cache check, submit to downloader
     ↓
 Download Files Loop (discord-downloader pod) → Download file
     ↓
@@ -451,7 +447,7 @@ Each loop reports its health through an OpenTelemetry observable gauge
 | `cleanup_players` | Inactive player cleanup |
 | `download_files` | Audio downloads — **downloader pod only**; the cog registers no such loop and emits no series |
 | `process_download_results` | Download result routing — **commands pod** |
-| `process_search_results` | Resolved-search consumer — **commands pod** |
+| `search_track_worker` | Resolved-search routing (cache check, download submit) — **search pod** |
 | `process_gateway_intents` | Gateway intent inbox consumer |
 | `youtube_music_search` | YouTube Music search, and the `!play` input and track workers, which share this one entry — **search pod only**; the cog registers no such loop |
 | `history_worker` | Play history/analytics recording — **broker pod only**; the cog registers no such loop |

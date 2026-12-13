@@ -151,7 +151,7 @@ download and search spans through `MediaRequest.span_context`.
 | `commands.process_download_results` | CONSUMER | `discord-commands`, `discord_commands/loop_logic/music_results.py` | Routes completed result to player or returns error to user |
 | `commands.add_source_to_player` | INTERNAL | `discord-commands` (the result loop), `discord_commands/utils/media_enqueuer.py` | Final handoff into the player queue |
 
-`commands.process_search_results` (CONSUMER) is the search-result twin of `commands.process_download_results`, also from `discord_commands/loop_logic/music_results.py`.
+The search pod's `search.enqueue_media_request` span covers a track's cache check and download submit, including a resolved search, which `commands.process_search_results` used to cover.
 
 Other spans `discord_gateway/cogs/music.py` emits (
 `music.resume_player_session`,

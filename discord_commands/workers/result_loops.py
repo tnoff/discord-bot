@@ -1,14 +1,14 @@
 '''
-The two loops that carry a music request from "searched" to "queued for the player" (#1030).
+The loop that carries a finished download to "queued for the player" (#1030).
 
-A search pod resolution is popped from the broker and routed into the download pipeline; a finished
-download is popped from the broker and handed to the guild's player. Both used to run in the
-gateway. They need no Discord connection, only the clients this pod already holds and the player
-reached through ``BrokerPlayerGateway``, so they run here and the gateway only plays what the broker
-has queued.
+A finished download is popped from the broker and handed to the guild's player. It used to run in
+the gateway. It needs no Discord connection, only the clients this pod already holds and the player
+reached through ``BrokerPlayerGateway``, so it runs here and the gateway only plays what the broker
+has queued. The search pod routes its own resolved searches now (#1396), so there is no search-result
+loop.
 
-Both pops are destructive: a result popped and then lost is gone. So shutdown lets an iteration in
-flight finish (``stop`` waits ``grace`` seconds for the loops to see the stop event) and only then
+The pop is destructive: a result popped and then lost is gone. So shutdown lets an iteration in
+flight finish (``stop`` waits ``grace`` seconds for the loop to see the stop event) and only then
 cancels what is left.
 '''
 from asyncio import Event, Task, create_task, sleep
@@ -26,7 +26,6 @@ from discord_commands.loop_logic.music_results import MusicResultsLoop
 from discord_commands.workers.drain import drain_tasks
 
 LOOP_PROCESS_DOWNLOAD_RESULTS = 'process_download_results'
-LOOP_PROCESS_SEARCH_RESULTS = 'process_search_results'
 
 # Idle wait between polls when the broker has nothing, so an empty queue is not a busy spin
 # against a remote GET /results/next.
@@ -49,7 +48,7 @@ class StopEventBot:
 
 
 class ResultLoops:
-    '''Runs the search-result and download-result loops for the pod.'''
+    '''Runs the download-result loop for the pod.'''
 
     def __init__(self, broker_client: BrokerClient, results: MusicResultsLoop, logger: Logger,
                  poll_interval: float = BROKER_POLL_INTERVAL_SECONDS,
@@ -62,16 +61,6 @@ class ResultLoops:
         self.stop_event: Event | None = None
         self.tasks: list[Task] = []
 
-    async def process_search_results(self) -> None:
-        '''One iteration: pop one resolved search and route it into the download pipeline.'''
-        if self.stop_event.is_set():
-            raise ExitEarlyException('Shutdown called, exiting early')
-        resolution = await self.broker_client.next_search_result()
-        if resolution is None:
-            await sleep(self.poll_interval)
-            return
-        await self.results.process_search_result(resolution)
-
     async def process_download_results(self) -> None:
         '''One iteration: pop one finished download and hand it to the player or the playlist add.'''
         if self.stop_event.is_set():
@@ -83,25 +72,22 @@ class ResultLoops:
         await self.results.process_download_result(result)
 
     def start(self, stop_event: Event) -> None:
-        '''Register the loops' health and heartbeat and start them. Needs a running event loop.'''
+        '''Register the loop's health and heartbeat and start it. Needs a running event loop.'''
         self.stop_event = stop_event
         bot = StopEventBot(stop_event)
-        for name, function, description in (
-                (LOOP_PROCESS_DOWNLOAD_RESULTS, self.process_download_results,
-                 'Download result processing loop heartbeat'),
-                (LOOP_PROCESS_SEARCH_RESULTS, self.process_search_results,
-                 'Search result processing loop heartbeat')):
-            health = LOOP_HEALTH.register(name)
-            create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                    partial(loop_heartbeat_observations, name), description)
-            self.tasks.append(create_task(return_loop_runner(
-                function, bot, self.logger, health=health, peer_unavailable=is_peer_unavailable)()))
+        health = LOOP_HEALTH.register(LOOP_PROCESS_DOWNLOAD_RESULTS)
+        create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
+                                partial(loop_heartbeat_observations, LOOP_PROCESS_DOWNLOAD_RESULTS),
+                                'Download result processing loop heartbeat')
+        self.tasks.append(create_task(return_loop_runner(
+            self.process_download_results, bot, self.logger, health=health,
+            peer_unavailable=is_peer_unavailable)()))
 
     async def stop(self) -> None:
-        '''Let the loops finish the iteration they are in, then cancel any that did not.'''
+        '''Let the loop finish the iteration it is in, then cancel it if it did not.'''
         if not self.tasks:
             return
         await drain_tasks(self.tasks, self.grace, self.logger, 'ResultLoops')
         # A deliberate stop is not a wedge: do not let a draining pod fail its own liveness probe.
-        LOOP_HEALTH.mark_stopped(LOOP_PROCESS_DOWNLOAD_RESULTS, LOOP_PROCESS_SEARCH_RESULTS)
+        LOOP_HEALTH.mark_stopped(LOOP_PROCESS_DOWNLOAD_RESULTS)
         self.tasks = []

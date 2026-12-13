@@ -1,4 +1,4 @@
-from asyncio import CancelledError, QueueFull
+from asyncio import CancelledError
 from logging import Logger
 
 from opentelemetry.trace import SpanKind
@@ -11,8 +11,6 @@ from discord_core.types.download import LifecycleEvent, is_rejection
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import media_request_attributes
 from discord_core.types.playlist_add_request import PlaylistAddRequest
-from discord_core.types.queue import PutsBlocked
-from discord_core.types.search_resolution import SearchResolution
 from discord_core.interfaces.player_gateway import PlayerGateway
 from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_context
 
@@ -35,7 +33,7 @@ class HandOff:
 
 class MusicResultsLoop:
     '''
-    The work done for one search result and one download result. Discord-free: see ``loop_logic``.
+    The work done for one download result. Discord-free: see ``loop_logic``.
 
     The cog keeps the loops themselves (the shutdown check, the broker pop, the idle sleep and the
     heartbeat); this class does what happens to what was popped. The player is reached only through
@@ -46,105 +44,13 @@ class MusicResultsLoop:
 
     def __init__(self, logger: Logger, broker_client: BrokerClient, download_client: DownloadClient,
                  enqueue: MediaEnqueuer, player_gateway: PlayerGateway,
-                 playlist_store: PlaylistStore | None,
-                 server_queue_priority: dict[int, int]):
+                 playlist_store: PlaylistStore | None):
         self.logger = logger
         self.broker_client = broker_client
         self.download_client = download_client
         self.enqueue = enqueue
         self.player_gateway = player_gateway
         self.playlist_store = playlist_store
-        self.server_queue_priority = server_queue_priority
-
-    async def requeue_search_result(self, resolution: SearchResolution) -> None:
-        '''
-        Put a resolution back on the broker's search-result queue.
-
-        next_search_result is a destructive pop: the resolution exists nowhere
-        else once this loop holds it, so any failure between that pop and a
-        successful submit destroys the request outright -- the media request is
-        never downloaded and its bundle row strands on QUEUED forever, with no
-        error the user can see.  The downloader deploys under Recreate (one
-        Mullvad key, so no rolling overlap is possible), which makes a hard gap
-        on its Service a routine event rather than an exotic one.
-
-        A failure to requeue is the one case where the request really is lost,
-        so it is logged as such rather than folded into the caller's traceback.
-        '''
-        try:
-            await self.broker_client.register_search_result(resolution)
-        except Exception:
-            self.logger.exception(
-                f'Failed to requeue search result for media_request '
-                f'{resolution.media_request.uuid}; the request is lost')
-
-    async def process_search_result(self, resolution: SearchResolution) -> None:
-        '''
-        Route one resolved search into the download pipeline: cache-check, then download submit.
-        Resolution happens on the search pod; this is the tail that can only run where the
-        download client and cache live.
-
-        Cancelled before the hand-off (the pod's shutdown, once its drain budget is spent), the
-        resolution is put back on the broker's queue for the next pod.
-        '''
-        hand_off = HandOff()
-        try:
-            await self._route_search_result(resolution, hand_off)
-        except CancelledError:
-            if not hand_off.done:
-                self.logger.warning(f'Search result for {resolution.media_request.uuid} cancelled at shutdown, '
-                                    'putting it back')
-                await self.requeue_search_result(resolution)
-            raise
-
-    async def _route_search_result(self, resolution: SearchResolution, hand_off: HandOff) -> None:
-        media_request = resolution.media_request
-        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.process_search_results', kind=SpanKind.CONSUMER,
-                                           attributes=media_request_attributes(media_request),
-                                           links=span_links_from_context(media_request.span_context) + span_links_from_context(resolution.span_context)) as span:
-            await self.enqueue.push_state(media_request, LifecycleEvent.QUEUED)
-
-            # Check if cache item exists already
-            if await self.enqueue.enqueue_from_cache(media_request):
-                hand_off.done = True
-                # Cache hit: _enqueue_media_download_from_cache already pushed COMPLETED
-                # on this same media_request (check_cache binds the cached download to
-                # this request object), which advances the bundle row toward teardown.
-                # A second COMPLETED here is redundant and trails an extra render behind
-                # the remove — the source of the stranded "Media request queued for
-                # download" status message — so it is intentionally omitted.
-                span.set_status(StatusCode.OK)
-                return
-
-            try:
-                self.logger.debug(f'Handing off media_request "{str(media_request)}" to download queue, uuid: {media_request.uuid}')
-                await self.download_client.submit(media_request.guild_id, media_request, priority=self.server_queue_priority.get(media_request.guild_id, None))
-            except PutsBlocked:
-                self.logger.info(f'Puts to queue in guild {media_request.guild_id} are currently blocked, assuming shutdown')
-                await self.enqueue.push_state(media_request, LifecycleEvent.DISCARDED)
-                hand_off.done = True
-                return
-            except QueueFull:
-                self.logger.info(f'Queue full in guild {media_request.guild_id}, cannot add more media requests')
-                await self.enqueue.push_state(media_request, LifecycleEvent.DISCARDED)
-            except Exception:
-                # PutsBlocked and QueueFull are the downloader *answering*; anything
-                # else means it never got the request. Most often that is a
-                # ClientConnectorError against a downloader pod that is mid-Recreate,
-                # which downloader-app.yaml calls harmless on the grounds that
-                # "downloads queue in Redis and resume when the new pod's tunnel is
-                # up". That holds for work already on the downloader's queue and not
-                # for work in this handoff, which is why the resolution goes back
-                # before the exception propagates.
-                #
-                # Re-raised rather than swallowed so the loop runner's capped backoff
-                # applies. Returning normally here would re-pop the same resolution
-                # immediately and spin against a Service that is still down.
-                hand_off.done = True
-                await self.requeue_search_result(resolution)
-                raise
-            hand_off.done = True
-            span.set_status(StatusCode.OK)
 
     async def _return_bad_video(self, media_request, user_message: str | None, rejected: bool) -> None:
         await self.enqueue.push_state(media_request, LifecycleEvent.FAILED, failure_reason=user_message,

@@ -27,10 +27,8 @@ class MediaEnqueuer:
     Hands a `!play`-style input to the search pod, which expands it and queues each track (#1356).
     Discord-free: see ``discord_core.types.command_envelope``.
 
-    The result loops (``process_search_results``, ``process_download_results``) call
-    ``enqueue_from_cache`` and ``add_playlist_item``, so there is one copy of the cache-hit and
-    playlist-add paths. The player is reached only through
-    ``PlayerGateway.add_cached``.
+    The download-result loop (``process_download_results``) calls ``add_playlist_item``. The player
+    is reached only through ``PlayerGateway.add_cached``.
     '''
 
     def __init__(self, broker_client: BrokerClient, search_input_client: HttpMediaSearchClient,
@@ -87,27 +85,6 @@ class MediaEnqueuer:
         await self.push_state(request, LifecycleEvent.FAILED,
                               failure_reason=f'Item "{result.title}" already exists in playlist {playlist_public_view_id}',
                               rejected=True)
-
-    async def enqueue_from_cache(self, media_request: MediaRequest) -> bool:
-        '''
-        Serve a request from the cache if it is there, returning whether it was.
-
-        A hit goes to the playlist for a ``PlaylistAddRequest`` and to the guild's player
-        otherwise (nothing happens to it if the guild has no player).
-        '''
-        media_download = await self.player_queue.cache_hit(media_request)
-        if not media_download:
-            return False
-        if isinstance(media_request, PlaylistAddRequest):
-            playlist_result = PlaylistAddResult(
-                webpage_url=media_download.webpage_url or '',
-                title=media_download.title,
-                uploader=media_download.uploader,
-            )
-            await self.add_playlist_item(media_request, playlist_result)
-            return True
-        await self.player_gateway.add_cached(media_request.guild_id, media_download)
-        return True
 
     async def enqueue_download(self, media_download: MediaDownload, on_queued: Callable[[], Awaitable[None]]) -> bool:
         '''Queue a downloaded track in the broker for the guild's player; see ``TrackQueuer``.'''

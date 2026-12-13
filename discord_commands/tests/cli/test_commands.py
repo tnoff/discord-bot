@@ -106,8 +106,7 @@ def test_run_defaults_to_an_empty_markov_reject_list(mocker):
 def test_run_gives_the_music_settings_to_the_logic(run_loop, mocker):
     build = mocker.patch.object(commands_cli, 'build_handlers', return_value={})
     music = {'general': {'message_delete_after': 60}, 'playlist': {'server_playlist_max_size': 512},
-             'player': {'queue_max_size': 9},
-             'download': {'server_queue_priority': [{'server_id': '5', 'priority': 2}]}}
+             'player': {'queue_max_size': 9}}
     commands_cli.run(settings_with(music), general_config())
     playlist, music_commands = build.call_args.args[4:6]
     assert (playlist.message_delete_after, playlist.server_playlist_max_size) == (60, 512)

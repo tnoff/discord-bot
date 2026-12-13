@@ -9,14 +9,15 @@ from typing import Any, Optional
 
 from unittest.mock import patch
 
+import fakeredis.aioredis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from discord_core.types.search_resolution import SearchResolution
-from discord_core.utils.otel import capture_span_context
+from discord_core.clients.redis_client import RedisManager
 from discord_core.utils.failure_queue import FailureQueue
 
 from discord_broker.workers.guild_queue_registry import GPLAYING_KEY_PREFIX
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
+from discord_search.workers.search_track_queue import SearchTrackQueue
 from discord_search.workers.youtube_music_search_driver import YoutubeMusicSearchDriver
 
 from testing.db_helpers import async_mock_session
@@ -156,25 +157,6 @@ def attach_in_process_download(cog: Any, worker_cls: Optional[type] = None) -> A
     return cog.download_client
 
 
-class _BrokerResolutionQueue:
-    '''
-    Stands in for the search pod's track queue, handing a resolved track to the broker's search-result queue.
-
-    That is where the commands pod's ``process_search_results`` still reads from, for one release while an
-    older search pod may still be writing there (#1396). The search pod itself no longer takes this path, so
-    this goes with that loop.
-    '''
-
-    def __init__(self, broker_client):
-        self.broker_client = broker_client
-
-    async def put_resolved(self, media_request) -> bool:
-        '''Register the resolved track the way an older search pod did.'''
-        await self.broker_client.register_search_result(
-            SearchResolution(media_request=media_request, span_context=capture_span_context()))
-        return True
-
-
 def attach_in_process_search(cog: Any, client: Optional[Any] = None) -> YoutubeMusicSearchDriver:
     '''
     Rebuild the in-process search stack the cog no longer builds itself.
@@ -210,7 +192,7 @@ def attach_in_process_search(cog: Any, client: Optional[Any] = None) -> YoutubeM
     return YoutubeMusicSearchDriver(
         cog.youtube_music_search_client,
         cog.broker_client,
-        _BrokerResolutionQueue(cog.broker_client),
+        SearchTrackQueue(RedisManager.from_client(fakeredis.aioredis.FakeRedis(decode_responses=True))),
         cog.logger,
         max_retries=config.download.max_youtube_music_search_retries,
         queue_priority={int(item.server_id): item.priority
