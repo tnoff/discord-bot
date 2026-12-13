@@ -1,1 +1,0 @@
-Drops the dispatcher's unused in-process dispatch-client role (`submit_request`, `register_cog_queue` and the `_do_fetch_*` hooks on `MessageDispatcher`). Nothing in production called it: every client reaches the dispatcher over HTTP. Fetches still run through the work queue and store their result under the request id (#1351).
