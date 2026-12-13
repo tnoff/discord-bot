@@ -20,6 +20,14 @@ from discord_search.workers.redis_lease_queue import Claim, RedisLeaseQueue
 TRACK_PREFIX = 'discord_bot:search_track'
 # Far smaller than a second, so the index orders tracks within one input without reordering inputs.
 INDEX_SCORE_STEP = 0.001
+# A track that came back from the YouTube Music search is stored again under its uuid plus this, because the
+# queue remembers every id it has stored and would drop a second put of the bare uuid.
+RESOLVED_SUFFIX = ':resolved'
+
+
+def is_resolved(claim: Claim) -> bool:
+    '''True when the claimed track is one the YouTube Music search has already resolved.'''
+    return claim.item_id.endswith(RESOLVED_SUFFIX)
 
 
 class SearchTrackQueue:
@@ -33,6 +41,13 @@ class SearchTrackQueue:
         base = time.time() if submitted_at is None else submitted_at
         return await self._queue.put(media_request.uuid, media_request.model_dump_json(),
                                      score=base + index * INDEX_SCORE_STEP)
+
+    async def put_resolved(self, media_request: MediaRequest) -> bool:
+        '''
+        Store a track whose YouTube Music search has finished, to be routed to the cache or the downloader;
+        returns False when this track was already stored as resolved.
+        '''
+        return await self._queue.put(f'{media_request.uuid}{RESOLVED_SUFFIX}', media_request.model_dump_json())
 
     async def claim(self, lease_seconds: float) -> tuple[MediaRequest, Claim] | None:
         '''The next track for `lease_seconds`, with the claim to ack or release it by.'''

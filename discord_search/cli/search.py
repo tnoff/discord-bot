@@ -2,9 +2,9 @@
 Standalone search process — the shared search pod.
 
 Pulls MediaRequests off the Redis search queue (per-guild ZSETs with round-robin
-fairness), resolves each to a YouTube videoId through ytmusicapi, and posts the
-resolution back to the bot pod through the broker's search-result queue via
-HttpBrokerClient.  The pod also runs a YoutubeMusicSearchHttpServer so bot pods
+fairness), resolves each to a YouTube videoId through ytmusicapi, and puts the
+resolved track back on the Redis track queue, where the track worker sends it to the
+cache or the downloader.  The pod also runs a YoutubeMusicSearchHttpServer so bot pods
 (via HttpYoutubeMusicSearchClient) can submit / clear / block searches and poll
 queue+backoff status over HTTP.
 
@@ -260,9 +260,11 @@ def run(settings: dict, general_config: GeneralConfig):
     # The driver pops and resolves straight off the worker: the pod IS the loop's
     # home under HA, so there is no client indirection here (and
     # HttpYoutubeMusicSearchClient deliberately has no pop/resolve surface).
+    track_queue = SearchTrackQueue(redis_manager)
     driver = YoutubeMusicSearchDriver(
         worker,
         broker_client,
+        track_queue,
         logger,
         max_retries=int(download_cfg.get('max_youtube_music_search_retries', 3)),
         queue_priority=queue_priority,
@@ -305,7 +307,6 @@ def run(settings: dict, general_config: GeneralConfig):
 
     search_metrics = SearchMetrics(worker)
 
-    track_queue = SearchTrackQueue(redis_manager)
     expansion = build_expansion_driver(settings, general_config, broker_client, worker,
                                        media_search_client, input_queue, track_queue, queue_priority)
 

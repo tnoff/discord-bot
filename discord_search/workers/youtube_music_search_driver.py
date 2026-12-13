@@ -2,8 +2,8 @@
 Consumer loop body for the YouTube-Music search queue.
 
 One iteration is: wait out a slice of any active 429 window, pop the next queued
-MediaRequest, resolve it to a YouTube videoId, then hand the resolution back to
-the bot through the broker's search-result queue.  The per-request retry policy
+MediaRequest, resolve it to a YouTube videoId, then put it back on the
+track queue for the track worker to route to the cache or the downloader.  The per-request retry policy
 (retry_count, re-enqueue, the RETRY_SEARCH / FAILED lifecycle pushes) lives here
 too — it is request policy rather than queue mechanics, so it belongs with the
 loop that applies it, not with the queue implementation underneath.
@@ -36,12 +36,12 @@ from discord_core.exceptions import YoutubeMusicRetryException
 from discord_core.types.download import LifecycleEvent, LifecycleStatusUpdate
 from discord_core.types.media_request import MediaRequest, media_request_attributes
 from discord_core.types.queue import PutsBlocked
-from discord_core.types.search_resolution import SearchResolution
 from discord_core.utils.otel import (
-    async_otel_span_wrapper, capture_span_context, span_links_from_context,
+    async_otel_span_wrapper, span_links_from_context,
 )
 
 from discord_search.utils.integrations.common import YOUTUBE_VIDEO_PREFIX
+from discord_search.workers.search_track_queue import SearchTrackQueue
 
 # Span name is deliberately the cog's old one ('music' + the loop name) rather
 # than a pod-flavoured rename: the same logical operation moved processes at the
@@ -75,19 +75,22 @@ class YoutubeMusicSearchDriver:
         deliberately does NOT implement this half — under HA the loop runs where
         the queue and the ytmusicapi client are).
     broker_client : AsyncioBrokerClient or HttpBrokerClient.  Receives the
-        lifecycle transitions and the finished SearchResolution.
+        lifecycle transitions.
+    track_queue : the track queue the resolved request goes back on, where the track worker
+        takes it to the cache check and the downloader.
     max_retries : re-enqueue budget per request before it is failed.
     queue_priority : {guild_id: priority} used when re-enqueueing a retry, so a
         retried request keeps its guild's queue priority instead of silently
         dropping to the default bucket.
     '''
-    def __init__(self, search_client, broker_client, logger: logging.Logger,
+    def __init__(self, search_client, broker_client, track_queue: SearchTrackQueue, logger: logging.Logger,
                  max_retries: int = 3, queue_priority: dict[int, int] | None = None,
                  backoff_slice_seconds: float = SEARCH_BACKOFF_SLICE_SECONDS,
                  idle_sleep_seconds: float = SEARCH_IDLE_POLL_BACKOFF_SECONDS):
         '''Wire the driver to its queue, broker and retry policy.'''
         self.search_client = search_client
         self.broker_client = broker_client
+        self.track_queue = track_queue
         self.logger = logger
         self.max_retries = max_retries
         self.queue_priority = queue_priority or {}
@@ -133,7 +136,7 @@ class YoutubeMusicSearchDriver:
         '''
         Put back a request whose search was cancelled mid-way, for the next pod to take.
 
-        Only before the resolution is reported: once the broker has it, queueing the request again
+        Only before the resolution is stored: once it is on the track queue, queueing the request again
         would search it twice. Resubmitted like a retry, so a guild torn down in the meantime stays
         torn down.
         '''
@@ -193,11 +196,7 @@ class YoutubeMusicSearchDriver:
                 # This returns the raw id, make sure we add the proper prefix for caching bits
                 media_request.search_result.add_youtube_music_result(f'{YOUTUBE_VIDEO_PREFIX}{youtube_music_result}')
 
-            # Hand the resolved request back through the broker's search-result
-            # queue; the bot's process_search_results loop runs the bot-side tail
-            # (cache-check then download submit), which can only run where the
-            # download client and the cache live.  This is the seam that lets the
-            # search pod return resolutions to a bot it shares no memory with.
-            await self.broker_client.register_search_result(
-                SearchResolution(media_request=media_request, span_context=capture_span_context()))
+            # Back on the track queue as a resolved entry: the track worker runs the cache check and the
+            # download submit, with the same lease and redelivery as every other track.
+            await self.track_queue.put_resolved(media_request)
         return True

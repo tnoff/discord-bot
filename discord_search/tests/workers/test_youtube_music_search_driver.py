@@ -74,29 +74,36 @@ class FakeSearchClient:
         self.submitted.append((guild_id, media_request, priority))
 
 
+class FakeTrackQueue:
+    '''Captures the tracks put back as resolved.'''
+    def __init__(self):
+        self.resolved = []
+
+    async def put_resolved(self, media_request):
+        '''Record a resolved track.'''
+        self.resolved.append(media_request)
+        return True
+
+
 class FakeBroker:
-    '''Captures the lifecycle pushes and the finished resolutions.'''
+    '''Captures the lifecycle pushes; its track_queue captures the resolved tracks.'''
     def __init__(self):
         self.status_updates = []
-        self.search_results = []
+        self.track_queue = FakeTrackQueue()
 
     async def update_request_status(self, uuid, update):
         '''Record a lifecycle transition.'''
         self.status_updates.append((uuid, update))
 
-    async def register_search_result(self, resolution):
-        '''Record a completed resolution.'''
-        self.search_results.append(resolution)
-
 
 def _driver(search_client, broker, mocker, **kwargs):
     '''Build a driver with a mock logger.'''
-    return YoutubeMusicSearchDriver(search_client, broker, mocker.Mock(), **kwargs)
+    return YoutubeMusicSearchDriver(search_client, broker, broker.track_queue, mocker.Mock(), **kwargs)
 
 
 @pytest.mark.asyncio
-async def test_run_once_resolves_and_hands_back_to_broker(mocker):
-    '''The happy path stamps the videoId and registers a SearchResolution.'''
+async def test_run_once_resolves_and_puts_the_track_back_on_the_track_queue(mocker):
+    '''The happy path stamps the videoId and puts the resolved track back on the track queue.'''
     request = _media_request()
     client = FakeSearchClient(queued=[request])
     broker = FakeBroker()
@@ -105,10 +112,10 @@ async def test_run_once_resolves_and_hands_back_to_broker(mocker):
     assert await driver.run_once(asyncio.Event()) is True
 
     assert client.resolved == [request]
-    assert len(broker.search_results) == 1
-    resolution = broker.search_results[0]
-    assert resolution.media_request.uuid == request.uuid
-    assert resolution.media_request.search_result.youtube_music_search_string == \
+    assert len(broker.track_queue.resolved) == 1
+    resolved = broker.track_queue.resolved[0]
+    assert resolved.uuid == request.uuid
+    assert resolved.search_result.youtube_music_search_string == \
         f'{YOUTUBE_VIDEO_PREFIX}video-id'
     # A resolved search is not a lifecycle transition — the bot-side tail owns
     # what happens next.
@@ -117,15 +124,15 @@ async def test_run_once_resolves_and_hands_back_to_broker(mocker):
 
 @pytest.mark.asyncio
 async def test_run_once_handles_no_match(mocker):
-    '''A None resolution still hands the request back, without a videoId stamp.'''
+    '''A None resolution still puts the request back, without a videoId stamp.'''
     request = _media_request()
     client = FakeSearchClient(queued=[request], resolve_result=None)
     broker = FakeBroker()
 
     assert await _driver(client, broker, mocker).run_once(asyncio.Event()) is True
 
-    assert len(broker.search_results) == 1
-    assert broker.search_results[0].media_request.search_result.youtube_music_search_string is None
+    assert len(broker.track_queue.resolved) == 1
+    assert broker.track_queue.resolved[0].search_result.youtube_music_search_string is None
 
 
 @pytest.mark.asyncio
@@ -148,7 +155,7 @@ async def test_run_once_waits_a_backoff_slice_before_popping(mocker):
     # Nothing popped or resolved: the request is still queued.
     assert client.queued == [request]
     assert not client.resolved
-    assert not broker.search_results
+    assert not broker.track_queue.resolved
 
 
 @pytest.mark.asyncio
@@ -163,7 +170,7 @@ async def test_run_once_idle_sleeps_when_queue_empty(mocker):
     assert await driver.run_once(asyncio.Event()) is True
 
     sleep_mock.assert_awaited_once_with(0.25)
-    assert not broker.search_results
+    assert not broker.track_queue.resolved
 
 
 @pytest.mark.asyncio
@@ -283,7 +290,7 @@ async def test_run_once_puts_a_search_cancelled_at_shutdown_back_on_the_queue(mo
     await _cancel_mid_resolve(client, broker, mocker, queue_priority={42: 5})
 
     assert client.submitted == [(42, request, 5)]
-    assert not broker.search_results
+    assert not broker.track_queue.resolved
 
 
 @pytest.mark.asyncio
