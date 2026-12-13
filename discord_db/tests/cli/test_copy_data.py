@@ -131,7 +131,7 @@ async def test_copies_every_table_and_verifies_it(tmp_path):
     report = await _copy(source, dest)
     assert {name: rows for name, (rows, _) in report.items()} == {
         'markov_channel': 2, 'markov_relation': 12000, 'playlist': 2, 'playlist_item': 1,
-        'video_cache': 1, 'guild': 1, 'server_video_analytics': 1,
+        'video_cache': 1, 'guild': 1, 'server_video_analytics': 1, 'loop_lease': 0,
     }
     copied = _dump(dest)
     assert copied == _dump(source)

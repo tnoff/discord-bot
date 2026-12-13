@@ -1,0 +1,1 @@
+Removes the markov history loop, its result consumer and the `markov.loop_sleep_interval`, `message_check_limit` and `history_retention_days` settings: the loop now runs in the db pod (#1358). `!markov` commands and `markov.server_reject_list` are unchanged. Turn the loop on in the db pod only after this release has rolled, so two loops never run at once.

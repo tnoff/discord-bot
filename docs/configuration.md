@@ -204,6 +204,10 @@ Configure with:
     general.database_server          — {host, port} for the HTTP server
                                        (default 0.0.0.0:8085)
     general.monitoring               — optional OTLP / health-server config
+    general.include.markov           — run the markov history loop in this pod
+    general.dispatch_http_url        — dispatcher URL; required when the loop is on
+    markov.*                         — loop_sleep_interval, message_check_limit,
+                                       history_retention_days (see docs/markov.md)
     music.download.cache             — VideoCache catalog config. Disabled or
                                        absent means the video_cache routes are
                                        not registered at all and answer 404,
@@ -219,9 +223,7 @@ Configure with:
                                 raises DiscordBotException if missing)
     general.database_http_url — discord-db pod URL; the markov and playlist commands read and write
                                 through it (required — raises DiscordBotException if missing)
-    markov.server_reject_list — optional guild ids markov refuses to run for
-    general.include           — which optional loops run here (markov), as for the cogs
-    markov.*                  — loop_sleep_interval, message_check_limit, history_retention_days (see docs/markov.md)
+    markov.server_reject_list — optional guild ids markov refuses to run for (the history loop runs in the db pod, #1358)
     role.*                    — per-guild role rules for the role commands, see docs/role.md (optional)
     music.playlist.server_playlist_max_size — most items a playlist holds (default 64; merge and save honour it)
     music.general.message_delete_after — seconds before music and playlist replies are removed (default 300)

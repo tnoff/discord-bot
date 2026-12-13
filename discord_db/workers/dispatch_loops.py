@@ -1,26 +1,28 @@
 '''
-The markov loop (#1030).
+The markov loop (#1030, moved into the db pod by #1358).
 
 A producer that asks the dispatcher for Discord data on a timer (channel history, guild emojis) and
 a consumer that handles what comes back. It never needed the gateway connection: the fetches go
-through the dispatcher and the markov rows through the db pod. It used to run in the gateway
-because the cog that owns the commands did. The delete-messages loop that once ran beside it now
-runs in the dispatcher (#1351).
+through the dispatcher, and everything it reads and writes is this pod's own data, so the store is
+the local ``MarkovClient`` with no HTTP hop. It used to run in the commands pod, which only relayed.
 
-A fetch result arrives on a per-cog queue the dispatch client keeps (``register_cog_queue``), the
-same one the gateway's cogs used, so the loop logic is unchanged and only its home moved.
+A fetch result arrives on a per-cog queue the dispatch client keeps (``register_cog_queue``), so the
+loop logic is unchanged and only its home moved.
+
+**It must never fail the pod's probes.** Commands and the broker depend on this pod. The loop's
+health lives in ``LOOP_HEALTH`` for the heartbeat gauge and nothing in this pod's health server
+reads it: a stuck or failing loop is something to alert on, not a reason to restart the database.
+A dispatcher that cannot be reached is a peer outage, not an error (``is_peer_unavailable``).
 
 On shutdown the producer is cancelled at once: it only asks for fetches, and it spends most of its
-life in a sleep that does not watch the stop event, so waiting on it would only spend the budget.
-The consumer finishes the result it is handling (a markov write) for up to
-``grace`` seconds, the same rule as every other job in the pod (workers/drain.py), and takes no
-other; one idle on the queue is cancelled at once. Results still queued are dropped: nothing here is destructive,
-so they are fetched again on the next sweep.
+life in a sleep that does not watch the stop event. The consumer finishes the result it is handling
+(a markov write) for up to ``grace`` seconds and takes no other; one idle on the queue is cancelled
+at once. Results still queued are dropped: nothing here is destructive, so they are fetched again
+on the next sweep.
 
-Which loops run follows ``general.include`` (``markov``) in the shared config,
-as it did for the cogs, so a deployment that left a feature off still has it off.
+Which loops run follows ``general.include`` (``markov``), so a pod that leaves it off runs none.
 '''
-from asyncio import Event, Queue, Task, create_task, gather
+from asyncio import Event, Queue, Task, create_task, gather, wait
 from functools import partial
 from logging import Logger
 from typing import Awaitable, Callable
@@ -35,13 +37,18 @@ from discord_core.utils.loop_health import LOOP_HEALTH, health_aware_queue_get
 from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, capture_span_context,
                                      create_observable_gauge, loop_heartbeat_observations)
 
-from discord_commands.loop_logic.markov import MarkovLoop
-from discord_commands.types.loop_config import MarkovConfig
-from discord_commands.workers.drain import DEFAULT_DRAIN_SECONDS, drain_tasks
-from discord_commands.workers.result_loops import StopEventBot
+from discord_db.clients.loop_lease_client import LoopLeaseClient
+from discord_db.loop_logic.markov import MarkovLoop
+from discord_db.types.loop_config import MarkovConfig
 
 # The cog name the dispatch client keys the markov result queue by, as the gateway's cog had it.
 COG_MARKOV = 'markov'
+
+# The budget the consumer gets to finish the result it holds on shutdown.
+DEFAULT_DRAIN_SECONDS = 10.0
+
+# The lease the replica that runs a scan holds; one name, so one scan at a time across replicas.
+LEASE_MARKOV = 'markov_scan'
 
 # LoopHealth registry keys and heartbeat background_job values, unchanged by the move.
 LOOP_MARKOV_CHECK = 'markov_check'
@@ -71,6 +78,15 @@ class DispatchLoopPair:
         # the queue rather than handling a result: the only point at which cancelling it loses nothing.
         self._stopping = False
         self._waiting = False
+        self._stop_event: Event | None = None
+
+    # What ``return_loop_runner`` asks of a bot, for a pod that has none: ready now, closed on stop.
+    async def wait_until_ready(self) -> None:
+        '''There is no cache to wait for.'''
+
+    def is_closed(self) -> bool:
+        '''True once the pod has been asked to stop.'''
+        return self._stop_event is not None and self._stop_event.is_set()
 
     def _queue_depth(self, _options):
         '''Depth of the dispatch result queue: it climbs if the consumer stalls or dies.'''
@@ -99,6 +115,7 @@ class DispatchLoopPair:
         '''Register the queue, health and heartbeats and start both loops. Needs a running event loop.'''
         self.queue = self.dispatcher.register_cog_queue(self.cog_name)
         self._stopping = False
+        self._stop_event = stop_event
         # The producer sleeps ``sleep_interval`` per iteration, so its staleness window is sized
         # from that cadence rather than the process default, or it would read as stalled between runs.
         check_health = LOOP_HEALTH.register_for_interval(self.check_job, self.sleep_interval)
@@ -110,7 +127,7 @@ class DispatchLoopPair:
         create_observable_gauge(METER_PROVIDER, MetricNaming.RESULT_QUEUE_DEPTH.value, self._queue_depth,
                                 f'{self.description} dispatch result queue depth')
         self.tasks = [
-            create_task(return_loop_runner(self.request, StopEventBot(stop_event), self.logger,
+            create_task(return_loop_runner(self.request, self, self.logger,
                                            continue_exceptions=TimeoutError, health=check_health,
                                            peer_unavailable=is_peer_unavailable)()),
             create_task(self._result_loop(result_health)),
@@ -124,7 +141,11 @@ class DispatchLoopPair:
             producer.cancel()
             if self._waiting:
                 consumer.cancel()
-            await drain_tasks([consumer], self.grace, self.logger, f'{self.description} result loop')
+            _, unfinished = await wait([consumer], timeout=self.grace)
+            if unfinished:
+                self.logger.warning(f'{self.description} result loop :: drain budget of {self.grace:.0f}s '
+                                    'spent, cancelling 1 task(s) mid-work')
+                consumer.cancel()
             await gather(producer, consumer, return_exceptions=True)
         # A deliberate stop is not a wedge: do not let a draining pod fail its own liveness probe.
         LOOP_HEALTH.mark_stopped(self.check_job, self.result_job)
@@ -152,7 +173,7 @@ def emojis_requester(dispatcher: DispatchClientBase, cog_name: str):
 
 
 def build_dispatch_loops(settings: dict, dispatcher: DispatchClientBase, markov_store,
-                         logger: Logger) -> list[DispatchLoopPair]:
+                         lease: LoopLeaseClient, logger: Logger) -> list[DispatchLoopPair]:
     '''The loops the shared config turns on (``general.include``), each validated against its own section.'''
     include = settings.get('general', {}).get('include', {})
     loops = []
@@ -160,7 +181,10 @@ def build_dispatch_loops(settings: dict, dispatcher: DispatchClientBase, markov_
         config = MarkovConfig.model_validate(settings.get('markov', {}))
         markov = MarkovLoop(logger, markov_store, config.loop_sleep_interval, config.message_check_limit,
                             config.history_retention_days, {}, emojis_requester(dispatcher, COG_MARKOV),
-                            history_requester(dispatcher, COG_MARKOV))
+                            history_requester(dispatcher, COG_MARKOV),
+                            # Held for about the sleep interval and left to expire, so one replica
+                            # scans per interval.
+                            lambda: lease.acquire(LEASE_MARKOV, config.loop_sleep_interval))
 
         async def process_markov(result) -> None:
             if isinstance(result, GuildEmojisResult):

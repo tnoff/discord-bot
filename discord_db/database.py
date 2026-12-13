@@ -159,3 +159,21 @@ class GuildVideoAnalytics(BASE):
     total_duration_seconds = Column(Integer, default=0)
     created_at = Column(UTCDateTime())
     updated_at = Column(UTCDateTime())
+
+
+#
+# Loop lease
+#
+
+class LoopLease(BASE):
+    '''
+    A named, expiring claim a replica takes before running one scan of a background loop.
+
+    Efficiency, not correctness: it stops every db replica fetching the same history each
+    interval. The row is read and written in short statements, so no connection is held for
+    the scan.
+    '''
+    __tablename__ = 'loop_lease'
+    name = Column(String(64), primary_key=True)
+    holder = Column(String(64), nullable=False)
+    expires_at = Column(UTCDateTime(), nullable=False)

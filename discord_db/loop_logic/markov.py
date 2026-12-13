@@ -19,6 +19,8 @@ RequestEmojis = Callable[..., Awaitable[None]]
 # (guild_id, channel_id, limit=, after=, after_message_id=): ask for channel history; the
 # answer arrives later as a ChannelHistoryResult.
 RequestHistory = Callable[..., Awaitable[None]]
+# () -> bool: claim this scan. False means another db replica already holds it for this interval.
+TakeLease = Callable[[], Awaitable[bool]]
 
 
 def clean_message(content: str, emojis: List[dict]):
@@ -61,7 +63,7 @@ def clean_message(content: str, emojis: List[dict]):
 
 class MarkovLoop:
     '''
-    One iteration of each markov loop. Discord-free: see ``loop_logic``.
+    One iteration of each markov loop. Discord-free: see ``loop_logic``. Runs in the db pod (#1358).
 
     ``emoji_cache`` is the guild id -> emoji list the result handler fills and
     ``clean_message`` reads; the cog owns it and passes the same dict every time.
@@ -69,7 +71,8 @@ class MarkovLoop:
 
     def __init__(self, logger: Logger, markov_store: MarkovStore, loop_sleep_interval: float,
                  message_check_limit: int, history_retention_days: int, emoji_cache: dict[int, list],
-                 request_emojis: RequestEmojis, request_history: RequestHistory):
+                 request_emojis: RequestEmojis, request_history: RequestHistory,
+                 take_lease: TakeLease | None = None):
         self.logger = logger
         self.markov_store = markov_store
         self.loop_sleep_interval = loop_sleep_interval
@@ -78,6 +81,7 @@ class MarkovLoop:
         self.emoji_cache = emoji_cache
         self.request_emojis = request_emojis
         self.request_history = request_history
+        self.take_lease = take_lease
 
     # https://srome.github.io/Making-A-Markov-Chain-Twitter-Bot-In-Python/
     def build_word_pairs(self, corpus: List[str]) -> List[tuple]:
@@ -123,6 +127,11 @@ class MarkovLoop:
         Producer loop: submit Discord fetch requests for each tracked channel.
         '''
         await sleep(self.loop_sleep_interval)
+        # Taken at the top of the scan, after the sleep, and left to expire: it stops every replica
+        # fetching the same history each interval, it does not guard correctness.
+        if self.take_lease is not None and not await self.take_lease():
+            self.logger.debug('Markov :: another replica holds this scan, skipping')
+            return
         retention_cutoff = datetime.now(timezone.utc) - timedelta(days=self.history_retention_days)
         self.logger.debug(f'Entering message gather loop, using cutoff {retention_cutoff}')
 

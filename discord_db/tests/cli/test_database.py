@@ -51,13 +51,14 @@ class _Monitoring:
 class _GeneralConfig:
     '''Stand-in for GeneralConfig with the fields run() reads.'''
     def __init__(self, *, monitoring=None, run_migrations=False,
-                 sql_connection_statement='postgresql://u:p@db:5432/discord'):
+                 sql_connection_statement='postgresql://u:p@db:5432/discord', seam_contract=None):
         self.monitoring = monitoring
         # Defaults to off, like the real model. run() calls the migration runner
         # before it builds anything, so a stand-in missing these attributes
         # fails every test in this file rather than the one that added them.
         self.run_migrations = run_migrations
         self.sql_connection_statement = sql_connection_statement
+        self.seam_contract = seam_contract
 
 
 def _settings(*, cache=None, server=None):
@@ -313,7 +314,7 @@ def test_run_database_schedules_the_loop(mocker):
 
     database_cli.run_database('server', 'health')
 
-    main_loop.assert_called_once_with('server', 'health')
+    main_loop.assert_called_once_with('server', 'health', None, None)
     run_loop.assert_called_once_with(main_loop.return_value)
 
 
@@ -413,3 +414,63 @@ def test_allow_extra_tables_needs_the_copy_flag(mocker):
     assert result.exit_code == 2
     assert 'only applies with --copy-to-sqlite' in result.output
     parse.assert_not_called()
+
+
+def _markov_settings(**general):
+    settings = _settings()
+    settings['general'] = {**settings['general'], 'include': {'markov': True}, **general}
+    return settings
+
+
+def test_the_markov_loop_is_off_unless_included(mocker, fake_engine):  # pylint: disable=redefined-outer-name
+    run_database = _patch_process_collaborators(mocker, fake_engine)
+    database_cli.run(_settings(), _GeneralConfig())
+    assert run_database.call_args.args[2:] == ([], None)
+
+
+def test_the_markov_loop_needs_the_dispatcher_url(mocker, fake_engine):  # pylint: disable=redefined-outer-name
+    run_database = _patch_process_collaborators(mocker, fake_engine)
+    with pytest.raises(DiscordBotException, match='dispatch_http_url'):
+        database_cli.run(_markov_settings(), _GeneralConfig())
+    run_database.assert_not_called()
+
+
+def test_the_markov_loop_is_built_on_the_local_store(mocker, fake_engine):  # pylint: disable=redefined-outer-name
+    run_database = _patch_process_collaborators(mocker, fake_engine)
+    settings = _markov_settings(dispatch_http_url='http://dispatcher:8084')
+    settings['markov'] = {'loop_sleep_interval': 5}
+    database_cli.run(settings, _GeneralConfig())
+    server, _, loops, dispatcher = run_database.call_args.args
+    assert dispatcher._base_url == 'http://dispatcher:8084'  # pylint: disable=protected-access
+    assert [pair.cog_name for pair in loops] == ['markov']
+    assert loops[0].sleep_interval == 5
+    # The loop writes through the very store the routes serve: no HTTP hop to itself.
+    assert loops[0].request.__self__.markov_store is server._markov_store  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_main_loop_runs_the_loops_between_start_and_drain(mocker):
+    order = []
+    server = _shutdown_collaborators(mocker)
+    server.drain_and_stop.side_effect = lambda: order.append('drain')
+    seams = mocker.patch.object(database_cli, 'start_seam_checks', side_effect=lambda: order.append('seams'))
+    loop = mocker.Mock()
+    loop.start = mocker.Mock(side_effect=lambda event: order.append('start'))
+    loop.stop = mocker.AsyncMock(side_effect=lambda: order.append('stop'))
+    dispatcher = mocker.Mock()
+    dispatcher.close = mocker.AsyncMock(side_effect=lambda: order.append('close'))
+    captured = capture_signals(mocker)
+
+    await asyncio.gather(database_cli.main_loop(server, None, [loop], dispatcher), fire_sigterm(captured))
+
+    seams.assert_called_once()
+    assert order == ['seams', 'start', 'stop', 'drain', 'close']
+
+
+@pytest.mark.asyncio
+async def test_main_loop_without_loops_starts_no_seam_checks(mocker):
+    server = _shutdown_collaborators(mocker)
+    seams = mocker.patch.object(database_cli, 'start_seam_checks')
+    captured = capture_signals(mocker)
+    await asyncio.gather(database_cli.main_loop(server, None), fire_sigterm(captured))
+    seams.assert_not_called()
