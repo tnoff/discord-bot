@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.1] - 2026-12-13
+
+### Changed
+
+- Logs the entrypoint, and the markov loop it hands the logger to, through the `main` logger. The OTLP log handler hangs off `main`, so the module-named logger the pod used never reached Loki: the "Main ::" lines and every loop log line, including fetch errors, were missing from Grafana (#1358).
+
 ## [3.4.0] - 2026-12-13
 
 ### Changed
