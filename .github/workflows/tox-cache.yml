@@ -1,0 +1,41 @@
+name: Tox cache
+
+# Re-warms the .tox cache when its key changes. The key (tox.yml) hashes the root
+# pyproject.toml, each package's pyproject.toml and tox.ini, and it has no
+# restore-keys fallback, so a merge that changes any of them leaves every later
+# pull request on a cold cache until a warm-up runs for the new key. Pull requests
+# only restore (ci.yml); a cache saved from a PR ref is not visible to other PRs.
+# Scheduled.yml keeps the weekly warm-up, which refreshes entries before GitHub
+# evicts them after 7 days without a hit; this run closes the gap in between.
+#
+# `paths` must stay in step with the hashFiles() inputs in tox.yml. It is safe on
+# this workflow (unlike ci.yml): nothing here is a required check.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - pyproject.toml
+      - '*/pyproject.toml'
+      - tox.ini
+      - .github/workflows/tox-cache.yml
+  workflow_dispatch:
+
+# A newer push changes the key again, so an in-flight warm-up for the old one is
+# wasted work. Cancel it.
+concurrency:
+  group: tox-cache
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tox-cache:
+    name: Tox cache warm-up
+    # Same pin and inputs as scheduled.yml's tox-cache job; keep them in step.
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
+    with:
+      warm_only: true
+      container_image: '${{ vars.OCI_REGISTRY }}/${{ vars.OCI_NAMESPACE }}/ci-base-images:{0}'

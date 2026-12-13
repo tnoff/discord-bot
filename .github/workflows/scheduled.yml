@@ -56,11 +56,12 @@ jobs:
 
   # The one place the .tox cache is saved (ci.yml's tox job restores only).
   # Builds the three interpreter environments and runs no tests, so it needs no
-  # ffmpeg and costs a few minutes a week. A pull request restores from the
-  # newest `tox-Linux-<python>-*` entry on main, and tox installs only the
-  # difference when a dependency changed since. No `if:`: it runs on the
-  # schedule and on a manual dispatch alike, which doubles as the way to
-  # refresh it by hand. Same pin as the job above; keep them in step.
+  # ffmpeg and costs a few minutes a week. A pull request restores the entry whose
+  # key matches exactly (tox.yml has no restore-keys), so this weekly run only keeps
+  # entries from being evicted; tox-cache.yml re-warms on a push to main that
+  # changes the key. No `if:`: it runs on the schedule and on a manual dispatch
+  # alike, which doubles as the way to refresh it by hand. Same pin as the job
+  # above; keep them in step.
   tox-cache:
     name: Tox cache warm-up
     uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
