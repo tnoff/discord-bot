@@ -74,7 +74,10 @@ from discord_db.servers.database_health_server import DatabasePingHealthServer
 from discord_db.servers.database_server import DEFAULT_PORT, DatabaseHttpServer
 from discord_db.workers.dispatch_loops import DispatchLoopPair, build_dispatch_loops
 
-logger = logging.getLogger(__name__)
+# 'main', not __name__: the OTLP log handler hangs off the 'main' logger (every other pod's entrypoint
+# logs through it), so a logger named after this module never reaches Loki. That hid every "Main ::"
+# line here, and, since #1358 hands this logger to the markov loop, would hide the loop's own logs.
+logger = logging.getLogger('main')
 
 
 @click.command()

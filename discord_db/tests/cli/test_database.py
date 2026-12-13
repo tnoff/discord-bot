@@ -474,3 +474,17 @@ async def test_main_loop_without_loops_starts_no_seam_checks(mocker):
     captured = capture_signals(mocker)
     await asyncio.gather(database_cli.main_loop(server, None), fire_sigterm(captured))
     seams.assert_not_called()
+
+
+def test_the_entrypoint_logs_through_the_main_logger():
+    '''Only the 'main' logger has the OTLP handler, so a module-named logger ships nothing to Loki.
+
+    The markov loop is handed this logger (#1358); under __name__ its errors never left the pod.'''
+    assert database_cli.logger.name == 'main'
+
+
+def test_the_markov_loop_logs_through_the_main_logger(mocker, fake_engine):  # pylint: disable=redefined-outer-name
+    run_database = _patch_process_collaborators(mocker, fake_engine)
+    database_cli.run(_markov_settings(dispatch_http_url='http://dispatcher:8082'), _GeneralConfig())
+    loops = run_database.call_args.args[2]
+    assert loops[0].logger.name == 'main'
