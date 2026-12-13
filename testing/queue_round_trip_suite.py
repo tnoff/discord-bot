@@ -18,7 +18,6 @@ from opentelemetry.trace import StatusCode
 
 from discord_core.types.queue import PutsBlocked, SUBMIT_REJECTION_STATUS
 
-from testing.queue_status import status_snapshot
 from testing.queue_worker_support import FakeQueueWorker, QueueSuiteBase, playlist_add_request
 from testing.tracing_support import record_spans
 
@@ -115,17 +114,3 @@ class QueueRoundTripSuite(QueueSuiteBase):
         async with tc:
             assert await self.make_client(tc).block_guild(7) is True
         worker.block_guild.assert_awaited_once_with(7)
-
-    @pytest.mark.asyncio
-    async def test_a_status_poll_fills_the_cache_and_is_silent_on_both_halves(self, mocker):
-        '''The poll refreshes what the cog reads, and neither the client nor the server starts a span for it: at one
-        poll a second per worker those would be most of the span volume.'''
-        exporter = record_spans(mocker)
-        _, tc = self.make_pod(FakeQueueWorker(status=status_snapshot(
-            summary='2 failures in queue', backoff=11, queue_sizes={'7': 5})))
-        async with tc:
-            client = self.make_client(tc)
-            await client._poll_status_loop_once()  # pylint: disable=protected-access
-        assert not exporter.get_finished_spans()
-        assert (client.failure_summary, client.backoff_seconds_remaining, await client.queue_size(7)) == (
-            '2 failures in queue', 11, 5)

@@ -16,7 +16,6 @@ from typing import Protocol
 
 from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
-from discord_core.types.search_resolution import SearchResolution
 
 from discord_core.interfaces.bundle_flow_client import BundleFlowClient
 from discord_core.interfaces.gateway_intent_client import GatewayIntentClient
@@ -49,13 +48,6 @@ class BrokerClient(PlayerSessionClient, GuildQueueClient, GatewayIntentClient, B
         MediaDownload from the result they receive.'''
     async def next_result(self) -> DownloadResult | None:
         '''Pop the next bot-ready DownloadResult, or None if nothing is ready.
-        Non-blocking — callers poll on their own cadence.'''
-    async def register_search_result(self, resolution: SearchResolution) -> None:
-        '''Push a resolved search onto the bot-ready search-result queue served
-        by next_search_result.  Pure passthrough — the broker engine is not
-        involved (search resolves nothing on the broker).'''
-    async def next_search_result(self) -> SearchResolution | None:
-        '''Pop the next bot-ready SearchResolution, or None if nothing is ready.
         Non-blocking — callers poll on their own cadence.'''
     async def checkout(self, uuid: str, guild_id: int) -> CheckoutResult | None:
         '''Mark a request CHECKED_OUT; returns a CheckoutResult with s3_key set.'''

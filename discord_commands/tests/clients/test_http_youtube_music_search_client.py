@@ -12,10 +12,10 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_commands.clients.http_youtube_music_search_client import HttpYoutubeMusicSearchClient
 
 from testing.contracts.queue_worker import YTMUSIC
-from testing.queue_client_suite import QueueClientSuite, QueuePollerSuite
+from testing.queue_client_suite import QueueClientSuite
 
 
-class TestHttpYoutubeMusicSearchClient(QueueClientSuite, QueuePollerSuite):
+class TestHttpYoutubeMusicSearchClient(QueueClientSuite):
     '''The shared queue-client cases, against the search pod's contract.'''
     client_cls = HttpYoutubeMusicSearchClient
     contracts = YTMUSIC

@@ -25,7 +25,6 @@ SHIPPED_DEFAULTS = {
     'suppress_db_probe_auto_instrumentation': True,
     'suppress_egress_probe_auto_instrumentation': True,
     'suppress_download_readiness_auto_instrumentation': True,
-    'trace_queue_worker_status_poll': False,
     'trace_playback_loops': False,
 }
 
@@ -70,7 +69,7 @@ def test_block_parses_off_a_real_general_config():
     })
     assert config.monitoring.tracing.suppress_db_probe_auto_instrumentation is False
     # Unset siblings still hold their shipped defaults.
-    assert config.monitoring.tracing.trace_queue_worker_status_poll is False
+    assert config.monitoring.tracing.trace_playback_loops is False
 
 
 @pytest.mark.parametrize('general_config', [
@@ -92,9 +91,9 @@ def test_resolver_returns_the_configured_block():
     '''A configured block is passed through rather than re-defaulted.'''
     general_config = GeneralConfig(discord_token='abctoken', monitoring={
         'otlp': {'enabled': False},
-        'tracing': {'trace_queue_worker_status_poll': True},
+        'tracing': {'trace_playback_loops': True},
     })
-    assert resolve_tracing_config(general_config).trace_queue_worker_status_poll is True
+    assert resolve_tracing_config(general_config).trace_playback_loops is True
 
 
 @pytest.mark.parametrize('settings', [
@@ -111,9 +110,9 @@ def test_settings_resolver_defaults_on_every_absent_shape(settings):
 def test_settings_resolver_reads_the_block():
     '''The cog path reaches the same values the cli path does.'''
     settings = {'general': {'monitoring': {'tracing': {
-        'trace_queue_worker_status_poll': True,
+        'trace_playback_loops': True,
     }}}}
-    assert tracing_config_from_settings(settings).trace_queue_worker_status_poll is True
+    assert tracing_config_from_settings(settings).trace_playback_loops is True
 
 
 def test_settings_resolver_agrees_with_the_general_config_resolver():
@@ -122,10 +121,10 @@ def test_settings_resolver_agrees_with_the_general_config_resolver():
 
     The cli parses settings into a GeneralConfig and the cogs read the dict
     directly; a toggle that resolved differently across those two paths would
-    give the bot pod's poller a different answer from its health server.
+    give the bot pod's playback loops a different answer from its health server.
     '''
     block = {'suppress_egress_probe_auto_instrumentation': False,
-             'trace_queue_worker_status_poll': True}
+             'trace_playback_loops': True}
     settings = {'general': {'discord_token': 'abctoken',
                             'monitoring': {'otlp': {'enabled': False}, 'tracing': block}}}
     general_config = GeneralConfig(**settings['general'])

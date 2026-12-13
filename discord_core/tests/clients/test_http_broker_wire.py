@@ -14,7 +14,6 @@ from discord_core.types.checkout_result import CheckoutResult
 from discord_core.types.download import DownloadResult, DownloadStatus, LifecycleEvent, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload, media_download_to_dict
 from discord_core.types.media_request import MediaRequest
-from discord_core.types.search_resolution import SearchResolution
 from testing.api_paths import under
 
 R = broker_routes
@@ -211,98 +210,6 @@ async def test_next_result_opens_a_span_only_for_a_real_result(mocker):
         assert not exporter.get_finished_spans()
         await client.next_result()
     assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_result']
-
-
-@pytest.mark.asyncio
-async def test_register_search_result_posts_the_resolution():
-    '''register_search_result POSTs the resolution to /search-results.'''
-    server, request = _server(), _request()
-    resolution = SearchResolution(media_request=request)
-    server.script(R.REGISTER_SEARCH_RESULT, ok({'status': 'ok'}, status=202))
-    async with serve(server) as (url, session):
-        await HttpBrokerClient(url, session=session).register_search_result(resolution)
-    assert server.calls[0]['body']['media_request']['uuid'] == REQUEST_UUID
-
-
-@pytest.mark.asyncio
-async def test_register_search_result_drops_the_resolution_on_a_404(caplog):
-    '''A broker that predates the route is tolerated: the resolution is dropped with a warning.'''
-    server, request = _server(), _request()
-    server.script(R.REGISTER_SEARCH_RESULT, ok(None, status=404))
-    async with serve(server) as (url, session):
-        client = HttpBrokerClient(url, session=session)
-        assert await client.register_search_result(SearchResolution(media_request=request)) is None
-    assert REQUEST_UUID in caplog.text
-    assert 'peer not upgraded' in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_register_search_result_raises_other_client_errors():
-    '''Only a 404 is swallowed; a 409 still propagates.'''
-    server, request = _server(), _request()
-    server.script(R.REGISTER_SEARCH_RESULT, ok(None, status=409))
-    async with serve(server) as (url, session):
-        with pytest.raises(aiohttp.ClientResponseError) as caught:
-            await HttpBrokerClient(url, session=session).register_search_result(
-                SearchResolution(media_request=request))
-    assert caught.value.status == 409
-
-
-@pytest.mark.asyncio
-async def test_next_search_result_parses_a_resolution():
-    '''next_search_result returns the resolution the broker had queued.'''
-    server, request = _server(), _request()
-    server.script(R.NEXT_SEARCH_RESULT, ok(SearchResolution(media_request=request).model_dump(mode='json')))
-    async with serve(server) as (url, session):
-        resolution = await HttpBrokerClient(url, session=session).next_search_result()
-    assert isinstance(resolution, SearchResolution)
-    assert resolution.media_request.uuid == REQUEST_UUID
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('status', [204, 404])
-async def test_next_search_result_reads_empty_and_missing_as_none(status):
-    '''204 and 404 both mean there is nothing to consume yet.'''
-    server = _server()
-    server.script(R.NEXT_SEARCH_RESULT, ok(None, status=status))
-    async with serve(server) as (url, session):
-        assert await HttpBrokerClient(url, session=session).next_search_result() is None
-
-
-@pytest.mark.asyncio
-async def test_next_search_result_raises_on_a_gateway_error():
-    '''A 503 is a real failure and is raised.'''
-    server = _server()
-    server.script(R.NEXT_SEARCH_RESULT, ok(None, status=503))
-    async with serve(server) as (url, session):
-        with pytest.raises(aiohttp.ClientResponseError):
-            await HttpBrokerClient(url, session=session).next_search_result()
-
-
-@pytest.mark.asyncio
-async def test_next_search_result_rejects_an_unparseable_body():
-    '''A resolution this build cannot parse raises a seam error.'''
-    server = _server()
-    server.script(R.NEXT_SEARCH_RESULT, ok({'nothing': 'useful'}))
-    async with serve(server) as (url, session):
-        with pytest.raises(SeamResponseInvalid):
-            await HttpBrokerClient(url, session=session).next_search_result()
-
-
-@pytest.mark.asyncio
-async def test_next_search_result_span_only_on_a_real_resolution(mocker):
-    '''No span for the idle poll; one named for the call once a resolution is parsed.'''
-    tracer, exporter = recording_tracer()
-    mocker.patch('discord_core.utils.otel.TRACER', tracer)
-    server, request = _server(), _request()
-    server.script(R.NEXT_SEARCH_RESULT, ok(None, status=204),
-                  ok(SearchResolution(media_request=request).model_dump(mode='json')))
-    async with serve(server) as (url, session):
-        client = HttpBrokerClient(url, session=session)
-        await client.next_search_result()
-        assert not exporter.get_finished_spans()
-        await client.next_search_result()
-    assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_search_result']
 
 
 # ---------------------------------------------------------------------------

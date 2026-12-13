@@ -53,8 +53,7 @@ class MonitoringTracingConfig(BaseModel):
     """
     Which spans this process creates at all -- the decisions that were welded in.
 
-    Three call sites wrap themselves in suppress_instrumentation() and one poller
-    passes traced=False, each for a measured reason recorded at the site. Every
+    Three call sites wrap themselves in suppress_instrumentation(), each for a measured reason recorded at the site. Every
     one of those was a build-time decision with no off-switch: restoring the
     spans meant editing code, building an image and rolling a pod. That is the
     wrong lifecycle for a control whose whole purpose is to be flipped during an
@@ -85,18 +84,12 @@ class MonitoringTracingConfig(BaseModel):
     # consumer loop, ~98% of the downloader's span volume at a rate set by the
     # poll interval rather than by anything happening.
     suppress_download_readiness_auto_instrumentation: bool = True
-    # clients/http_queue_worker_client.py: the status poller's own span, ~99% of
-    # the bot's span volume at two clients on a 1Hz tick. Unlike the three
-    # above this is a manual span, so it is governed by traced= rather than by
-    # suppress_instrumentation() -- hence a trace_* toggle rather than a
-    # suppress_* one, and hence the inverted default.
-    trace_queue_worker_status_poll: bool = False
     # clients/http_guild_queue.py: the heartbeat and queue-watch poll that run for as long as a
     # track plays, and the once-a-second claim poll while a guild's queue is empty (a hit still
     # records a client span), inside the long-lived gateway-intent span. One listening session put ~3500
     # heartbeat spans into a single trace and pushed it past Tempo's max_bytes_per_trace
-    # (the "Tempo Discarding Spans" alert, reason=trace_too_large). A manual span like the
-    # poller above, so a trace_* toggle with the inverted default. Turn ON to see the
+    # (the "Tempo Discarding Spans" alert, reason=trace_too_large). A manual span, governed by
+    # traced= rather than suppress_instrumentation(), so a trace_* toggle with the inverted default. Turn ON to see the
     # per-beat record while debugging a stuck now-playing record.
     trace_playback_loops: bool = False
 
