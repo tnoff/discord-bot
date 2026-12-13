@@ -103,19 +103,6 @@ paths:
                 $ref: '#/components/schemas/MarkovGetChannelResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/list_channels:
-    post:
-      operationId: post-v1-database-markov-list_channels
-      summary: Every tracked channel.
-      responses:
-        '200':
-          description: The `result`, or an `error` when the store failed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MarkovListChannelsResponse'
-        '422':
-          description: A required field is missing or has the wrong shape.
   /v1/database/markov/list_guild_channel_ids:
     post:
       operationId: post-v1-database-markov-list_guild_channel_ids
@@ -135,25 +122,6 @@ paths:
                 $ref: '#/components/schemas/MarkovListGuildChannelIdsResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v1/database/markov/prune_relations_before:
-    post:
-      operationId: post-v1-database-markov-prune_relations_before
-      summary: Drop relations older than the cutoff.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PruneRelationsRequest'
-      responses:
-        '200':
-          description: The `result`, or an `error` when the store failed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MarkovPruneRelationsBeforeResponse'
-        '422':
-          description: A required field is missing or has the wrong shape.
   /v1/database/markov/remove_channel:
     post:
       operationId: post-v1-database-markov-remove_channel
@@ -171,45 +139,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MarkovRemoveChannelResponse'
-        '422':
-          description: A required field is missing or has the wrong shape.
-  /v1/database/markov/reset_channel:
-    post:
-      operationId: post-v1-database-markov-reset_channel
-      summary: Forget a channel's read position.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GuildChannelRequest'
-      responses:
-        '200':
-          description: The `result`, or an `error` when the store failed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MarkovResetChannelResponse'
-        '422':
-          description: A required field is missing or has the wrong shape.
-  /v1/database/markov/save_messages:
-    post:
-      operationId: post-v1-database-markov-save_messages
-      summary: Write a batch of messages. The result is how many were written, or null if the channel
-        is not tracked.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SaveMessagesRequest'
-      responses:
-        '200':
-          description: The `result`, or an `error` when the store failed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MarkovSaveMessagesResponse'
         '422':
           description: A required field is missing or has the wrong shape.
   /v1/database/playlist/add_items:
@@ -1484,23 +1413,6 @@ components:
           default: null
       title: MarkovGetChannelResponse
       type: object
-    MarkovListChannelsResponse:
-      properties:
-        result:
-          anyOf:
-          - items:
-              $ref: '#/components/schemas/MarkovChannelEntry'
-            type: array
-          - type: 'null'
-          default: null
-          title: Result
-        error:
-          anyOf:
-          - $ref: '#/components/schemas/DatabaseErrorBody'
-          - type: 'null'
-          default: null
-      title: MarkovListChannelsResponse
-      type: object
     MarkovListGuildChannelIdsResponse:
       properties:
         result:
@@ -1518,55 +1430,6 @@ components:
           default: null
       title: MarkovListGuildChannelIdsResponse
       type: object
-    MarkovMessageWrite:
-      description: 'One message''s contribution to the chain: its word pairs and its id.
-
-
-        `word_pairs` is empty for a message that contributed nothing -- a bot post, a
-
-        command, an image with no text. Those still advance `last_message_id`, which
-
-        is why an empty list is a normal value here and not a reason to skip the
-
-        write. Dropping them would re-fetch the same messages every cycle forever.'
-      properties:
-        word_pairs:
-          items:
-            maxItems: 2
-            minItems: 2
-            prefixItems:
-            - type: string
-            - type: string
-            type: array
-          title: Word Pairs
-          type: array
-        message_timestamp:
-          format: date-time
-          title: Message Timestamp
-          type: string
-        last_message_id:
-          title: Last Message Id
-          type: integer
-      required:
-      - message_timestamp
-      - last_message_id
-      title: MarkovMessageWrite
-      type: object
-    MarkovPruneRelationsBeforeResponse:
-      properties:
-        result:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          default: null
-          title: Result
-        error:
-          anyOf:
-          - $ref: '#/components/schemas/DatabaseErrorBody'
-          - type: 'null'
-          default: null
-      title: MarkovPruneRelationsBeforeResponse
-      type: object
     MarkovRemoveChannelResponse:
       properties:
         result:
@@ -1581,36 +1444,6 @@ components:
           - type: 'null'
           default: null
       title: MarkovRemoveChannelResponse
-      type: object
-    MarkovResetChannelResponse:
-      properties:
-        result:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          default: null
-          title: Result
-        error:
-          anyOf:
-          - $ref: '#/components/schemas/DatabaseErrorBody'
-          - type: 'null'
-          default: null
-      title: MarkovResetChannelResponse
-      type: object
-    MarkovSaveMessagesResponse:
-      properties:
-        result:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Result
-        error:
-          anyOf:
-          - $ref: '#/components/schemas/DatabaseErrorBody'
-          - type: 'null'
-          default: null
-      title: MarkovSaveMessagesResponse
       type: object
     MediaDownloadPayload:
       description: A finished download, as `media_download_to_dict` writes it and `media_download_from_dict`
@@ -2155,17 +1988,6 @@ components:
       - playlist_id
       title: PlaylistRequest
       type: object
-    PruneRelationsRequest:
-      description: markov/prune_relations_before (v1 only)
-      properties:
-        cutoff:
-          format: date-time
-          title: Cutoff
-          type: string
-      required:
-      - cutoff
-      title: PruneRelationsRequest
-      type: object
     ReadyRemoveRequest:
       description: 'video_cache/ready_remove: apply the eviction policy, or flag every row.'
       properties:
@@ -2269,26 +2091,6 @@ components:
           title: Retry Reason Sent
           type: boolean
       title: RetryInformation
-      type: object
-    SaveMessagesRequest:
-      description: markov/save_messages (v1 only)
-      properties:
-        guild_id:
-          title: Guild Id
-          type: integer
-        channel_id:
-          title: Channel Id
-          type: integer
-        messages:
-          items:
-            $ref: '#/components/schemas/MarkovMessageWrite'
-          title: Messages
-          type: array
-      required:
-      - guild_id
-      - channel_id
-      - messages
-      title: SaveMessagesRequest
       type: object
     SearchResult:
       description: SearchClient search results

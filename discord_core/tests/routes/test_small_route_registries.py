@@ -3,9 +3,8 @@ import pytest
 from aiohttp import web
 
 from discord_core.routes import commands, contract, guild_teardown, media_search, queue_worker
-from discord_core.routes.database import DatabaseGroup, GROUPS, MARKOV, MARKOV_V1_ONLY, ROUTE_PREFIX
+from discord_core.routes.database import DatabaseGroup, GROUPS, MARKOV, ROUTE_PREFIX
 from discord_core.routes.route import Route
-from discord_core.types.database_requests import REQUESTS
 
 from testing.api_paths import under
 
@@ -112,13 +111,3 @@ def test_contract_served_routes_reads_the_built_router():
     served = contract.served_routes(app)
     assert ('GET', '/things/{id}') in served
     assert all(method != 'HEAD' or template == '/things/{id}' for method, template in served)
-
-
-def test_the_four_markov_routes_v2_dropped_are_answered_only_at_v1():
-    '''#1358: the markov loop was their only caller and runs in the db pod now. They are no longer routes of the
-    seam, so the clients cannot build them, but /v1 keeps answering them as their own routes until it is retired.'''
-    assert sorted(MARKOV_V1_ONLY) == ['list_channels', 'prune_relations_before', 'reset_channel', 'save_messages']
-    for name, route in MARKOV_V1_ONLY.items():
-        assert route == Route('POST', f'/v1/database/markov/{name}')
-        assert name not in MARKOV.routes
-        assert ('markov', name) not in REQUESTS

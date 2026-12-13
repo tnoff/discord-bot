@@ -82,7 +82,7 @@ def row(group, name: str, body: dict, sample):
     `{}` has nothing to omit, so the 422 call sends text that is not JSON instead.
     '''
     unreadable = Call(422, body='not json', raw=True) if not body else Call(422, body={})
-    route = group.routes.get(name) or database_routes.MARKOV_V1_ONLY[name]
+    route = group.routes[name]
     return route, operation(CONTRACTS[route], (
         Call(200, body=body, arrange=returns(group.name, name, sample)),
         Call(200, body=body, arrange=fails(group.name, name)),
@@ -102,18 +102,11 @@ OPERATIONS = dict([
                             total_duration_seconds=500, created_at=NOW)),
     row(GA, 'record_play', {**GUILD_BODY, 'duration_seconds': 90, 'cache_hit': True},
         True),
-    row(MK, 'list_channels', {}, [MARKOV_CHANNEL]),
     row(MK, 'list_guild_channel_ids', GUILD_BODY, [CHANNEL]),
     row(MK, 'get_channel', CHANNEL_BODY, MARKOV_CHANNEL),
     row(MK, 'add_channel', CHANNEL_BODY, MARKOV_CHANNEL),
     row(MK, 'remove_channel', CHANNEL_BODY, True),
-    row(MK, 'reset_channel', CHANNEL_BODY, True),
-    row(MK, 'save_messages', {
-        **CHANNEL_BODY,
-        'messages': [{'word_pairs': [['a', 'b']], 'message_timestamp': NOW.isoformat(), 'last_message_id': 9}]},
-        2),
     row(MK, 'generate_words', {**GUILD_BODY, 'count': 5}, ['a', 'b']),
-    row(MK, 'prune_relations_before', {'cutoff': NOW.isoformat()}, True),
     row(PL, 'list_playlists', GUILD_BODY, [PLAYLIST]),
     row(PL, 'count_playlists', GUILD_BODY, 2),
     row(PL, 'get_playlist', PLAYLIST_BODY, PLAYLIST),

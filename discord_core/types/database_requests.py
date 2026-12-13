@@ -14,12 +14,10 @@ sends it (`GuildRequest` is six routes). Every field is required unless it says 
 null one is a 422 rather than an error envelope: the request never reached the database, and sending the same
 bytes again cannot fix it.
 '''
-from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from discord_core.types.markov import MarkovMessageWrite
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist import PlaylistItemWrite
 
@@ -38,18 +36,9 @@ class RecordPlayRequest(BaseModel):
 
 
 class GuildChannelRequest(BaseModel):
-    '''markov/{get,add,remove}_channel, and reset_channel at v1'''
+    '''markov/{get,add,remove}_channel'''
     guild_id: int
     channel_id: int
-
-
-# The four markov routes below left the v2 seam (#1358) but are still answered at /v1, so their request models
-# stay and the db server still parses them. They go when /v1 is retired; REQUESTS lists current routes only.
-class SaveMessagesRequest(BaseModel):
-    '''markov/save_messages (v1 only)'''
-    guild_id: int
-    channel_id: int
-    messages: list[MarkovMessageWrite]
 
 
 class GenerateWordsRequest(BaseModel):
@@ -58,11 +47,6 @@ class GenerateWordsRequest(BaseModel):
     count: int
     # `!markov speak` with no seed sends null.
     first_word: str | None = None
-
-
-class PruneRelationsRequest(BaseModel):
-    '''markov/prune_relations_before (v1 only)'''
-    cutoff: datetime
 
 
 class PlaylistRequest(BaseModel):
