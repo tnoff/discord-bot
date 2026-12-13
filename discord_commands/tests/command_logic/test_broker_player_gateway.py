@@ -14,13 +14,12 @@ def make_gateway(queue=None, results=(), join_timeout=5.0):
     broker.get_guild_queue.return_value = queue or SimpleNamespace(text_channel_id=None, closed=False, playing=None)
     broker.submit_intent.return_value = 'intent-1'
     broker.get_intent_result.side_effect = list(results)
-    download_client = AsyncMock()
-    download_client.queue_size.return_value = 2
+    broker.list_bundles_for_guild.return_value = ['b1', 'b2']
     player_queue = MagicMock()
     player_queue.has_live_player = AsyncMock(return_value=True)
     player_queue.wake = AsyncMock()
     player_queue.add_cached = AsyncMock(return_value=True)
-    gateway = BrokerPlayerGateway(broker, download_client, player_queue, join_timeout=join_timeout, poll_interval=0)
+    gateway = BrokerPlayerGateway(broker, player_queue, join_timeout=join_timeout, poll_interval=0)
     return gateway, broker, player_queue
 
 

@@ -22,7 +22,7 @@ def make_loop(enqueue_result='ok', live_player=True):
     gateway.add_cached = AsyncMock(return_value=True)
     store = MagicMock()
     store.delete_item = AsyncMock()
-    loop = MusicResultsLoop(getLogger('test'), broker, MagicMock(), enqueue, gateway, store)
+    loop = MusicResultsLoop(getLogger('test'), broker, enqueue, gateway, store)
     return loop, broker, enqueue, gateway, store, events
 
 

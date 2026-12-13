@@ -52,29 +52,12 @@ def test_run_builds_the_server_on_the_configured_port(run_loop):
     assert (http_server._host, http_server._port) == ('127.0.0.1', 9999)  # pylint: disable=protected-access
     assert http_server._executor is executor  # pylint: disable=protected-access
     assert http_server._teardown is teardown  # pylint: disable=protected-access
-    assert teardown.download_client is kwargs['download_client']
     assert kwargs['health_server'] is None
     assert kwargs['dispatcher']._base_url == DISPATCH_URL  # pylint: disable=protected-access
     assert len(kwargs['closers']) == 7
-    assert kwargs['download_client']._base_url == 'http://downloader:8083'  # pylint: disable=protected-access
+    assert teardown.download_client._base_url == 'http://downloader:8083'  # pylint: disable=protected-access
     assert isinstance(kwargs['result_loops'], ResultLoops)
     assert 'dispatch_loops' not in kwargs
-
-
-@pytest.mark.parametrize('tracing,expected', [
-    ({'trace_queue_worker_status_poll': True}, True),
-    ({'trace_queue_worker_status_poll': False}, False),
-    (None, False),
-], ids=['on', 'off', 'no-tracing-block'])
-def test_run_forwards_the_status_poller_toggle_to_the_download_client(run_loop, tracing, expected):
-    '''The pod is where the client is built, so this is where the toggle either reaches it or is
-    quietly replaced by the default -- the failure this fleet has actually shipped.'''
-    settings = settings_with()
-    if tracing is not None:
-        settings['general'] = {**GENERAL, 'monitoring': {'otlp': {'enabled': False}, 'tracing': tracing}}
-    commands_cli.run(settings, general_config())
-    _, kwargs = run_loop.call_args.args[0]
-    assert kwargs['download_client']._trace_status_poll is expected  # pylint: disable=protected-access
 
 
 def test_run_requires_a_dispatcher_url(run_loop):
@@ -195,8 +178,6 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     health_server.serve = AsyncMock(side_effect=lambda: order.append('health'))
     dispatcher = MagicMock()
     dispatcher.close = AsyncMock(side_effect=lambda: order.append('dispatcher'))
-    download_client = MagicMock()
-    download_client.start = AsyncMock(side_effect=lambda: order.append('download-start'))
     result_loops = MagicMock()
     result_loops.start = MagicMock(side_effect=lambda event: order.append(('loops-start', event is stop_event)))
     result_loops.stop = AsyncMock(side_effect=lambda: order.append('loops-stop'))
@@ -208,18 +189,17 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
         order.append('playlist')
 
     loop_task = asyncio.create_task(commands_cli.main_loop(
-        http_server, executor, teardown, health_server, dispatcher, [close_store, close_playlist], download_client,
+        http_server, executor, teardown, health_server, dispatcher, [close_store, close_playlist],
         result_loops))
     await asyncio.sleep(0.01)
     assert not loop_task.done()
     stop_event.set()
     await loop_task
     assert order[-6:] == ['drain', 'close', 'teardown', 'dispatcher', 'store', 'playlist']
-    assert {'serve', 'health', 'seams', 'download-start'} <= set(order)
-    assert order.index('seams') < order.index('download-start')
-    # The loops start once the clients they use are up, and stop first: a popped result is not
-    # dropped while the dispatcher and the other clients close under it.
-    assert order.index('download-start') < order.index(('loops-start', True))
+    assert {'serve', 'health', 'seams'} <= set(order)
+    # The loop stops first: a popped result is not dropped while the dispatcher and the other
+    # clients close under it.
+    assert order.index('seams') < order.index(('loops-start', True))
     assert order.index('loops-stop') < order.index('drain')
 
 

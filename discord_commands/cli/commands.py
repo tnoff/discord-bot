@@ -31,7 +31,7 @@ from discord_core.cli._lib.common import (
 from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.exceptions import DiscordBotException
-from discord_core.utils.common import GeneralConfig, tracing_config_from_settings
+from discord_core.utils.common import GeneralConfig
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 from discord_core.clients.http_download_client import HttpDownloadClient
@@ -70,7 +70,6 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
                     health_server=None,
                     dispatcher: HttpGuildRolesClient | None = None,
                     closers: list[Callable[[], Awaitable]] | None = None,
-                    download_client: HttpDownloadClient | None = None,
                     result_loops: ResultLoops | None = None):
     '''
     Serve until SIGTERM/SIGINT, then drain the HTTP server, stop the executor and close the clients.
@@ -78,8 +77,6 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
     teardown : stopped after the HTTP server has drained, so no teardown is accepted after it stops,
         and before the clients it uses close.
     closers : each client's close (or stop), awaited in order after the executor.
-    download_client : started here, in the first async context, for the status poller that its
-        queue_size reads from.
     result_loops : the download-result loop, started here and stopped first on
         shutdown so no popped result is dropped while the clients they use are closing.
     '''
@@ -91,8 +88,6 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
         # Clients enrol themselves when built, in the synchronous run(); the probes start here, in
         # the first async context, like the gateway does on_ready.
         start_seam_checks()
-        if download_client:
-            await download_client.start()
         if result_loops:
             result_loops.start(stop_event)
         logger.info('Main :: commands running')
@@ -143,11 +138,8 @@ def run(settings: dict, general_config: GeneralConfig):
     reply = dispatcher_reply(dispatcher)
 
     broker_client = HttpBrokerClient(_music_url(music, 'broker_client'), seam_contract=general_config.seam_contract)
-    # The status poller is what queue_size reads, so it is started in main_loop.
     download_client = HttpDownloadClient(
-        _music_url(music, 'download_client'),
-        trace_status_poll=tracing_config_from_settings(settings).trace_queue_worker_status_poll,
-        seam_contract=general_config.seam_contract)
+        _music_url(music, 'download_client'), seam_contract=general_config.seam_contract)
     youtube_music_search_client = HttpYoutubeMusicSearchClient(
         _music_url(music, 'youtube_music_search_client'), seam_contract=general_config.seam_contract)
     media_search_client = HttpMediaSearchClient(
@@ -158,7 +150,7 @@ def run(settings: dict, general_config: GeneralConfig):
     queue_max_size = music.get('player', {}).get('queue_max_size', 128)
 
     player_gateway = BrokerPlayerGateway(
-        broker_client, download_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
+        broker_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
     enqueuer = MediaEnqueuer(
         broker_client, media_search_client,
         playlist_store, player_gateway, dispatcher, logger, queue_max_size, server_playlist_max_size,
@@ -167,7 +159,7 @@ def run(settings: dict, general_config: GeneralConfig):
                                 broker_client, player_gateway, enqueuer)
     result_loops = ResultLoops(
         broker_client,
-        MusicResultsLoop(logger, broker_client, download_client, enqueuer, player_gateway, playlist_store),
+        MusicResultsLoop(logger, broker_client, enqueuer, player_gateway, playlist_store),
         logger)
     music_commands = MusicCommands(reply, broker_client, analytics_store, player_gateway, logger,
                                    message_delete_after, enqueuer, playlist)
@@ -192,9 +184,9 @@ def run(settings: dict, general_config: GeneralConfig):
         )
 
     closers = [markov_store.close, playlist_store.close, analytics_store.close, broker_client.close,
-               download_client.stop, youtube_music_search_client.close, media_search_client.close]
+               download_client.close, youtube_music_search_client.close, media_search_client.close]
     run_loop(main_loop(http_server, executor, teardown, health_server=health_server, dispatcher=dispatcher,
-                       closers=closers, download_client=download_client, result_loops=result_loops))
+                       closers=closers, result_loops=result_loops))
 
 
 if __name__ == '__main__':  # pragma: no cover
