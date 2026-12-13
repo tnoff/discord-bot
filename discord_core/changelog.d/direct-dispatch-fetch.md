@@ -1,1 +1,0 @@
-Adds `DispatchClientBase.fetch_history` and `fetch_emojis`, which return the result in the same step instead of delivering it to a cog queue (the queue path now calls them), for a caller that wants to fetch and act in one go, such as the db pod's markov loop (#1358). A failure the dispatcher reported comes back on `result.error`; an unreachable dispatcher raises.
