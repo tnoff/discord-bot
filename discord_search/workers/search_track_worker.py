@@ -1,6 +1,7 @@
 '''
 Routes each queued track of a `!play` input (#1356): to the search queue, to the player on a cache hit, or to
-the downloader. This is the per-item half of what the commands pod's MediaEnqueuer loop did, with each track
+the downloader. A track the search queue has resolved comes back here as a resolved entry and goes the
+last two ways only. This is the per-item half of what the commands pod's MediaEnqueuer loop did, with each track
 claimed and acked on its own so that a cut-off worker loses nothing.
 
 Every step is safe to repeat, because a track is redelivered when its lease lapses: the broker's register is
@@ -26,7 +27,7 @@ from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 
 from discord_search.workers.redis_lease_queue import Claim, idle
-from discord_search.workers.search_track_queue import SearchTrackQueue
+from discord_search.workers.search_track_queue import SearchTrackQueue, is_resolved
 
 OTEL_SPAN_PREFIX = 'search'
 MAX_DELIVERIES = 3
@@ -74,12 +75,14 @@ class SearchTrackWorker:
 
     async def _route(self, media_request: MediaRequest, claim: Claim) -> bool:
         '''Route one track. False means "not done, hand it back" (puts are blocked: the pod is shutting down).'''
-        await self.broker_client.register_request(media_request)
+        resolved = is_resolved(claim)
+        if not resolved:
+            await self.broker_client.register_request(media_request)
         if claim.deliveries > MAX_DELIVERIES:
             self.logger.warning(f'Track "{media_request.uuid}" delivered {claim.deliveries} times, marking it failed')
             await self.queuer.push_state(media_request, LifecycleEvent.FAILED, failure_reason=POISON_REASON)
             return True
-        if media_request.search_result.search_type not in (SearchType.DIRECT, SearchType.YOUTUBE):
+        if not resolved and media_request.search_result.search_type not in (SearchType.DIRECT, SearchType.YOUTUBE):
             return await self._submit_search(media_request)
         if not isinstance(media_request, PlaylistAddRequest):
             media_download = await self.player_queue.cache_hit(media_request)
@@ -103,7 +106,8 @@ class SearchTrackWorker:
     async def _submit_download(self, media_request: MediaRequest) -> bool:
         '''Hand a track to the downloader and mark it queued.'''
         try:
-            await self.download_client.submit(media_request.guild_id, media_request)
+            await self.download_client.submit(media_request.guild_id, media_request,
+                                              priority=self.queue_priority.get(media_request.guild_id))
         except PutsBlocked:
             self.logger.info(f'Puts to download queue in guild {media_request.guild_id} are blocked, assuming shutdown')
             return False

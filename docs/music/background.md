@@ -131,7 +131,7 @@ an expired lease goes back to the line).
 - Pull queued search requests (per-guild Redis work, not an in-process queue)
 - Query YouTube Music API for best match
 - Convert search results to YouTube video URLs
-- Hand off resolved requests to the broker, for the commands pod to pick up via `process_search_results`
+- Put each resolved request back on the search pod's track queue, where the track worker cache-checks it and submits the download (#1396). `process_search_results` in the commands pod only drains what an older search pod registered with the broker
 
 **Rate-limit backoff**: A 429 arms a backoff window of `youtube_wait_period_minimum
 * 2**failures`. The loop waits that window out **before** popping, and only for

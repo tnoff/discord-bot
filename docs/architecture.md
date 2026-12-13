@@ -294,7 +294,8 @@ through `BrokerPlayerGateway`, the pod's implementation of the
 
 The pod also runs the two **result loops** (`discord_commands/workers/result_loops.py`).
 `process_search_results` pops a resolved search from the broker, cache-checks it
-and submits the download; `process_download_results` pops a finished download
+and submits the download (the search pod no longer writes these: it routes its own resolved
+searches, #1396, so this loop only drains what an older search pod left, until it is removed); `process_download_results` pops a finished download
 and queues it for the guild's player through `BrokerPlayerGateway.add_cached`,
 which wakes the player with an intent. Both pops are destructive, so on shutdown
 the pod lets an iteration in flight finish before it cancels the loops, and a

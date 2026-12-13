@@ -80,6 +80,57 @@ async def test_an_uncached_track_goes_to_the_downloader_and_is_marked_queued():
 
 
 @pytest.mark.asyncio
+async def test_an_uncached_track_goes_to_the_downloader_with_its_guild_priority():
+    rig = Rig()
+    await rig.run(make_track(SearchType.YOUTUBE))
+    assert rig.downloads.submit.await_args.kwargs == {'priority': 5}
+
+
+async def run_resolved(rig, track):
+    await rig.queue.put_resolved(track)
+    await rig.worker.run_once(asyncio.Event())
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_track_skips_the_search_and_register_and_goes_to_the_downloader():
+    rig = Rig()
+    await run_resolved(rig, make_track(SearchType.SEARCH))
+    rig.broker.register_request.assert_not_called()
+    rig.search_worker.submit.assert_not_called()
+    rig.downloads.submit.assert_awaited_once()
+    assert rig.downloads.submit.await_args.kwargs == {'priority': 5}
+    assert rig.states() == [LifecycleEvent.QUEUED]
+    assert await rig.queue.depth() == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_track_that_is_cached_goes_to_the_player():
+    rig = Rig()
+    download = MagicMock()
+    rig.player_queue.cache_hit.return_value = download
+    await run_resolved(rig, make_track(SearchType.SEARCH))
+    rig.player_queue.add_cached.assert_awaited_once_with(1, download)
+    rig.downloads.submit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_playlist_add_skips_the_cache_check():
+    rig = Rig()
+    await run_resolved(rig, make_track(SearchType.SEARCH, PlaylistAddRequest, playlist_id=4))
+    rig.player_queue.cache_hit.assert_not_called()
+    rig.downloads.submit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_track_is_stored_once_even_after_the_track_was_routed():
+    rig = Rig()
+    track = make_track(SearchType.SEARCH)
+    await rig.run(track)
+    assert await rig.queue.put_resolved(track) is True
+    assert await rig.queue.put_resolved(track) is False
+
+
+@pytest.mark.asyncio
 async def test_a_playlist_add_skips_the_cache_check():
     rig = Rig()
     await rig.run(make_track(SearchType.DIRECT, PlaylistAddRequest, playlist_id=4))
