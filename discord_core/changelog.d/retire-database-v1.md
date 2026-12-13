@@ -1,0 +1,1 @@
+Retire the database API's `/v1` (`RETIRED_MAJORS`, `OLDER_MAJORS` empty): removes `MARKOV_V1_ONLY` and the `SaveMessagesRequest` and `PruneRelationsRequest` models, which nothing calls now that every client is on `/v2` (#1358).

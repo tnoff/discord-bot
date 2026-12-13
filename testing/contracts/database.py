@@ -14,8 +14,7 @@ from pydantic import BaseModel, create_model
 
 from discord_core.routes import database as database_routes
 from discord_core.types.broker_responses import CachedDownload
-from discord_core.types.database_requests import (REQUESTS, GuildChannelRequest, PruneRelationsRequest,
-                                                   SaveMessagesRequest)
+from discord_core.types.database_requests import REQUESTS
 from discord_core.types.database_wire import DatabaseResponse
 from discord_core.types.guild_analytics import GuildAnalyticsEntry
 from discord_core.types.markov import MarkovChannelEntry
@@ -32,19 +31,13 @@ def _title(name: str) -> str:
     return ''.join(part.capitalize() for part in name.split('_'))
 
 
-#: The four markov routes v2 dropped (#1358), which core 3.45.0 declares in MARKOV_V1_ONLY and keeps out of
-#: REQUESTS. Before that release the group still has them, so a route is looked up in either place.
-V1_ONLY_REQUESTS = {'list_channels': None, 'reset_channel': GuildChannelRequest,
-                    'save_messages': SaveMessagesRequest, 'prune_relations_before': PruneRelationsRequest}
-
-
 def _row(group, name: str, result, summary: str):
     '''One route: its request model from core, the type of its ``result``, and what it does.'''
     response: type[BaseModel] = create_model(
         f'{_title(group.name)}{_title(name)}Response', __base__=DatabaseResponse, result=(result | None, None))
-    route = group.routes.get(name) or database_routes.MARKOV_V1_ONLY[name]
+    route = group.routes[name]
     return route, Contract(
-        summary, request=REQUESTS.get((group.name, name), V1_ONLY_REQUESTS.get(name)),
+        summary, request=REQUESTS.get((group.name, name)),
         replies=(reply(200, response, doc='The `result`, or an `error` when the store failed.'),
                  reply(422, doc='A required field is missing or has the wrong shape.')))
 
@@ -52,16 +45,11 @@ def _row(group, name: str, result, summary: str):
 CONTRACTS = dict([
     _row(GA, 'get_analytics', GuildAnalyticsEntry, "A guild's play totals."),
     _row(GA, 'record_play', bool, 'Add one play to the totals.'),
-    _row(MK, 'list_channels', list[MarkovChannelEntry], 'Every tracked channel.'),
     _row(MK, 'list_guild_channel_ids', list[int], "A guild's tracked channel ids."),
     _row(MK, 'get_channel', MarkovChannelEntry, 'One tracked channel, or null.'),
     _row(MK, 'add_channel', MarkovChannelEntry, 'Start tracking a channel.'),
     _row(MK, 'remove_channel', bool, 'Stop tracking a channel.'),
-    _row(MK, 'reset_channel', bool, "Forget a channel's read position."),
-    _row(MK, 'save_messages', int,
-         'Write a batch of messages. The result is how many were written, or null if the channel is not tracked.'),
     _row(MK, 'generate_words', list[str], 'Walk the chain for up to `count` words.'),
-    _row(MK, 'prune_relations_before', bool, 'Drop relations older than the cutoff.'),
     _row(PL, 'list_playlists', list[PlaylistEntry], "A guild's playlists, newest first."),
     _row(PL, 'count_playlists', int, 'How many playlists a guild has.'),
     _row(PL, 'get_playlist', PlaylistEntry, 'One playlist by id, or null.'),

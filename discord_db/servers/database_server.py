@@ -98,8 +98,8 @@ from discord_core.types.database_wire import DatabaseErrorBody, DatabaseResponse
 from discord_core.types.database_requests import (
     AddItemsRequest, DeleteItemByIndexRequest, DeleteItemRequest, GenerateWordsRequest,
     GetWebpageUrlItemRequest, GuildChannelRequest, GuildNameRequest, GuildRequest, IterateFileRequest,
-    PlaylistRequest, PruneRelationsRequest, ReadyRemoveRequest, RecordHistoryItemRequest, RecordPlayRequest,
-    RemoveVideoCacheRequest, RenamePlaylistRequest, SaveMessagesRequest)
+    PlaylistRequest, ReadyRemoveRequest, RecordHistoryItemRequest, RecordPlayRequest,
+    RemoveVideoCacheRequest, RenamePlaylistRequest)
 
 # 'main', not __name__: the OTLP log handler hangs off 'main' (see discord_db/cli/database.py), so a logger named
 # after this module never reached Loki, including the 'database tier failed serving ...' exception line below.
@@ -148,22 +148,13 @@ class DatabaseHttpServer(AiohttpServerBase):
             served.append(database_routes.GUILD_ANALYTICS.name)
         if self._markov_store is not None:
             markov_handlers = {
-                'list_channels': self._handle_list_channels,
                 'list_guild_channel_ids': self._handle_list_guild_channel_ids,
                 'get_channel': self._handle_get_channel,
                 'add_channel': self._handle_add_channel,
                 'remove_channel': self._handle_remove_channel,
-                'reset_channel': self._handle_reset_channel,
-                'save_messages': self._handle_save_messages,
                 'generate_words': self._handle_generate_words,
-                'prune_relations_before': self._handle_prune_relations_before,
             }
-            # v2 dropped four of these routes (#1358); they are still answered at /v1, as their own routes,
-            # until /v1 is retired.
-            v1_only = database_routes.MARKOV_V1_ONLY
-            handlers.update(database_routes.MARKOV.bind(
-                {name: handler for name, handler in markov_handlers.items() if name in database_routes.MARKOV.routes}))
-            handlers.update({route: markov_handlers[name] for name, route in v1_only.items()})
+            handlers.update(database_routes.MARKOV.bind(markov_handlers))
             served.append(database_routes.MARKOV.name)
         if self._playlist_store is not None:
             handlers.update(database_routes.PLAYLIST.bind({
@@ -275,16 +266,6 @@ class DatabaseHttpServer(AiohttpServerBase):
 
         return await self._respond('guild_analytics.record_play', ctx, call)
 
-    async def _handle_list_channels(self, request: web.Request) -> web.Response:
-        '''POST /database/markov/list_channels — every tracked channel.'''
-        ctx, _body = await self._read_body(request)
-
-        async def call():
-            return [entry.model_dump(mode='json')
-                    for entry in await self._markov_store.list_channels()]
-
-        return await self._respond('markov.list_channels', ctx, call)
-
     async def _handle_list_guild_channel_ids(self, request: web.Request) -> web.Response:
         '''POST /database/markov/list_guild_channel_ids — a guild's channel ids.'''
         ctx, body = await self._read_body(request)
@@ -327,27 +308,6 @@ class DatabaseHttpServer(AiohttpServerBase):
 
         return await self._respond('markov.remove_channel', ctx, call)
 
-    async def _handle_reset_channel(self, request: web.Request) -> web.Response:
-        '''POST /database/markov/reset_channel — forget a channel's read position.'''
-        ctx, body = await self._read_body(request)
-        request_body = self._parse(GuildChannelRequest, body)
-
-        async def call():
-            return await self._markov_store.reset_channel(request_body.guild_id, request_body.channel_id)
-
-        return await self._respond('markov.reset_channel', ctx, call)
-
-    async def _handle_save_messages(self, request: web.Request) -> web.Response:
-        '''POST /database/markov/save_messages — write a batch of messages.'''
-        ctx, body = await self._read_body(request)
-        request_body = self._parse(SaveMessagesRequest, body)
-
-        async def call():
-            return await self._markov_store.save_messages(
-                request_body.guild_id, request_body.channel_id, request_body.messages)
-
-        return await self._respond('markov.save_messages', ctx, call)
-
     async def _handle_generate_words(self, request: web.Request) -> web.Response:
         '''POST /database/markov/generate_words — walk the chain for a sentence.'''
         ctx, body = await self._read_body(request)
@@ -358,16 +318,6 @@ class DatabaseHttpServer(AiohttpServerBase):
                 request_body.guild_id, request_body.count, request_body.first_word)
 
         return await self._respond('markov.generate_words', ctx, call)
-
-    async def _handle_prune_relations_before(self, request: web.Request) -> web.Response:
-        '''POST /database/markov/prune_relations_before — drop stale relations.'''
-        ctx, body = await self._read_body(request)
-        request_body = self._parse(PruneRelationsRequest, body)
-
-        async def call():
-            return await self._markov_store.prune_relations_before(request_body.cutoff)
-
-        return await self._respond('markov.prune_relations_before', ctx, call)
 
     async def _handle_list_playlists(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/list_playlists — a guild's playlists, newest first.'''

@@ -60,9 +60,7 @@ SEAMS = [
      broker_routes.ALL, 'discord-broker'),
     ('commands', lambda: CommandsHttpServer(object(), object()),
      command_routes.ALL, 'discord-commands'),
-    # The four markov routes v2 dropped are still answered, at /v1 only, until /v1 is retired (#1358).
-    ('database', fully_configured_database,
-     [*database_routes.ALL, *database_routes.MARKOV_V1_ONLY.values()], 'discord-db'),
+    ('database', fully_configured_database, database_routes.ALL, 'discord-db'),
     ('dispatch', lambda: DispatchHttpServer(object(), object()), dispatch_routes.ALL,
      'discord-dispatcher'),
     ('media_search', lambda: MediaSearchHttpServer(object()), media_search_routes.ALL,

@@ -52,15 +52,15 @@ API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS} | {'discord_db': 2}
 #: Pods whose routes are still unversioned.
 PENDING_VERSIONING: frozenset[str] = frozenset()
 
-#: Majors below `API_MAJOR` that a pod still serves beside it, oldest first. Only the db pod lists one: it
-#: answers /v1 beside /v2 until no client is left on it, then moves it to RETIRED_MAJORS. A pod that breaks its contract bumps `API_MAJOR` and lists the major it
+#: Majors below `API_MAJOR` that a pod still serves beside it, oldest first. None now: the db pod's /v1 was
+#: retired once no client called it. A pod that breaks its contract bumps `API_MAJOR` and lists the major it
 #: leaves here; clients move to the new one and the old one is then retired (below).
-OLDER_MAJORS: dict[str, tuple[int, ...]] = {'discord_db': (1,)}
+OLDER_MAJORS: dict[str, tuple[int, ...]] = {}
 
 #: Majors a pod no longer serves, which a PR may therefore remove from its documents. Breaking a
 #: still-served major fails ci/_openapi_compat.py; the way through is a new major beside the old
 #: one, and then listing the old one here when it is time to drop it.
-RETIRED_MAJORS: dict[str, frozenset[int]] = {}
+RETIRED_MAJORS: dict[str, frozenset[int]] = {'discord_db': frozenset({1})}
 
 #: Versioned pods that still also answer the unversioned paths -> the core version
 #: ("3.40.0") by which that must have ended. Empty since 3.38.0: every pod serves only `/v1`.
