@@ -1,7 +1,6 @@
 '''The database seam's request bodies: every route has one, each says what its Protocol method takes, and
 a malformed body is refused rather than read loosely.'''
 import inspect
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -37,13 +36,6 @@ def test_a_request_model_is_the_arguments_of_the_method_the_route_is_named_for(g
         assert field.is_required() == (parameters[name].default is inspect.Parameter.empty), name
 
 
-def test_a_markov_cutoff_is_read_as_a_datetime():
-    '''The one route that sends a timestamp: ISO text in, a datetime out.'''
-    cutoff = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-    body = requests.PruneRelationsRequest(cutoff=cutoff).model_dump(mode='json')
-    assert requests.PruneRelationsRequest.model_validate(body).cutoff == cutoff
-
-
 def test_generate_words_takes_no_seed_as_none():
     '''`!markov speak` with no seed is absent or null, never an error.'''
     assert requests.GenerateWordsRequest(guild_id=1, count=5).first_word is None
@@ -72,11 +64,9 @@ def test_remove_video_cache_base_paths_are_optional():
     (requests.GuildRequest, {'guild_id': 'x'}),
     (requests.RecordPlayRequest, {'guild_id': 1, 'duration_seconds': 3, 'cache_hit': 'maybe'}),
     (requests.GuildNameRequest, {'guild_id': 1}),
-    (requests.SaveMessagesRequest, {'guild_id': 1, 'channel_id': 2, 'messages': [{'not': 'a message'}]}),
     (requests.AddItemsRequest, {'playlist_id': 1, 'items': [{'title': 'no url'}], 'max_size': 5}),
     (requests.AddItemsRequest, {'playlist_id': 1, 'items': 'text', 'max_size': 5}),
     (requests.RecordHistoryItemRequest, {'playlist_id': 1, 'item': {}, 'max_size': 5}),
-    (requests.PruneRelationsRequest, {'cutoff': 'yesterday'}),
     (requests.IterateFileRequest, {'media_download': {}}),
     (requests.IterateFileRequest, {'media_download': {'request': {'not': 'a request'}}}),
     (requests.GetWebpageUrlItemRequest, {'media_request': None}),

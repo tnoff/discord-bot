@@ -134,10 +134,15 @@ class DispatchClientBase:
         '''Perform the fetch_emojis transport call; return raw payload or raise DispatchRemoteError.'''
         raise NotImplementedError
 
-    async def _submit_history_request(self, request: FetchChannelHistoryRequest) -> None:
-        q = self._cog_queues.get(request.cog_name)
-        if q is None:
-            return
+    async def fetch_history(self, request: FetchChannelHistoryRequest) -> ChannelHistoryResult:
+        '''
+        Fetch a channel's history and return it, with no cog queue involved.
+
+        For a caller that wants the answer in the same step it asked: the db pod's markov
+        loop fetches a channel and writes it straight away. A failure the dispatcher reported
+        comes back on ``result.error``, as it does on a queue, so the caller has one shape to
+        handle; anything else (the dispatcher unreachable, its breaker open) is raised.
+        '''
         async with async_otel_span_wrapper('dispatch_client.fetch_history',
                                            kind=trace.SpanKind.CLIENT,
                                            attributes={
@@ -156,16 +161,14 @@ class DispatchClientBase:
                     after_message_id=request.after_message_id,
                     error=exc,
                 )
-            # Carry the requesting span forward so the consumer loop — a separate
-            # task that dequeues long after every span here has closed — can link
-            # its own span back to the request instead of logging untraced.
+            # Carry the requesting span forward so a consumer that handles this long after every
+            # span here has closed can link its own span back to the request instead of
+            # logging untraced.
             result.span_context = request.span_context
-            self._deliver(q, result, request.cog_name)
+            return result
 
-    async def _submit_emojis_request(self, request: FetchGuildEmojisRequest) -> None:
-        q = self._cog_queues.get(request.cog_name)
-        if q is None:
-            return
+    async def fetch_emojis(self, request: FetchGuildEmojisRequest) -> GuildEmojisResult:
+        '''Fetch a guild's emojis and return them: ``fetch_history`` for emojis, with the same error rules.'''
         async with async_otel_span_wrapper('dispatch_client.fetch_emojis',
                                            kind=trace.SpanKind.CLIENT,
                                            attributes={'discord.guild': request.guild_id}) as span:
@@ -176,4 +179,16 @@ class DispatchClientBase:
                 span.record_exception(exc)
                 result = GuildEmojisResult(guild_id=request.guild_id, emojis=[], error=exc)
             result.span_context = request.span_context
-            self._deliver(q, result, request.cog_name)
+            return result
+
+    async def _submit_history_request(self, request: FetchChannelHistoryRequest) -> None:
+        q = self._cog_queues.get(request.cog_name)
+        if q is None:
+            return
+        self._deliver(q, await self.fetch_history(request), request.cog_name)
+
+    async def _submit_emojis_request(self, request: FetchGuildEmojisRequest) -> None:
+        q = self._cog_queues.get(request.cog_name)
+        if q is None:
+            return
+        self._deliver(q, await self.fetch_emojis(request), request.cog_name)

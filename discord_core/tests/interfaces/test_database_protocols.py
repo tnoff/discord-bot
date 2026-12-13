@@ -11,6 +11,7 @@ import pytest
 
 from discord_core.interfaces.database_protocols import (
     DbGuildAnalyticsStore,
+    DbMarkovStore,
     DbPlaylistStore,
     GuildAnalyticsStore,
     MarkovStore,
@@ -174,3 +175,13 @@ def test_the_db_side_stores_add_exactly_the_history_calls():
     assert _members(DbPlaylistStore) - _members(PlaylistStore) == {
         'record_history_item', 'get_playlist_size'}
     assert _members(DbGuildAnalyticsStore) - _members(GuildAnalyticsStore) == {'record_play'}
+
+
+def test_the_markov_loop_calls_are_the_db_pods_alone():
+    '''The four calls only the markov loop makes sit on DbMarkovStore, so the wire-side MarkovStore
+    (and the commands pod's HTTP client) need none of them since the loop moved into the db pod (#1358).'''
+    assert _members(DbMarkovStore) - _members(MarkovStore) == {
+        'list_channels', 'reset_channel', 'save_messages', 'prune_relations_before'}
+    wire_side = _stub_with(DbMarkovStore, drop=_members(DbMarkovStore) - _members(MarkovStore))
+    assert isinstance(wire_side, MarkovStore)
+    assert not isinstance(wire_side, DbMarkovStore)

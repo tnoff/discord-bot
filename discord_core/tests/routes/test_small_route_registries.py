@@ -52,7 +52,7 @@ def test_commands_registry_forwards_every_command_through_one_route():
 def test_database_group_prefix_and_routes():
     '''A group exposes its prefix and its routes in definition order'''
     assert MARKOV.prefix == f'{ROUTE_PREFIX}/markov'
-    assert MARKOV.all[0] == Route('POST', under('discord_db', '/database/markov/list_channels'))
+    assert MARKOV.all[0] == Route('POST', under('discord_db', '/database/markov/list_guild_channel_ids'))
     assert [group.name for group in GROUPS] == ['guild_analytics', 'markov', 'playlist', 'video_cache']
 
 
