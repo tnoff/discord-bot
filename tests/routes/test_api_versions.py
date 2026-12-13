@@ -41,7 +41,10 @@ def test_a_moved_pod_serves_only_paths_under_its_prefix(name, factory, _expected
     paths = {path for _method, path in served_every_spelling(factory().build_app())}
     # While migrating, the unversioned spelling of a prefixed path is also served.
     allowed_legacy = {versions.legacy_template(pod, path) for path in paths}
-    unversioned = {path for path in paths if not path.startswith(start) and path not in allowed_legacy}
+    # Each older major the pod still answers is a prefix it may serve under too (#1297).
+    older = tuple(f'/v{major}/' for major in versions.OLDER_MAJORS.get(pod, ()))
+    unversioned = {path for path in paths
+                   if not path.startswith((start, *older)) and path not in allowed_legacy}
     assert unversioned == set(), f'{name}: served outside {start}'
 
 

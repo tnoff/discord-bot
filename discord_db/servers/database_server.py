@@ -101,7 +101,9 @@ from discord_core.types.database_requests import (
     PlaylistRequest, PruneRelationsRequest, ReadyRemoveRequest, RecordHistoryItemRequest, RecordPlayRequest,
     RemoveVideoCacheRequest, RenamePlaylistRequest, SaveMessagesRequest)
 
-logger = logging.getLogger(__name__)
+# 'main', not __name__: the OTLP log handler hangs off 'main' (see discord_db/cli/database.py), so a logger named
+# after this module never reached Loki, including the 'database tier failed serving ...' exception line below.
+logger = logging.getLogger('main')
 
 SPAN_PREFIX = 'database'
 DEFAULT_PORT = 8085
@@ -157,10 +159,8 @@ class DatabaseHttpServer(AiohttpServerBase):
                 'prune_relations_before': self._handle_prune_relations_before,
             }
             # v2 dropped four of these routes (#1358); they are still answered at /v1, as their own routes,
-            # until /v1 is retired. Written to hold on either side of the core pin that moves them, so this
-            # PR stays green against the previous core: before it, the group has all nine and there are no
-            # v1-only routes; after it, the group has five and the four come from MARKOV_V1_ONLY.
-            v1_only = getattr(database_routes, 'MARKOV_V1_ONLY', {})
+            # until /v1 is retired.
+            v1_only = database_routes.MARKOV_V1_ONLY
             handlers.update(database_routes.MARKOV.bind(
                 {name: handler for name, handler in markov_handlers.items() if name in database_routes.MARKOV.routes}))
             handlers.update({route: markov_handlers[name] for name, route in v1_only.items()})
