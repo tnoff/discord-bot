@@ -9,9 +9,9 @@ from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojis
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import loop_heartbeat_observations
 
-from discord_commands.loop_logic.markov import MarkovLoop
-from discord_commands.workers.dispatch_loops import (
-    COG_MARKOV, LOOP_MARKOV_CHECK, LOOP_MARKOV_RESULT, DispatchLoopPair, build_dispatch_loops, emojis_requester,
+from discord_db.loop_logic.markov import MarkovLoop
+from discord_db.workers.dispatch_loops import (
+    COG_MARKOV, LEASE_MARKOV, LOOP_MARKOV_CHECK, LOOP_MARKOV_RESULT, DispatchLoopPair, build_dispatch_loops, emojis_requester,
     history_requester,
 )
 
@@ -198,20 +198,20 @@ async def test_emojis_requester_submits_an_emoji_request_for_the_cog():
 
 
 def test_nothing_runs_unless_included():
-    assert not build_dispatch_loops({}, make_dispatcher(), MagicMock(), LOGGER)
+    assert not build_dispatch_loops({}, make_dispatcher(), MagicMock(), MagicMock(), LOGGER)
     assert not build_dispatch_loops({'general': {'include': {'markov': False}}}, make_dispatcher(),
-                                    MagicMock(), LOGGER)
+                                    MagicMock(), MagicMock(), LOGGER)
 
 
 def test_only_the_included_loops_are_built():
-    markov = build_dispatch_loops({'general': {'include': {'markov': True}}}, make_dispatcher(), MagicMock(), LOGGER)
+    markov = build_dispatch_loops({'general': {'include': {'markov': True}}}, make_dispatcher(), MagicMock(), MagicMock(), LOGGER)
     assert [(pair.cog_name, pair.check_job, pair.result_job) for pair in markov] == [
         (COG_MARKOV, LOOP_MARKOV_CHECK, LOOP_MARKOV_RESULT)]
     assert markov[0].sleep_interval == 300.0
 
 
 def test_the_markov_loop_takes_its_config_and_delete_messages_is_not_built_here():
-    loops = build_dispatch_loops(INCLUDE_BOTH, make_dispatcher(), MagicMock(), LOGGER)
+    loops = build_dispatch_loops(INCLUDE_BOTH, make_dispatcher(), MagicMock(), MagicMock(), LOGGER)
     assert len(loops) == 1
     markov = loops[0]
     assert (markov.cog_name, markov.sleep_interval) == (COG_MARKOV, 7)
@@ -223,10 +223,32 @@ def test_the_markov_loop_takes_its_config_and_delete_messages_is_not_built_here(
 async def test_markov_results_are_routed_by_type(mocker):
     emojis = mocker.patch.object(MarkovLoop, 'process_emojis_result', new_callable=AsyncMock)
     history = mocker.patch.object(MarkovLoop, 'process_history_result', new_callable=AsyncMock)
-    markov = build_dispatch_loops(INCLUDE_BOTH, make_dispatcher(), MagicMock(), LOGGER)[0]
+    markov = build_dispatch_loops(INCLUDE_BOTH, make_dispatcher(), MagicMock(), MagicMock(), LOGGER)[0]
     emoji_result = GuildEmojisResult(guild_id=1, emojis=[])
     history_result = ChannelHistoryResult(guild_id=1, channel_id=2, messages=[])
     for result in (emoji_result, history_result, 'something else'):
         await markov.process(result)
     emojis.assert_awaited_once_with(emoji_result)
     history.assert_awaited_once_with(history_result)
+
+
+@pytest.mark.asyncio()
+async def test_the_scan_takes_the_markov_lease_for_one_interval():
+    lease = MagicMock()
+    lease.acquire = AsyncMock(return_value=True)
+    markov = build_dispatch_loops(INCLUDE_BOTH, make_dispatcher(), MagicMock(), lease, LOGGER)[0]
+    assert await markov.request.__self__.take_lease() is True
+    lease.acquire.assert_awaited_once_with(LEASE_MARKOV, 7)
+
+
+@pytest.mark.asyncio()
+async def test_the_loop_reports_closed_only_once_stopped():
+    pair = make_pair()
+    assert not pair.is_closed()
+    await pair.wait_until_ready()
+    stop_event = asyncio.Event()
+    pair.start(stop_event)
+    assert not pair.is_closed()
+    stop_event.set()
+    assert pair.is_closed()
+    await pair.stop()

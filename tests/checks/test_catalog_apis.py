@@ -82,14 +82,15 @@ def test_consumes_matches_the_measured_topology():
 
 
 def test_a_serve_only_pod_consumes_nothing():
-    '''discord-db and discord-dispatcher answer seams and call none.
+    '''discord-dispatcher answers seams and calls none.
 
     Asserted because the absence is the interesting part: a catalog that gave
-    them a consumesApis would be claiming an edge the topology does not have.
+    it a consumesApis would be claiming an edge the topology does not have.
+    discord-db stopped being serve-only with the markov loop (#1358): it consumes the
+    dispatch seam, which test_consumes_matches_the_measured_topology holds.
     '''
-    for image in ('discord-db', 'discord-dispatcher'):
-        assert 'consumesApis' not in COMPONENTS[image]['spec'], image
-        assert COMPONENTS[image]['spec']['providesApis'], image
+    assert 'consumesApis' not in COMPONENTS['discord-dispatcher']['spec']
+    assert COMPONENTS['discord-dispatcher']['spec']['providesApis']
 
 
 def test_the_catalog_renders_the_seam_topology():

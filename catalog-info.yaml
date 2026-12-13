@@ -156,6 +156,9 @@ metadata:
   description: >-
     The only tier that speaks SQL. Serves markov, playlists, guild analytics and the
     video-cache catalog over HTTP, so no other tier needs a database engine in its image.
+    It also runs the markov history loop (#1358), the one background task here, off unless
+    general.include.markov is set: it fetches emojis and history through the dispatcher and
+    writes through its own store.
     One replica, load-bearing: the migration runner is on this entrypoint and two of it
     could race into `alembic upgrade head`.
   # Deployment label `tier: db`, Service port 8085
@@ -165,9 +168,12 @@ spec:
   lifecycle: production
   system: discord
   dependsOn:
+    - component:default/discord-dispatcher
     - resource:default/discord-sqlite
   providesApis:
     - api:default/database
+  consumesApis:
+    - api:default/dispatch
 
 ---
 apiVersion: backstage.io/v1alpha1
@@ -178,8 +184,8 @@ metadata:
     Runs the logic behind the gateway's commands (#1030). No gateway connection and no Discord
     token: the gateway parses a command, forwards it here over HTTP and gets a 202, and this
     pod runs it, one at a time per guild, replying through the dispatcher. Every command group
-    runs here, and so do the music result loops and the markov and delete-messages loops, which
-    need no Discord connection. The role commands read and change roles through the dispatcher.
+    runs here, and so do the music result loops, which need no Discord connection. The markov
+    history loop runs in the db pod (#1358). The role commands read and change roles through the dispatcher.
     The music commands reach the player through the broker, whose gateway intents the gateway
     carries out, and queue tracks through the search and downloader pods.
   # Deployment label `tier: commands`, Service port 8086

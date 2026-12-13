@@ -9,7 +9,7 @@ from discord_core.clients.dispatch_client_base import DispatchRemoteError
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult, UNKNOWN_MESSAGE_CODE
 from discord_core.types.fetched_message import FetchedMessage
 
-from discord_commands.loop_logic.markov import MarkovLoop, clean_message
+from discord_db.loop_logic.markov import MarkovLoop, clean_message
 
 GUILD = 11
 CHANNEL = 22
@@ -117,7 +117,7 @@ def history(messages=(), error=None, after_message_id=None):
 @pytest.mark.asyncio
 @freeze_time(NOW)
 async def test_request_starts_a_new_channel_from_the_retention_cutoff(mocker):
-    sleep = mocker.patch('discord_commands.loop_logic.markov.sleep')
+    sleep = mocker.patch('discord_db.loop_logic.markov.sleep')
     channel = SimpleNamespace(server_id=GUILD, channel_id=CHANNEL, last_message_id=None)
     loop, store, recorder = make_loop(mocker, [channel])
     await loop.request()
@@ -130,7 +130,7 @@ async def test_request_starts_a_new_channel_from_the_retention_cutoff(mocker):
 @pytest.mark.asyncio
 @freeze_time(NOW)
 async def test_request_continues_a_known_channel_from_its_last_message(mocker):
-    mocker.patch('discord_commands.loop_logic.markov.sleep')
+    mocker.patch('discord_db.loop_logic.markov.sleep')
     channel = SimpleNamespace(server_id=GUILD, channel_id=CHANNEL, last_message_id=777)
     loop, _, recorder = make_loop(mocker, [channel])
     await loop.request()
@@ -140,7 +140,7 @@ async def test_request_continues_a_known_channel_from_its_last_message(mocker):
 @pytest.mark.asyncio
 @freeze_time(NOW)
 async def test_request_with_no_channels_still_prunes(mocker):
-    mocker.patch('discord_commands.loop_logic.markov.sleep')
+    mocker.patch('discord_db.loop_logic.markov.sleep')
     loop, store, recorder = make_loop(mocker)
     await loop.request()
     assert not recorder.history_requests
@@ -221,3 +221,17 @@ def test_build_word_pairs_drops_words_too_long_for_the_column(mocker):
     loop, _, _ = make_loop(mocker)
     corpus = ['a' * 300, 'foo', 'bar', 'b' * 300, 'bar', 'bar', 'foo', 'foo']
     assert len(loop.build_word_pairs(corpus)) == 4
+
+
+@pytest.mark.asyncio
+@freeze_time(NOW)
+@pytest.mark.parametrize('held,scans', [(True, 1), (False, 0)], ids=['lease-taken', 'lease-held-elsewhere'])
+async def test_request_scans_only_when_the_lease_is_taken(mocker, held, scans):
+    mocker.patch('discord_db.loop_logic.markov.sleep')
+    channel = SimpleNamespace(server_id=GUILD, channel_id=CHANNEL, last_message_id=777)
+    loop, store, recorder = make_loop(mocker, [channel])
+    loop.take_lease = mocker.AsyncMock(return_value=held)
+    await loop.request()
+    loop.take_lease.assert_awaited_once_with()
+    assert len(recorder.history_requests) == scans
+    assert store.prune_relations_before.await_count == scans

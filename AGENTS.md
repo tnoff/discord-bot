@@ -195,7 +195,9 @@ hand-maintained list here):
 - **`discord_db/`** — the `discord-db` pod: the only one with a real
   database connection (postgres or sqlite). `database.py` holds the SQLAlchemy models;
   `cli/_lib/migrations.py` runs alembic; `clients/` and `cogs/music_helpers/`
-  hold the store implementations the other pods reach over HTTP.
+  hold the store implementations the other pods reach over HTTP. It also runs the markov
+  history loop (#1358, `workers/dispatch_loops.py`, off unless `general.include.markov`),
+  the pod's one background task; it takes a `loop_lease` row per scan and never gates the probes.
 - **`discord_downloader/`** — the `discord-downloader` pod: yt-dlp downloads.
   `workers/redis_download_worker.py` is the HA worker;
   `interfaces/download_protocols.py` defines the shared download protocol.
@@ -212,9 +214,8 @@ hand-maintained list here):
   `command_logic/broker_player_gateway.py` is the pod's `PlayerGateway`: it reads the
   player from the broker and asks the gateway to act with gateway intents.
   `workers/` also runs the background work that needs no Discord connection: the music
-  result loops (`result_loops.py`), the markov and delete-messages loops
-  (`dispatch_loops.py`, per `general.include`) and the guild teardown
-  (`guild_teardown.py`).
+  result loops (`result_loops.py`) and the guild teardown
+  (`guild_teardown.py`). The markov history loop used to be here; it runs in the db pod now (#1358).
 
 Central `tests/`, `docs/`, `alembic/`, `docker/` sit alongside the eight
 packages at the repo root, shared across all of them.

@@ -58,6 +58,7 @@ flowchart LR
     SEARCH -->|"track routing"| DOWNLOADER
     BROKER -.->|"bundle UI updates (optional)"| DISPATCHER
     BROKER -.->|"video cache catalog (optional)"| DB
+    DB -.->|"markov loop: history / emoji fetches (optional)"| DISPATCHER
 
     DISPATCHER -.-> REDIS
     BROKER -.-> REDIS
@@ -69,7 +70,8 @@ flowchart LR
 The gateway talks only to the dispatcher, the broker and the commands pod: it
 holds no client for the downloader, the search pod or the db pod. Those, with
 the markov, playlist and analytics stores, belong to the commands pod (the
-broker has its own narrower db clients).
+broker has its own narrower db clients). The db pod makes one outbound call of
+its own, to the dispatcher, for the markov loop it runs.
 
 Every solid arrow is an unconditional `Http*Client` the source pod always
 constructs when the relevant cog/feature is enabled; every dashed arrow is
@@ -88,9 +90,12 @@ missing:
   (`HttpMarkovStore` / `HttpPlaylistStore` / `HttpGuildAnalyticsStore`): both
   hard-required — the commands pod raises at startup if `dispatch_http_url`
   or `database_http_url` is missing. Every reply a command makes goes out
-  through the dispatcher, and so do the markov and delete-messages loops'
-  history and emoji fetches and deletes, and the `role` commands' reads and
-  changes of roles and members.
+  through the dispatcher, and so do the `role` commands' reads and changes of
+  roles and members.
+- **DB → Dispatcher** (`HttpDispatchClient`): only when `general.include.markov`
+  is set in the db pod, which then requires `general.dispatch_http_url`. The
+  markov loop fetches guild emojis and channel history through it and writes the
+  result through the pod's own store.
 - **Commands → Broker / Search / Downloader** (`HttpBrokerClient`,
   `HttpMediaSearchClient` + `HttpYoutubeMusicSearchClient`,
   `HttpDownloadClient`): the music commands and result loops. All four
@@ -100,8 +105,7 @@ missing:
 - **Bot → DB**: none. The gateway used to make one call, creating a guild's
   history playlist when its player started; the broker does that now, when the
   gateway opens the guild's queue (best-effort, off the request). The markov,
-  playlist and music-stats *commands* and the markov loops use the commands
-  pod's own stores.
+  playlist and music-stats *commands* use the commands pod's own stores.
 - **Downloader → Broker**, **Search → Broker** (`HttpBrokerClient`):
   unconditional in both pods' `run()`.
 - **Broker → Dispatcher** (`HttpDispatchClient`): only if
@@ -169,6 +173,7 @@ composite app.
 | `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 3 |
 | `discord-commands` | `discord-downloader` | queue_worker | `/v1/downloads` | `HttpDownloadClient` | 4 |
 | `discord-commands` | `discord-search` | queue_worker | `/v1/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 4 |
+| `discord-db` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 43 |
 | `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 43 |
 | `discord-gateway` | `discord-commands` | commands | — | `HttpCommandsClient` | 2 |
@@ -183,7 +188,7 @@ composite app.
 | broker | `discord-broker` | `discord-commands`, `discord-downloader`, `discord-gateway`, `discord-search` | 43 |
 | commands | `discord-commands` | `discord-gateway` | 2 |
 | database | `discord-db` | `discord-broker`, `discord-commands` | 33 |
-| dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-gateway` | 12 |
+| dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-db`, `discord-gateway` | 12 |
 | media_search | `discord-search` | `discord-commands` | 3 |
 | queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 8 |
 
@@ -206,7 +211,7 @@ are retired.
 
 #### Images that call no seam
 
-`discord-db`, `discord-dispatcher`.
+`discord-dispatcher`.
 
 Serve-only pods. An image appearing here that should be calling something is the failure this doc makes visible.
 
@@ -259,7 +264,7 @@ command has now moved:
 | `play`, `join`, `stop`, `skip`, `clear`, `shuffle`, `remove`, `bump`, `move-messages`, `history`, `random-play`, `music-stats`, `playlist item-add / queue / save-queue / save-history` | commands pod |
 | `role list / users / available / add / remove` | commands pod (reads and changes roles through the dispatcher's REST fetches) |
 | music result loops (`process_search_results`, `process_download_results`) | commands pod |
-| markov and delete-messages loops | commands pod (`general.include`), through the dispatcher's history and emoji fetches |
+| markov history loop | db pod (`general.include.markov`), through the dispatcher's history and emoji fetches |
 
 The commands pod answers 501 for a known command it has no handler for, and
 the gateway never asks it for one.
@@ -313,22 +318,14 @@ restart skips the teardown: the queues are parked, not drained.
 pods get from `worker_pod_main_loop`: on SIGTERM it stops taking work, finishes
 what it holds within a budget, and only what is still running after that is
 cancelled, logged at WARNING (`discord_commands/workers/drain.py`). That covers
-the result loops, the markov and delete-messages consumers, teardowns in flight
+the result loops, teardowns in flight
 and the command executor, which runs the commands it already answered 202 for
 once the HTTP server has stopped accepting. The jobs drain side by side, so the
 shutdown is a few budgets long, not their sum.
 
-The **markov loop** runs here too
-(`discord_commands/workers/dispatch_loops.py`), when `general.include.markov`
-is on in this pod's config. It is a producer that asks the dispatcher for
-channel history and guild emojis on a timer and a consumer of the per-cog
-result queue the dispatch client keeps; it writes the messages to the db pod.
-(The delete-messages loop used to run here too; it now runs in the dispatcher,
-see [docs/delete_messages.md](delete_messages.md).) On shutdown the producer is cancelled at once and the
-consumer finishes the result it holds (within its budget) but takes no other;
-results still queued are fetched again on the next sweep.
-Run in only one pod at a time: two markov loops would write the same messages
-twice. Its heartbeat and queue-depth series are published by `discord-commands`.
+The **markov history loop** does not run here: it moved to the db pod
+(#1358), see [The db pod's markov loop](#the-db-pods-markov-loop). The delete-messages loop
+runs in the dispatcher, see [docs/delete_messages.md](delete_messages.md).
 
 The `role` commands read the `role` section of this pod's config and ask
 Discord for roles and members through the dispatcher (see [Awaitable
@@ -341,6 +338,29 @@ posting one input to the search pod. The search pod expands the input and queues
 track on its own (#1356), so a large playlist no longer holds up a `skip`.
 
 ---
+
+## The db pod's markov loop
+
+With `general.include.markov` set, the db pod runs the markov history loop
+(`discord_db/workers/dispatch_loops.py`, logic in `discord_db/loop_logic/markov.py`),
+moved from the commands pod by #1358. It is a producer that asks the dispatcher for
+channel history and guild emojis on a timer, and a consumer of the per-cog result queue
+the dispatch client keeps; it writes the messages through the pod's own `MarkovClient`,
+with no HTTP hop to itself. `general.dispatch_http_url` is required in the db pod only
+when the loop is on.
+
+- **One scan at a time.** The pod has no Redis, so before each scan a replica takes a
+  `loop_lease` row (`LoopLeaseClient`) that expires after about the sleep interval. It
+  saves several replicas fetching the same history; it does not guard correctness.
+- **It never fails the pod's probes.** Commands and the broker depend on this pod. The
+  loop's heartbeat and queue-depth series go through `LOOP_HEALTH`, which this pod's health
+  server does not read, and a dispatcher that cannot be reached counts as a peer outage, not
+  an error. On SIGTERM the producer is cancelled, the consumer finishes the result it holds
+  within its budget, and the loop stops before the HTTP server drains.
+- **Run it in one pod only.** Two loops fetching after the same `last_message_id` would
+  both write relations and count the same words twice. To move it: turn it off where it
+  runs, then on in the new place; a gap is fine, the next scan resumes from
+  `last_message_id`.
 
 ## Request flow
 
@@ -457,14 +477,11 @@ process that opens Redis.
 general:
   dispatch_http_url: "http://dispatcher:8082"   # every reply goes through it
   database_http_url: "http://db:8085"           # markov and playlist commands read and write here
-  include:                                      # which background loops run in this pod
-    markov: true
   commands_server:
     host: 0.0.0.0
     port: 8086
 markov:
   server_reject_list: []                        # guild ids markov refuses to run for
-  loop_sleep_interval: 300                      # the markov loop's settings, as the cog had them
 role: {}                                        # per-guild role rules, see role.md
 music:
   general:
@@ -483,9 +500,26 @@ No `discord_token`, no `redis_url`. `discord_commands/cli/commands.py::run()`
 raises `DiscordBotException` at startup if `dispatch_http_url`,
 `database_http_url` or one of the four `music.*_client.url` keys is missing, and
 a `role` section that does not validate stops it too. The `music.*` settings,
-`markov.*` and `role.*` are read from this pod's config,
-since those commands and loops run here (the pod has no cogs; it only reads
-these keys). Without `general.include.markov`, the markov loop does not run.
+`markov.server_reject_list` and `role.*` are read from this pod's config,
+since those commands run here (the pod has no cogs; it only reads these keys).
+The markov loop's settings are the db pod's.
+
+### DB pod
+
+```yaml
+general:
+  sql_connection_statement: "postgresql://..."
+  include:
+    markov: true                                # run the markov history loop here
+  dispatch_http_url: "http://dispatcher:8082"   # required only with include.markov
+markov:
+  loop_sleep_interval: 300
+  message_check_limit: 16
+  history_retention_days: 365
+```
+
+Without `general.include.markov` the pod starts and serves exactly as before and needs no
+dispatcher URL.
 
 ### Bot / cog pod
 
@@ -546,7 +580,7 @@ core services have no profile and always start:
 | `dispatcher` | — | `Dockerfile.dispatcher` | HTTP server + Redis worker; makes outbound Discord REST calls on the bot's behalf |
 | `broker` | — | `Dockerfile.broker` | S3 media checkout/release; persists and serves download/search results to the bot |
 | `search` | — | `Dockerfile.search` | Standalone search tier; the commands pod posts `!play` inputs and search-queue work to it, it expands inputs and queues each track (to the downloader, the player on a cache hit, or its own search queue), and resolutions return via the broker |
-| `commands` | — | `Dockerfile.commands` | Runs the commands the gateway forwards and the music, markov and delete-messages loops (no Discord token); replies through the dispatcher |
+| `commands` | — | `Dockerfile.commands` | Runs the commands the gateway forwards and the music result loops (no Discord token); replies through the dispatcher |
 | `bot` | — | `Dockerfile.gateway` | Holds the actual Discord gateway connection and the voice player; parses commands and forwards them; plays what the broker has queued |
 | `downloader-direct` | `local` | `Dockerfile.downloader` | Download worker with no tunnel — default egress, **no Mullvad key** |
 | `gluetun` | `vpn` | `qmcgaw/gluetun` | One Mullvad WireGuard tunnel; `downloader-vpn` shares its netns |

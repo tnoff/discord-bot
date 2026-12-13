@@ -19,12 +19,14 @@ change before the runner was applied by hand; the chain does that job now, and
 by `test_migrations_run_before_anything_is_built`: migrate, then build the
 engine, then serve.
 
-Unlike every other pod in the fleet this one has **no Redis and no consumer
-loop**. A store call is request/response by definition — the caller cannot
-proceed until the row comes back — so there is nothing to queue and nothing to
-drive. That is worth protecting: it earns the pod a smaller netpol and no redis
-dependency, the way the search tier's credential-free property was worth
-protecting until media_search ended it.
+This pod has **no Redis**, and its stores have no consumer loop: a store call
+is request/response by definition, so there is nothing to queue and nothing to
+drive. The one background task is the markov history loop (#1358), which lives
+here because everything it reads and writes is this pod's data. It is off unless
+`general.include.markov` is set, and then the pod gains one outbound dependency,
+the dispatcher (`general.dispatch_http_url`, required only in that case). A
+replica takes a lease row (`loop_lease`) before each scan, since there is no
+Redis lock. The loop never gates the pod's probes: see workers/dispatch_loops.py.
 
 Configure with:
     general.sql_connection_statement — postgresql:// or sqlite:/// DSN (required; no
@@ -33,6 +35,10 @@ Configure with:
     general.database_server          — {host, port} for the HTTP server
                                        (default 0.0.0.0:8085)
     general.monitoring               — optional OTLP / health-server config
+    general.include.markov           — run the markov history loop in this pod
+    general.dispatch_http_url        — dispatcher URL; required when the loop is on
+    markov.*                         — loop_sleep_interval, message_check_limit,
+                                       history_retention_days (see docs/markov.md)
     music.download.cache             — VideoCache catalog config. Disabled or
                                        absent means the video_cache routes are
                                        not registered at all and answer 404,
@@ -49,6 +55,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from discord_core.cli._lib.common import (parse_and_validate_config, run_loop,
                                          setup_observability, shutdown_event_signals)
+from discord_core.clients.http_client_base import start_seam_checks
+from discord_core.clients.http_dispatch_client import HttpDispatchClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, resolve_tracing_config
 
@@ -58,11 +66,13 @@ from discord_db.cli._lib.copy_data import copy_from_config
 from discord_db.cli._lib.db import instrument_sqlalchemy, managed_db
 from discord_db.cli._lib.migrations import run_pending_migrations
 from discord_db.clients.guild_analytics_client import GuildAnalyticsClient
+from discord_db.clients.loop_lease_client import LoopLeaseClient
 from discord_db.clients.markov_client import MarkovClient
 from discord_db.clients.playlist_client import PlaylistClient
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 from discord_db.servers.database_health_server import DatabasePingHealthServer
 from discord_db.servers.database_server import DEFAULT_PORT, DatabaseHttpServer
+from discord_db.workers.dispatch_loops import DispatchLoopPair, build_dispatch_loops
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +129,23 @@ def build_session_generator(db_engine):
     return partial(with_db_session)
 
 
+def build_markov_loop(settings: dict, general_config: GeneralConfig, markov_store, session_generator):
+    '''
+    The dispatcher client and loops for ``general.include.markov``; (None, []) when it is off.
+
+    ``general.dispatch_http_url`` is required only when the loop is on, so a pod without it starts
+    exactly as before, with no outbound call and no extra dependency.
+    '''
+    if not settings.get('general', {}).get('include', {}).get('markov', False):
+        return None, []
+    dispatch_http_url = settings.get('general', {}).get('dispatch_http_url')
+    if not dispatch_http_url:
+        raise DiscordBotException('general.dispatch_http_url required for the database pod when include.markov is set')
+    dispatcher = HttpDispatchClient(dispatch_http_url, seam_contract=general_config.seam_contract)
+    return dispatcher, build_dispatch_loops(settings, dispatcher, markov_store,
+                                            LoopLeaseClient(session_generator), logger)
+
+
 def build_video_cache_store(cache_cfg: dict, session_generator):
     '''
     Construct a VideoCacheClient if the catalog is enabled, else None.
@@ -146,31 +173,44 @@ def build_video_cache_store(cache_cfg: dict, session_generator):
     )
 
 
-async def main_loop(database_server: DatabaseHttpServer, health_server):
+async def main_loop(database_server: DatabaseHttpServer, health_server,
+                    dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None):
     '''
-    Run the persistence pod until SIGTERM/SIGINT, then drain the HTTP server.
+    Run the persistence pod until SIGTERM/SIGINT, then drain the loops and the HTTP server.
 
-    No LoopHealth entry and no heartbeat gauge: this pod has no background loop
-    to report on, and registering one would publish a series that can only ever
-    say "fine". The liveness signal that means something here is the database
-    ping in DatabasePingHealthServer.
+    dispatch_loops : the markov loop (general.include), if on. Registered in LOOP_HEALTH for its
+        heartbeat gauge, which is separate from the database ping in DatabasePingHealthServer: a
+        stuck loop must not fail this pod's probes, since commands and the broker depend on it.
+    dispatcher : the dispatcher client the loops fetch through, closed last.
+
+    The loops stop first, so no write is half done when the server drains, and the dispatcher
+    closes after them.
     '''
     with shutdown_event_signals() as stop_event:
         try:
             if health_server:
                 asyncio.create_task(health_server.serve())
             asyncio.create_task(database_server.serve())
+            if dispatch_loops:
+                start_seam_checks()
+            for loop in dispatch_loops or []:
+                loop.start(stop_event)
             logger.info('Main :: Database running')
             await stop_event.wait()
         finally:
+            logger.info('Main :: Stopping loops...')
+            await asyncio.gather(*(loop.stop() for loop in dispatch_loops or []))
             logger.info('Main :: Draining database server...')
             await database_server.drain_and_stop()
+            if dispatcher:
+                await dispatcher.close()
             logger.info('Main :: Shutdown complete')
 
 
-def run_database(database_server: DatabaseHttpServer, health_server):
+def run_database(database_server: DatabaseHttpServer, health_server,
+                 dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None):
     '''Schedule main_loop on an event loop.'''
-    run_loop(main_loop(database_server, health_server))
+    run_loop(main_loop(database_server, health_server, dispatch_loops, dispatcher))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -202,9 +242,10 @@ def run(settings: dict, general_config: GeneralConfig):
         host = server_cfg.get('host', '0.0.0.0')  # nosec B104
         port = int(server_cfg.get('port', DEFAULT_PORT))
 
+        markov_store = MarkovClient(session_generator)
         database_server = DatabaseHttpServer(
             guild_analytics_store=GuildAnalyticsClient(session_generator),
-            markov_store=MarkovClient(session_generator),
+            markov_store=markov_store,
             playlist_store=PlaylistClient(session_generator),
             video_cache_store=build_video_cache_store(
                 download_cfg.get('cache', {}), session_generator),
@@ -223,7 +264,9 @@ def run(settings: dict, general_config: GeneralConfig):
                     general_config).suppress_db_probe_auto_instrumentation,
             )
 
-        run_database(database_server, health_server)
+        dispatcher, dispatch_loops = build_markov_loop(settings, general_config, markov_store, session_generator)
+
+        run_database(database_server, health_server, dispatch_loops, dispatcher)
 
 
 if __name__ == '__main__':  # pragma: no cover

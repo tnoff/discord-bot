@@ -40,9 +40,11 @@ BUILT_CLIENTS = {
     },
     'discord-downloader': {'HttpBrokerClient'},
     'discord-search': {'HttpBrokerClient', 'HttpDownloadClient'},
-    # Serve-only pods. Empty sets, not absent keys: "this image calls nothing"
+    # The db pod serves the database seam and, for the markov history loop it runs (#1358), fetches
+    # emojis and history through the dispatcher. Its stores are local: no Http*Store client.
+    'discord-db': {'HttpDispatchClient'},
+    # Serve-only pod. An empty set, not an absent key: "this image calls nothing"
     # is a claim worth stating, and an absent key would read as an oversight.
-    'discord-db': set(),
     'discord-dispatcher': set(),
     # Serves the commands seam and replies through the dispatcher. The markov, playlist and
     # music-stats commands read and write through the db pod. The music commands reach the player
