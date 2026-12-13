@@ -277,8 +277,8 @@ call the history/emoji fetch path today (the commands pod only sends).
 | `dispatch.send` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:107` |
 | `dispatch.update_mutable` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:124` |
 | `dispatch.update_mutable_channel` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:139` |
-| `dispatch_client.fetch_emojis` | CLIENT | core (shared) | `discord_core/clients/dispatch_client_base.py:169` |
-| `dispatch_client.fetch_history` | CLIENT | core (shared) | `discord_core/clients/dispatch_client_base.py:141` |
+| `dispatch_client.fetch_emojis` | CLIENT | core (shared) | `discord_core/clients/dispatch_client_base.py:172` |
+| `dispatch_client.fetch_history` | CLIENT | core (shared) | `discord_core/clients/dispatch_client_base.py:146` |
 | `message_dispatcher.delete` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:771` |
 | `message_dispatcher.fetch_emojis` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:819` |
 | `message_dispatcher.fetch_history` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:801` |

@@ -80,7 +80,9 @@ GUILD_ANALYTICS = _group(
 
 MARKOV = _group(
     'markov',
-    'list_guild_channel_ids', 'get_channel', 'add_channel', 'remove_channel', 'generate_words',
+    'list_channels', 'list_guild_channel_ids', 'get_channel', 'add_channel',
+    'remove_channel', 'reset_channel', 'save_messages', 'generate_words',
+    'prune_relations_before',
 )
 
 PLAYLIST = _group(

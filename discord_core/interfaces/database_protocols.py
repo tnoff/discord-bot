@@ -177,10 +177,16 @@ class MarkovStore(Protocol):
     `MarkovChannel` objects and both mutate and delete them through the session
     that loaded them; those are `save_messages`, `remove_channel` and
     `reset_channel` now, because attribute assignment has no remote equivalent.
-
-    This is the half that crosses the wire: what the commands pod needs. The calls only the
-    markov loop makes are `DbMarkovStore`, local to the db pod.
     '''
+
+    async def list_channels(self) -> List[MarkovChannelEntry]:
+        '''
+        Return every tracked channel, across all guilds.
+
+        Entries, not rows: the producer loop iterates these while awaiting
+        Discord dispatches for each one, and a live-row version would hold a
+        postgres connection open for that entire fan-out.
+        '''
 
     async def list_guild_channel_ids(self, guild_id: int) -> List[int]:
         '''
@@ -221,47 +227,6 @@ class MarkovStore(Protocol):
         channel_id : Discord channel id
         '''
 
-    async def generate_words(self, guild_id: int, count: int,
-                             first_word: str | None = None) -> List[str]:
-        '''
-        Walk the chain and return up to `count` words.
-
-        The whole walk, not one step: each word is chosen from the previous
-        one, so a per-word method would be a round trip per word -- the shape
-        `!markov speak` was just fixed for having. Postgres picks each word.
-
-        An empty list means the guild has nothing to say, either because it has
-        no relations at all or because none lead with `first_word`. A short list
-        means the chain dead-ended, which retention makes reachable: it can
-        delete every relation in which a word leads while keeping one where it
-        follows.
-
-        guild_id : Discord guild id
-        count : Maximum words to return
-        first_word : Constrain the opening word, if given
-        '''
-
-
-@runtime_checkable
-class DbMarkovStore(MarkovStore, Protocol):
-    '''
-    What the db pod's own `MarkovClient` offers: `MarkovStore` plus the calls only the markov
-    loop makes.
-
-    The loop used to run in the commands pod and made these over HTTP. Since #1358 it runs in the
-    db pod against the local client, so they have no remote caller and no route: they are not on the
-    seam, and `HttpMarkovStore` does not have them.
-    '''
-
-    async def list_channels(self) -> List[MarkovChannelEntry]:
-        '''
-        Return every tracked channel, across all guilds.
-
-        Entries, not rows: the producer loop iterates these while awaiting
-        Discord dispatches for each one, and a live-row version would hold a
-        postgres connection open for that entire fan-out.
-        '''
-
     async def reset_channel(self, guild_id: int, channel_id: int) -> bool:
         '''
         Clear a channel's relations and its `last_message_id` together.
@@ -289,6 +254,26 @@ class DbMarkovStore(MarkovStore, Protocol):
         guild_id : Discord guild id
         channel_id : Discord channel id
         messages : Word pairs and message id, oldest first
+        '''
+
+    async def generate_words(self, guild_id: int, count: int,
+                             first_word: str | None = None) -> List[str]:
+        '''
+        Walk the chain and return up to `count` words.
+
+        The whole walk, not one step: each word is chosen from the previous
+        one, so a per-word method would be a round trip per word -- the shape
+        `!markov speak` was just fixed for having. Postgres picks each word.
+
+        An empty list means the guild has nothing to say, either because it has
+        no relations at all or because none lead with `first_word`. A short list
+        means the chain dead-ended, which retention makes reachable: it can
+        delete every relation in which a word leads while keeping one where it
+        follows.
+
+        guild_id : Discord guild id
+        count : Maximum words to return
+        first_word : Constrain the opening word, if given
         '''
 
     async def prune_relations_before(self, cutoff: datetime) -> bool:

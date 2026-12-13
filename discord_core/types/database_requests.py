@@ -6,7 +6,7 @@ Here so the clients build and the server reads the SAME model rather than each w
 and so the contract tests read them. The envelope every route answers with is `types/database_wire.py`; the
 rest of the answers are the DTOs each Protocol method returns.
 
-A route that takes no arguments (`get_deletable_entries`, `get_cache_count`) has no model: its
+A route that takes no arguments (`list_channels`, `get_deletable_entries`, `get_cache_count`) has no model: its
 body is ignored.
 
 One model serves every route that takes the same arguments, so the names say what is sent, not which route
@@ -14,10 +14,12 @@ sends it (`GuildRequest` is six routes). Every field is required unless it says 
 null one is a 422 rather than an error envelope: the request never reached the database, and sending the same
 bytes again cannot fix it.
 '''
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
 
+from discord_core.types.markov import MarkovMessageWrite
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist import PlaylistItemWrite
 
@@ -36,9 +38,16 @@ class RecordPlayRequest(BaseModel):
 
 
 class GuildChannelRequest(BaseModel):
-    '''markov/{get,add,remove}_channel'''
+    '''markov/{get,add,remove,reset}_channel'''
     guild_id: int
     channel_id: int
+
+
+class SaveMessagesRequest(BaseModel):
+    '''markov/save_messages'''
+    guild_id: int
+    channel_id: int
+    messages: list[MarkovMessageWrite]
 
 
 class GenerateWordsRequest(BaseModel):
@@ -47,6 +56,11 @@ class GenerateWordsRequest(BaseModel):
     count: int
     # `!markov speak` with no seed sends null.
     first_word: str | None = None
+
+
+class PruneRelationsRequest(BaseModel):
+    '''markov/prune_relations_before'''
+    cutoff: datetime
 
 
 class PlaylistRequest(BaseModel):
@@ -128,11 +142,15 @@ class ReadyRemoveRequest(BaseModel):
 REQUESTS: dict[tuple[str, str], type[BaseModel] | None] = {
     ('guild_analytics', 'get_analytics'): GuildRequest,
     ('guild_analytics', 'record_play'): RecordPlayRequest,
+    ('markov', 'list_channels'): None,
     ('markov', 'list_guild_channel_ids'): GuildRequest,
     ('markov', 'get_channel'): GuildChannelRequest,
     ('markov', 'add_channel'): GuildChannelRequest,
     ('markov', 'remove_channel'): GuildChannelRequest,
+    ('markov', 'reset_channel'): GuildChannelRequest,
+    ('markov', 'save_messages'): SaveMessagesRequest,
     ('markov', 'generate_words'): GenerateWordsRequest,
+    ('markov', 'prune_relations_before'): PruneRelationsRequest,
     ('playlist', 'list_playlists'): GuildRequest,
     ('playlist', 'count_playlists'): GuildRequest,
     ('playlist', 'get_playlist'): PlaylistRequest,
