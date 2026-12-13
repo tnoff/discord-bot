@@ -80,10 +80,14 @@ GUILD_ANALYTICS = _group(
 
 MARKOV = _group(
     'markov',
-    'list_channels', 'list_guild_channel_ids', 'get_channel', 'add_channel',
-    'remove_channel', 'reset_channel', 'save_messages', 'generate_words',
-    'prune_relations_before',
+    'list_guild_channel_ids', 'get_channel', 'add_channel', 'remove_channel', 'generate_words',
 )
+
+#: The four markov routes v2 dropped (#1358): the markov loop was their only caller and now runs in the db
+#: pod against its local client. Still answered at /v1, as their own routes (a route with no v2 twin is not
+#: aliased), until /v1 is retired; then this goes, with the handlers and the specs that name it.
+MARKOV_V1_ONLY = {name: Route('POST', f'/v1/database/markov/{name}')
+                  for name in ('list_channels', 'reset_channel', 'save_messages', 'prune_relations_before')}
 
 PLAYLIST = _group(
     'playlist',

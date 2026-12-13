@@ -12,7 +12,7 @@ from discord_core.tests.clients.stub_broker import serve
 from discord_core.tests.clients.stub_http import ScriptedServer, ok, plain, recording_tracer
 from testing.api_paths import under
 
-LIST_CHANNELS = database_routes.MARKOV.routes['list_channels']
+LIST_GUILD_CHANNELS = database_routes.MARKOV.routes['list_guild_channel_ids']
 ADD_CHANNEL = database_routes.MARKOV.routes['add_channel']
 
 
@@ -57,10 +57,10 @@ def test_a_subclass_without_a_group_keeps_the_empty_prefix():
 async def test_trailing_slashes_are_stripped_from_the_base_url():
     '''The base url is normalised so route urls never carry a double slash.'''
     server = ScriptedServer(database_routes.MARKOV.all)
-    server.script(LIST_CHANNELS, ok({'result': []}))
+    server.script(LIST_GUILD_CHANNELS, ok({'result': []}))
     async with serve(server) as (url, session):
-        await _MarkovStore(url.rstrip('/') + '///', session=session).run('list_channels')
-    assert server.calls_to(LIST_CHANNELS)[0]['path'] == under('discord_db', '/database/markov/list_channels')
+        await _MarkovStore(url.rstrip('/') + '///', session=session).run('list_guild_channel_ids')
+    assert server.calls_to(LIST_GUILD_CHANNELS)[0]['path'] == under('discord_db', '/database/markov/list_guild_channel_ids')
 
 
 @pytest.mark.asyncio
@@ -79,21 +79,21 @@ async def test_call_posts_the_body_and_returns_the_result():
 async def test_call_without_a_body_sends_an_empty_object():
     '''Routes that take no arguments still POST a JSON object, never null.'''
     server = ScriptedServer(database_routes.MARKOV.all)
-    server.script(LIST_CHANNELS, ok({'result': [1, 2]}))
+    server.script(LIST_GUILD_CHANNELS, ok({'result': [1, 2]}))
     async with serve(server) as (url, session):
-        assert await _MarkovStore(url, session=session).run('list_channels') == [1, 2]
-    assert server.calls_to(LIST_CHANNELS)[0]['body'] == {}
+        assert await _MarkovStore(url, session=session).run('list_guild_channel_ids') == [1, 2]
+    assert server.calls_to(LIST_GUILD_CHANNELS)[0]['body'] == {}
 
 
 @pytest.mark.asyncio
 async def test_an_error_in_the_envelope_raises_without_retrying():
     '''An error inside a 200 is the pod's own exhausted failure: raised once, never re-run.'''
     server = ScriptedServer(database_routes.MARKOV.all)
-    server.script(LIST_CHANNELS, ok({'error': {'detail': 'OperationalError: gone'}}))
+    server.script(LIST_GUILD_CHANNELS, ok({'error': {'detail': 'OperationalError: gone'}}))
     async with serve(server) as (url, session):
         with pytest.raises(DatabaseUnavailable, match='OperationalError: gone'):
-            await _MarkovStore(url, session=session).run('list_channels')
-    assert len(server.calls_to(LIST_CHANNELS)) == 1
+            await _MarkovStore(url, session=session).run('list_guild_channel_ids')
+    assert len(server.calls_to(LIST_GUILD_CHANNELS)) == 1
 
 
 @pytest.mark.asyncio
@@ -110,10 +110,10 @@ async def test_an_unknown_route_name_fails_before_any_request():
 async def test_a_malformed_envelope_names_the_sender():
     '''A body that is not an envelope surfaces as a seam error carrying the seam and prefix.'''
     server = ScriptedServer(database_routes.MARKOV.all)
-    server.script(LIST_CHANNELS, ok({'error': {'unexpected': True}}))
+    server.script(LIST_GUILD_CHANNELS, ok({'error': {'unexpected': True}}))
     async with serve(server) as (url, session):
         with pytest.raises(SeamResponseInvalid) as caught:
-            await _MarkovStore(url, session=session).run('list_channels')
+            await _MarkovStore(url, session=session).run('list_guild_channel_ids')
     assert 'database' in str(caught.value)
     assert under('discord_db', '/database/markov') in str(caught.value)
 
@@ -122,32 +122,32 @@ async def test_a_malformed_envelope_names_the_sender():
 async def test_a_non_json_reply_is_no_envelope_at_all():
     '''A 200 that is not JSON parses as no payload, which the envelope check rejects.'''
     server = ScriptedServer(database_routes.MARKOV.all)
-    server.script(LIST_CHANNELS, plain('hello'))
+    server.script(LIST_GUILD_CHANNELS, plain('hello'))
     async with serve(server) as (url, session):
         with pytest.raises(SeamResponseInvalid):
-            await _MarkovStore(url, session=session).run('list_channels')
+            await _MarkovStore(url, session=session).run('list_guild_channel_ids')
 
 
 @pytest.mark.asyncio
 async def test_a_client_error_status_propagates_on_the_first_attempt():
     '''A 4xx will not change on retry, so it surfaces immediately.'''
     server = ScriptedServer(database_routes.MARKOV.all)
-    server.script(LIST_CHANNELS, ok({'detail': 'nope'}, status=422))
+    server.script(LIST_GUILD_CHANNELS, ok({'detail': 'nope'}, status=422))
     async with serve(server) as (url, session):
         with pytest.raises(aiohttp.ClientResponseError) as caught:
-            await _MarkovStore(url, session=session).run('list_channels')
+            await _MarkovStore(url, session=session).run('list_guild_channel_ids')
     assert caught.value.status == 422
-    assert len(server.calls_to(LIST_CHANNELS)) == 1
+    assert len(server.calls_to(LIST_GUILD_CHANNELS)) == 1
 
 
 @pytest.mark.asyncio
 async def test_a_server_error_is_retried_then_succeeds(no_sleep):
     '''A 5xx from the pod itself is the one failure the client ladders on.'''
     server = ScriptedServer(database_routes.MARKOV.all)
-    server.script(LIST_CHANNELS, ok(None, status=503), ok(None, status=503), ok({'result': ['ok']}))
+    server.script(LIST_GUILD_CHANNELS, ok(None, status=503), ok(None, status=503), ok({'result': ['ok']}))
     async with serve(server) as (url, session):
-        assert await _MarkovStore(url, session=session).run('list_channels') == ['ok']
-    assert len(server.calls_to(LIST_CHANNELS)) == 3
+        assert await _MarkovStore(url, session=session).run('list_guild_channel_ids') == ['ok']
+    assert len(server.calls_to(LIST_GUILD_CHANNELS)) == 3
     assert [step.args[0] for step in no_sleep.await_args_list] == [1, 2]
 
 
@@ -155,12 +155,12 @@ async def test_a_server_error_is_retried_then_succeeds(no_sleep):
 async def test_a_persistent_server_error_gives_up_after_the_retry_budget(no_sleep):
     '''Three retries after the first attempt, then the 5xx is raised.'''
     server = ScriptedServer(database_routes.MARKOV.all)
-    server.script(LIST_CHANNELS, ok(None, status=500))
+    server.script(LIST_GUILD_CHANNELS, ok(None, status=500))
     async with serve(server) as (url, session):
         with pytest.raises(aiohttp.ClientResponseError) as caught:
-            await _MarkovStore(url, session=session).run('list_channels')
+            await _MarkovStore(url, session=session).run('list_guild_channel_ids')
     assert caught.value.status == 500
-    assert len(server.calls_to(LIST_CHANNELS)) == 4
+    assert len(server.calls_to(LIST_GUILD_CHANNELS)) == 4
     assert no_sleep.await_count == 3
 
 

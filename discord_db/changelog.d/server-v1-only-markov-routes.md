@@ -1,0 +1,1 @@
+The database server answers the four markov routes `/v2` dropped (`list_channels`, `reset_channel`, `save_messages`, `prune_relations_before`) at `/v1` as their own routes, and binds only the routes the registry still lists for the group. It holds on either side of the core pin that moves them (#1358).

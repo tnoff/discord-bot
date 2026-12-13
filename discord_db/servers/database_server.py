@@ -145,7 +145,7 @@ class DatabaseHttpServer(AiohttpServerBase):
             }))
             served.append(database_routes.GUILD_ANALYTICS.name)
         if self._markov_store is not None:
-            handlers.update(database_routes.MARKOV.bind({
+            markov_handlers = {
                 'list_channels': self._handle_list_channels,
                 'list_guild_channel_ids': self._handle_list_guild_channel_ids,
                 'get_channel': self._handle_get_channel,
@@ -155,7 +155,15 @@ class DatabaseHttpServer(AiohttpServerBase):
                 'save_messages': self._handle_save_messages,
                 'generate_words': self._handle_generate_words,
                 'prune_relations_before': self._handle_prune_relations_before,
-            }))
+            }
+            # v2 dropped four of these routes (#1358); they are still answered at /v1, as their own routes,
+            # until /v1 is retired. Written to hold on either side of the core pin that moves them, so this
+            # PR stays green against the previous core: before it, the group has all nine and there are no
+            # v1-only routes; after it, the group has five and the four come from MARKOV_V1_ONLY.
+            v1_only = getattr(database_routes, 'MARKOV_V1_ONLY', {})
+            handlers.update(database_routes.MARKOV.bind(
+                {name: handler for name, handler in markov_handlers.items() if name in database_routes.MARKOV.routes}))
+            handlers.update({route: markov_handlers[name] for name, route in v1_only.items()})
             served.append(database_routes.MARKOV.name)
         if self._playlist_store is not None:
             handlers.update(database_routes.PLAYLIST.bind({

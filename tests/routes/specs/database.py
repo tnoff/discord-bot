@@ -82,7 +82,7 @@ def row(group, name: str, body: dict, sample):
     `{}` has nothing to omit, so the 422 call sends text that is not JSON instead.
     '''
     unreadable = Call(422, body='not json', raw=True) if not body else Call(422, body={})
-    route = group.routes[name]
+    route = group.routes.get(name) or database_routes.MARKOV_V1_ONLY[name]
     return route, operation(CONTRACTS[route], (
         Call(200, body=body, arrange=returns(group.name, name, sample)),
         Call(200, body=body, arrange=fails(group.name, name)),
