@@ -14,7 +14,8 @@ from pydantic import BaseModel, create_model
 
 from discord_core.routes import database as database_routes
 from discord_core.types.broker_responses import CachedDownload
-from discord_core.types.database_requests import REQUESTS
+from discord_core.types.database_requests import (REQUESTS, GuildChannelRequest, PruneRelationsRequest,
+                                                   SaveMessagesRequest)
 from discord_core.types.database_wire import DatabaseResponse
 from discord_core.types.guild_analytics import GuildAnalyticsEntry
 from discord_core.types.markov import MarkovChannelEntry
@@ -31,12 +32,19 @@ def _title(name: str) -> str:
     return ''.join(part.capitalize() for part in name.split('_'))
 
 
+#: The four markov routes v2 dropped (#1358), which core 3.45.0 declares in MARKOV_V1_ONLY and keeps out of
+#: REQUESTS. Before that release the group still has them, so a route is looked up in either place.
+V1_ONLY_REQUESTS = {'list_channels': None, 'reset_channel': GuildChannelRequest,
+                    'save_messages': SaveMessagesRequest, 'prune_relations_before': PruneRelationsRequest}
+
+
 def _row(group, name: str, result, summary: str):
     '''One route: its request model from core, the type of its ``result``, and what it does.'''
     response: type[BaseModel] = create_model(
         f'{_title(group.name)}{_title(name)}Response', __base__=DatabaseResponse, result=(result | None, None))
-    return group.routes[name], Contract(
-        summary, request=REQUESTS[(group.name, name)],
+    route = group.routes.get(name) or database_routes.MARKOV_V1_ONLY[name]
+    return route, Contract(
+        summary, request=REQUESTS.get((group.name, name), V1_ONLY_REQUESTS.get(name)),
         replies=(reply(200, response, doc='The `result`, or an `error` when the store failed.'),
                  reply(422, doc='A required field is missing or has the wrong shape.')))
 

@@ -160,14 +160,14 @@ composite app.
 
 | caller | peer | seam | prefix | client | routes |
 |---|---|---|---|---|---|
-| `discord-broker` | `discord-db` | database | `/v1/database/playlist` | `HttpHistoryPlaylistStore` | 16 |
-| `discord-broker` | `discord-db` | database | `/v1/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
-| `discord-broker` | `discord-db` | database | `/v1/database/video_cache` | `HttpVideoCacheStore` | 6 |
+| `discord-broker` | `discord-db` | database | `/v2/database/playlist` | `HttpHistoryPlaylistStore` | 16 |
+| `discord-broker` | `discord-db` | database | `/v2/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
+| `discord-broker` | `discord-db` | database | `/v2/database/video_cache` | `HttpVideoCacheStore` | 6 |
 | `discord-broker` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 43 |
-| `discord-commands` | `discord-db` | database | `/v1/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
-| `discord-commands` | `discord-db` | database | `/v1/database/markov` | `HttpMarkovStore` | 9 |
-| `discord-commands` | `discord-db` | database | `/v1/database/playlist` | `HttpPlaylistStore` | 16 |
+| `discord-commands` | `discord-db` | database | `/v2/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
+| `discord-commands` | `discord-db` | database | `/v2/database/markov` | `HttpMarkovStore` | 5 |
+| `discord-commands` | `discord-db` | database | `/v2/database/playlist` | `HttpPlaylistStore` | 16 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpGuildRolesClient` | 12 |
 | `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 3 |
@@ -187,7 +187,7 @@ composite app.
 |---|---|---|---|
 | broker | `discord-broker` | `discord-commands`, `discord-downloader`, `discord-gateway`, `discord-search` | 43 |
 | commands | `discord-commands` | `discord-gateway` | 2 |
-| database | `discord-db` | `discord-broker`, `discord-commands` | 33 |
+| database | `discord-db` | `discord-broker`, `discord-commands` | 29 |
 | dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-db`, `discord-gateway` | 12 |
 | media_search | `discord-search` | `discord-commands` | 3 |
 | queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 8 |
@@ -204,7 +204,7 @@ are retired.
 |---|---|---|---|
 | `discord-broker` | v1 | — | — |
 | `discord-commands` | v1 | — | — |
-| `discord-db` | v1 | — | — |
+| `discord-db` | v2 | v1 | — |
 | `discord-dispatcher` | v1 | — | — |
 | `discord-downloader` | v1 | — | — |
 | `discord-search` | v1 | — | — |

@@ -95,16 +95,16 @@ def test_every_route_resolves_to_an_annotated_protocol_method(group_name, route_
 
 def test_the_map_covers_the_whole_seam_and_is_not_empty():
     '''
-    Anti-vacuity, and the count is the point. The 33 here is what makes
-    "41 of 73 routes are impossible" false: this seam is 33 of that 41, and all
-    33 resolve.
+    Anti-vacuity, and the count is the point. This seam was 33 routes, every one resolving, which
+    is what made "41 of 73 routes are impossible" false; it is 29 at /v2, since the markov loop's four
+    moved into the db pod (#1358) and stay only at /v1.
     '''
     routes = _all_routes()
     assert len(routes) == len(db_routes.ALL), (
         f'derived {len(routes)} routes but the registry has {len(db_routes.ALL)} -- '
         f'the walk is missing a group'
     )
-    assert len(routes) > 30, f'only {len(routes)} routes derived; the registry looks truncated'
+    assert len(routes) > 25, f'only {len(routes)} routes derived; the registry looks truncated'
     resolved = [r for r in routes if route_return_type(*r) is not None]
     assert len(resolved) == len(routes), (
         f'{len(routes) - len(resolved)} of {len(routes)} routes did not resolve'

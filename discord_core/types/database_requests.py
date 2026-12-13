@@ -38,13 +38,15 @@ class RecordPlayRequest(BaseModel):
 
 
 class GuildChannelRequest(BaseModel):
-    '''markov/{get,add,remove,reset}_channel'''
+    '''markov/{get,add,remove}_channel, and reset_channel at v1'''
     guild_id: int
     channel_id: int
 
 
+# The four markov routes below left the v2 seam (#1358) but are still answered at /v1, so their request models
+# stay and the db server still parses them. They go when /v1 is retired; REQUESTS lists current routes only.
 class SaveMessagesRequest(BaseModel):
-    '''markov/save_messages'''
+    '''markov/save_messages (v1 only)'''
     guild_id: int
     channel_id: int
     messages: list[MarkovMessageWrite]
@@ -59,7 +61,7 @@ class GenerateWordsRequest(BaseModel):
 
 
 class PruneRelationsRequest(BaseModel):
-    '''markov/prune_relations_before'''
+    '''markov/prune_relations_before (v1 only)'''
     cutoff: datetime
 
 
@@ -142,15 +144,11 @@ class ReadyRemoveRequest(BaseModel):
 REQUESTS: dict[tuple[str, str], type[BaseModel] | None] = {
     ('guild_analytics', 'get_analytics'): GuildRequest,
     ('guild_analytics', 'record_play'): RecordPlayRequest,
-    ('markov', 'list_channels'): None,
     ('markov', 'list_guild_channel_ids'): GuildRequest,
     ('markov', 'get_channel'): GuildChannelRequest,
     ('markov', 'add_channel'): GuildChannelRequest,
     ('markov', 'remove_channel'): GuildChannelRequest,
-    ('markov', 'reset_channel'): GuildChannelRequest,
-    ('markov', 'save_messages'): SaveMessagesRequest,
     ('markov', 'generate_words'): GenerateWordsRequest,
-    ('markov', 'prune_relations_before'): PruneRelationsRequest,
     ('playlist', 'list_playlists'): GuildRequest,
     ('playlist', 'count_playlists'): GuildRequest,
     ('playlist', 'get_playlist'): PlaylistRequest,
