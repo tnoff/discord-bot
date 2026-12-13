@@ -6,7 +6,6 @@ from opentelemetry.trace.status import StatusCode
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.interfaces.database_protocols import PlaylistStore
-from discord_core.interfaces.download_client_protocol import DownloadClient
 from discord_core.types.download import LifecycleEvent, is_rejection
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import media_request_attributes
@@ -42,12 +41,11 @@ class MusicResultsLoop:
     queueing a track, with the player's own wake-up passed in as ``on_queued``.
     '''
 
-    def __init__(self, logger: Logger, broker_client: BrokerClient, download_client: DownloadClient,
+    def __init__(self, logger: Logger, broker_client: BrokerClient,
                  enqueue: MediaEnqueuer, player_gateway: PlayerGateway,
                  playlist_store: PlaylistStore | None):
         self.logger = logger
         self.broker_client = broker_client
-        self.download_client = download_client
         self.enqueue = enqueue
         self.player_gateway = player_gateway
         self.playlist_store = playlist_store
