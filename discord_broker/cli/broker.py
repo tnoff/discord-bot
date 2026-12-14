@@ -36,12 +36,19 @@ Configure with:
     music.general.message_delete_after — seconds before Discord auto-expires the
                                     bundle summary / failure summary messages this
                                     process sends (default 300)
-    music.playlist.server_playlist_max_size — ceiling on a guild's history playlist
-                                    (default 64, same as the gateway's setting)
+    music.playlist.server_playlist_max_size — ceiling on a guild's history playlist and on a
+                                    playlist a download is added to (default 64, same as the
+                                    gateway's setting)
+    music.player.queue_max_size   — longest play queue a finished download is added to (default 128)
+
+Finished downloads are handed on by DownloadResultWorker (#1396). Without a db pod the worker
+still queues tracks, but a playlist-add download fails with a message to the user.
 '''
 import asyncio
 import logging
+import os
 import signal
+from uuid import uuid4
 
 import click
 
@@ -56,11 +63,14 @@ from discord_core.workers.redis_queues import RedisDownloadResultQueue, RedisSea
 from discord_core.types.video_cache import MusicCacheConfig
 
 from discord_broker.clients.http_history_stores import HttpHistoryPlaylistStore, HttpPlayAnalyticsStore
+from discord_broker.clients.http_result_playlist_store import HttpResultPlaylistStore
 from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
 from discord_broker.servers.broker_health_server import BrokerHealthServer
 from discord_broker.servers.broker_server import BrokerHttpServer
 from discord_broker.workers.broker_metrics import BrokerMetrics
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
+from discord_broker.workers.download_result_claims import DownloadResultClaims
+from discord_broker.workers.download_result_worker import DownloadResultWorker
 from discord_broker.workers.gateway_intents import GatewayIntentRegistry
 from discord_broker.workers.guild_queue import GuildQueueBroker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
@@ -196,7 +206,8 @@ async def _drain_tasks(tasks: list[asyncio.Task], timeout: float) -> None:
 
 async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manager: RedisManager,
                     broker_metrics: BrokerMetrics, video_cache=None, history_worker=None,
-                    guild_queue: GuildQueueBroker | None = None):
+                    guild_queue: GuildQueueBroker | None = None,
+                    result_worker: DownloadResultWorker | None = None):
     '''Run the broker until SIGTERM/SIGINT, then drain the HTTP server, Redis and the db client.
 
     The route checks for this pod's outbound clients -- its dispatch client and
@@ -226,6 +237,8 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
         tasks.append(asyncio.create_task(broker_metrics.run(stop_event)))
         if history_worker is not None:
             tasks.append(asyncio.create_task(history_worker.run(stop_event)))
+        if result_worker is not None:
+            tasks.append(asyncio.create_task(result_worker.run(stop_event)))
         logger.info('Main :: Broker running')
         await stop_event.wait()
     finally:
@@ -251,16 +264,19 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
             await video_cache.close()
         if history_worker is not None:
             await history_worker.close()
+        if result_worker is not None:
+            await result_worker.close()
         logger.info('Main :: Shutdown complete')
 
 
 def run_broker(broker_server: BrokerHttpServer, health_server, redis_manager: RedisManager,
                broker_metrics: BrokerMetrics, video_cache=None, history_worker=None,
-               guild_queue: GuildQueueBroker | None = None):
+               guild_queue: GuildQueueBroker | None = None,
+               result_worker: DownloadResultWorker | None = None):
     '''Schedule main_loop on an event loop.'''
     run_loop(main_loop(broker_server, health_server, redis_manager, broker_metrics,
                        video_cache=video_cache, history_worker=history_worker,
-                       guild_queue=guild_queue))
+                       guild_queue=guild_queue, result_worker=result_worker))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -349,6 +365,17 @@ def run(settings: dict, general_config: GeneralConfig):
     broker_metrics = BrokerMetrics(result_queue, registry,
                                    search_result_queue=search_result_queue)
 
+    gateway_intents = GatewayIntentRegistry(redis_manager)
+    # Finished downloads are handed on from here, not from the commands pod (#1396). The worker id names
+    # this process's processing list; another pod puts the list back if this one dies.
+    result_worker = DownloadResultWorker(
+        DownloadResultClaims(redis_manager, f'{os.environ.get("HOSTNAME", "broker")}-{uuid4().hex[:8]}'),
+        broker, guild_queue, gateway_intents,
+        HttpResultPlaylistStore(database_http_url, seam_contract=general_config.seam_contract)
+        if database_http_url else None,
+        queue_max_size=int(music_settings.get('player', {}).get('queue_max_size', 128)),
+        server_playlist_max_size=int(music_settings.get('playlist', {}).get('server_playlist_max_size', 64)))
+
     broker_cfg = general_settings.get('broker_server', {})
     broker_server = BrokerHttpServer(
         broker,
@@ -357,7 +384,7 @@ def run(settings: dict, general_config: GeneralConfig):
         result_queue=result_queue,
         search_result_queue=search_result_queue,
         guild_queue=guild_queue,
-        gateway_intents=GatewayIntentRegistry(redis_manager),
+        gateway_intents=gateway_intents,
     )
 
     health_server = None
@@ -370,4 +397,5 @@ def run(settings: dict, general_config: GeneralConfig):
         )
 
     run_broker(broker_server, health_server, redis_manager, broker_metrics,
-               video_cache=video_cache, history_worker=history_worker, guild_queue=guild_queue)
+               video_cache=video_cache, history_worker=history_worker, guild_queue=guild_queue,
+               result_worker=result_worker)

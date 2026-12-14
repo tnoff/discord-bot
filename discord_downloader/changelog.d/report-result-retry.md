@@ -1,0 +1,1 @@
+A finished result is offered to the broker again (5 tries, 15 s apart) when the broker is not answering, and the request is put back on the queue if it never takes it or the pod is stopped mid-report, instead of losing the download (#1396).

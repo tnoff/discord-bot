@@ -2555,3 +2555,60 @@ async def test_run_puts_a_download_cancelled_at_shutdown_back_on_the_queue(mocke
     assert await client.queue_size(request.guild_id) == 1
     assert (await client.get_input_nowait()).uuid == request.uuid
     mock_broker.register_download_result.assert_not_awaited()
+
+
+async def _run_one_download_to_the_report(client, mocker):
+    '''Submit one request that downloads fine, and run the client over it.'''
+    request = fake_source_dict(generate_fake_context())
+    await client.submit(request.guild_id, request)
+    result = DownloadResult(status=DlStatus(success=True), media_request=request,
+                            ytdlp_data=None, file_name=None)
+    mocker.patch.object(client, 'create_source', AsyncMock(return_value=result))
+    return request, result
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_broker_that_is_away_is_offered_the_result_again(mocker):
+    '''One failed POST does not lose the finished download: it is repeated after a pause.'''
+    mock_broker = AsyncMock()
+    mock_broker.register_download_result.side_effect = [ConnectionError('refused'), None]
+    sleeper = mocker.patch('discord_downloader.interfaces.download_protocols.sleep', AsyncMock())
+    client = make_download_client(broker=mock_broker)
+    request, result = await _run_one_download_to_the_report(client, mocker)
+
+    await client.run(asyncio.Event())
+
+    assert [call.args[0] for call in mock_broker.register_download_result.await_args_list] == [result, result]
+    sleeper.assert_any_await(download_protocols.REPORT_RETRY_SECONDS)
+    assert await client.queue_size(request.guild_id) == 0
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_result_the_broker_never_takes_puts_the_request_back(mocker, caplog):
+    '''Out of attempts the request is re-queued, so a second download replaces a lost one.'''
+    mock_broker = AsyncMock()
+    mock_broker.register_download_result.side_effect = ConnectionError('refused')
+    mocker.patch('discord_downloader.interfaces.download_protocols.sleep', AsyncMock())
+    client = make_download_client(broker=mock_broker)
+    request, _ = await _run_one_download_to_the_report(client, mocker)
+
+    with caplog.at_level('ERROR'):
+        await client.run(asyncio.Event())
+
+    assert mock_broker.register_download_result.await_count == download_protocols.REPORT_ATTEMPTS
+    assert 'putting the request back' in caplog.text
+    assert await client.queue_size(request.guild_id) == 1
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_result_being_reported_at_shutdown_puts_the_request_back(mocker):
+    '''Cancelled mid-POST the broker may not have it, so the request goes back rather than vanishing.'''
+    mock_broker = AsyncMock()
+    mock_broker.register_download_result.side_effect = asyncio.CancelledError()
+    client = make_download_client(broker=mock_broker)
+    request, _ = await _run_one_download_to_the_report(client, mocker)
+
+    with pytest.raises(asyncio.CancelledError):
+        await client.run(asyncio.Event())
+
+    assert await client.queue_size(request.guild_id) == 1

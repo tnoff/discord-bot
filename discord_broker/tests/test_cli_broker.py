@@ -54,6 +54,11 @@ def _patch_run_deps(mocker, video_cache=None):
                                           return_value=MagicMock()),
         'history_analytics': mocker.patch('discord_broker.cli.broker.HttpPlayAnalyticsStore',
                                           return_value=MagicMock()),
+        'claims': mocker.patch('discord_broker.cli.broker.DownloadResultClaims', return_value=MagicMock()),
+        'result_worker': mocker.patch('discord_broker.cli.broker.DownloadResultWorker', return_value=MagicMock()),
+        'result_playlists': mocker.patch('discord_broker.cli.broker.HttpResultPlaylistStore',
+                                         return_value=MagicMock()),
+        'intents': mocker.patch('discord_broker.cli.broker.GatewayIntentRegistry', return_value=MagicMock()),
         'server': mocker.patch('discord_broker.cli.broker.BrokerHttpServer', return_value=MagicMock()),
         'health': mocker.patch('discord_broker.cli.broker.BrokerHealthServer', return_value=MagicMock()),
         'run_broker': mocker.patch('discord_broker.cli.broker.run_broker'),
@@ -114,6 +119,40 @@ def test_run_builds_the_history_worker_over_the_db_pod(mocker):
         m['guild_queue_registry'].return_value, m['history_playlists'].return_value,
         m['history_analytics'].return_value, max_size=64)
     assert m['run_broker'].call_args.kwargs['history_worker'] is m['history_worker'].return_value
+
+
+def test_run_builds_the_result_worker_over_the_broker_and_the_db_pod(mocker):
+    '''Finished downloads are handed on from the broker, with the same intents the server hands out.'''
+    m = _patch_run_deps(mocker)
+    general_config = _general_config(health_enabled=False)
+    broker_cli.run(_settings(database_url='http://discord-db:8085'), general_config)
+
+    m['result_playlists'].assert_called_once_with(
+        'http://discord-db:8085', seam_contract=general_config.seam_contract)
+    m['result_worker'].assert_called_once_with(
+        m['claims'].return_value, m['broker'].return_value, m['guild_queue'].return_value,
+        m['intents'].return_value, m['result_playlists'].return_value,
+        queue_max_size=128, server_playlist_max_size=64)
+    assert m['claims'].call_args.args[0] is m['redis_manager'].from_general_config.return_value
+    assert m['server'].call_args.kwargs['gateway_intents'] is m['intents'].return_value
+    assert m['run_broker'].call_args.kwargs['result_worker'] is m['result_worker'].return_value
+
+
+def test_run_reads_the_result_worker_ceilings_from_the_config(mocker):
+    '''The play queue and playlist sizes are the ones the gateway and commands pods read.'''
+    m = _patch_run_deps(mocker)
+    settings = _settings(playlist={'server_playlist_max_size': 10})
+    settings['music']['player'] = {'queue_max_size': 5}
+    broker_cli.run(settings, _general_config(health_enabled=False))
+    assert m['result_worker'].call_args.kwargs == {'queue_max_size': 5, 'server_playlist_max_size': 10}
+
+
+def test_run_without_a_db_pod_still_hands_downloads_on(mocker):
+    '''Tracks are queued as ever; only a playlist add has nowhere to go.'''
+    m = _patch_run_deps(mocker)
+    broker_cli.run(_settings(database_url=None), _general_config(health_enabled=False))
+    m['result_playlists'].assert_not_called()
+    assert m['result_worker'].call_args.args[4] is None
 
 
 def test_run_reads_the_history_ceiling_from_the_playlist_config(mocker):
@@ -209,6 +248,26 @@ async def test_main_loop_runs_and_closes_the_history_worker(mocker):
 
     history_worker.run.assert_called_once()
     history_worker.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_main_loop_runs_and_closes_the_result_worker(mocker):
+    '''The worker runs until the stop event, and its db client is closed on the way out.'''
+    captured = {}
+    mocker.patch('discord_broker.cli.broker.signal.signal', side_effect=captured.__setitem__)
+    broker_server = MagicMock(serve=AsyncMock(), drain_and_stop=AsyncMock())
+    redis_manager = MagicMock(start=AsyncMock(), close=AsyncMock())
+    broker_metrics = MagicMock(run=AsyncMock())
+    result_worker = MagicMock(run=AsyncMock(), close=AsyncMock())
+
+    task = asyncio.create_task(broker_cli.main_loop(
+        broker_server, None, redis_manager, broker_metrics, result_worker=result_worker))
+    await asyncio.sleep(0)
+    captured[_signal.SIGTERM](_signal.SIGTERM, None)
+    await task
+
+    result_worker.run.assert_called_once()
+    result_worker.close.assert_awaited_once()
 
 
 def test_run_broker_invokes_run_loop(mocker):

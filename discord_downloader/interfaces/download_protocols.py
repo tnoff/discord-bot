@@ -184,6 +184,9 @@ CACHE_KEY_PREFIX = 'cache/'
 # trade is pickup latency: a request queued just after a poll waits up to this long
 # before any driver sees it, on a path where the download itself then takes seconds.
 _IDLE_POLL_BACKOFF_SECONDS = 1.0
+# How often a finished result is offered to a broker that is not answering, and for how many tries.
+REPORT_ATTEMPTS = 5
+REPORT_RETRY_SECONDS = 15
 YTDLP_OUTPUT_TEMPLATE = '%(extractor)s.%(id)s.%(ext)s'
 # bandit B104: yt-dlp's source-address config, not a server bind; '0.0.0.0' lets the OS pick (avoids ipv6 issues)
 YTDLP_SOURCE_ADDRESS = '0.0.0.0'  # nosec B104
@@ -716,12 +719,40 @@ class DownloadWorkerBase(ABC):
             return
 
         # Report the finished result to the broker, which persists a successful
-        # download (zone=AVAILABLE) and queues every result for the cog's
-        # process_download_results router to drain via broker.next_result().
-        # This POSTs to the broker pod.  Replaces the old download-client-owned
-        # result queue.
+        # download (zone=AVAILABLE) and queues every result for its own result
+        # worker to hand on (#1396). The 202 means the result is durably queued.
         if self._broker is not None:
-            await self._broker.register_download_result(result)
+            await self._report_result(media_request, result)
+
+    async def _report_result(self, media_request: MediaRequest, result: DownloadResult) -> None:
+        '''
+        POST a finished result to the broker, and do not let a broker that is away lose it.
+
+        The HTTP client already rides out a connection refused for a minute (a pod roll). A broker
+        away for longer than that used to drop the result and with it the finished download, so the
+        POST is repeated, with a pause, before giving up. Giving up, or being cancelled at shutdown,
+        puts the request back on the queue: a second download is better than a request that vanishes.
+        Repeating is safe because the broker skips a request it has already handed on.
+        '''
+        for attempt in range(1, REPORT_ATTEMPTS + 1):
+            try:
+                await self._broker.register_download_result(result)
+                return
+            except asyncio.CancelledError:
+                self.logger.warning('Reporting the result of "%s" cancelled at shutdown, putting the request back',
+                                    media_request)
+                await self._requeue_cancelled(media_request)
+                raise
+            except Exception as exc:
+                if attempt == REPORT_ATTEMPTS:
+                    self.logger.exception('Could not report the result of "%s" after %d attempts, putting the '
+                                          'request back', media_request, attempt)
+                    await self._requeue_cancelled(media_request)
+                    return
+                self.logger.warning('Could not report the result of "%s" to the broker (attempt %d of %d), '
+                                    'trying again in %ds: %s', media_request, attempt, REPORT_ATTEMPTS,
+                                    REPORT_RETRY_SECONDS, exc)
+                await sleep(REPORT_RETRY_SECONDS)
 
     async def _requeue_cancelled(self, media_request: MediaRequest) -> None:
         '''

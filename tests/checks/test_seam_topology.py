@@ -36,7 +36,7 @@ BUILT_CLIENTS = {
     },
     'discord-broker': {
         'HttpDispatchClient', 'HttpHistoryPlaylistStore', 'HttpPlayAnalyticsStore',
-        'HttpVideoCacheStore',
+        'HttpResultPlaylistStore', 'HttpVideoCacheStore',
     },
     'discord-downloader': {'HttpBrokerClient'},
     'discord-search': {'HttpBrokerClient', 'HttpDownloadClient'},
