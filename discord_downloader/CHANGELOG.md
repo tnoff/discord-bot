@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.18.12] - 2026-12-14
+
+### Changed
+
+- Pinned discord-core to core-v3.47.1 (drops the 1Hz status poller and the broker client's search-result calls).
+
 ## [3.18.11] - 2026-12-14
 
 ### Changed
