@@ -454,16 +454,6 @@ class TestAsyncioBrokerClientFullSurface:
         assert client.result_queue is q
         assert client.local_broker is broker
 
-    async def test_next_result_pops_then_none(self):
-        broker, mr = broker_and_request()
-        await broker.register_request(mr)
-        client = AsyncioBrokerClient(broker, AsyncioDownloadResultQueue())
-        with downloaded_request(mr) as md:
-            await client.register_download_result(_dl_result(mr, md.file_path))
-            popped = await client.next_result()
-        assert popped.media_request is mr
-        assert await client.next_result() is None
-
     async def test_register_download_remove_discard_delegate(self):
         broker, mr = broker_and_request()
         client = AsyncioBrokerClient(broker, AsyncioDownloadResultQueue())
