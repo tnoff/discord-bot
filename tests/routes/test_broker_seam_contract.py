@@ -198,10 +198,11 @@ def test_routes_called_matches_what_the_source_calls():
         }
         declared |= {(alias, name) for name, value in vars(registry).items()
                      if isinstance(value, Route) and value in HttpBrokerClient.ROUTES_CALLED}
-    # HttpBrokerClient names the two search-result routes only to leave them out of ROUTES_CALLED,
+    # HttpBrokerClient names the result-poll routes only to leave them out of ROUTES_CALLED,
     # so the scan sees a reference that is not a call.
-    referenced -= {('broker_routes', 'REGISTER_SEARCH_RESULT'), ('broker_routes', 'NEXT_SEARCH_RESULT')}
+    referenced -= {('broker_routes', 'REGISTER_SEARCH_RESULT'), ('broker_routes', 'NEXT_SEARCH_RESULT'),
+                   ('broker_routes', 'NEXT_RESULT')}
     assert referenced == declared
-    # Everything but the two search-result routes: still served, no longer called.
+    # Everything but the three result-poll routes: still served, no longer called.
     assert set(HttpBrokerClient.ROUTES_CALLED) == set(broker_routes.ALL) - {
-        broker_routes.REGISTER_SEARCH_RESULT, broker_routes.NEXT_SEARCH_RESULT}
+        broker_routes.REGISTER_SEARCH_RESULT, broker_routes.NEXT_SEARCH_RESULT, broker_routes.NEXT_RESULT}

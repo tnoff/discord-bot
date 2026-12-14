@@ -74,7 +74,7 @@ jobs:
     name: Scan for secrets
     needs: metadata
     if: needs.metadata.outputs.only != 'true'
-    uses: tnoff/github-workflows/.github/workflows/trufflehog.yml@b56606873ed2a7885779f3106a6beaeda4a30e28  # trufflehog-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trufflehog.yml@dd119a7430da418835d5d6891130b5fc4951976b  # trufflehog-v1.0.4
 
   tox:
     name: Tox
