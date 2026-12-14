@@ -184,32 +184,30 @@ search has resolved, and either serve it from cache or hand it to the downloader
 **Shutdown Behavior**: a cancelled worker releases its claim, so the track is routed by
 the next pod (or the restarted one) instead of being lost.
 
-### 4. **Process Download Results Loop** (`process_download_results()`)
+### 4. **Download Result Worker** (`DownloadResultWorker`)
 
-**Moving to the broker (#1396)**: the broker pod now runs the same hand-off itself, as
+**Moved to the broker (#1396)**: this ran in the commands pod as `process_download_results`. The broker pod now runs the hand-off, as
 `DownloadResultWorker` (`discord_broker/workers/download_result_worker.py`, heartbeat
 `download_result_worker`). It claims each result from the shared Redis list with `LMOVE` onto a
 processing list of its own and acknowledges it once handled, so a pod that dies mid-hand-off loses
 nothing: any pod's reaper puts a dead worker's list back. A repeated result is skipped (the request
-is remembered for an hour) and one that fails five times is reported to the user as failed. This
-loop and the worker share the list until the commands pod's loop is removed; each result goes to
-exactly one of them.
+is remembered for an hour) and one that fails five times is reported to the user as failed. The commands pod has
+no result loop any more.
 
-**Where it runs**: the commands pod (it ran in the gateway until #1030's cleanup).
-The player is reached through `BrokerPlayerGateway`: the track is queued in
-the broker and the gateway is woken with an intent.
+**Where it runs**: every broker pod. The track is queued in the broker's own guild queue and the
+gateway is woken with an intent.
 
 **Purpose**: Pick up completed (or permanently failed) downloads from the
 broker and route them to a player or a playlist handler.
 
 **Key Responsibilities**:
-- Poll the broker for the next finished result (`broker_client.next_result()`)
+- Claim the next finished result from the shared list
 - On a terminal failure, distinguish a rejection (video declined — too
   long, banned, private, age-restricted) from a genuine fault; only genuine
   faults mark the span ERROR, so ordinary user input doesn't page on the
   Consumer Span Error Rate alert
 - On success, hand the media off to the player queue or, for a playlist
-  add, to the playlist handler
+  add, to the playlist add
 - Retryable errors are handled inside the downloader's own worker; only
   successes and terminal failures ever reach this loop
 
@@ -455,7 +453,7 @@ Each loop reports its health through an OpenTelemetry observable gauge
 |---|---|
 | `cleanup_players` | Inactive player cleanup |
 | `download_files` | Audio downloads — **downloader pod only**; the cog registers no such loop and emits no series |
-| `process_download_results` | Download result routing — **commands pod** (being replaced by `download_result_worker`, **broker pod**) |
+| `download_result_worker` | Download result routing — **broker pod** |
 | `search_track_worker` | Resolved-search routing (cache check, download submit) — **search pod** |
 | `process_gateway_intents` | Gateway intent inbox consumer |
 | `youtube_music_search` | YouTube Music search, and the `!play` input and track workers, which share this one entry — **search pod only**; the cog registers no such loop |

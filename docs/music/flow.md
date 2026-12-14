@@ -53,7 +53,7 @@ See [terminology.md](./terminology.md) for definitions of all components, types,
 
 ## The Two Main Entry Points
 
-Both commands run in the commands pod, not the gateway: the gateway stub forwards the parsed command (see [The commands pod](../architecture.md#the-commands-pod)). The pod joins voice by asking the gateway for a `join` intent through the broker, and puts the resulting requests on the search and download queues. Everything after the download result (the result loops, the player) runs in the gateway.
+Both commands run in the commands pod, not the gateway: the gateway stub forwards the parsed command (see [The commands pod](../architecture.md#the-commands-pod)). The pod joins voice by asking the gateway for a `join` intent through the broker, and puts the resulting requests on the search and download queues. What happens to the download result (hand-off to the guild's queue) runs in the broker, and the player in the gateway.
 
 ### 1. **`!play` Command** - Direct Play
 
@@ -500,9 +500,9 @@ yt-dlp downloads the file
     ↓
 --- pod boundary ---
     ↓
-Commands pod: Process Download Results Loop (process_download_results)
+Broker pod: Download Result Worker (download_result_worker)
     ↓
-Poll the broker for the next finished result
+Claim the next finished result from the broker's list
     ↓
 ├─ Terminal failure: distinguish a rejection (video declined) from a
 │  genuine fault, notify the user, mark FAILED
@@ -771,8 +771,8 @@ NO: Posted back to the broker as a terminal failure
     Message: "Media request failed download: <reason>"
 ```
 
-Only successes and terminal failures ever reach the commands pod's
-`process_download_results` loop; retryable errors never leave the
+Only successes and terminal failures ever reach the broker's
+`download_result_worker`; retryable errors never leave the
 downloader pod.
 
 **Non-Retryable Errors** (age restriction, private video, video unavailable):
@@ -781,7 +781,7 @@ yt-dlp raises a rejection-class exception
     ↓
 Posted back to the broker as a terminal failure, tagged as a rejection
     ↓
-Commands pod: process_download_results distinguishes rejection from fault
+Broker pod: download_result_worker distinguishes rejection from fault
     ↓
 Message: "Media request rejected: <name>"
     ↓
@@ -791,7 +791,7 @@ Continue processing other tracks
 These are *rejections*, not failures: the pipeline looked at the video and
 declined it (`is_rejection()` in `types/download.py` lists the error types).
 They bump the bundle's `rejected` counter instead of `failed`, and
-`process_download_results` leaves its consumer span `OK` so the span
+`download_result_worker` leaves its consumer span `OK` so the span
 error-rate alert doesn't page on ordinary user input.
 
 ### **Queue Full**

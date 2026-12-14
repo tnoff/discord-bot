@@ -11,7 +11,6 @@ from discord_core.exceptions import DiscordBotException
 
 from discord_commands.cli import commands as commands_cli
 from discord_commands.clients.http_guild_roles_client import HttpGuildRolesClient
-from discord_commands.workers.result_loops import ResultLoops
 
 
 DISPATCH_URL = 'http://dispatcher:8082'
@@ -56,7 +55,7 @@ def test_run_builds_the_server_on_the_configured_port(run_loop):
     assert kwargs['dispatcher']._base_url == DISPATCH_URL  # pylint: disable=protected-access
     assert len(kwargs['closers']) == 7
     assert teardown.download_client._base_url == 'http://downloader:8083'  # pylint: disable=protected-access
-    assert isinstance(kwargs['result_loops'], ResultLoops)
+    assert 'result_loops' not in kwargs
     assert 'dispatch_loops' not in kwargs
 
 
@@ -96,7 +95,8 @@ def test_run_gives_the_music_settings_to_the_logic(run_loop, mocker):
     assert music_commands.message_delete_after == 60
     enqueuer = music_commands.enqueuer
     assert enqueuer.queue_max_size == 9
-    assert enqueuer.player_gateway.player_queue.queuer.queue_max_size == 9
+    assert enqueuer.queuer.queue_max_size == 9
+    assert music_commands.player_gateway.player_queue.queuer.queue_max_size == 9
     run_loop.assert_called_once()
 
 
@@ -178,9 +178,6 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     health_server.serve = AsyncMock(side_effect=lambda: order.append('health'))
     dispatcher = MagicMock()
     dispatcher.close = AsyncMock(side_effect=lambda: order.append('dispatcher'))
-    result_loops = MagicMock()
-    result_loops.start = MagicMock(side_effect=lambda event: order.append(('loops-start', event is stop_event)))
-    result_loops.stop = AsyncMock(side_effect=lambda: order.append('loops-stop'))
 
     async def close_store():
         order.append('store')
@@ -189,18 +186,13 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
         order.append('playlist')
 
     loop_task = asyncio.create_task(commands_cli.main_loop(
-        http_server, executor, teardown, health_server, dispatcher, [close_store, close_playlist],
-        result_loops))
+        http_server, executor, teardown, health_server, dispatcher, [close_store, close_playlist]))
     await asyncio.sleep(0.01)
     assert not loop_task.done()
     stop_event.set()
     await loop_task
     assert order[-6:] == ['drain', 'close', 'teardown', 'dispatcher', 'store', 'playlist']
     assert {'serve', 'health', 'seams'} <= set(order)
-    # The loop stops first: a popped result is not dropped while the dispatcher and the other
-    # clients close under it.
-    assert order.index('seams') < order.index(('loops-start', True))
-    assert order.index('loops-stop') < order.index('drain')
 
 
 @pytest.mark.asyncio

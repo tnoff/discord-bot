@@ -136,7 +136,7 @@ progress, and names each loop in the response:
 ```json
 {
   "status": "unavailable",
-  "loops": {"process_download_results": "stalled", "cleanup_players": "ok"}
+  "loops": {"download_result_worker": "stalled", "cleanup_players": "ok"}
 }
 ```
 

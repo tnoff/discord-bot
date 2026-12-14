@@ -80,8 +80,7 @@ music.play_  (SERVER)                    ← @command_wrapper, Discord ctx attri
   │  [MediaRequest.span_context captured here]
   │
   └─ [link] downloader.create_source  (CLIENT)   ← yt-dlp call, discord-downloader pod
-               └─ [link] commands.process_download_results  (CONSUMER)  ← discord-commands pod, pulls the result back
-                            └─ [link] commands.add_source_to_player  (INTERNAL)  ← discord-gateway pod
+               └─ [link] broker.process_download_result  (CONSUMER)  ← discord-broker pod, takes the result off its list
 ```
 
 ### YouTube Music search path
@@ -96,8 +95,7 @@ music.play_  (SERVER)                                       ← discord-gateway 
   │
   └─ [link] music.search_youtube_music  (CLIENT)    ← discord-search pod
                └─ [link] downloader.create_source  (CLIENT)  ← discord-downloader pod
-                            └─ [link] commands.process_download_results  (CONSUMER)  ← discord-commands pod
-                                         └─ [link] commands.add_source_to_player  (INTERNAL)  ← discord-gateway pod
+                            └─ [link] broker.process_download_result  (CONSUMER)  ← discord-broker pod
 ```
 
 If a YT Music search is rate-limited and retried, `search_youtube_music` is
@@ -148,8 +146,7 @@ download and search spans through `MediaRequest.span_context`.
 | `music.play_` | SERVER | `discord-gateway`, `discord_gateway/cogs/music.py` | Created by `@command_wrapper`; carries full Discord context attributes |
 | `music.search_youtube_music` | CLIENT | `discord-search`, `discord_search/workers/youtube_music_search_driver.py` | Only present for non-URL searches; marked ERROR on rate-limit failure |
 | `downloader.create_source` | CLIENT | `discord-downloader`, `discord_downloader/interfaces/download_protocols.py` | yt-dlp download; carries media request attributes |
-| `commands.process_download_results` | CONSUMER | `discord-commands`, `discord_commands/loop_logic/music_results.py` | Routes completed result to player or returns error to user |
-| `commands.add_source_to_player` | INTERNAL | `discord-commands` (the result loop), `discord_commands/utils/media_enqueuer.py` | Final handoff into the player queue |
+| `broker.process_download_result` | CONSUMER | `discord-broker`, `discord_broker/workers/download_result_worker.py` | Routes completed result to the guild's queue or the playlist, or reports the failure to the user |
 
 The search pod's `search.enqueue_media_request` span covers a track's cache check and download submit, including a resolved search, which `commands.process_search_results` used to cover.
 
@@ -306,7 +303,7 @@ any spans from it.
 | `discord_core/types/media_request.py` | `MediaRequest.span_context` field |
 | `discord_commands/utils/media_enqueuer.py` | Capture in `_post_input()` |
 | `discord_search/workers/search_track_worker.py` | Per-item `search.enqueue_media_request` root span, linked to the command |
-| `discord_commands/loop_logic/music_results.py` | Links in `process_download_result()`, `process_search_result()` |
+| `discord_broker/workers/download_result_worker.py` | Links in `hand_off()` |
 | `discord_search/workers/youtube_music_search_driver.py` | `music.search_youtube_music` span, `discord-search` pod |
 | `discord_downloader/interfaces/download_protocols.py` | Fallback capture in `DownloadWorkerBase.submit()`; `downloader.create_source` span, `discord-downloader` pod |
 | `discord_core/clients/http_client_base.py` | `_trace_headers()` — W3C traceparent injection shared by every `Http*Client` |

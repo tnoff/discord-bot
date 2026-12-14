@@ -1,11 +1,10 @@
 '''
-The commands pod's result loop over in-process doubles, for tests of the music pipeline.
+The commands pod's music wiring over in-process doubles, for tests of the music pipeline.
 
-The result loops used to run in the gateway cog, and the tests that drove them used the cog as a
-bag of doubles. ``ResultsPod`` is that bag for the pod: it has the attributes
-``attach_in_process_broker`` / ``_download`` / ``_search`` read from a cog, so the same doubles are
-wired the same way, and it builds the pod's ``MediaEnqueuer``, ``BrokerPlayerGateway`` and
-``ResultLoops`` over them.
+``ResultsPod`` is a bag of doubles: it has the attributes ``attach_in_process_broker`` / ``_download`` /
+``_search`` read from a cog, so the same doubles are wired the same way, and it builds the pod's
+``MediaEnqueuer`` and ``BrokerPlayerGateway`` over them. What happens to a finished download is the
+broker's (#1396), so the pod has no result loop to drive.
 
 The player is the broker's open play queue (``open_player``), which is all the pod can see of one.
 A wake intent is recorded in ``woken`` instead of going through an intent registry.
@@ -24,8 +23,6 @@ from discord_core.utils.track_queuer import TrackQueuer
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
 
 from discord_commands.command_logic.broker_player_gateway import BrokerPlayerGateway
-from discord_commands.loop_logic.music_results import MusicResultsLoop
-from discord_commands.workers.result_loops import ResultLoops
 
 from testing.fakes.pod_music_config import PodMusicConfig
 from testing.helpers import merge_config_blocks
@@ -82,13 +79,8 @@ class ResultsPod:
         # Handing an input to the search pod is a round trip; tests pass what answers it.
         self.search_input_client = search_input_client or MagicMock(submit_input=AsyncMock(return_value=False))
         self.enqueuer = MediaEnqueuer(
-            self.broker_client, self.search_input_client, self.playlist_store, self.player_gateway,
-            self.dispatcher, self.logger, queue_max_size, self.pod_config.playlist.server_playlist_max_size,
+            self.broker_client, self.search_input_client, self.dispatcher, self.logger, queue_max_size,
             self.pod_config.general.message_delete_after)
-        self.results = MusicResultsLoop(self.logger, self.broker_client, self.enqueuer,
-                                        self.player_gateway, self.playlist_store)
-        self.loops = ResultLoops(self.broker_client, self.results, self.logger, poll_interval=0)
-        self.loops.stop_event = self.stop_event
 
     async def queue_tracks(self, requests, bundle_uuid: str) -> None:
         '''

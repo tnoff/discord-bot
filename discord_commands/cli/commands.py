@@ -48,14 +48,12 @@ from discord_commands.command_logic.playlist import PlaylistCommands
 from discord_commands.command_logic.reply import dispatcher_reply
 from discord_commands.command_logic.role import RoleCommands
 from discord_commands.handlers import build_handlers
-from discord_commands.loop_logic.music_results import MusicResultsLoop
 from discord_commands.servers.commands_health_server import CommandsHealthServer
 from discord_commands.servers.commands_server import CommandsHttpServer
 from discord_commands.types.role_config import RoleConfig
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
 from discord_commands.workers.command_executor import CommandExecutor
 from discord_commands.workers.guild_teardown import GuildTeardown
-from discord_commands.workers.result_loops import ResultLoops
 
 
 @click.command()
@@ -69,16 +67,13 @@ def main(config_file):
 async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, teardown: GuildTeardown,
                     health_server=None,
                     dispatcher: HttpGuildRolesClient | None = None,
-                    closers: list[Callable[[], Awaitable]] | None = None,
-                    result_loops: ResultLoops | None = None):
+                    closers: list[Callable[[], Awaitable]] | None = None):
     '''
     Serve until SIGTERM/SIGINT, then drain the HTTP server, stop the executor and close the clients.
 
     teardown : stopped after the HTTP server has drained, so no teardown is accepted after it stops,
         and before the clients it uses close.
     closers : each client's close (or stop), awaited in order after the executor.
-    result_loops : the download-result loop, started here and stopped first on
-        shutdown so no popped result is dropped while the clients they use are closing.
     '''
     logger = logging.getLogger('main')
     with shutdown_event_signals() as stop_event:
@@ -88,16 +83,11 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
         # Clients enrol themselves when built, in the synchronous run(); the probes start here, in
         # the first async context, like the gateway does on_ready.
         start_seam_checks()
-        if result_loops:
-            result_loops.start(stop_event)
         logger.info('Main :: commands running')
         await stop_event.wait()
         # Every job gets to finish what it holds (workers/drain.py), each within its own budget. The
         # executor and teardown drain side by side, so the shutdown is a few budgets long rather
         # than the sum of them all.
-        logger.info('Main :: Stopping result loops...')
-        if result_loops:
-            await result_loops.stop()
         # Drain the HTTP server first so nothing is accepted after the executor stops, which would
         # be a 202 for a command that is never run.
         logger.info('Main :: Draining commands server...')
@@ -152,15 +142,9 @@ def run(settings: dict, general_config: GeneralConfig):
     player_gateway = BrokerPlayerGateway(
         broker_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
     enqueuer = MediaEnqueuer(
-        broker_client, media_search_client,
-        playlist_store, player_gateway, dispatcher, logger, queue_max_size, server_playlist_max_size,
-        message_delete_after)
+        broker_client, media_search_client, dispatcher, logger, queue_max_size, message_delete_after)
     playlist = PlaylistCommands(reply, logger, playlist_store, message_delete_after, server_playlist_max_size,
                                 broker_client, player_gateway, enqueuer)
-    result_loops = ResultLoops(
-        broker_client,
-        MusicResultsLoop(logger, broker_client, enqueuer, player_gateway, playlist_store),
-        logger)
     music_commands = MusicCommands(reply, broker_client, analytics_store, player_gateway, logger,
                                    message_delete_after, enqueuer, playlist)
     role_commands = RoleCommands(reply, dispatcher, RoleConfig.model_validate(settings.get('role', {})).model_dump())
@@ -186,7 +170,7 @@ def run(settings: dict, general_config: GeneralConfig):
     closers = [markov_store.close, playlist_store.close, analytics_store.close, broker_client.close,
                download_client.close, youtube_music_search_client.close, media_search_client.close]
     run_loop(main_loop(http_server, executor, teardown, health_server=health_server, dispatcher=dispatcher,
-                       closers=closers, result_loops=result_loops))
+                       closers=closers))
 
 
 if __name__ == '__main__':  # pragma: no cover
