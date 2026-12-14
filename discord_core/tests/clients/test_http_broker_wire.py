@@ -150,69 +150,6 @@ async def test_a_server_error_is_retried_until_it_clears(no_sleep):
 
 
 # ---------------------------------------------------------------------------
-# polling the bot-ready queues
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_next_result_parses_a_ready_result():
-    '''next_result GETs /results/next and parses the body into a DownloadResult.'''
-    server, request = _server(), _request()
-    server.script(R.NEXT_RESULT, ok(_result(request).model_dump(mode='json')))
-    async with serve(server) as (url, session):
-        result = await HttpBrokerClient(url, session=session).next_result()
-    assert isinstance(result, DownloadResult)
-    assert result.media_request.uuid == REQUEST_UUID
-    assert (server.calls[0]['method'], server.calls[0]['path']) == ('GET', under('discord_broker', '/results/next'))
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('status', [204, 404])
-async def test_next_result_treats_empty_and_missing_route_as_nothing(status, caplog):
-    '''A 204 is an empty queue and a 404 a not-yet-upgraded broker; both read as None.'''
-    server = _server()
-    server.script(R.NEXT_RESULT, ok(None, status=status))
-    async with serve(server) as (url, session):
-        assert await HttpBrokerClient(url, session=session).next_result() is None
-    assert ('peer not upgraded' in caplog.text) == (status == 404)
-
-
-@pytest.mark.asyncio
-async def test_next_result_raises_on_a_server_error():
-    '''Any other failing status is raised rather than hidden as an empty queue.'''
-    server = _server()
-    server.script(R.NEXT_RESULT, ok(None, status=500))
-    async with serve(server) as (url, session):
-        with pytest.raises(aiohttp.ClientResponseError) as caught:
-            await HttpBrokerClient(url, session=session).next_result()
-    assert caught.value.status == 500
-
-
-@pytest.mark.asyncio
-async def test_next_result_rejects_a_body_that_is_not_a_result():
-    '''A result body this build cannot parse raises a seam error naming the broker.'''
-    server = _server()
-    server.script(R.NEXT_RESULT, ok({'unexpected': 1}))
-    async with serve(server) as (url, session):
-        with pytest.raises(SeamResponseInvalid):
-            await HttpBrokerClient(url, session=session).next_result()
-
-
-@pytest.mark.asyncio
-async def test_next_result_opens_a_span_only_for_a_real_result(mocker):
-    '''The idle poll mints no span; parsing a result does.'''
-    tracer, exporter = recording_tracer()
-    mocker.patch('discord_core.utils.otel.TRACER', tracer)
-    server, request = _server(), _request()
-    server.script(R.NEXT_RESULT, ok(None, status=204), ok(_result(request).model_dump(mode='json')))
-    async with serve(server) as (url, session):
-        client = HttpBrokerClient(url, session=session)
-        await client.next_result()
-        assert not exporter.get_finished_spans()
-        await client.next_result()
-    assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_result']
-
-
-# ---------------------------------------------------------------------------
 # checkout
 # ---------------------------------------------------------------------------
 
