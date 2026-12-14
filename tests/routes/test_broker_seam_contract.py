@@ -92,21 +92,22 @@ def test_every_registry_route_has_a_handler():
 def test_a_route_dropped_server_side_is_caught():
     '''The incident, as a fixture: a peer that predates a route now fails a test.
 
-    Rebuilds the real app minus GET /search-results/next — the exact route that
-    404'd for ~20 seconds on 2026-07-31 and then ~9.5 hours on 2026-08-03 — and
+    Rebuilds the real app minus GET /results/next — the same shape of loss as
+    GET /search-results/next, which 404'd for ~20 seconds on 2026-07-31 and then
+    ~9.5 hours on 2026-08-03 — and
     asserts the contract check notices. Without this, the assertions above could
     pass vacuously against a comparison that never fails.
     '''
     live = _server().build_app()
     app = web.Application(middlewares=live.middlewares)
     for route in live.router.routes():
-        if route.resource.canonical == broker_routes.NEXT_SEARCH_RESULT.template:
+        if route.resource.canonical == broker_routes.NEXT_RESULT.template:
             continue
         app.router.add_route(route.method, route.resource.canonical, route.handler)
 
     missing = _declared() - _served(app)
-    assert missing == {(broker_routes.NEXT_SEARCH_RESULT.method,
-                        broker_routes.NEXT_SEARCH_RESULT.template)}
+    assert missing == {(broker_routes.NEXT_RESULT.method,
+                        broker_routes.NEXT_RESULT.template)}
 
 
 @pytest.mark.parametrize('module', [http_broker_client, http_bundle_flow, http_cache_corrupt, http_gateway_intents, http_guild_queue,
@@ -197,5 +198,10 @@ def test_routes_called_matches_what_the_source_calls():
         }
         declared |= {(alias, name) for name, value in vars(registry).items()
                      if isinstance(value, Route) and value in HttpBrokerClient.ROUTES_CALLED}
+    # HttpBrokerClient names the two search-result routes only to leave them out of ROUTES_CALLED,
+    # so the scan sees a reference that is not a call.
+    referenced -= {('broker_routes', 'REGISTER_SEARCH_RESULT'), ('broker_routes', 'NEXT_SEARCH_RESULT')}
     assert referenced == declared
-    assert set(HttpBrokerClient.ROUTES_CALLED) == set(broker_routes.ALL)
+    # Everything but the two search-result routes: still served, no longer called.
+    assert set(HttpBrokerClient.ROUTES_CALLED) == set(broker_routes.ALL) - {
+        broker_routes.REGISTER_SEARCH_RESULT, broker_routes.NEXT_SEARCH_RESULT}
