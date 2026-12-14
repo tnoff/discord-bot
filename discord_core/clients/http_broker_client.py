@@ -61,15 +61,12 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
     #: The seam this client speaks, for HttpClientMixin.start_seam_check.
     SEAM = 'broker'
     #: Every route this client (with its player-session and guild-queue mixins) calls on the
-    #: broker: the whole seam registry except the three result-poll routes (download and search),
-    #: which the broker still serves for pods on an older core but nothing calls any more (#1396).
+    #: broker: the whole seam registry. The three result-poll routes are not in it any more: v2 dropped
+    #: them (routes/broker.py RESULT_POLL_V1_ONLY) and nothing calls them (#1396).
     #: tests/routes/test_broker_seam_contract.py asserts that against the symbols
     #: actually referenced in the source, so the declaration cannot quietly
     #: become a lie the way a hand-kept list would.
-    ROUTES_CALLED = tuple(route for route in broker_routes.ALL
-                          if route not in (broker_routes.REGISTER_SEARCH_RESULT,
-                                           broker_routes.NEXT_SEARCH_RESULT,
-                                           broker_routes.NEXT_RESULT))
+    ROUTES_CALLED = broker_routes.ALL
 
     def __init__(self, base_url: str, bucket_name: str | None = None,
                  session: aiohttp.ClientSession | None = None,

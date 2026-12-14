@@ -103,7 +103,9 @@ class QueueWorkerHttpServer(AiohttpServerBase):
             self.ROUTES.submit: self._handle_submit,
             self.ROUTES.clear: self._handle_clear,
             self.ROUTES.block: self._handle_block,
-            self.ROUTES.status: self._handle_status,
+            # v2 dropped this route (#1396); it is answered at /v1 only, until /v1 is retired. Written to
+            # hold on either side of the core pin that moves it: before, it is `status` and aliased to v2.
+            (getattr(self.ROUTES, 'status_v1_only', None) or self.ROUTES.status): self._handle_status,
         })
         self.add_contract_route(app)
         return app

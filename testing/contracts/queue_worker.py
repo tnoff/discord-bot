@@ -32,7 +32,7 @@ def contracts_for(routes: queue_worker_routes.QueueWorkerRoutes, noun: str) -> d
         routes.block: Contract(
             'Refuse new requests for a guild.', request=BlockRequestBody,
             replies=(reply(200, out.BlockResponse), reply(422, doc='guild_id is missing.'))),
-        routes.status: Contract(
+        (getattr(routes, 'status_v1_only', None) or routes.status): Contract(
             "A snapshot of the pod's queues, failures and backoff, for the gateway's poller.",
             replies=(reply(200, out.StatusSnapshotResponse),)),
     }

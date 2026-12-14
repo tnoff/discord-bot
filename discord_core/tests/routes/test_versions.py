@@ -152,7 +152,7 @@ def test_a_pod_serves_its_older_majors_oldest_first_then_its_current_one(two_maj
 
 
 def test_a_pod_with_no_older_major_serves_only_its_current_one():
-    assert versions.served_majors('discord_broker') == (1,)
+    assert versions.served_majors('discord_commands') == (1,)
 
 
 @pytest.mark.parametrize('template,older', [

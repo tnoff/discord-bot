@@ -21,7 +21,6 @@ from ci import _seam_topology
 from ci._seam_topology import (
     ARCHITECTURE_DOC, measure_all, render_architecture_doc, resolve_peer, serving_images,
 )
-from testing.api_paths import under
 
 # The clients each image actually constructs, as a deliberate restatement of the
 # wiring in cli/*.py and cogs/music.py. This is the same device as
@@ -95,8 +94,8 @@ def test_queue_worker_is_called_at_two_prefixes():
     prefixes = {name: client['prefix'] for name, client in commands_clients.items()
                 if client['seam'] == 'queue_worker'}
     assert prefixes == {
-        'HttpDownloadClient': under('discord_downloader', '/downloads'),
-        'HttpYoutubeMusicSearchClient': under('discord_search', '/search/ytmusic'),
+        'HttpDownloadClient': '/v2/downloads',
+        'HttpYoutubeMusicSearchClient': '/v2/search/ytmusic',
     }
 
 
@@ -115,8 +114,8 @@ def test_every_seam_resolves_to_a_serving_pod():
         'dispatch': {'discord-dispatcher': ''},
         'media_search': {'discord-search': ''},
         'queue_worker': {
-            'discord-downloader': under('discord_downloader', '/downloads'),
-            'discord-search': under('discord_search', '/search/ytmusic'),
+            'discord-downloader': '/v2/downloads',
+            'discord-search': '/v2/search/ytmusic',
         },
     }
 
@@ -147,8 +146,8 @@ def test_the_two_queue_worker_peers_are_different_pods():
     depends on two, and hide the downloader seam entirely behind the search one.
     '''
     serving = serving_images()
-    assert resolve_peer(serving, 'queue_worker', under('discord_downloader', '/downloads')) == 'discord-downloader'
-    assert resolve_peer(serving, 'queue_worker', under('discord_search', '/search/ytmusic')) == 'discord-search'
+    assert resolve_peer(serving, 'queue_worker', '/v2/downloads') == 'discord-downloader'
+    assert resolve_peer(serving, 'queue_worker', '/v2/search/ytmusic') == 'discord-search'
 
 
 def test_topology_doc_is_current():
