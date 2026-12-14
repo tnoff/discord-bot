@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.6] - 2026-12-14
+
+### Changed
+
+- Pinned discord-core to core-v3.48.0 (drops the broker client's `next_result`; nothing reads download results back any more).
+
 ## [3.3.5] - 2026-12-14
 
 ### Changed
