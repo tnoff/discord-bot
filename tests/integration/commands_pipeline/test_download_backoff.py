@@ -21,12 +21,11 @@ def no_download_sleeps(mocker):
 
 
 async def fail_one(pod, fake_context):  #pylint:disable=redefined-outer-name
-    '''Queue one request for the guild, download it and run one pass of the download-result loop.'''
+    '''Queue one request for the guild, download it.'''
     guild_id = fake_context['guild'].id
     await pod.open_player(guild_id, fake_context['channel'].id)
     await pod.download_client.submit(guild_id, fake_source_dict(fake_context))
     await pod.download_client.run(pod.stop_event)
-    await pod.loops.process_download_results()
 
 
 @pytest.mark.asyncio
@@ -101,7 +100,6 @@ async def test_successful_download_clears_failure_from_queue(freezer, fake_conte
             await pod.open_player(guild_id, fake_context['channel'].id)
             await pod.download_client.submit(guild_id, sd.media_request)
             await pod.download_client.run(pod.stop_event)
-            await pod.loops.process_download_results()
 
             # Successful download should remove one failure from queue
             assert failure_queue.size == 1

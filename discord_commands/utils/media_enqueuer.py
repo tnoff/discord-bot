@@ -1,25 +1,16 @@
 from logging import Logger
-from typing import Awaitable, Callable
 from uuid import uuid4
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
-from discord_core.interfaces.database_protocols import PlaylistStore
 from discord_core.clients.dispatch_client_base import DispatchClientBase
 from discord_core.types.download import LifecycleEvent
-from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
-from discord_core.types.playlist import PlaylistItemAddStatus, PlaylistItemWrite
-from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.search_input import SearchInputRequest
 from discord_core.utils.otel import capture_span_context
 from discord_core.types.command_envelope import CommandEnvelope
-from discord_core.interfaces.player_gateway import PlayerGateway
-from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 
 from discord_commands.clients.http_media_search_client import HttpMediaSearchClient
-from discord_commands.types.playlist_add_result import PlaylistAddResult
-from discord_commands.utils.playlist_view import playlist_public_view
 
 
 class MediaEnqueuer:
@@ -27,25 +18,19 @@ class MediaEnqueuer:
     Hands a `!play`-style input to the search pod, which expands it and queues each track (#1356).
     Discord-free: see ``discord_core.types.command_envelope``.
 
-    The download-result loop (``process_download_results``) calls ``add_playlist_item``. The player
-    is reached only through ``PlayerGateway.add_cached``.
+    What happens to a finished download is the broker's (#1396), so this holds no result handling.
     '''
 
     def __init__(self, broker_client: BrokerClient, search_input_client: HttpMediaSearchClient,
-                 playlist_store: PlaylistStore | None, player_gateway: PlayerGateway,
                  dispatcher: DispatchClientBase, logger: Logger, queue_max_size: int,
-                 server_playlist_max_size: int, message_delete_after: int):
+                 message_delete_after: int):
         self.broker_client = broker_client
         self.search_input_client = search_input_client
-        self.playlist_store = playlist_store
-        self.player_gateway = player_gateway
         self.dispatcher = dispatcher
         self.logger = logger
         self.queue_max_size = queue_max_size
-        self.server_playlist_max_size = server_playlist_max_size
         self.message_delete_after = message_delete_after
         self.queuer = TrackQueuer(broker_client, logger, queue_max_size)
-        self.player_queue = PlayerQueue(broker_client, self.queuer)
 
     def _send(self, env: CommandEnvelope, content: str) -> None:
         self.dispatcher.send_message(env.guild_id, env.channel_id, content,
@@ -54,41 +39,6 @@ class MediaEnqueuer:
     async def push_state(self, media_request: MediaRequest, event: LifecycleEvent, **details) -> None:
         '''Send a lifecycle transition to the broker, which marks it and re-renders the bundle.'''
         await self.queuer.push_state(media_request, event, **details)
-
-    async def add_playlist_item(self, request: PlaylistAddRequest, result: PlaylistAddResult) -> None:
-        '''
-        Insert a playlist item using the lightweight PlaylistAddResult metadata.
-
-        request : PlaylistAddRequest carrying playlist_id
-        result : PlaylistAddResult with webpage_url, title, uploader
-        '''
-        self.logger.info(f'Adding video_url "{result.webpage_url}" to playlist "{request.playlist_id}"'
-                         f' in guild {request.guild_id}')
-        # A batch of one. The store reports why rather than raising, so the
-        # full-playlist case is an outcome to branch on instead of an exception
-        # whose type cannot survive a network hop.
-        outcomes = await self.playlist_store.add_items(
-            request.playlist_id,
-            [PlaylistItemWrite(video_url=result.webpage_url, title=result.title,
-                               uploader=result.uploader)],
-            self.server_playlist_max_size)
-        outcome = outcomes[0]
-        if outcome.status == PlaylistItemAddStatus.PLAYLIST_FULL:
-            await self.push_state(request, LifecycleEvent.FAILED,
-                                  failure_reason='Unable to add item to playlist, playlist too long',
-                                  rejected=True)
-            return
-        playlist_public_view_id = await playlist_public_view(self.playlist_store, request.playlist_id, request.guild_id)
-        if outcome.status == PlaylistItemAddStatus.ADDED:
-            await self.push_state(request, LifecycleEvent.COMPLETED)
-            return
-        await self.push_state(request, LifecycleEvent.FAILED,
-                              failure_reason=f'Item "{result.title}" already exists in playlist {playlist_public_view_id}',
-                              rejected=True)
-
-    async def enqueue_download(self, media_download: MediaDownload, on_queued: Callable[[], Awaitable[None]]) -> bool:
-        '''Queue a downloaded track in the broker for the guild's player; see ``TrackQueuer``.'''
-        return await self.queuer.enqueue_download(media_download, on_queued)
 
     async def generate_media_requests_from_search(self, env: CommandEnvelope, search: str,
                                                   add_to_playlist: int = None) -> None:

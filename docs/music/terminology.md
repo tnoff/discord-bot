@@ -233,9 +233,9 @@ today:
 - **Purpose**: Disconnect from empty voice channels
 - **Processes**: Checks all active players
 
-### **Process Download Results Loop** (`process_download_results`, commands pod)
-- **Purpose**: Pull completed downloads back from the `discord-downloader`/broker pipeline and hand them to the guild's player queue, then wake the gateway's player with an intent
-- **Processes**: Results popped from the broker (`broker_client.next_result`); runs in `discord_commands/workers/result_loops.py`
+### **Download Result Worker** (`DownloadResultWorker`, broker pod)
+- **Purpose**: Take completed downloads from the broker's result list and hand them to the guild's play queue (or the playlist, or a failure report), then wake the gateway's player with an intent
+- **Processes**: Results claimed from the list with `LMOVE` and acknowledged after the hand-off; runs in `discord_broker/workers/download_result_worker.py`
 
 ### **Search Track Worker** (`SearchTrackWorker`, search pod)
 - **Purpose**: Cache-check each track of a `!play` input, including those the YouTube Music search has resolved, and submit the downloads

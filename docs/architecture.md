@@ -98,7 +98,7 @@ missing:
   result through the pod's own store.
 - **Commands → Broker / Search / Downloader** (`HttpBrokerClient`,
   `HttpMediaSearchClient` + `HttpYoutubeMusicSearchClient`,
-  `HttpDownloadClient`): the music commands and result loops. All four
+  `HttpDownloadClient`): the music commands. All four
   `music.*_client.url` keys are hard-required by the commands pod. The broker
   is how the pod sees a guild's player and how it asks the gateway to act on
   it.
@@ -264,7 +264,7 @@ command has now moved:
 | `playlist create / list / show / delete / rename / item-remove / merge` | commands pod |
 | `play`, `join`, `stop`, `skip`, `clear`, `shuffle`, `remove`, `bump`, `move-messages`, `history`, `random-play`, `music-stats`, `playlist item-add / queue / save-queue / save-history` | commands pod |
 | `role list / users / available / add / remove` | commands pod (reads and changes roles through the dispatcher's REST fetches) |
-| music download-result loop (`process_download_results`) | commands pod |
+| music download-result worker (`download_result_worker`) | broker pod |
 | cache check and download submit for each track, including resolved searches | search pod (`SearchTrackWorker`) |
 | markov history loop | db pod (`general.include.markov`), through the dispatcher's history and emoji fetches |
 
@@ -294,14 +294,12 @@ through `BrokerPlayerGateway`, the pod's implementation of the
 - **Cache hits.** A track found in the cache is registered and queued on the
   broker by the pod (`TrackQueuer`), then the player is woken.
 
-The pod also runs the **download-result loop** (`discord_commands/workers/result_loops.py`).
-`process_download_results` pops a finished download and queues it for the guild's player
-through `BrokerPlayerGateway.add_cached`, which wakes the player with an intent. The pop is
-destructive, so on shutdown the pod lets an iteration in flight finish before it cancels the
-loop, and a result cancelled before it was handed on is put back on the broker's queue. Its
-heartbeat series (`process_download_results`) is published by `discord-commands`, not the
-gateway. Resolved searches no longer pass through this pod: the search pod's track worker
-cache-checks them and submits the download (#1396).
+The pod runs no background loops for music. A finished download is the broker's to hand on:
+its `DownloadResultWorker` claims each result from the shared list, queues the track for the
+guild's player (or adds the playlist item, or reports the failure) and wakes the player with an
+intent, so a commands pod that is down or rolling holds nothing up (#1396). Resolved searches do
+not pass through this pod either: the search pod's track worker cache-checks them and submits the
+download.
 
 The pod also does a guild's **teardown** (`discord_commands/workers/guild_teardown.py`),
 so the gateway need not reach the downloader or the search pod. When a guild's
@@ -312,15 +310,14 @@ dropped request `DISCARDED`, blocks both queues for the guild and deletes its
 bundles, keeping those of playlist adds still queued. It runs outside the
 guild's command FIFO, so a `play` still enqueuing does not hold it up. The
 gateway tries twice; if the pod stays unreachable it logs a warning and goes on
-(queued work is then left to the result loop, bundles to their 24h TTL). A bot
+(queued work is then left to the broker's result worker, bundles to their 24h TTL). A bot
 restart skips the teardown: the queues are parked, not drained.
 
 **Shutdown.** Every background job in the pod follows the rule the queue-consumer
 pods get from `worker_pod_main_loop`: on SIGTERM it stops taking work, finishes
 what it holds within a budget, and only what is still running after that is
 cancelled, logged at WARNING (`discord_commands/workers/drain.py`). That covers
-the result loops, teardowns in flight
-and the command executor, which runs the commands it already answered 202 for
+teardowns in flight and the command executor, which runs the commands it already answered 202 for
 once the HTTP server has stopped accepting. The jobs drain side by side, so the
 shutdown is a few budgets long, not their sum.
 
@@ -581,7 +578,7 @@ core services have no profile and always start:
 | `dispatcher` | — | `Dockerfile.dispatcher` | HTTP server + Redis worker; makes outbound Discord REST calls on the bot's behalf |
 | `broker` | — | `Dockerfile.broker` | S3 media checkout/release; persists and serves download/search results to the bot |
 | `search` | — | `Dockerfile.search` | Standalone search tier; the commands pod posts `!play` inputs and search-queue work to it, it expands inputs and queues each track (to the downloader, the player on a cache hit, or its own search queue), and resolutions return via the broker |
-| `commands` | — | `Dockerfile.commands` | Runs the commands the gateway forwards and the music result loops (no Discord token); replies through the dispatcher |
+| `commands` | — | `Dockerfile.commands` | Runs the commands the gateway forwards (no Discord token); replies through the dispatcher |
 | `bot` | — | `Dockerfile.gateway` | Holds the actual Discord gateway connection and the voice player; parses commands and forwards them; plays what the broker has queued |
 | `downloader-direct` | `local` | `Dockerfile.downloader` | Download worker with no tunnel — default egress, **no Mullvad key** |
 | `gluetun` | `vpn` | `qmcgaw/gluetun` | One Mullvad WireGuard tunnel; `downloader-vpn` shares its netns |

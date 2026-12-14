@@ -64,8 +64,8 @@ Each cog performs specific cleanup during `cog_unload()`:
   the broker for the next gateway to pick up)
 - Cancels its own loop-health-tracked loops: `cleanup_players` and
   `process_gateway_intents`, plus internal init/cleanup tasks (including the
-  one-shot session resume). The download-result loop (`process_download_results`)
-  runs in the commands pod, not here
+  one-shot session resume). The download-result worker (`download_result_worker`)
+  runs in the broker pod, not here
 - There is no message-sending loop or download-file loop to cancel any
   more — dispatch is HTTP-based (see
   [Message dispatcher](message_dispatcher.md)) and downloads run in the
@@ -75,9 +75,7 @@ Each cog performs specific cleanup during `cog_unload()`:
 - Removes temporary download/player directories
 
 #### Commands pod (`discord-commands`)
-- Has no cogs. It runs the music result loops, and the markov and
-  delete-messages loops when `general.include` turns them on; on SIGTERM it
-  cancels those first (a result lost there is fetched again on the next sweep). On SIGTERM it drains its HTTP server first (so nothing is
+- Has no cogs and runs no background loops. On SIGTERM it drains its HTTP server first (so nothing is
   accepted after the executor stops, which would be a 202 for a command that
   never runs), then stops the command executor, then closes the dispatcher and
   db clients — in that order, because a command still running needs the

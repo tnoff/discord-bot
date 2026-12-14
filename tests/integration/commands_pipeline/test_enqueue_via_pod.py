@@ -87,5 +87,5 @@ async def test_a_track_is_registered_with_the_broker_before_it_is_queued(mocker,
     mocker.patch.object(pod.broker_client, 'update_request_status', new=AsyncMock())
     with TemporaryDirectory() as tmp_dir:
         with fake_media_download(tmp_dir, fake_context=fake_context) as media_download:
-            assert await pod.enqueuer.enqueue_download(media_download, AsyncMock()) is True
+            assert await pod.enqueuer.queuer.enqueue_download(media_download, AsyncMock()) is True
     assert order == ['register', 'enqueue']
