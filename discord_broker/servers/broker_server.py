@@ -165,15 +165,8 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         '''
         The three result-poll routes, which v2 dropped (#1396) and which are answered at /v1 only, until
         /v1 is retired. Nothing calls them: the broker's workers take the results.
-
-        Written to hold on either side of the core pin that moves them, so the PR that ships v2 stays
-        green against the previous core: before it they are module constants in the seam registry
-        (and so also served at /v2); after it they are the explicit routes of RESULT_POLL_V1_ONLY.
         '''
-        v1_only = getattr(broker_routes, 'RESULT_POLL_V1_ONLY', None) or {
-            name: getattr(broker_routes, constant) for name, constant in (
-                ('next_result', 'NEXT_RESULT'), ('register_search_result', 'REGISTER_SEARCH_RESULT'),
-                ('next_search_result', 'NEXT_SEARCH_RESULT'))}
+        v1_only = broker_routes.RESULT_POLL_V1_ONLY
         return {v1_only['next_result']: self._handle_next_result,
                 v1_only['register_search_result']: self._handle_register_search_result,
                 v1_only['next_search_result']: self._handle_next_search_result}

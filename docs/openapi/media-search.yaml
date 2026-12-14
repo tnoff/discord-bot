@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: discord media_search
-  version: v1
+  version: v2
   description: The media_search seam, generated from the built aiohttp router and the route specs in tests/routes/specs
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.
@@ -51,6 +51,65 @@ paths:
   /v1/search/youtube:
     post:
       operationId: post-v1-search-youtube
+      summary: Expand a YouTube playlist.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/YoutubeSourceRequest'
+      responses:
+        '200':
+          description: A `catalog`, or an `error` from the provider.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaSearchResponse'
+        '422':
+          description: No playlist_id.
+  /v2/search/input:
+    post:
+      operationId: post-v2-search-input
+      summary: Hand a `!play` input to the search pod, which expands it and queues each track.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchInputRequest'
+      responses:
+        '202':
+          description: Stored; `duplicate` when the request id was already accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchInputResponse'
+        '422':
+          description: Not exactly one of search and tracks, or not an input.
+        '503':
+          description: This pod has no input queue.
+  /v2/search/spotify:
+    post:
+      operationId: post-v2-search-spotify
+      summary: Expand a Spotify playlist, album or track.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpotifySourceRequest'
+      responses:
+        '200':
+          description: A `catalog`, or an `error` from the provider.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaSearchResponse'
+        '422':
+          description: Not exactly one id.
+  /v2/search/youtube:
+    post:
+      operationId: post-v2-search-youtube
       summary: Expand a YouTube playlist.
       requestBody:
         required: true

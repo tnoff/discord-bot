@@ -33,7 +33,6 @@ from discord_core.routes import guild_queue as guild_queue_routes
 
 from discord_broker.servers.broker_server import BrokerHttpServer
 
-from testing import result_poll_routes as result_poll
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.api_paths import under
@@ -63,9 +62,9 @@ def _served(app: web.Application) -> set[tuple[str, str]]:
 
 def _declared() -> set[tuple[str, str]]:
     '''The broker seam: routes/broker.py's registry, which includes the guild-queue and
-    gateway-intent routes, and the result-poll routes the server answers at /v1 only (they are in `ALL`
-    on a core before v2, and in RESULT_POLL_V1_ONLY after it)'''
-    return {(route.method, route.template) for route in (*broker_routes.ALL, *result_poll.ALL)}
+    gateway-intent routes, and the result-poll routes the server answers at /v1 only'''
+    return {(route.method, route.template)
+            for route in (*broker_routes.ALL, *broker_routes.RESULT_POLL_V1_ONLY.values())}
 
 
 def test_router_and_registry_agree_exactly():
@@ -88,7 +87,7 @@ def test_every_registry_route_has_a_handler():
     is silently never registered — the failure this catches would otherwise
     only appear as a 404 at runtime.
     '''
-    assert set(_server().route_handlers()) == {*broker_routes.ALL, *result_poll.ALL}
+    assert set(_server().route_handlers()) == {*broker_routes.ALL, *broker_routes.RESULT_POLL_V1_ONLY.values()}
 
 
 def test_a_route_dropped_server_side_is_caught():
@@ -103,13 +102,13 @@ def test_a_route_dropped_server_side_is_caught():
     live = _server().build_app()
     app = web.Application(middlewares=live.middlewares)
     for route in live.router.routes():
-        if route.resource.canonical == result_poll.NEXT_RESULT.template:
+        if route.resource.canonical == broker_routes.RESULT_POLL_V1_ONLY['next_result'].template:
             continue
         app.router.add_route(route.method, route.resource.canonical, route.handler)
 
     missing = _declared() - _served(app)
-    assert missing == {(result_poll.NEXT_RESULT.method,
-                        result_poll.NEXT_RESULT.template)}
+    assert missing == {(broker_routes.RESULT_POLL_V1_ONLY['next_result'].method,
+                        broker_routes.RESULT_POLL_V1_ONLY['next_result'].template)}
 
 
 @pytest.mark.parametrize('module', [http_broker_client, http_bundle_flow, http_cache_corrupt, http_gateway_intents, http_guild_queue,
@@ -153,7 +152,7 @@ def test_get_routes_still_answer_head():
 
 def test_route_path_fills_its_placeholders():
     assert broker_routes.CHECKOUT.path(uuid='abc') == under('discord_broker', '/requests/abc/checkout')
-    assert result_poll.NEXT_RESULT.path() == under('discord_broker', '/results/next')
+    assert broker_routes.RESULT_POLL_V1_ONLY['next_result'].path() == '/v1/results/next'
 
 
 def test_route_path_rejects_a_missing_param():
@@ -166,7 +165,7 @@ def test_collect_finds_only_route_instances():
     '''ALL is derived, so a route that exists is a route these tests see.'''
     namespace = {'A': Route('GET', '/a'), 'NOT_A_ROUTE': 'GET /b', 'Route': Route}
     assert collect(namespace) == (namespace['A'],)
-    assert len(broker_routes.ALL) == 43
+    assert len(broker_routes.ALL) == 40
 
 
 def test_routes_called_matches_what_the_source_calls():
@@ -200,10 +199,6 @@ def test_routes_called_matches_what_the_source_calls():
         }
         declared |= {(alias, name) for name, value in vars(registry).items()
                      if isinstance(value, Route) and value in HttpBrokerClient.ROUTES_CALLED}
-    # HttpBrokerClient names the result-poll routes only to leave them out of ROUTES_CALLED,
-    # so the scan sees a reference that is not a call.
-    referenced -= {('broker_routes', 'REGISTER_SEARCH_RESULT'), ('broker_routes', 'NEXT_SEARCH_RESULT'),
-                   ('broker_routes', 'NEXT_RESULT')}
     assert referenced == declared
-    # Everything but the three result-poll routes: still served, no longer called.
-    assert set(HttpBrokerClient.ROUTES_CALLED) == set(broker_routes.ALL) - set(result_poll.ALL)
+    # The result-poll routes are v1-only, so not in the registry and not called.
+    assert set(HttpBrokerClient.ROUTES_CALLED) == set(broker_routes.ALL)

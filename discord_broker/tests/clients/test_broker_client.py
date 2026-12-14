@@ -314,7 +314,7 @@ class TestHttpBrokerClientCacheAndQueue:
             async with TestClient(TestServer(server.build_app())) as tc:
                 hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
                 await hc.register_download_result(result)
-                resp = await tc.get(under('discord_broker', '/results/next'))
+                resp = await tc.get('/v1/results/next')
                 payload = await resp.json()
         assert resp.status == 200
         assert payload['media_request']['uuid'] == str(mr.uuid)
@@ -323,7 +323,7 @@ class TestHttpBrokerClientCacheAndQueue:
         '''An empty list answers 204, the idle poll an older pod makes.'''
         server = make_broker_http_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as tc:
-            resp = await tc.get(under('discord_broker', '/results/next'))
+            resp = await tc.get('/v1/results/next')
         assert resp.status == 204
 
     async def test_create_bundle_raises_when_payload_missing_uuid(self):

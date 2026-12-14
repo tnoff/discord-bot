@@ -23,7 +23,6 @@ from discord_core.types.player_session import PlayerSession
 from discord_core.types.playlist_add_request import AnyMediaRequest
 from discord_core.types.search_resolution import SearchResolution
 
-from testing import result_poll_routes as result_poll
 from testing.fakes.broker_servers import make_broker_http_server, make_guild_queue_broker
 from testing.fakes.worker_requests import direct_request, register_track
 from tests.routes.specs._model import Call, Operation, Query, reply, serving
@@ -182,7 +181,7 @@ async def result_waiting(env) -> dict:
 
 async def search_result_waiting(env) -> dict:
     '''A search resolution on the bot-ready queue.'''
-    resp = await env.client.post(result_poll.REGISTER_SEARCH_RESULT.template,
+    resp = await env.client.post(broker_routes.RESULT_POLL_V1_ONLY['register_search_result'].template,
                                  json={'media_request': media_json()})
     assert resp.status == 202
     return {}
@@ -293,15 +292,15 @@ OPERATIONS = {
         calls=(Call(200, body=lambda ctx: {'request': media_json(), 'file_path': 'a.mp3',
                                            'ytdl_data': {'id': 'a', 'title': 'a'}}),
                Call(422, body=EMPTY_BODY))),
-    result_poll.NEXT_RESULT: Operation(
+    broker_routes.RESULT_POLL_V1_ONLY['next_result']: Operation(
         'Take the next download result for the gateway, if there is one.',
         replies=(reply(200, DownloadResult), reply(204, doc='Nothing is waiting.')),
         calls=(Call(200, arrange=result_waiting), Call(204))),
-    result_poll.REGISTER_SEARCH_RESULT: Operation(
+    broker_routes.RESULT_POLL_V1_ONLY['register_search_result']: Operation(
         'Report a resolved search.', request=SearchResolution,
         replies=(reply(202, out.RegisterSearchResultResponse), reply(422, doc='Not a search resolution.')),
         calls=(Call(202, body={'media_request': media_json()}), Call(422, body=EMPTY_BODY))),
-    result_poll.NEXT_SEARCH_RESULT: Operation(
+    broker_routes.RESULT_POLL_V1_ONLY['next_search_result']: Operation(
         'Take the next resolved search for the gateway, if there is one.',
         replies=(reply(200, SearchResolution), reply(204, doc='Nothing is waiting.')),
         calls=(Call(200, arrange=search_result_waiting), Call(204))),
