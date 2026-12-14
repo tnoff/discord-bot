@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.11.2] - 2026-12-14
+
+### Changed
+
+- The broker answers the three result-poll routes at `/v1` only, as their own routes, and the rest of its API under both `/v1` and `/v2` (#1396).
+
 ## [3.11.1] - 2026-12-14
 
 ### Changed

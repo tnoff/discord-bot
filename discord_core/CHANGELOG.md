@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.49.0] - 2026-12-14
+
+### Changed
+
+- Broker, downloader and search APIs are on their second major (`/v2`), with `/v1` still answered beside it until no client calls it. v2 drops the routes nothing calls any more (#1396): the broker's `GET /results/next`, `POST /search-results` and `GET /search-results/next` (now `RESULT_POLL_V1_ONLY`), the downloader's `GET /downloads/status` and the search pod's `GET /search/ytmusic/status` (`QueueWorkerRoutes.status` becomes `status_v1_only`). `HttpBrokerClient.ROUTES_CALLED` is the whole broker registry again.
+
 ## [3.48.0] - 2026-12-14
 
 ### Changed
