@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.18.13] - 2026-12-14
+
+### Changed
+
+- A finished result is offered to the broker again (5 tries, 15 s apart) when the broker is not answering, and the request is put back on the queue if it never takes it or the pod is stopped mid-report, instead of losing the download (#1396).
+
 ## [3.18.12] - 2026-12-14
 
 ### Changed
