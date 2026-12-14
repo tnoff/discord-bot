@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.11.0] - 2026-12-14
+
+### Changed
+
+- The broker now hands finished downloads on itself: a download-result worker claims each result from the Redis list (`LMOVE` onto a per-worker processing list, acknowledged once handled, put back by any pod's reaper if its worker dies) and queues the track for the guild's player, adds the playlist item or fails the request, so a result is no longer lost between a pop and the hand-off (#1396). Adds `download_results_processed` and `download_results_processing` metrics and the `download_result_worker` heartbeat; reads `music.player.queue_max_size`. `GET /results/next` still works, so the commands pod's loop can be removed afterwards.
+
 ## [3.10.8] - 2026-12-14
 
 ### Changed
