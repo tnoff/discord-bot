@@ -28,7 +28,7 @@ from discord_core.types.player_session import PlayerSession
 
 from discord_broker.interfaces.broker_protocols import Zone
 from testing.fakes.broker_servers import make_broker_http_server
-from testing.fakes.asyncio_queues import AsyncioDownloadResultQueue, AsyncioSearchResultQueue
+from testing.fakes.asyncio_queues import AsyncioDownloadResultQueue
 
 from testing.fakes.asyncio_broker_client import AsyncioBrokerClient
 from testing.fakes.asyncio_broker import AsyncioBroker as MediaBroker
@@ -184,23 +184,6 @@ class TestHttpBrokerClient:
         assert not result_queue.empty()
         queued = result_queue.get_nowait()
         assert str(queued.media_request.uuid) == str(mr.uuid)
-
-    async def test_register_and_next_search_result(self):
-        '''Full HTTP round-trip: register_search_result POSTs, next_search_result
-        GETs it back, and an empty queue returns None (204).'''
-        broker, mr = broker_and_request()
-        search_queue = AsyncioSearchResultQueue()
-        server = make_broker_http_server(broker, search_result_queue=search_queue)
-        async with TestClient(TestServer(server.build_app())) as tc:
-            hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-            assert await hc.next_search_result() is None
-            await hc.register_search_result(
-                SearchResolution(media_request=mr, span_context={'t': 1}))
-            popped = await hc.next_search_result()
-        assert popped is not None
-        assert str(popped.media_request.uuid) == str(mr.uuid)
-        assert popped.span_context == {'t': 1}
-        assert await search_queue.get_nowait() is None
 
     async def test_checkout_unknown_returns_none(self):
         broker = _make_broker()

@@ -26,14 +26,13 @@ class HttpDownloadClient(HttpQueueWorkerClient):
     DownloadClient that forwards the cog-facing surface to a remote downloader pod.
 
     The whole surface — producer calls (submit / block_guild / clear_guild_queue)
-    against the downloader's DownloadHttpServer, plus the cached read surface
-    (failure_summary / backoff_seconds_remaining / queue_size) a background poller
-    refreshes from GET /downloads/status — lives on HttpQueueWorkerClient, which the
-    search pod's client shares.  Only the route and span prefixes differ.
+    against the downloader's DownloadHttpServer — lives on HttpQueueWorkerClient,
+    which the search pod's client shares.  Only the route and span prefixes differ.
 
     There is no `run` or `local_worker`: the download consumer loop runs in the
-    downloader pod (owned by its CLI entrypoint), not on the bot side.  start() /
-    stop() drive the status poller, mirroring the local client's run() lifecycle.
+    downloader pod (owned by its CLI entrypoint), not on the bot side.  Nor is
+    there a status poller: nothing reads the downloader's queue state through this
+    client, so GET /downloads/status is served for operators only.
     '''
 
     ROUTES: ClassVar[QueueWorkerRoutes] = queue_worker_routes.DOWNLOADS

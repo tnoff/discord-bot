@@ -130,11 +130,6 @@ general:
       # interfaces/download_protocols.py — the readiness peek at the head of
       # the consumer loop, ~98% of the downloader's span volume.
       suppress_download_readiness_auto_instrumentation: true
-      # clients/http_queue_worker_client.py — the status poller's own span,
-      # ~99% of the bot's span volume at two clients on a 1Hz tick. Note the
-      # inverted sense: this one is a manual span, so it is governed by
-      # `traced=` rather than by `suppress_instrumentation()`.
-      trace_queue_worker_status_poll: false
       # clients/http_guild_queue.py — the heartbeat and queue-watch poll that
       # run every few seconds while a track plays, and the once-a-second claim
       # poll while a guild's queue is empty (a claim hit still records a client

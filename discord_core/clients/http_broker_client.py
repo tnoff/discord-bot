@@ -23,7 +23,6 @@ from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import (MediaDownload, media_download_from_dict,
                                               media_download_to_dict)
 from discord_core.types.media_request import MediaRequest
-from discord_core.types.search_resolution import SearchResolution
 from discord_core.utils.otel import async_otel_span_wrapper
 from discord_core.clients.http_bundle_flow import HttpBundleFlowMixin
 from discord_core.clients.http_cache_corrupt import HttpCacheCorruptMixin
@@ -111,11 +110,7 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
             await self._call_route(broker_routes.REGISTER_DOWNLOAD, result.model_dump(mode='json'))
 
     def _log_missing_route(self, status: int, route: str) -> None:
-        '''Log a peer-not-upgraded 404 once per occurrence, at WARNING.
-
-        Mirrors the download client's status poller, which already logs an
-        unreachable peer at WARNING and retries rather than raising.
-        '''
+        '''Log a peer-not-upgraded 404 once per occurrence, at WARNING.'''
         if status == _PEER_ROUTE_MISSING_STATUS:
             logger.warning('Broker has no %s route yet (peer not upgraded); treating as empty', route)
 
@@ -123,9 +118,8 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
         '''GET /results/next — returns the next ready DownloadResult, or None
         when the broker has nothing in the bot-ready queue (HTTP 204).
 
-        A 404 is treated as empty for the same reason as next_search_result: the
-        broker and this pod roll independently, so a route the peer doesn't have
-        yet is a deploy skew, not a fatal error.
+        A 404 is treated as empty: the broker and this pod roll independently, so
+        a route the peer doesn't have yet is a deploy skew, not a fatal error.
 
         The empty (204) path intentionally mints NO span: this endpoint is polled
         ~1/second even while idle, and a span per empty poll churns ~86k
@@ -141,49 +135,6 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
             payload = await resp.json()
             async with async_otel_span_wrapper('broker.next_result', kind=SpanKind.CLIENT):
                 return self._validate(DownloadResult, payload)
-
-    async def register_search_result(self, resolution: SearchResolution) -> None:
-        '''POST /search-results — the broker pushes the resolution onto its
-        bot-ready search-result queue.  Consumers fetch via next_search_result.
-
-        A 404 means the broker peer predates this route (mid-rolling-deploy) and
-        is treated as a no-op, not an error — see next_search_result.'''
-        async with async_otel_span_wrapper('broker.register_search_result', kind=SpanKind.CLIENT):
-            try:
-                await self._call_route(broker_routes.REGISTER_SEARCH_RESULT,
-                                       resolution.model_dump(mode='json'))
-            except aiohttp.ClientResponseError as error:
-                if error.status != _PEER_ROUTE_MISSING_STATUS:
-                    raise
-                logger.warning('Broker has no /search-results route (peer not upgraded yet); '
-                               'dropping resolution for %s', resolution.media_request.uuid)
-
-    async def next_search_result(self) -> SearchResolution | None:
-        '''GET /search-results/next — returns the next ready SearchResolution, or
-        None when the broker has nothing in the queue (HTTP 204).
-
-        A **404 is treated as "empty"**, not as an error.  The two pods roll
-        independently, so during a deploy the Service can still route this GET to
-        a broker that predates the route — and the old behaviour (blanket
-        raise_for_status) turned that ~20 s skew into five loop errors and a dead
-        search-result consumer (docs findings/2026-07-31).  Returning None lets
-        the loop idle until the upgraded broker is the only endpoint left.
-
-        Like next_result, the empty (204) path mints NO span: this endpoint is
-        polled ~1/second even while idle, and a span per empty poll churns ~86k
-        allocations/day (glibc arena fragmentation → OOM). The span is only
-        opened once an actual resolution is being parsed.'''
-        session = self._get_session()
-        async with session.get(self._route_url(broker_routes.NEXT_SEARCH_RESULT),
-                               headers=self._trace_headers()) as resp:
-            if resp.status in (204, _PEER_ROUTE_MISSING_STATUS):
-                self._log_missing_route(resp.status,
-                                        broker_routes.NEXT_SEARCH_RESULT.template)
-                return None
-            resp.raise_for_status()
-            payload = await resp.json()
-            async with async_otel_span_wrapper('broker.next_search_result', kind=SpanKind.CLIENT):
-                return self._validate(SearchResolution, payload)
 
     async def checkout(self, uuid: str, guild_id: int) -> CheckoutResult | None:
         '''
