@@ -22,11 +22,13 @@ see — name, description, unit, and which pod.
 
 | Name | Description | Unit | Pod | Source |
 |---|---|---|---|---|
-| `broker_bundles` | Active multi-request bundles tracked by the broker | `1` | broker | `discord_broker/workers/broker_metrics.py:81` |
-| `broker_entries` | Broker registry entries by zone | `1` | broker | `discord_broker/workers/broker_metrics.py:78` |
+| `broker_bundles` | Active multi-request bundles tracked by the broker | `1` | broker | `discord_broker/workers/broker_metrics.py:83` |
+| `broker_entries` | Broker registry entries by zone | `1` | broker | `discord_broker/workers/broker_metrics.py:80` |
 | `cache_filesystem_max_bytes` | Max size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:238` |
 | `cache_filesystem_used_bytes` | Used size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:239` |
+| `download_results_processing` | Download results this broker pod holds mid hand-off | `1` | broker | `discord_broker/workers/download_result_worker.py:101` |
 | `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:107` |
+| `heartbeat` | Broker download-result worker heartbeat | `1` | broker | `discord_broker/workers/download_result_worker.py:98` |
 | `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:76` |
 | `heartbeat` | Delete message loop heartbeat | `1` | dispatcher | `discord_dispatcher/workers/delete_messages.py:100` |
 | `heartbeat` | Download HTTP server heartbeat | `1` | downloader | `discord_core/servers/queue_worker_server.py:76` |
@@ -40,7 +42,7 @@ see — name, description, unit, and which pod.
 | `queue_worker_depth` | Pending searches across all guild queues | `1` | search | `discord_core/workers/queue_metrics.py:49` |
 | `queue_worker_failures` | Failures in the shared YouTube failure queue | `1` | downloader | `discord_core/workers/queue_metrics.py:55` |
 | `queue_worker_failures` | Failures in the shared search failure queue | `1` | search | `discord_core/workers/queue_metrics.py:55` |
-| `result_queue_depth` | Pending results on the broker bot-ready queues, by result type | `1` | broker | `discord_broker/workers/broker_metrics.py:75` |
+| `result_queue_depth` | Pending results on the broker bot-ready queues, by result type | `1` | broker | `discord_broker/workers/broker_metrics.py:77` |
 | `seam_contract_breach` | 1 when a peer has been missing a called route longer than the grace window | `1` | core (shared) | `discord_core/clients/seam_contract.py:307` |
 | `search_expansion_oldest_waiting_seconds` | Seconds the longest-waiting !play input or track has waited | `s` | search | `discord_search/workers/expansion_metrics.py:45` |
 | `search_expansion_queue_depth` | !play inputs and tracks waiting or held by a worker | `1` | search | `discord_search/workers/expansion_metrics.py:43` |

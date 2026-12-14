@@ -162,6 +162,7 @@ composite app.
 |---|---|---|---|---|---|
 | `discord-broker` | `discord-db` | database | `/v2/database/playlist` | `HttpHistoryPlaylistStore` | 16 |
 | `discord-broker` | `discord-db` | database | `/v2/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
+| `discord-broker` | `discord-db` | database | `/v2/database/playlist` | `HttpResultPlaylistStore` | 16 |
 | `discord-broker` | `discord-db` | database | `/v2/database/video_cache` | `HttpVideoCacheStore` | 6 |
 | `discord-broker` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 41 |

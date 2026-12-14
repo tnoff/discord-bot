@@ -118,8 +118,13 @@ Configure with:
     music.general.message_delete_after — seconds before Discord auto-expires the
                                     bundle summary / failure summary messages this
                                     process sends (default 300)
-    music.playlist.server_playlist_max_size — ceiling on a guild's history playlist
-                                    (default 64, same as the gateway's setting)
+    music.playlist.server_playlist_max_size — ceiling on a guild's history playlist and on a
+                                    playlist a download is added to (default 64, same as the
+                                    gateway's setting)
+    music.player.queue_max_size   — longest play queue a finished download is added to (default 128)
+
+Finished downloads are handed on by DownloadResultWorker (#1396). Without a db pod the worker
+still queues tracks, but a playlist-add download fails with a message to the user.
 ```
 
 ### discord-downloader
