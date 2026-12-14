@@ -165,8 +165,7 @@ EXPECTED_WIRE_PATHS = {
         'POST /requests/{uuid}', 'PUT /requests/{uuid}/status',
         'POST /requests/{uuid}/checkout', 'POST /requests/{uuid}/release',
         'POST /requests/{uuid}/remove', 'POST /requests/{uuid}/discard',
-        'POST /downloads', 'POST /downloads/register', 'GET /results/next',
-        'POST /search-results', 'GET /search-results/next',
+        'POST /downloads', 'POST /downloads/register',
         'POST /cache/check', 'POST /cache/cleanup', 'GET /cache/count', 'POST /cache/report-corrupt',
         'GET /bundles', 'POST /bundles', 'POST /bundles/{uuid}/finalize',
         'POST /bundles/{uuid}/total', 'POST /bundles/{uuid}/stop', 'POST /bundles/{uuid}/input-failure',
@@ -193,10 +192,16 @@ EXPECTED_WIRE_PATHS = {
     'media_search': {'POST /search/spotify', 'POST /search/youtube', 'POST /search/input'},
     'queue_worker': {
         'POST /downloads', 'POST /downloads/clear', 'POST /downloads/block',
-        'GET /downloads/status',
         'POST /search/ytmusic', 'POST /search/ytmusic/clear',
-        'POST /search/ytmusic/block', 'GET /search/ytmusic/status',
+        'POST /search/ytmusic/block',
     },
+}
+
+# What v2 dropped (#1396), which the pods still answer at /v1 until it is retired. Spelled out in full
+# because these are explicit /v1 routes, not the current prefix.
+EXPECTED_V1_ONLY_PATHS = {
+    'GET /v1/results/next', 'POST /v1/search-results', 'GET /v1/search-results/next',
+    'GET /v1/downloads/status', 'GET /v1/search/ytmusic/status',
 }
 
 
@@ -224,6 +229,14 @@ def test_wire_paths_are_unchanged(seam, registry):
     '''A rename here is a cross-pod protocol change, not a refactor.'''
     actual = {f'{r.method} {r.template}' for r in registry.ALL}
     assert actual == {_on_the_wire(seam, entry) for entry in EXPECTED_WIRE_PATHS[seam]}
+
+
+def test_the_routes_v2_dropped_are_answered_at_v1_only():
+    '''The broker's three result-poll routes and the two queue workers' status routes.'''
+    declared = {f'{r.method} {r.template}' for r in (
+        *broker_routes.RESULT_POLL_V1_ONLY.values(), queue_worker_routes.DOWNLOADS.status_v1_only,
+        queue_worker_routes.YTMUSIC.status_v1_only)}
+    assert declared == EXPECTED_V1_ONLY_PATHS
 
 
 def test_the_commands_seam_is_one_parameterised_post_and_the_teardown():

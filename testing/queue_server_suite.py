@@ -21,10 +21,15 @@ from testing.tracing_support import record_spans
 
 class QueueServerSuite(QueueSuiteBase):
     '''Cases every queue-worker HTTP server must pass.'''
-    # The server's route prefix, e.g. '/downloads'.
+    # The server's route prefix, e.g. '/v2/downloads'.
     prefix = ''
     # The server's HEARTBEAT_JOB: how the pod's gauge is told apart from the bot-side loop's.
     heartbeat_job = ''
+
+    @property
+    def status_path(self) -> str:
+        '''The status route, which v2 dropped and the pod answers at /v1 only (#1396).'''
+        return '/v1' + self.prefix[len('/v2'):] + '/status'
 
     def make_server(self, worker=None):
         '''A (worker, server) pair; the worker defaults to a FakeQueueWorker.'''
@@ -145,7 +150,7 @@ class QueueServerSuite(QueueSuiteBase):
         _, tc = self.served_client(FakeQueueWorker(status=status_snapshot(
             summary='2 failures in queue', backoff=10, queue_sizes={'7': 3, '12': 1})))
         async with tc:
-            resp = await tc.get(f'{self.prefix}/status')
+            resp = await tc.get(self.status_path)
             body = await resp.json()
         assert resp.status == 200
         assert body['failure_summary'] == '2 failures in queue'
@@ -159,7 +164,7 @@ class QueueServerSuite(QueueSuiteBase):
         exporter = record_spans(mocker)
         _, tc = self.served_client()
         async with tc:
-            await tc.get(f'{self.prefix}/status')
+            await tc.get(self.status_path)
         assert not exporter.get_finished_spans()
 
     # -- refusing a body, draining, heartbeat ------------------------------------------------
@@ -190,7 +195,7 @@ class QueueServerSuite(QueueSuiteBase):
         _, server = self.make_server()
         async with TestClient(TestServer(server.build_app())) as tc:
             server.start_draining()
-            resp = await tc.get(f'{self.prefix}/status')
+            resp = await tc.get(self.status_path)
         assert resp.status == 503
 
     @pytest.mark.asyncio

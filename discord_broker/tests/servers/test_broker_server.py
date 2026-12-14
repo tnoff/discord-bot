@@ -64,7 +64,7 @@ class TestNextResultCounter:
         queue.get_nowait = AsyncMock(return_value=None)
         server = make_broker_http_server(_make_broker(), result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/results/next'))
+            resp = await client.get('/v1/results/next')
             assert resp.status == 204
         counter.add.assert_called_once_with(1, {'outcome': 'empty', 'result_type': 'download'})
 
@@ -77,7 +77,7 @@ class TestNextResultCounter:
         queue.get_nowait = AsyncMock(return_value=result)
         server = make_broker_http_server(_make_broker(), result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/results/next'))
+            resp = await client.get('/v1/results/next')
             assert resp.status == 200
         counter.add.assert_called_once_with(1, {'outcome': 'hit', 'result_type': 'download'})
 
@@ -89,7 +89,7 @@ class TestNextResultCounter:
         queue.get_nowait = AsyncMock(return_value=None)
         server = make_broker_http_server(_make_broker(), result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/results/next'))
+            resp = await client.get('/v1/results/next')
             assert resp.status == 204
         assert [span.name for span in exporter.get_finished_spans()] == []
 
@@ -103,7 +103,7 @@ class TestNextResultCounter:
         queue.get_nowait = AsyncMock(return_value=result)
         server = make_broker_http_server(_make_broker(), result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/results/next'))
+            resp = await client.get('/v1/results/next')
             assert resp.status == 200
         assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_result']
 
@@ -117,7 +117,7 @@ class TestNextSearchResultCounter:
         queue.get_nowait = AsyncMock(return_value=None)
         server = make_broker_http_server(_make_broker(), search_result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/search-results/next'))
+            resp = await client.get('/v1/search-results/next')
             assert resp.status == 204
         counter.add.assert_called_once_with(1, {'outcome': 'empty', 'result_type': 'search'})
 
@@ -130,7 +130,7 @@ class TestNextSearchResultCounter:
         queue.get_nowait = AsyncMock(return_value=resolution)
         server = make_broker_http_server(_make_broker(), search_result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/search-results/next'))
+            resp = await client.get('/v1/search-results/next')
             assert resp.status == 200
         counter.add.assert_called_once_with(1, {'outcome': 'hit', 'result_type': 'search'})
 
@@ -142,7 +142,7 @@ class TestNextSearchResultCounter:
         queue.get_nowait = AsyncMock(return_value=None)
         server = make_broker_http_server(_make_broker(), search_result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/search-results/next'))
+            resp = await client.get('/v1/search-results/next')
             assert resp.status == 204
         assert [span.name for span in exporter.get_finished_spans()] == []
 
@@ -156,7 +156,7 @@ class TestNextSearchResultCounter:
         queue.get_nowait = AsyncMock(return_value=resolution)
         server = make_broker_http_server(_make_broker(), search_result_queue=queue)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/search-results/next'))
+            resp = await client.get('/v1/search-results/next')
             assert resp.status == 200
         assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_search_result']
 
@@ -167,7 +167,7 @@ class TestRegisterSearchResult:
         '''A body that isn't a valid SearchResolution is rejected with 422.'''
         server = _make_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(under('discord_broker', '/search-results'), json={'not_a': 'resolution'})
+            resp = await client.post('/v1/search-results', json={'not_a': 'resolution'})
             assert resp.status == 422
 
 
