@@ -1,4 +1,10 @@
 # Changelog
+## [0.20.0] - 2026-12-14
+
+### Changed
+
+- The commands pod no longer runs the download-result loop: the broker hands finished downloads on itself (#1396), so the pod has no background loops left. Removes `ResultLoops`, `MusicResultsLoop`, `MediaEnqueuer.add_playlist_item` / `enqueue_download` and the `process_download_results` heartbeat; `MediaEnqueuer` no longer takes the playlist store, player gateway or server playlist size.
+
 ## [0.19.3] - 2026-12-14
 
 ### Changed
