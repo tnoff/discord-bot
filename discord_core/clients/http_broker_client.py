@@ -54,20 +54,22 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
     Checkout returns a CheckoutResult with s3_key set; the caller
     (MusicPlayer) downloads the file from S3 before playback.
 
-    next_result polls the remote broker for the next bot-ready DownloadResult,
-    which the broker pod fills from the downloaders' POSTs.
+    A finished download is the broker's to hand on (#1396), so this client has no call that reads
+    results back: the downloaders POST them with register_download_result and the broker pod's own
+    worker takes them from there.
     '''
     #: The seam this client speaks, for HttpClientMixin.start_seam_check.
     SEAM = 'broker'
     #: Every route this client (with its player-session and guild-queue mixins) calls on the
-    #: broker: the whole seam registry except the two search-result routes, which the broker
-    #: still serves for pods on an older core but nothing calls any more (#1396).
+    #: broker: the whole seam registry except the three result-poll routes (download and search),
+    #: which the broker still serves for pods on an older core but nothing calls any more (#1396).
     #: tests/routes/test_broker_seam_contract.py asserts that against the symbols
     #: actually referenced in the source, so the declaration cannot quietly
     #: become a lie the way a hand-kept list would.
     ROUTES_CALLED = tuple(route for route in broker_routes.ALL
                           if route not in (broker_routes.REGISTER_SEARCH_RESULT,
-                                           broker_routes.NEXT_SEARCH_RESULT))
+                                           broker_routes.NEXT_SEARCH_RESULT,
+                                           broker_routes.NEXT_RESULT))
 
     def __init__(self, base_url: str, bucket_name: str | None = None,
                  session: aiohttp.ClientSession | None = None,
@@ -107,8 +109,8 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
             await self._call_route(broker_routes.UPDATE_STATUS, update.model_dump(), uuid=uuid)
 
     async def register_download_result(self, result: DownloadResult) -> MediaDownload | None:
-        '''POST /downloads — the broker stores success entries and pushes every
-        result onto its bot-ready queue.  Consumers fetch via next_result.'''
+        '''POST /downloads — the broker stores success entries and queues every
+        result for its own download-result worker.'''
         async with async_otel_span_wrapper('broker.register_download', kind=SpanKind.CLIENT):
             await self._call_route(broker_routes.REGISTER_DOWNLOAD, result.model_dump(mode='json'))
 
@@ -116,28 +118,6 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
         '''Log a peer-not-upgraded 404 once per occurrence, at WARNING.'''
         if status == _PEER_ROUTE_MISSING_STATUS:
             logger.warning('Broker has no %s route yet (peer not upgraded); treating as empty', route)
-
-    async def next_result(self) -> DownloadResult | None:
-        '''GET /results/next — returns the next ready DownloadResult, or None
-        when the broker has nothing in the bot-ready queue (HTTP 204).
-
-        A 404 is treated as empty: the broker and this pod roll independently, so
-        a route the peer doesn't have yet is a deploy skew, not a fatal error.
-
-        The empty (204) path intentionally mints NO span: this endpoint is polled
-        ~1/second even while idle, and a span per empty poll churns ~86k
-        allocations/day (glibc arena fragmentation → OOM). The broker.next_result
-        span is only opened once an actual result is being parsed.'''
-        session = self._get_session()
-        async with session.get(self._route_url(broker_routes.NEXT_RESULT),
-                               headers=self._trace_headers()) as resp:
-            if resp.status in (204, _PEER_ROUTE_MISSING_STATUS):
-                self._log_missing_route(resp.status, broker_routes.NEXT_RESULT.template)
-                return None
-            resp.raise_for_status()
-            payload = await resp.json()
-            async with async_otel_span_wrapper('broker.next_result', kind=SpanKind.CLIENT):
-                return self._validate(DownloadResult, payload)
 
     async def checkout(self, uuid: str, guild_id: int) -> CheckoutResult | None:
         '''

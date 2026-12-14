@@ -43,12 +43,8 @@ class BrokerClient(PlayerSessionClient, GuildQueueClient, GatewayIntentClient, B
         '''Persist a downloaded MediaDownload on the broker (zone=AVAILABLE).'''
     async def register_download_result(self, result: DownloadResult) -> MediaDownload | None:
         '''Register a completed DownloadResult.  For success the broker stores the
-        entry as AVAILABLE; in either case the result is pushed onto the bot-ready
-        queue served by next_result.  Returns None — consumers build their own
-        MediaDownload from the result they receive.'''
-    async def next_result(self) -> DownloadResult | None:
-        '''Pop the next bot-ready DownloadResult, or None if nothing is ready.
-        Non-blocking — callers poll on their own cadence.'''
+        entry as AVAILABLE; in either case the result is queued for the broker's
+        own download-result worker.  Returns None.'''
     async def checkout(self, uuid: str, guild_id: int) -> CheckoutResult | None:
         '''Mark a request CHECKED_OUT; returns a CheckoutResult with s3_key set.'''
     async def release(self, uuid: str) -> None:

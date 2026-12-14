@@ -1,0 +1,1 @@
+Drops `next_result` from `HttpBrokerClient` and the `BrokerClient` protocol, and `GET /results/next` from `HttpBrokerClient.ROUTES_CALLED`: the broker hands finished downloads on itself now (#1396), so no pod reads results back. The broker still serves the route for pods on an older core.
