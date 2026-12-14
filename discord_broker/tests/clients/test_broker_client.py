@@ -6,14 +6,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
-from opentelemetry.trace import SpanKind
 
 import aiohttp
 from aiohttp import web
 from discord_core.cogs.music_helpers.common import MediaRequestLifecycleStage
 from discord_core.types.download import LifecycleEvent, DownloadResult, DownloadStatus, LifecycleStatusUpdate
 from discord_core.types.search_resolution import SearchResolution
-from discord_core.clients import http_broker_client as http_broker_client_module
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.interfaces.result_queue import SearchResultQueue
 
@@ -306,9 +304,8 @@ class TestHttpBrokerClientCacheAndQueue:
             assert str(result.file_path) == str(md.file_path)
             assert result.webpage_url == md.webpage_url
 
-    async def test_next_result_returns_payload_when_queue_has_one(self, mocker):
-        '''next_result decodes the JSON payload into a DownloadResult AND opens the
-        broker.next_result span only on the result path.'''
+    async def test_results_next_serves_a_registered_result(self):
+        '''GET /results/next still answers pods on an older core: the registered result comes back as JSON.'''
         broker, mr = broker_and_request()
         await broker.register_request(mr)
         with downloaded_request(mr) as md:
@@ -317,30 +314,17 @@ class TestHttpBrokerClientCacheAndQueue:
             async with TestClient(TestServer(server.build_app())) as tc:
                 hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
                 await hc.register_download_result(result)
-                # Spy only around next_result (register_download_result opens
-                # its own span). wraps= keeps the real span behaviour intact.
-                span_spy = mocker.patch.object(
-                    http_broker_client_module, 'async_otel_span_wrapper',
-                    wraps=http_broker_client_module.async_otel_span_wrapper,
-                )
-                popped = await hc.next_result()
-        assert popped is not None
-        assert str(popped.media_request.uuid) == str(mr.uuid)
-        span_spy.assert_called_once_with('broker.next_result', kind=SpanKind.CLIENT)
+                resp = await tc.get(under('discord_broker', '/results/next'))
+                payload = await resp.json()
+        assert resp.status == 200
+        assert payload['media_request']['uuid'] == str(mr.uuid)
 
-    async def test_next_result_returns_none_on_204(self, mocker):
-        '''next_result returns None when the broker has nothing queued, and mints
-        NO span on the idle 204 path (the OOM churn fix).'''
-        broker = _make_broker()
-        server = make_broker_http_server(broker)
+    async def test_results_next_is_204_when_nothing_is_queued(self):
+        '''An empty list answers 204, the idle poll an older pod makes.'''
+        server = make_broker_http_server(_make_broker())
         async with TestClient(TestServer(server.build_app())) as tc:
-            hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-            span_spy = mocker.patch.object(
-                http_broker_client_module, 'async_otel_span_wrapper',
-                wraps=http_broker_client_module.async_otel_span_wrapper,
-            )
-            assert await hc.next_result() is None
-        span_spy.assert_not_called()
+            resp = await tc.get(under('discord_broker', '/results/next'))
+        assert resp.status == 204
 
     async def test_create_bundle_raises_when_payload_missing_uuid(self):
         '''create_bundle raises if the broker response lacks the uuid field.'''
