@@ -52,8 +52,7 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
     disabled here as on the Music cog.
 
     The internal result_queue holds DownloadResults reported by the local
-    DownloadClient so next_result can hand them off to the cog's
-    process_download_results router.
+    DownloadClient, which tests read back through ``result_queue``.
     '''
     def __init__(self, broker: MediaBrokerBase,
                  result_queue: DownloadResultQueue | None = None,
@@ -104,7 +103,7 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
 
     async def register_download_result(self, result: DownloadResult) -> MediaDownload | None:
         '''Persist a successful DownloadResult on the local broker (zone=AVAILABLE)
-        and push the raw result onto the bot-ready queue for next_result.
+        and push the raw result onto the bot-ready queue.
 
         Results without file_name (e.g. PlaylistAddRequest results that only
         carry metadata) are queued for the cog to route but not persisted —
@@ -112,10 +111,6 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
         if result.status.success and result.file_name is not None:
             await self._broker.register_download_result(result)
         await self._result_queue.put(result)
-
-    async def next_result(self) -> DownloadResult | None:
-        '''Pop the next ready DownloadResult; returns None if the queue is empty.'''
-        return await self._result_queue.get_nowait()
 
     async def register_search_result(self, resolution: SearchResolution) -> None:
         '''Push a resolved search onto the local bot-ready queue for
