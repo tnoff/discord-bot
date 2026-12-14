@@ -172,15 +172,15 @@ composite app.
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpGuildRolesClient` | 12 |
 | `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 3 |
-| `discord-commands` | `discord-downloader` | queue_worker | `/v1/downloads` | `HttpDownloadClient` | 4 |
-| `discord-commands` | `discord-search` | queue_worker | `/v1/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 4 |
+| `discord-commands` | `discord-downloader` | queue_worker | `/v2/downloads` | `HttpDownloadClient` | 3 |
+| `discord-commands` | `discord-search` | queue_worker | `/v2/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 3 |
 | `discord-db` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
 | `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
 | `discord-gateway` | `discord-commands` | commands | — | `HttpCommandsClient` | 2 |
 | `discord-gateway` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-search` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
-| `discord-search` | `discord-downloader` | queue_worker | `/v1/downloads` | `HttpDownloadClient` | 4 |
+| `discord-search` | `discord-downloader` | queue_worker | `/v2/downloads` | `HttpDownloadClient` | 3 |
 
 #### Seams
 
@@ -191,7 +191,7 @@ composite app.
 | database | `discord-db` | `discord-broker`, `discord-commands` | 29 |
 | dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-db`, `discord-gateway` | 12 |
 | media_search | `discord-search` | `discord-commands` | 3 |
-| queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 8 |
+| queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 6 |
 
 #### API versions
 
@@ -203,12 +203,12 @@ are retired.
 
 | pod | API | older majors also served | unversioned paths served until core |
 |---|---|---|---|
-| `discord-broker` | v1 | — | — |
+| `discord-broker` | v2 | v1 | — |
 | `discord-commands` | v1 | — | — |
 | `discord-db` | v2 | — | — |
 | `discord-dispatcher` | v1 | — | — |
-| `discord-downloader` | v1 | — | — |
-| `discord-search` | v1 | — | — |
+| `discord-downloader` | v2 | v1 | — |
+| `discord-search` | v2 | v1 | — |
 
 #### Images that call no seam
 

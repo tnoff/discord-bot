@@ -46,16 +46,21 @@ SERVING_PODS = (
 )
 
 #: The current major of each serving pod's API. The db pod is on its second: v2 drops the four markov routes
-#: only the markov loop called (#1358), which now runs in the db pod against its local client.
-API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS} | {'discord_db': 2}
+#: only the markov loop called (#1358), which now runs in the db pod against its local client. So are the
+#: broker (v2 drops the three result-poll routes), the downloader (drops GET /downloads/status) and the
+#: search pod (drops GET /search/ytmusic/status), none of which anything calls any more (#1396).
+API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS} | {
+    'discord_db': 2, 'discord_broker': 2, 'discord_downloader': 2, 'discord_search': 2}
 
 #: Pods whose routes are still unversioned.
 PENDING_VERSIONING: frozenset[str] = frozenset()
 
-#: Majors below `API_MAJOR` that a pod still serves beside it, oldest first. None now: the db pod's /v1 was
-#: retired once no client called it. A pod that breaks its contract bumps `API_MAJOR` and lists the major it
-#: leaves here; clients move to the new one and the old one is then retired (below).
-OLDER_MAJORS: dict[str, tuple[int, ...]] = {}
+#: Majors below `API_MAJOR` that a pod still serves beside it, oldest first. The broker, downloader and search
+#: pods answer /v1 beside /v2 until no client is left on it, then move it to RETIRED_MAJORS (the db pod's /v1
+#: went that way). A pod that breaks its contract bumps `API_MAJOR` and lists the major it leaves here;
+#: clients move to the new one and the old one is then retired (below).
+OLDER_MAJORS: dict[str, tuple[int, ...]] = {
+    'discord_broker': (1,), 'discord_downloader': (1,), 'discord_search': (1,)}
 
 #: Majors a pod no longer serves, which a PR may therefore remove from its documents. Breaking a
 #: still-served major fails ci/_openapi_compat.py; the way through is a new major beside the old

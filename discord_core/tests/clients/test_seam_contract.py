@@ -83,7 +83,7 @@ async def _close(server, session):
     await server.close()
 
 
-CALLED = (broker_routes.NEXT_SEARCH_RESULT, broker_routes.REGISTER_REQUEST)
+CALLED = (broker_routes.CHECK_CACHE, broker_routes.REGISTER_REQUEST)
 ENTRIES = {(r.method, r.template) for r in CALLED}
 
 
@@ -121,8 +121,8 @@ async def test_a_peer_serving_a_superset_is_quiet():
 async def test_a_short_roll_never_breaches():
     '''2026-07-31, the ~20-second skew. Real, self-resolving, must stay silent.'''
     clock = _Clock()
-    without = ENTRIES - {(broker_routes.NEXT_SEARCH_RESULT.method,
-                          broker_routes.NEXT_SEARCH_RESULT.template)}
+    without = ENTRIES - {(broker_routes.CHECK_CACHE.method,
+                          broker_routes.CHECK_CACHE.template)}
     check, server, session = await _check_against(_peer_app(without), CALLED, clock)
     try:
         assert await check.probe() is PeerContractStatus.ROUTES_MISSING
@@ -137,8 +137,8 @@ async def test_a_short_roll_never_breaches():
 async def test_a_pin_skew_breaches_and_is_labelled():
     '''2026-08-03, the ~9.5-hour pin skew that nothing alerted on.'''
     clock = _Clock()
-    without = ENTRIES - {(broker_routes.NEXT_SEARCH_RESULT.method,
-                          broker_routes.NEXT_SEARCH_RESULT.template)}
+    without = ENTRIES - {(broker_routes.CHECK_CACHE.method,
+                          broker_routes.CHECK_CACHE.template)}
     check, server, session = await _check_against(_peer_app(without), CALLED, clock)
     try:
         await check.probe()
@@ -148,8 +148,8 @@ async def test_a_pin_skew_breaches_and_is_labelled():
         assert observation.value == 1
         assert observation.attributes['seam'] == 'broker'
         assert observation.attributes['seam_contract_reason'] == 'routes_missing'
-        assert check.missing_routes == {(broker_routes.NEXT_SEARCH_RESULT.method,
-                                         broker_routes.NEXT_SEARCH_RESULT.template)}
+        assert check.missing_routes == {(broker_routes.CHECK_CACHE.method,
+                                         broker_routes.CHECK_CACHE.template)}
     finally:
         await _close(server, session)
 
@@ -278,8 +278,8 @@ async def test_a_breach_stays_breached_across_probes():
     — which is how a bounded tolerance quietly becomes an unbounded one.
     """
     clock = _Clock()
-    without = ENTRIES - {(broker_routes.NEXT_SEARCH_RESULT.method,
-                          broker_routes.NEXT_SEARCH_RESULT.template)}
+    without = ENTRIES - {(broker_routes.CHECK_CACHE.method,
+                          broker_routes.CHECK_CACHE.template)}
     check, server, session = await _check_against(_peer_app(without), CALLED, clock)
     try:
         await check.probe()

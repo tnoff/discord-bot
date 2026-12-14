@@ -68,6 +68,8 @@ async def one_queued(env) -> dict:
 
 def operations(contracts: dict, routes: queue_worker_routes.QueueWorkerRoutes) -> dict:
     '''The shared contract of one prefix, with the calls that prove it on the serving pod.'''
+    # v2 dropped the status route (#1396), which is `status_v1_only`; before core 3.49.0 it is `status`.
+    status = getattr(routes, 'status_v1_only', None) or routes.status
     return {
         routes.submit: operation(contracts[routes.submit], (
             Call(202, body=submit_body()),
@@ -78,7 +80,7 @@ def operations(contracts: dict, routes: queue_worker_routes.QueueWorkerRoutes) -
             Call(200, body={'guild_id': GUILD}, arrange=one_queued), Call(422, body={}))),
         routes.block: operation(contracts[routes.block], (
             Call(200, body={'guild_id': GUILD}), Call(422, body={}))),
-        routes.status: operation(contracts[routes.status], (Call(200),)),
+        status: operation(contracts[status], (Call(200),)),
     }
 
 

@@ -40,12 +40,15 @@ class QueueWorkerRoutes:
     submit: Route
     clear: Route
     block: Route
-    status: Route
+    #: `GET {prefix}/status`, which v2 dropped (#1396): the bot-side poller it fed is gone and nothing
+    #: calls it. Still answered at /v1 as its own route (a route with no v2 twin is not aliased) until
+    #: /v1 is retired, so it is not in `all`.
+    status_v1_only: Route
 
     @property
     def all(self) -> tuple[Route, ...]:
         '''Every route in this group, for the drift test and the subset check.'''
-        return (self.submit, self.clear, self.block, self.status)
+        return (self.submit, self.clear, self.block)
 
     @property
     def prefix(self) -> str:
@@ -53,21 +56,26 @@ class QueueWorkerRoutes:
         return self.submit.template
 
 
-def at_prefix(prefix: str) -> QueueWorkerRoutes:
-    '''Build the queue-worker route set for one pod's prefix.'''
+def at_prefix(prefix: str, status_v1_only: str | None = None) -> QueueWorkerRoutes:
+    '''
+    Build the queue-worker route set for one pod's prefix.
+
+    status_v1_only : the path of the dropped status route, which sits under the OLD major's prefix
+        (`/v1/downloads/status`) rather than this one's. Default: `{prefix}/status`, for a toy prefix.
+    '''
     return QueueWorkerRoutes(
         submit=Route('POST', prefix),
         clear=Route('POST', f'{prefix}/clear'),
         block=Route('POST', f'{prefix}/block'),
-        status=Route('GET', f'{prefix}/status'),
+        status_v1_only=Route('GET', status_v1_only or f'{prefix}/status'),
     )
 
 
 #: The downloader pod's set.
-DOWNLOADS = at_prefix(versions.versioned('discord_downloader', '/downloads'))
+DOWNLOADS = at_prefix(versions.versioned('discord_downloader', '/downloads'), '/v1/downloads/status')
 #: The search pod's set. Shares the search pod with the media-search seam's
 #: /search/spotify and /search/youtube, which live in routes/media_search.py.
-YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'))
+YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'), '/v1/search/ytmusic/status')
 
 #: Both groups, for a test that wants every route this seam serves anywhere.
 ALL = DOWNLOADS.all + YTMUSIC.all

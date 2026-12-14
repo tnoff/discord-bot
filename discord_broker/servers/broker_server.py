@@ -131,9 +131,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
             broker_routes.DISCARD: self._handle_discard,
             broker_routes.REGISTER_DOWNLOAD: self._handle_register_download,
             broker_routes.REGISTER_DOWNLOAD_DIRECT: self._handle_register_download_direct,
-            broker_routes.NEXT_RESULT: self._handle_next_result,
-            broker_routes.REGISTER_SEARCH_RESULT: self._handle_register_search_result,
-            broker_routes.NEXT_SEARCH_RESULT: self._handle_next_search_result,
             broker_routes.CHECK_CACHE: self._handle_check_cache,
             broker_routes.CACHE_CLEANUP: self._handle_cache_cleanup,
             broker_routes.CACHE_COUNT: self._handle_get_cache_count,
@@ -148,6 +145,7 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
             broker_routes.LIST_SESSIONS: self._handle_list_player_sessions,
             broker_routes.SAVE_SESSION: self._handle_save_player_session,
             broker_routes.DELETE_SESSION: self._handle_delete_player_session,
+            **self._result_poll_handlers(),
             **self.guild_queue_handlers(),
             **self.gateway_intent_handlers(),
         }
@@ -162,6 +160,23 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
     # ------------------------------------------------------------------
     # Route handlers
     # ------------------------------------------------------------------
+
+    def _result_poll_handlers(self) -> dict:
+        '''
+        The three result-poll routes, which v2 dropped (#1396) and which are answered at /v1 only, until
+        /v1 is retired. Nothing calls them: the broker's workers take the results.
+
+        Written to hold on either side of the core pin that moves them, so the PR that ships v2 stays
+        green against the previous core: before it they are module constants in the seam registry
+        (and so also served at /v2); after it they are the explicit routes of RESULT_POLL_V1_ONLY.
+        '''
+        v1_only = getattr(broker_routes, 'RESULT_POLL_V1_ONLY', None) or {
+            name: getattr(broker_routes, constant) for name, constant in (
+                ('next_result', 'NEXT_RESULT'), ('register_search_result', 'REGISTER_SEARCH_RESULT'),
+                ('next_search_result', 'NEXT_SEARCH_RESULT'))}
+        return {v1_only['next_result']: self._handle_next_result,
+                v1_only['register_search_result']: self._handle_register_search_result,
+                v1_only['next_search_result']: self._handle_next_search_result}
 
     async def _handle_register_request(self, request: web.Request) -> web.Response:
         ctx, body = await self._read_body(request)

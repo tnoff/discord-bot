@@ -36,12 +36,18 @@ DISCARD = Route('POST', _API + '/requests/{uuid}/discard')
 # Download results.
 REGISTER_DOWNLOAD = Route('POST', _API + '/downloads')
 REGISTER_DOWNLOAD_DIRECT = Route('POST', _API + '/downloads/register')
-NEXT_RESULT = Route('GET', _API + '/results/next')
 
-# Search results. The two routes MR2 added, and the ones both incidents were
-# about — NEXT_SEARCH_RESULT is what 404'd for ~20 seconds, then ~9.5 hours.
-REGISTER_SEARCH_RESULT = Route('POST', _API + '/search-results')
-NEXT_SEARCH_RESULT = Route('GET', _API + '/search-results/next')
+#: The three result-poll routes v2 dropped (#1396). The broker's own workers take finished downloads and
+#: resolved searches now, so nothing reads results back over HTTP: `results/next` was the commands pod's
+#: pop, and the two `search-results` routes were the search pod's hand-back (the incidents in
+#: docs/findings/2026-07-31-discord-search-seam-deploy-skew.md were about that pair). Still answered at
+#: /v1, as their own routes (a route with no v2 twin is not aliased), until /v1 is retired; then this goes,
+#: with the handlers, the queue types behind them and the specs that name it.
+RESULT_POLL_V1_ONLY = {
+    'next_result': Route('GET', '/v1/results/next'),
+    'register_search_result': Route('POST', '/v1/search-results'),
+    'next_search_result': Route('GET', '/v1/search-results/next'),
+}
 
 # The video cache.
 CHECK_CACHE = Route('POST', _API + '/cache/check')
