@@ -213,9 +213,9 @@ hand-maintained list here):
   the dispatcher through `clients/http_guild_roles_client.py`).
   `command_logic/broker_player_gateway.py` is the pod's `PlayerGateway`: it reads the
   player from the broker and asks the gateway to act with gateway intents.
-  `workers/` also runs the background work that needs no Discord connection: the music
-  result loops (`result_loops.py`) and the guild teardown
-  (`guild_teardown.py`). The markov history loop used to be here; it runs in the db pod now (#1358).
+  `workers/` also runs the background work that needs no Discord connection: the guild teardown
+  (`guild_teardown.py`). The music result loops used to be here; the broker's download-result worker does
+  that now (#1396). The markov history loop used to be here; it runs in the db pod now (#1358).
 
 Central `tests/`, `docs/`, `alembic/`, `docker/` sit alongside the eight
 packages at the repo root, shared across all of them.

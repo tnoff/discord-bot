@@ -409,7 +409,7 @@ Track worker (discord-search pod) → cache check, submit to downloader
     ↓
 Download Files Loop (discord-downloader pod) → Download file
     ↓
-Process Download Results Loop (bot pod) → hand off to player
+Download Result Worker (broker pod) → hand off to player
     ↓
 Player Queue → Play audio
     ↓

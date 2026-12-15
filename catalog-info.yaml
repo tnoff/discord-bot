@@ -184,8 +184,8 @@ metadata:
     Runs the logic behind the gateway's commands (#1030). No gateway connection and no Discord
     token: the gateway parses a command, forwards it here over HTTP and gets a 202, and this
     pod runs it, one at a time per guild, replying through the dispatcher. Every command group
-    runs here, and so do the music result loops, which need no Discord connection. The markov
-    history loop runs in the db pod (#1358). The role commands read and change roles through the dispatcher.
+    runs here. The commands pod has no background result loops: the broker's download-result worker
+    hands finished downloads to the player (#1396), and the markov history loop runs in the db pod (#1358). The role commands read and change roles through the dispatcher.
     The music commands reach the player through the broker, whose gateway intents the gateway
     carries out, and queue tracks through the search and downloader pods.
   # Deployment label `tier: commands`, Service port 8086
