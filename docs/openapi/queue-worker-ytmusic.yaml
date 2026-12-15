@@ -8,86 +8,6 @@ info:
     in tests/routes/specs by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and
     response body here is exercised against the real handler by tests/routes/test_openapi_bodies.py.
 paths:
-  /v1/search/ytmusic:
-    post:
-      operationId: post-v1-search-ytmusic
-      summary: Queue a request for a YouTube Music search.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmitRequestBody'
-      responses:
-        '202':
-          description: Accepted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SubmitAcceptedResponse'
-        '409':
-          description: The guild is blocked.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SubmitRejectedResponse'
-        '429':
-          description: The queue is full.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SubmitRejectedResponse'
-        '422':
-          description: guild_id or media_request is missing or invalid.
-  /v1/search/ytmusic/block:
-    post:
-      operationId: post-v1-search-ytmusic-block
-      summary: Refuse new requests for a guild.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BlockRequestBody'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BlockResponse'
-        '422':
-          description: guild_id is missing.
-  /v1/search/ytmusic/clear:
-    post:
-      operationId: post-v1-search-ytmusic-clear
-      summary: Drop a guild's pending requests, returning what was dropped.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ClearRequestBody'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ClearGuildResponse'
-        '422':
-          description: guild_id is missing.
-  /v1/search/ytmusic/status:
-    get:
-      operationId: get-v1-search-ytmusic-status
-      summary: A snapshot of the pod's queues, failures and backoff, for the gateway's poller.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StatusSnapshotResponse'
   /v2/search/ytmusic:
     post:
       operationId: post-v2-search-ytmusic
@@ -469,36 +389,6 @@ components:
       - search
       title: SearchType
       type: string
-    StatusSnapshotResponse:
-      description: "200 \u2014 the poller's view of a worker pod.\n\nMirrors `build_status_snapshot`,\
-        \ which is the single place this dict is\nassembled for both the downloader and search workers.\n\
-        \n`backoff_seconds_remaining` is `int | None` and the None is meaningful: the\nbuilder writes\
-        \ `backoff_seconds or None`, so a zero backoff is reported as\nabsent rather than as 0. Typing\
-        \ it plain `int` would change what the poller\nsees the first time a backoff expires."
-      properties:
-        failure_summary:
-          title: Failure Summary
-          type: string
-        failure_count:
-          title: Failure Count
-          type: integer
-        backoff_seconds_remaining:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Backoff Seconds Remaining
-        queue_sizes:
-          additionalProperties:
-            type: integer
-          title: Queue Sizes
-          type: object
-      required:
-      - failure_summary
-      - failure_count
-      - queue_sizes
-      title: StatusSnapshotResponse
-      type: object
     SubmitAcceptedResponse:
       description: "202 \u2014 the request is queued."
       properties:
