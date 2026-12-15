@@ -18,17 +18,11 @@ class DownloadResultQueueSuite:
         raise NotImplementedError('make_queue')
 
     @pytest.mark.asyncio
-    async def test_get_nowait_on_an_empty_queue_returns_none(self):
-        '''get_nowait returns None when there is nothing queued.'''
-        assert await self.make_queue().get_nowait() is None
-
-    @pytest.mark.asyncio
-    async def test_depth_drops_as_items_are_popped(self):
-        '''depth() counts what is queued and drops as items are popped.'''
+    async def test_depth_counts_what_is_queued(self):
+        '''depth() is 0 when empty and counts each put.'''
         q = self.make_queue()
         assert await q.depth() == 0
         await q.put(minimal_download_result())
+        assert await q.depth() == 1
         await q.put(minimal_download_result())
         assert await q.depth() == 2
-        await q.get_nowait()
-        assert await q.depth() == 1

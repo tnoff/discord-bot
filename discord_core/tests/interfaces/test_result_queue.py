@@ -11,7 +11,7 @@ from discord_core.interfaces.result_queue import DownloadResultQueue
 
 
 def test_download_result_queue_is_abstract():
-    '''The ABC cannot be instantiated without overriding put / get_nowait.'''
+    '''The ABC cannot be instantiated without overriding put / depth.'''
     with pytest.raises(TypeError):
         DownloadResultQueue()  # pylint: disable=abstract-class-instantiated
 
@@ -26,17 +26,10 @@ async def test_concrete_subclass_round_trips():
         async def put(self, result):
             self._items.append(result)
 
-        async def get_nowait(self):
-            return self._items.pop(0) if self._items else None
-
         async def depth(self):
             return len(self._items)
 
     queue = _MemQueue()
-    assert await queue.get_nowait() is None
     assert await queue.depth() == 0
-    sentinel = object()
-    await queue.put(sentinel)
+    await queue.put(object())
     assert await queue.depth() == 1
-    assert await queue.get_nowait() is sentinel
-    assert await queue.get_nowait() is None

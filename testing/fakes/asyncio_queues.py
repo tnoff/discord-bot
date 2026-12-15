@@ -127,7 +127,8 @@ class _AsyncioResultQueue:
         self._queue.put_nowait(item)
 
     async def get_nowait(self):
-        '''Pop the oldest item, or None if the queue is empty.'''
+        '''Pop the oldest item, or None if the queue is empty. Core's DownloadResultQueue no longer declares it;
+        it stays until the pin moves past the core that still does, and is dropped with that bump.'''
         try:
             return self._queue.get_nowait()
         except asyncio.QueueEmpty:

@@ -4,7 +4,9 @@ import fakeredis.aioredis
 
 from discord_core.clients.redis_client import RedisManager
 
+from discord_core.types.download import DownloadResult
 from discord_core.workers.redis_queues import (
+    RESULT_QUEUE_KEY,
     load_bundle,
     save_bundle,
     RedisBundleStore,
@@ -156,41 +158,42 @@ class TestRedisDownloadResultQueue(DownloadResultQueueSuite):
         return RedisDownloadResultQueue(_manager())
 
 
+async def _queued(manager) -> list[DownloadResult]:
+    '''What is on the result list, oldest first (the end a claim takes from).'''
+    raw = await manager.client.lrange(RESULT_QUEUE_KEY, 0, -1)
+    return [DownloadResult.model_validate_json(item) for item in reversed(raw)]
+
+
 @pytest.mark.asyncio
 async def test_redis_download_result_queue_round_trip():
-    '''put then get_nowait returns a structurally-identical DownloadResult.'''
-    q = RedisDownloadResultQueue(_manager())
+    '''put stores a structurally-identical DownloadResult on the shared list.'''
+    manager = _manager()
     r = minimal_download_result()
-    await q.put(r)
-    popped = await q.get_nowait()
-    assert popped is not None
-    assert str(popped.media_request.uuid) == str(r.media_request.uuid)
-    assert popped.ytdlp_data == r.ytdlp_data
+    await RedisDownloadResultQueue(manager).put(r)
+    (stored,) = await _queued(manager)
+    assert str(stored.media_request.uuid) == str(r.media_request.uuid)
+    assert stored.ytdlp_data == r.ytdlp_data
 
 
 @pytest.mark.asyncio
 async def test_redis_download_result_queue_fifo_order():
-    '''Queue is FIFO — first put pops first.'''
+    '''The oldest put is first in line for a claim.'''
     manager = _manager()
     q = RedisDownloadResultQueue(manager)
     r1 = minimal_download_result()
     r2 = minimal_download_result()
     await q.put(r1)
     await q.put(r2)
-    assert str((await q.get_nowait()).media_request.uuid) == str(r1.media_request.uuid)
-    assert str((await q.get_nowait()).media_request.uuid) == str(r2.media_request.uuid)
-    assert await q.get_nowait() is None
+    assert [str(r.media_request.uuid) for r in await _queued(manager)] == [
+        str(r1.media_request.uuid), str(r2.media_request.uuid)]
 
 
 @pytest.mark.asyncio
 async def test_redis_download_result_queue_shared_across_instances():
-    '''Two RedisDownloadResultQueue instances pointing at the same manager
-    share the same backing list — proves multi-pod broker handoff works.'''
+    '''Two RedisDownloadResultQueue instances on the same manager share one backing list, so
+    any broker pod sees what another pushed.'''
     manager = _manager()
     pod_a = RedisDownloadResultQueue(manager)
     pod_b = RedisDownloadResultQueue(manager)
-    r = minimal_download_result()
-    await pod_a.put(r)
-    popped = await pod_b.get_nowait()
-    assert popped is not None
-    assert str(popped.media_request.uuid) == str(r.media_request.uuid)
+    await pod_a.put(minimal_download_result())
+    assert await pod_b.depth() == 1
