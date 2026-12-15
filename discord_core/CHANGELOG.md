@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.50.0] - 2026-12-15
+
+### Changed
+
+- Retires `/v1` of the broker, downloader and search APIs (`RETIRED_MAJORS`): removes the broker's `GET /results/next`, `POST /search-results` and `GET /search-results/next`, the downloader's `GET /downloads/status` and the search pod's `GET /search/ytmusic/status` (`RESULT_POLL_V1_ONLY`, `QueueWorkerRoutes.status_v1_only`), with `SearchResultQueue`, `RedisSearchResultQueue`, `SearchResolution`, `RegisterSearchResultResponse` and `StatusSnapshotResponse`. `OLDER_MAJORS` is empty (#1396).
+
 ## [3.49.0] - 2026-12-14
 
 ### Changed

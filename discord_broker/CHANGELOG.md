@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.12.0] - 2026-12-15
+
+### Changed
+
+- Stops answering the result-poll routes (`GET /results/next`, `POST /search-results`, `GET /search-results/next`) and drops the search-result queue, its `result_type="search"` depth series and the `result_fetch` counter; `result_queue_depth{result_type="download"}` stays as the download-result worker's backlog (#1396).
+
 ## [3.11.3] - 2026-12-14
 
 ### Changed
