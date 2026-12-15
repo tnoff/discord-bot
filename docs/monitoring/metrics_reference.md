@@ -26,6 +26,8 @@ see — name, description, unit, and which pod.
 | `broker_entries` | Broker registry entries by zone | `1` | broker | `discord_broker/workers/broker_metrics.py:73` |
 | `cache_filesystem_max_bytes` | Max size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:238` |
 | `cache_filesystem_used_bytes` | Used size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:239` |
+| `command_queue_depth` | Commands accepted and not yet claimed, over every guild | `1` | commands | `discord_commands/workers/command_metrics.py:86` |
+| `command_queue_held` | Commands this pod has claimed and not yet acked | `1` | commands | `discord_commands/workers/command_metrics.py:88` |
 | `download_results_processing` | Download results this broker pod holds mid hand-off | `1` | broker | `discord_broker/workers/download_result_worker.py:101` |
 | `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:88` |
 | `heartbeat` | Broker download-result worker heartbeat | `1` | broker | `discord_broker/workers/download_result_worker.py:98` |
