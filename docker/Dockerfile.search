@@ -5,9 +5,8 @@ FROM python:3.15-slim-bookworm
 # connection, no media handling.
 #
 # Installs the slim `[search]` extra rather than `[bot]`: the search providers
-# are thin HTTP clients (ytmusicapi today, spotipy + google-api-python-client
-# when media_search folds in), so this image has no yt-dlp/ffmpeg/deno, no boto3
-# and no sqlalchemy — the same discipline that keeps sqlalchemy off the
+# are thin HTTP clients (ytmusicapi, spotipy, and plain REST for YouTube), so this
+# image has no yt-dlp/ffmpeg/deno, no boto3 and no sqlalchemy — the same discipline that keeps sqlalchemy off the
 # dispatcher.  That also means no apt build packages and no git: the only VCS dep
 # (dappertable) lives in `[bot]`.
 

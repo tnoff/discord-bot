@@ -4,10 +4,9 @@ LocalMediaSearchClient — the provider seam the cog now expands sources through
 These cover the half that used to be private methods on SearchClient plus the
 exception translation that used to be inline in the cog: every provider failure
 becomes a MediaSearchError carrying (provider, reason, http_status), and no
-spotipy or googleapiclient type escapes the client. That last part is what lets
+spotipy or youtube-client type escapes the client. That last part is what lets
 the two heavy providers leave the bot image later, so it is asserted directly.
 '''
-from googleapiclient.errors import HttpError
 import pytest
 from spotipy.exceptions import SpotifyException, SpotifyOauthError
 
@@ -15,6 +14,7 @@ from discord_core.exceptions import MediaSearchError
 
 from discord_core.types.catalog import CatalogResponse, CatalogItem
 
+from discord_search.utils.integrations.youtube import YoutubeApiError
 from discord_search.clients.media_search_client import (
     LocalMediaSearchClient, build_media_search_client,
 )
@@ -43,11 +43,6 @@ class MockSpotify():
         self.calls.append(('track', track_id))
         self._maybe_raise()
         return CatalogResponse(items=[CatalogItem(search_string='a b')])
-
-
-class MockResponse():
-    def __init__(self):
-        self.reason = 'cats unplugged servers'
 
 
 class MockYoutube():
@@ -133,8 +128,8 @@ async def test_youtube_source_without_credentials():
 
 
 @pytest.mark.asyncio
-async def test_youtube_source_http_error_is_api_error():
-    client = LocalMediaSearchClient(youtube_client=MockYoutube(HttpError(MockResponse(), b'foo')))
+async def test_youtube_source_api_error_is_api_error():
+    client = LocalMediaSearchClient(youtube_client=MockYoutube(YoutubeApiError('youtube playlists returned 403')))
     with pytest.raises(MediaSearchError) as exc:
         await client.youtube_source('PL1')
     assert exc.value.provider == MediaSearchError.YOUTUBE
@@ -153,7 +148,7 @@ async def test_no_provider_sdk_exception_escapes_the_client():
     for client, call in (
         (LocalMediaSearchClient(spotify_client=MockSpotify(SpotifyException(500, -1, 'x'))),
          lambda c: c.spotify_source(album_id='a')),
-        (LocalMediaSearchClient(youtube_client=MockYoutube(HttpError(MockResponse(), b'x'))),
+        (LocalMediaSearchClient(youtube_client=MockYoutube(YoutubeApiError('x'))),
          lambda c: c.youtube_source('PL1')),
     ):
         with pytest.raises(MediaSearchError):

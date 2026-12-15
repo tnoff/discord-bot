@@ -53,6 +53,28 @@
       ],
       "datasourceTemplate": "github-tags",
       "extractVersionTemplate": "^core-v(?<version>.+)$"
+    },
+    {
+      "description": "Track the newest entry in Google's YouTube Data API v3 revision history. We call two endpoints (playlists.list, playlistItems.list) and Google publishes no feed, so a PR bumping the date in .github/youtube-api-revision.txt is the prompt to read the changelog and check those endpoints. The datasource scrapes the page's Markdown rendering and turns each '### Month D, YYYY' heading into an ISO date.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/youtube-api-revision\\.txt$/"
+      ],
+      "matchStrings": [
+        "(?<currentValue>\\d{4}-\\d{2}-\\d{2})"
+      ],
+      "depNameTemplate": "youtube-data-api-revisions",
+      "datasourceTemplate": "custom.youtube-api-revisions",
+      "versioningTemplate": "loose"
     }
-  ]
+  ],
+  "customDatasources": {
+    "youtube-api-revisions": {
+      "defaultRegistryUrlTemplate": "https://developers.google.com/youtube/data/revision_history.md.txt",
+      "format": "plain",
+      "transformTemplates": [
+        "($m:={\"January\":\"01\",\"February\":\"02\",\"March\":\"03\",\"April\":\"04\",\"May\":\"05\",\"June\":\"06\",\"July\":\"07\",\"August\":\"08\",\"September\":\"09\",\"October\":\"10\",\"November\":\"11\",\"December\":\"12\"};{\"releases\":releases[$match(version,/^### [A-Z][a-z]+ \\d{1,2}, \\d{4}$/)].($p:=$match(version,/^### ([A-Z][a-z]+) (\\d{1,2}), (\\d{4})$/).groups;{\"version\":$p[2]&\"-\"&$lookup($m,$p[0])&\"-\"&$pad($p[1],-2,\"0\"),\"changelogUrl\":\"https://developers.google.com/youtube/data/revision_history\"})})"
+      ]
+    }
+  }
 }

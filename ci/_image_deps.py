@@ -39,7 +39,6 @@ VOCABULARY = (
     'moviepy',
     'ytmusicapi',
     'spotipy',
-    'googleapiclient',
     'sqlalchemy',
     # Tracked as of the migration runner. The db pod is the only process that
     # may reach alembic, and this is what stops the CLI arriving anywhere else
@@ -61,8 +60,9 @@ VOCABULARY = (
 # is how yt_dlp sat in [bot] after the download dual path was collapsed.
 IMAGE_IMPORTS = {
     # bs4 left with urban's logic, which now runs in the commands pod (#1030); spotipy and
-    # googleapiclient left with the media_search cutover, and the forbidden set derived from
-    # VOCABULARY is what stops them coming back through an import chain.
+    # spotipy left with the media_search cutover, and the forbidden set derived from
+    # VOCABULARY is what stops it coming back through an import chain. googleapiclient left
+    # the project entirely (YouTube is plain REST now), so it is out of VOCABULARY too.
     #
     # boto3 left every image with the SigV4 client (now the s3-client package), which signs
     # its own requests; it stays in VOCABULARY so re-adding it meets a refusal.
@@ -80,8 +80,8 @@ IMAGE_IMPORTS = {
     'discord_broker.cli.broker': frozenset({'dappertable', 's3_client'}),
     # Downloads (yt_dlp); uploads finished media through the s3-client package.
     'discord_downloader.cli.downloader': frozenset({'yt_dlp', 's3_client'}),
-    # Thin HTTP clients, plus the two provider SDKs it now owns outright.
-    'discord_search.cli.search': frozenset({'ytmusicapi', 'spotipy', 'googleapiclient'}),
+    # Thin HTTP clients, plus the provider SDKs it now owns outright.
+    'discord_search.cli.search': frozenset({'ytmusicapi', 'spotipy'}),
     # Owns the schema and the engine. dappertable is not a leak and not a
     # copy-paste from the broker: PlaylistClient shortens playlist names with
     # shorten_string, so the pod serving those routes imports it. No boto3 --

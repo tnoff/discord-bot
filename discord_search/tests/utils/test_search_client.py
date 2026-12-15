@@ -1,4 +1,3 @@
-from googleapiclient.errors import HttpError
 import pytest
 from spotipy.exceptions import SpotifyException, SpotifyOauthError
 
@@ -7,6 +6,7 @@ from discord_core.types.search import SearchResult, SearchCollection
 
 from discord_core.types.catalog import CatalogResponse, CatalogItem
 from discord_search.utils.integrations.common import YOUTUBE_VIDEO_PREFIX
+from discord_search.utils.integrations.youtube import YoutubeApiError
 
 from discord_search.utils.search_client import SearchClient, InvalidSearchURL, ThirdPartyException
 from discord_search.clients.media_search_client import LocalMediaSearchClient
@@ -47,16 +47,12 @@ class MockYoutubeClient():
     def playlist_get(self, _playlist_id):
         return CatalogResponse(items=[CatalogItem(search_string=f'{YOUTUBE_VIDEO_PREFIX}aaaaaaaaaaaaaa', title='foo title')], collection_name='Mock YouTube Playlist')
 
-class MockResponse():
-    def __init__(self):
-        self.reason = 'cats unplugged servers'
-
 class MockYoutubeRaise():
     def __init__(self):
         pass
 
     def playlist_get(self, _playlist_id):
-        raise HttpError(MockResponse(), 'foo'.encode('utf-8'))
+        raise YoutubeApiError('youtube playlists returned 403: cats unplugged servers')
 
 
 @pytest.mark.asyncio
