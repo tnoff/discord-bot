@@ -151,7 +151,7 @@ async def test_the_stub_flags_a_body_the_contract_refuses():
 
 def test_http_client_pulls_in_no_provider_sdk():
     '''
-    Importing this module must not pull spotipy or googleapiclient into a process.
+    Importing this module must not pull spotipy into a process.
 
     This is the reason the class lives here rather than beside LocalMediaSearchClient, which imports both at
     module scope to catch their exceptions. Measured in a clean interpreter, the same way the per-image
@@ -160,7 +160,6 @@ def test_http_client_pulls_in_no_provider_sdk():
     '''
     imported = set(measure('discord_commands.clients.http_media_search_client')['packages'])
     assert 'spotipy' not in imported
-    assert 'googleapiclient' not in imported
 
 
 @pytest.mark.asyncio

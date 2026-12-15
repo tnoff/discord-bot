@@ -7,16 +7,16 @@ what the bot runs today; HttpMediaSearchClient will forward the same two calls t
 the search pod.
 
 The translation is the reason this module exists. Before it, the cog caught
-SpotifyOauthError, SpotifyException and googleapiclient's HttpError directly,
-which meant cogs/music_helpers/search_client.py imported spotipy and
-googleapiclient purely to name exception types. Those imports are the whole
-reason the two heavy providers cannot leave the bot image, so the seam has to
+SpotifyOauthError and SpotifyException directly (and, before YouTube moved to
+plain REST, googleapiclient's HttpError), which meant
+cogs/music_helpers/search_client.py imported the provider SDKs purely to name
+exception types. Those imports are the whole
+reason the heavy providers cannot leave the bot image, so the seam has to
 absorb them rather than pass them through.
 '''
 import asyncio
 from functools import partial
 
-from googleapiclient.errors import HttpError
 from spotipy.exceptions import SpotifyException, SpotifyOauthError
 
 from discord_core.exceptions import MediaSearchError
@@ -24,7 +24,7 @@ from discord_core.exceptions import MediaSearchError
 from discord_core.types.catalog import CatalogResponse
 
 from discord_search.utils.integrations.spotify import SpotifyClient
-from discord_search.utils.integrations.youtube import YoutubeClient
+from discord_search.utils.integrations.youtube import YoutubeApiError, YoutubeClient
 
 SPOTIFY = MediaSearchError.SPOTIFY
 YOUTUBE = MediaSearchError.YOUTUBE
@@ -104,10 +104,9 @@ class LocalMediaSearchClient:
                                    'Missing youtube creds')
         try:
             return await self._offload(partial(self.youtube_client.playlist_get, playlist_id))
-        except HttpError as exc:
-            # No http_status: googleapiclient's resp is a duck-typed object whose
-            # shape varies by transport, and nothing downstream branches on a
-            # YouTube status the way the Spotify 404 message does.
+        except YoutubeApiError as exc:
+            # No http_status: nothing downstream branches on a YouTube status the
+            # way the Spotify 404 message does.
             raise MediaSearchError(YOUTUBE, MediaSearchError.API_ERROR,
                                    'Youtube API call failed') from exc
 

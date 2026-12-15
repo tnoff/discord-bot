@@ -22,7 +22,7 @@ Implementations:
   HttpMediaSearchClient (clients/http_media_search_client.py, not yet written) —
   forwards to the search pod's /search/spotify and /search/youtube routes. It
   gets its own module rather than sharing this one's, because the in-memory
-  client imports spotipy and googleapiclient at module scope and the search pod
+  client imports spotipy at module scope and the search pod
   must not: the same split, and the same reason, as HttpBrokerClient moving out
   of clients/broker_client.py.
 
