@@ -1,1 +1,0 @@
-Replaced google-api-python-client with plain REST calls to the YouTube Data API (playlists.list, playlistItems.list). The API key now travels in a header rather than the URL, and a playlist that does not exist raises a MediaSearchError instead of an IndexError.
