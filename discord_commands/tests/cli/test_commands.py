@@ -59,6 +59,14 @@ def test_run_builds_the_server_on_the_configured_port(run_loop):
     assert 'dispatch_loops' not in kwargs
 
 
+def test_run_gives_the_executor_the_shared_logger(run_loop):
+    '''The executor logs its cut-off-at-shutdown warnings through the run's logger (the one that ships to Loki), not
+    a module logger of its own.'''
+    commands_cli.run(settings_with(), general_config())
+    (_, executor, teardown), _ = run_loop.call_args.args[0]
+    assert executor.logger is teardown.logger
+
+
 def test_run_requires_a_dispatcher_url(run_loop):
     with pytest.raises(DiscordBotException, match='dispatch_http_url'):
         commands_cli.run({'general': {}}, general_config())
