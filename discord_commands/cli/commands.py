@@ -148,8 +148,10 @@ def run(settings: dict, general_config: GeneralConfig):
     music_commands = MusicCommands(reply, broker_client, analytics_store, player_gateway, logger,
                                    message_delete_after, enqueuer, playlist)
     role_commands = RoleCommands(reply, dispatcher, RoleConfig.model_validate(settings.get('role', {})).model_dump())
+    # The shared 'main' logger, the one that ships to Loki: the executor's own default logger does not, and
+    # its warnings about a command cut off at shutdown are the ones worth seeing.
     executor = CommandExecutor(build_handlers(reply, logger, markov_store, markov_reject_list,
-                                              playlist, music_commands, role_commands))
+                                              playlist, music_commands, role_commands), logger=logger)
     teardown = GuildTeardown(download_client, youtube_music_search_client, broker_client, enqueuer, logger)
     cfg = settings.get('general', {}).get('commands_server', {})
     # bandit B104: '0.0.0.0' default is intentional — the gateway reaches this pod across the docker/k8s network; override via commands_server.host config
