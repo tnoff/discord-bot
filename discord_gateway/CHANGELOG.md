@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.47] - 2026-12-15
+
+### Changed
+
+- Pinned discord-core to core-v3.51.0.
+
 ## [3.17.46] - 2026-12-15
 
 ### Changed
