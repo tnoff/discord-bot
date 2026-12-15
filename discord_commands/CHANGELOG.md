@@ -1,4 +1,10 @@
 # Changelog
+## [0.20.4] - 2026-12-15
+
+### Changed
+
+- Bumped tnoff/discord-bot to v3.50.1
+
 ## [0.20.3] - 2026-12-15
 
 ### Changed
