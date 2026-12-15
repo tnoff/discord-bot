@@ -29,10 +29,10 @@ def settings_with(music=None, **sections):
     return {'general': GENERAL, 'music': {**MUSIC, **(music or {})}, **sections}
 
 
-def general_config(health=False):
+def general_config(health=False, redis_url='redis://redis:6379/0'):
     health_server = SimpleNamespace(enabled=True, port=18080, bind_address='127.0.0.1') if health else None
     return SimpleNamespace(monitoring=SimpleNamespace(health_server=health_server) if health else None,
-                           seam_contract=None)
+                           seam_contract=None, redis_url=redis_url, redis_sentinel=None)
 
 
 @pytest.fixture(name='run_loop')
@@ -47,13 +47,14 @@ def test_run_builds_the_server_on_the_configured_port(run_loop):
     settings = settings_with()
     settings['general'] = {**GENERAL, 'commands_server': {'host': '127.0.0.1', 'port': 9999}}
     commands_cli.run(settings, general_config())
-    (http_server, executor, teardown), kwargs = run_loop.call_args.args[0]
+    (http_server, executor, teardown, redis_manager), kwargs = run_loop.call_args.args[0]
     assert (http_server._host, http_server._port) == ('127.0.0.1', 9999)  # pylint: disable=protected-access
     assert http_server._executor is executor  # pylint: disable=protected-access
     assert http_server._teardown is teardown  # pylint: disable=protected-access
     assert kwargs['health_server'] is None
     assert kwargs['dispatcher']._base_url == DISPATCH_URL  # pylint: disable=protected-access
-    assert len(kwargs['closers']) == 7
+    assert len(kwargs['closers']) == 8
+    assert kwargs['closers'][-1] == redis_manager.close
     assert teardown.download_client._base_url == 'http://downloader:8083'  # pylint: disable=protected-access
     assert 'result_loops' not in kwargs
     assert 'dispatch_loops' not in kwargs
@@ -63,8 +64,29 @@ def test_run_gives_the_executor_the_shared_logger(run_loop):
     '''The executor logs its cut-off-at-shutdown warnings through the run's logger (the one that ships to Loki), not
     a module logger of its own.'''
     commands_cli.run(settings_with(), general_config())
-    (_, executor, teardown), _ = run_loop.call_args.args[0]
+    (_, executor, teardown, _), _ = run_loop.call_args.args[0]
     assert executor.logger is teardown.logger
+
+
+def test_run_requires_redis(run_loop):
+    with pytest.raises(DiscordBotException, match='Redis required'):
+        commands_cli.run(settings_with(), general_config(redis_url=None))
+    run_loop.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_run_tells_the_user_through_the_dispatcher_when_a_command_is_interrupted(run_loop, mocker):
+    sent = []
+
+    async def reply(guild_id, channel_id, content, delete_after=None):
+        sent.append((guild_id, channel_id, content, delete_after))
+
+    mocker.patch.object(commands_cli, 'dispatcher_reply', return_value=reply)
+    commands_cli.run(settings_with(music={'general': {'message_delete_after': 30}}), general_config())
+    (_, executor, _, _), _ = run_loop.call_args.args[0]
+    envelope = SimpleNamespace(guild_id=1, channel_id=2)
+    await executor._notify(envelope, 'sorry')  # pylint: disable=protected-access
+    assert sent == [(1, 2, 'sorry', 30)]
 
 
 def test_run_requires_a_dispatcher_url(run_loop):
@@ -154,7 +176,7 @@ def test_run_requires_the_music_peers(run_loop, client):
 
 def test_run_defaults_to_all_interfaces_on_8086(run_loop):
     commands_cli.run(settings_with(), general_config())
-    (http_server, _, _), _ = run_loop.call_args.args[0]
+    (http_server, _, _, _), _ = run_loop.call_args.args[0]
     assert (http_server._host, http_server._port) == ('0.0.0.0', 8086)  # pylint: disable=protected-access
 
 
@@ -178,9 +200,12 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     http_server = MagicMock()
     http_server.serve = AsyncMock(side_effect=lambda: order.append('serve'))
     http_server.drain_and_stop = AsyncMock(side_effect=lambda: order.append('drain'))
+    redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: order.append('redis')))
     executor = MagicMock()
+    executor.start = AsyncMock(side_effect=lambda: order.append('executor-start'))
     executor.close = AsyncMock(side_effect=lambda: order.append('close'))
     teardown = MagicMock()
+    teardown.start = AsyncMock(side_effect=lambda: order.append('teardown-start'))
     teardown.close = AsyncMock(side_effect=lambda: order.append('teardown'))
     health_server = MagicMock()
     health_server.serve = AsyncMock(side_effect=lambda: order.append('health'))
@@ -194,13 +219,15 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
         order.append('playlist')
 
     loop_task = asyncio.create_task(commands_cli.main_loop(
-        http_server, executor, teardown, health_server, dispatcher, [close_store, close_playlist]))
+        http_server, executor, teardown, redis_manager, health_server, dispatcher, [close_store, close_playlist]))
     await asyncio.sleep(0.01)
     assert not loop_task.done()
     stop_event.set()
     await loop_task
     assert order[-6:] == ['drain', 'close', 'teardown', 'dispatcher', 'store', 'playlist']
     assert {'serve', 'health', 'seams'} <= set(order)
+    # What a previous pod left is picked up before anything is served.
+    assert order.index('redis') < order.index('executor-start') < order.index('teardown-start') < order.index('serve')
 
 
 @pytest.mark.asyncio
@@ -217,11 +244,13 @@ async def test_main_loop_runs_without_a_health_server(mocker):
     http_server = MagicMock()
     http_server.serve = AsyncMock()
     http_server.drain_and_stop = AsyncMock()
-    executor = MagicMock()
-    executor.close = AsyncMock()
-    teardown = MagicMock()
-    teardown.close = AsyncMock()
-    await commands_cli.main_loop(http_server, executor, teardown)
+    redis_manager = MagicMock(start=AsyncMock())
+    executor = MagicMock(start=AsyncMock(), close=AsyncMock())
+    teardown = MagicMock(start=AsyncMock(), close=AsyncMock())
+    await commands_cli.main_loop(http_server, executor, teardown, redis_manager)
+    redis_manager.start.assert_awaited_once()
+    executor.start.assert_awaited_once()
+    teardown.start.assert_awaited_once()
     http_server.drain_and_stop.assert_awaited_once()
     executor.close.assert_awaited_once()
     teardown.close.assert_awaited_once()

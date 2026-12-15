@@ -6,7 +6,7 @@ the path (``COMMAND_ARGS``), so the document types it as an object and the per-c
 live in ``discord_core/types/command_args.py``.
 '''
 from contextlib import asynccontextmanager
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from discord_core.routes import commands as command_routes
 from discord_core.routes import guild_teardown as teardown_routes
@@ -14,9 +14,9 @@ from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import CommandRequestBody
 
 from discord_commands.servers.commands_server import CommandsHttpServer
-from discord_commands.workers.command_executor import CommandExecutor
 
 from testing.api_paths import under
+from testing.command_queue import make_executor
 from testing.contracts.commands import CONTRACTS
 from tests.routes.specs._model import Call, operation, serving
 
@@ -30,9 +30,9 @@ async def _hello(_envelope, _args):
 @asynccontextmanager
 async def environment():
     '''A commands pod serving `hello` only, over a real executor and a stand-in teardown.'''
-    executor = CommandExecutor({'hello': _hello})
+    executor = make_executor({'hello': _hello})
     try:
-        async with serving(CommandsHttpServer(executor, MagicMock())) as env:
+        async with serving(CommandsHttpServer(executor, MagicMock(submit=AsyncMock(return_value=True)))) as env:
             yield env
     finally:
         await executor.close()

@@ -238,6 +238,7 @@ Configure with:
     music.media_search_client.url — search pod URL, where `!play` inputs are posted (required)
     music.player.queue_max_size — longest play queue (default 128)
     general.commands_server   — {host, port} for the HTTP server (default 0.0.0.0:8086)
+    general.redis_url / general.redis_sentinel — Redis connection: accepted commands wait there until run (required)
     general.monitoring        — optional OTLP / health-server config
 ```
 

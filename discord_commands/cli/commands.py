@@ -17,10 +17,12 @@ Configure with:
     music.media_search_client.url — search pod URL, where `!play` inputs are posted (required)
     music.player.queue_max_size — longest play queue (default 128)
     general.commands_server   — {host, port} for the HTTP server (default 0.0.0.0:8086)
+    general.redis_url / general.redis_sentinel — Redis connection: accepted commands wait there until run (required)
     general.monitoring        — optional OTLP / health-server config
 '''
 import asyncio
 import logging
+from uuid import uuid4
 from typing import Awaitable, Callable
 
 import click
@@ -28,7 +30,9 @@ import click
 from discord_core.cli._lib.common import (
     parse_and_validate_config, run_loop, setup_observability, shutdown_event_signals,
 )
+from discord_core.cli._lib.worker_pod import require_redis_manager
 from discord_core.clients.http_client_base import start_seam_checks
+from discord_core.clients.redis_client import RedisManager
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
@@ -52,6 +56,7 @@ from discord_commands.servers.commands_health_server import CommandsHealthServer
 from discord_commands.servers.commands_server import CommandsHttpServer
 from discord_commands.types.role_config import RoleConfig
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
+from discord_commands.workers.command_claims import CommandClaims
 from discord_commands.workers.command_executor import CommandExecutor
 from discord_commands.workers.guild_teardown import GuildTeardown
 
@@ -65,12 +70,14 @@ def main(config_file):
 
 
 async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, teardown: GuildTeardown,
-                    health_server=None,
+                    redis_manager: RedisManager, health_server=None,
                     dispatcher: HttpGuildRolesClient | None = None,
                     closers: list[Callable[[], Awaitable]] | None = None):
     '''
     Serve until SIGTERM/SIGINT, then drain the HTTP server, stop the executor and close the clients.
 
+    redis_manager : started before anything is served, and closed with ``closers``, which run after the
+        executor and teardown have stopped.
     teardown : stopped after the HTTP server has drained, so no teardown is accepted after it stops,
         and before the clients it uses close.
     closers : each client's close (or stop), awaited in order after the executor.
@@ -79,6 +86,10 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
     with shutdown_event_signals() as stop_event:
         if health_server:
             asyncio.create_task(health_server.serve())
+        # Redis first: what a previous pod left on the lists is picked up before this one serves.
+        await redis_manager.start()
+        await executor.start()
+        await teardown.start()
         asyncio.create_task(http_server.serve())
         # Clients enrol themselves when built, in the synchronous run(); the probes start here, in
         # the first async context, like the gateway does on_ready.
@@ -150,9 +161,15 @@ def run(settings: dict, general_config: GeneralConfig):
     role_commands = RoleCommands(reply, dispatcher, RoleConfig.model_validate(settings.get('role', {})).model_dump())
     # The shared 'main' logger, the one that ships to Loki: the executor's own default logger does not, and
     # its warnings about a command cut off at shutdown are the ones worth seeing.
+    redis_manager = require_redis_manager(general_config, 'the commands pod')
+    claims = CommandClaims(redis_manager, uuid4().hex)
+
+    async def notify(envelope, message: str) -> None:
+        await reply(envelope.guild_id, envelope.channel_id, message, delete_after=message_delete_after)
+
     executor = CommandExecutor(build_handlers(reply, logger, markov_store, markov_reject_list,
-                                              playlist, music_commands, role_commands), logger=logger)
-    teardown = GuildTeardown(download_client, youtube_music_search_client, broker_client, enqueuer, logger)
+                                              playlist, music_commands, role_commands), claims, notify, logger=logger)
+    teardown = GuildTeardown(download_client, youtube_music_search_client, broker_client, enqueuer, claims, logger)
     cfg = settings.get('general', {}).get('commands_server', {})
     # bandit B104: '0.0.0.0' default is intentional — the gateway reaches this pod across the docker/k8s network; override via commands_server.host config
     http_server = CommandsHttpServer(
@@ -170,9 +187,10 @@ def run(settings: dict, general_config: GeneralConfig):
         )
 
     closers = [markov_store.close, playlist_store.close, analytics_store.close, broker_client.close,
-               download_client.close, youtube_music_search_client.close, media_search_client.close]
-    run_loop(main_loop(http_server, executor, teardown, health_server=health_server, dispatcher=dispatcher,
-                       closers=closers))
+               download_client.close, youtube_music_search_client.close, media_search_client.close,
+               redis_manager.close]
+    run_loop(main_loop(http_server, executor, teardown, redis_manager, health_server=health_server,
+                       dispatcher=dispatcher, closers=closers))
 
 
 if __name__ == '__main__':  # pragma: no cover

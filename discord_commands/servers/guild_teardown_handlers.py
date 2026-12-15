@@ -40,5 +40,5 @@ class GuildTeardownHandlersMixin:
             raise web.HTTPUnprocessableEntity() from exc
         with otel_span_wrapper('commands.teardown', context=extract(request.headers), kind=SpanKind.SERVER,
                                attributes={'music.guild_id': guild_id}):
-            self._teardown.submit(guild_id)
+            await self._teardown.submit(guild_id)
         return web.json_response(GuildTeardownAccepted().model_dump(), status=202)

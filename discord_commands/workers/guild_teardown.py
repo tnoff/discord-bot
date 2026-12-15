@@ -15,7 +15,9 @@ items with ``put_nowait``, which raises once the queue is blocked. Playlist-add 
 preserved, because they carry no download and their bundles keep rendering their own progress, so
 the bundles holding them are not deleted below.
 
-Repeating a teardown is harmless, and a repeat for a guild already being torn down is dropped.
+Repeating a teardown is harmless, and a repeat for a guild already being torn down is dropped. That is
+also what lets the pod keep them in Redis (workers/command_claims.py): a teardown a pod died in the
+middle of is still recorded, and the next pod to start runs it again (#1427).
 '''
 from asyncio import Task, create_task
 from logging import Logger
@@ -26,6 +28,7 @@ from discord_core.interfaces.youtube_music_search_protocols import YoutubeMusicS
 from discord_core.types.download import LifecycleEvent
 from discord_core.types.media_request import MediaRequest
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
+from discord_commands.workers.command_claims import CommandClaims
 from discord_commands.workers.drain import DEFAULT_DRAIN_SECONDS, drain_tasks
 
 SHUTDOWN_GRACE_SECONDS = DEFAULT_DRAIN_SECONDS
@@ -35,27 +38,42 @@ class GuildTeardown:
     '''Runs guild teardowns in the background, one at a time per guild.'''
 
     def __init__(self, download_client: DownloadClient, search_client: YoutubeMusicSearchClient,
-                 broker_client: BrokerClient, enqueuer: MediaEnqueuer, logger: Logger,
+                 broker_client: BrokerClient, enqueuer: MediaEnqueuer, claims: CommandClaims, logger: Logger,
                  grace: float = SHUTDOWN_GRACE_SECONDS):
         self.download_client = download_client
         self.search_client = search_client
         self.broker_client = broker_client
         self.enqueuer = enqueuer
+        self._claims = claims
         self.logger = logger
         self.grace = grace
         self._tasks: dict[int, Task] = {}
 
-    def submit(self, guild_id: int) -> bool:
+    async def start(self) -> None:
+        '''Run the teardowns a previous pod left unfinished.'''
+        for guild_id in await self._claims.pending_teardowns():
+            self._start(guild_id)
+
+    async def submit(self, guild_id: int) -> bool:
         '''
-        Start tearing the guild down. Returns False, starting nothing, when one is already running
-        for it: that one clears everything this one would.
+        Start tearing the guild down, and record it until it is done. Returns False, starting
+        nothing, when one is already running for it: that one clears everything this one would.
         '''
         if guild_id in self._tasks:
             return False
+        await self._claims.add_teardown(guild_id)
+        # The record is a round trip, so a second request may have started one meanwhile.
+        if guild_id in self._tasks:
+            return False
+        self._start(guild_id)
+        return True
+
+    def _start(self, guild_id: int) -> None:
+        if guild_id in self._tasks:
+            return
         task = create_task(self._run(guild_id))
         self._tasks[guild_id] = task
         task.add_done_callback(lambda _: self._tasks.pop(guild_id, None))
-        return True
 
     async def close(self) -> None:
         '''Let teardowns in flight finish for ``grace`` seconds, then cancel what is left.'''
@@ -72,6 +90,8 @@ class GuildTeardown:
             await self._delete_bundles(guild_id, preserved_bundle_uuids)
         except Exception:
             self.logger.exception(f'Teardown of guild {guild_id} failed')
+        # Not reached when the drain cancels it, so the next pod to start runs it again.
+        await self._claims.finish_teardown(guild_id)
 
     async def _clear(self, client: DownloadClient | YoutubeMusicSearchClient, guild_id: int) -> set[str]:
         '''Drop the guild's queued requests, discard them with the broker, return the bundles kept.'''

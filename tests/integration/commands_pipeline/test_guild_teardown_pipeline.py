@@ -12,6 +12,7 @@ from discord_core.types.search import SearchResult
 
 from discord_commands.workers.guild_teardown import GuildTeardown
 
+from testing.command_queue import make_claims
 from testing.db_helpers import fake_engine, fake_stores  #pylint:disable=unused-import
 from testing.guild_teardown_support import tear_down
 from testing.helpers import FakeGuild, fake_context, fake_source_dict  #pylint:disable=unused-import
@@ -20,7 +21,7 @@ from testing.results_pod import ResultsPod
 
 def make_teardown(pod, **kwargs):
     return GuildTeardown(pod.download_client, pod.youtube_music_search_client, pod.broker_client,
-                         pod.enqueuer, pod.logger, **kwargs)
+                         pod.enqueuer, make_claims(), pod.logger, **kwargs)
 
 
 @pytest.mark.asyncio

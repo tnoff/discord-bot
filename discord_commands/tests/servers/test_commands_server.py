@@ -5,7 +5,7 @@ What a client does with these answers is the gateway's own tests
 halves together are tests/integration/gateway_to_commands/.
 '''
 import contextlib
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
@@ -15,18 +15,23 @@ from discord_core.routes import commands as command_routes
 from discord_core.types.command_envelope import CommandEnvelope
 
 from discord_commands.servers.commands_server import CommandsHttpServer
-from discord_commands.workers.command_executor import CommandExecutor
 from testing.api_paths import under
+from testing.command_queue import make_executor
 
 ENVELOPE = CommandEnvelope(guild_id=1, channel_id=2, author_id=3, author_display_name='tyler',
                            author_role_ids=(9,))
 
 
+def stand_in_teardown():
+    '''A teardown that takes every request.'''
+    return MagicMock(submit=AsyncMock(return_value=True))
+
+
 @contextlib.asynccontextmanager
 async def served(handlers, teardown=None):
     '''A real server over a real executor, and a session to call it with.'''
-    executor = CommandExecutor(handlers)
-    commands_server = CommandsHttpServer(executor, teardown or MagicMock())
+    executor = make_executor(handlers)
+    commands_server = CommandsHttpServer(executor, teardown or stand_in_teardown())
     async with TestServer(commands_server.build_app()) as server:
         async with aiohttp.ClientSession() as session:
             yield executor, server, session, commands_server
@@ -34,11 +39,11 @@ async def served(handlers, teardown=None):
 
 
 def test_it_serves_exactly_the_routes_in_the_registry():
-    app = CommandsHttpServer(CommandExecutor({}), MagicMock()).build_app()
+    app = CommandsHttpServer(make_executor({}), stand_in_teardown()).build_app()
     served_routes = {(r.method, r.resource.canonical) for r in app.router.routes()
                      if r.method not in ('HEAD',) and r.resource.canonical != '/_contract'}
     assert {('POST', route.template) for route in command_routes.ALL} <= served_routes
-    handlers = CommandsHttpServer(CommandExecutor({}), MagicMock()).route_handlers()
+    handlers = CommandsHttpServer(make_executor({}), stand_in_teardown()).route_handlers()
     assert set(handlers) == set(command_routes.ALL)
 
 
@@ -88,7 +93,7 @@ async def test_a_draining_server_refuses_new_commands():
 
 @pytest.mark.asyncio
 async def test_a_teardown_for_a_guild_id_that_is_not_a_number_is_a_422():
-    teardown = MagicMock()
+    teardown = stand_in_teardown()
     async with served({}, teardown) as (_, server, session, _):
         status = await _post(session, server, under('discord_commands', '/guilds/not-a-number/teardown'), {})
     assert status == 422
@@ -97,7 +102,7 @@ async def test_a_teardown_for_a_guild_id_that_is_not_a_number_is_a_422():
 
 @pytest.mark.asyncio
 async def test_a_draining_server_refuses_a_teardown():
-    teardown = MagicMock()
+    teardown = stand_in_teardown()
     async with served({}, teardown) as (_, server, session, commands_server):
         commands_server.start_draining()
         status = await _post(session, server, under('discord_commands', '/guilds/42/teardown'), {})

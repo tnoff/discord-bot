@@ -12,7 +12,7 @@ is recognised, and that a gap in the pod (no handler yet) reaches the caller as 
 # function name is reported as a VERIFIED secret and fails pr-check:secrets.
 import asyncio
 import contextlib
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
@@ -23,10 +23,10 @@ from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.utils.circuit_breaker import CircuitBreaker
 
 from discord_commands.servers.commands_server import CommandsHttpServer
-from discord_commands.workers.command_executor import CommandExecutor
 from discord_gateway.clients import http_commands_client
 from discord_gateway.clients.http_commands_client import HttpCommandsClient
 from discord_gateway.interfaces.commands_client import CommandsUnavailable
+from testing.command_queue import make_executor
 
 ENVELOPE = CommandEnvelope(guild_id=1, channel_id=2, author_id=3, author_display_name='tyler',
                            author_role_ids=(9,))
@@ -41,8 +41,8 @@ def fresh_breaker(monkeypatch):
 @contextlib.asynccontextmanager
 async def served(handlers, teardown=None):
     '''A real server over a real executor, and a real client pointed at it.'''
-    executor = CommandExecutor(handlers)
-    async with TestServer(CommandsHttpServer(executor, teardown or MagicMock()).build_app()) as server:
+    executor = make_executor(handlers)
+    async with TestServer(CommandsHttpServer(executor, teardown or MagicMock(submit=AsyncMock())).build_app()) as server:
         async with aiohttp.ClientSession() as session:
             yield executor, HttpCommandsClient(str(server.make_url('')), session=session)
     await executor.close()
@@ -87,18 +87,17 @@ async def test_a_known_command_with_no_handler_reaches_the_caller_as_unavailable
 
 @pytest.mark.asyncio
 async def test_a_teardown_reaches_the_pod_for_the_guild():
-    teardown = MagicMock()
+    teardown = MagicMock(submit=AsyncMock(return_value=True))
     async with served({}, teardown) as (_, client):
         reply = await client.teardown_guild(42)
     assert reply.status == 'ok'
-    teardown.submit.assert_called_once_with(42)
+    teardown.submit.assert_awaited_once_with(42)
 
 
 @pytest.mark.asyncio
 async def test_a_teardown_is_accepted_when_one_is_already_running():
     """The job is idempotent, so the caller is told the same thing either way."""
-    teardown = MagicMock()
-    teardown.submit.return_value = False
+    teardown = MagicMock(submit=AsyncMock(return_value=False))
     async with served({}, teardown) as (_, client):
         reply = await client.teardown_guild(42)
     assert reply.status == 'ok'

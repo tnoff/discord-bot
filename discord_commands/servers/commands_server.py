@@ -5,7 +5,7 @@ Schedule with asyncio.create_task(server.serve()).
     POST /commands/{command}          -> 202 {status, duplicate}
     POST /guilds/{guild_id}/teardown  -> 202 {status}
 
-202 means the pod has queued the command on its guild's FIFO, not that it has run. The reply to the
+202 means the pod has put the command on its guild's list in Redis, not that it has run. The reply to the
 user goes through the dispatcher. Bodies are validated here and nowhere else:
 
 - 422 for a name that is not a command, a body that does not parse, or arguments that do not fit the
@@ -70,6 +70,6 @@ class CommandsHttpServer(GuildTeardownHandlersMixin, AiohttpServerBase):
             raise web.HTTPNotImplemented()
         with otel_span_wrapper('commands.accept', context=ctx, kind=SpanKind.SERVER,
                                attributes={'command.name': command}):
-            duplicate = self._executor.submit(command, body.envelope, args, body.request_id,
-                                              body.span_context)
+            duplicate = await self._executor.submit(command, body.envelope, args, body.request_id,
+                                                    body.span_context)
         return web.json_response(CommandAcceptedResponse(duplicate=duplicate).model_dump(), status=202)
