@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.15] - 2026-12-15
+
+### Changed
+
+- Bumped google-api-python-client to v2.204.0
+
 ## [3.5.14] - 2026-12-15
 
 ### Changed
