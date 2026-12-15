@@ -101,21 +101,29 @@ class CommandClaims:
         '''The guilds that may have commands waiting.'''
         return sorted(int(guild_id) for guild_id in await self._client.smembers(GUILDS_KEY))
 
-    async def reap(self) -> set[int]:
+    async def counts(self) -> tuple[int, int]:
+        '''(commands waiting, commands this worker holds), over every guild that may have work.'''
+        queued = held = 0
+        for guild_id in await self.guilds():
+            queued += await self._client.llen(f'{QUEUE_PREFIX}{guild_id}')
+            held += await self._client.llen(self._processing_key(guild_id))
+        return queued, held
+
+    async def reap(self) -> dict[int, int]:
         '''
-        Put back every command held by a worker whose lease has lapsed (its pod died), and return the
-        guilds that got some.
+        Put back every command held by a worker whose lease has lapsed (its pod died), and return how
+        many each guild got back.
 
         A worker that is alive but slow can lose a command this way. What happens when it is claimed
         again is the executor's rule for a command that was already started (workers/redelivery.py).
         '''
-        revived = set()
+        revived: dict[int, int] = {}
         async for key in self._client.scan_iter(f'{PROCESSING_PREFIX}*'):
             worker_id, guild_id = key[len(PROCESSING_PREFIX):].rsplit(':', 1)
             if worker_id == self.worker_id or await self._client.exists(f'{LEASE_PREFIX}{worker_id}'):
                 continue
             while await self._client.lmove(key, f'{QUEUE_PREFIX}{guild_id}', 'LEFT', 'RIGHT') is not None:
-                revived.add(int(guild_id))
+                revived[int(guild_id)] = revived.get(int(guild_id), 0) + 1
             await self._client.sadd(GUILDS_KEY, guild_id)
         return revived
 

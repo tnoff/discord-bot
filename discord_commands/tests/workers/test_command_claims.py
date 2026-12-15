@@ -60,11 +60,11 @@ async def test_reap_puts_back_only_what_a_dead_worker_held():
     await live.refresh_lease()
     await me.accept(5, 'e', 'e', 600)
     await me.claim(5)
-    assert await me.reap() == {1, 2}
+    assert await me.reap() == {1: 1, 2: 1}
     assert await me.claim(1) == 'a'
     assert await manager.client.llen(f'{command_claims.PROCESSING_PREFIX}live:4') == 1
     assert await manager.client.llen(f'{command_claims.PROCESSING_PREFIX}me:5') == 1
-    assert await me.reap() == set()
+    assert await me.reap() == {}
 
 
 @pytest.mark.asyncio

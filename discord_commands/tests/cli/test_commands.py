@@ -47,7 +47,7 @@ def test_run_builds_the_server_on_the_configured_port(run_loop):
     settings = settings_with()
     settings['general'] = {**GENERAL, 'commands_server': {'host': '127.0.0.1', 'port': 9999}}
     commands_cli.run(settings, general_config())
-    (http_server, executor, teardown, redis_manager), kwargs = run_loop.call_args.args[0]
+    (http_server, executor, teardown, redis_manager, _), kwargs = run_loop.call_args.args[0]
     assert (http_server._host, http_server._port) == ('127.0.0.1', 9999)  # pylint: disable=protected-access
     assert http_server._executor is executor  # pylint: disable=protected-access
     assert http_server._teardown is teardown  # pylint: disable=protected-access
@@ -64,7 +64,7 @@ def test_run_gives_the_executor_the_shared_logger(run_loop):
     '''The executor logs its cut-off-at-shutdown warnings through the run's logger (the one that ships to Loki), not
     a module logger of its own.'''
     commands_cli.run(settings_with(), general_config())
-    (_, executor, teardown, _), _ = run_loop.call_args.args[0]
+    (_, executor, teardown, _, _), _ = run_loop.call_args.args[0]
     assert executor.logger is teardown.logger
 
 
@@ -83,7 +83,7 @@ async def test_run_tells_the_user_through_the_dispatcher_when_a_command_is_inter
 
     mocker.patch.object(commands_cli, 'dispatcher_reply', return_value=reply)
     commands_cli.run(settings_with(music={'general': {'message_delete_after': 30}}), general_config())
-    (_, executor, _, _), _ = run_loop.call_args.args[0]
+    (_, executor, _, _, _), _ = run_loop.call_args.args[0]
     envelope = SimpleNamespace(guild_id=1, channel_id=2)
     await executor._notify(envelope, 'sorry')  # pylint: disable=protected-access
     assert sent == [(1, 2, 'sorry', 30)]
@@ -176,7 +176,7 @@ def test_run_requires_the_music_peers(run_loop, client):
 
 def test_run_defaults_to_all_interfaces_on_8086(run_loop):
     commands_cli.run(settings_with(), general_config())
-    (http_server, _, _, _), _ = run_loop.call_args.args[0]
+    (http_server, _, _, _, _), _ = run_loop.call_args.args[0]
     assert (http_server._host, http_server._port) == ('0.0.0.0', 8086)  # pylint: disable=protected-access
 
 
@@ -201,6 +201,7 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     http_server.serve = AsyncMock(side_effect=lambda: order.append('serve'))
     http_server.drain_and_stop = AsyncMock(side_effect=lambda: order.append('drain'))
     redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: order.append('redis')))
+    metrics = MagicMock(run=AsyncMock(side_effect=lambda _stop: order.append('metrics')))
     executor = MagicMock()
     executor.start = AsyncMock(side_effect=lambda: order.append('executor-start'))
     executor.close = AsyncMock(side_effect=lambda: order.append('close'))
@@ -219,7 +220,8 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
         order.append('playlist')
 
     loop_task = asyncio.create_task(commands_cli.main_loop(
-        http_server, executor, teardown, redis_manager, health_server, dispatcher, [close_store, close_playlist]))
+        http_server, executor, teardown, redis_manager, metrics, health_server, dispatcher,
+        [close_store, close_playlist]))
     await asyncio.sleep(0.01)
     assert not loop_task.done()
     stop_event.set()
@@ -247,7 +249,9 @@ async def test_main_loop_runs_without_a_health_server(mocker):
     redis_manager = MagicMock(start=AsyncMock())
     executor = MagicMock(start=AsyncMock(), close=AsyncMock())
     teardown = MagicMock(start=AsyncMock(), close=AsyncMock())
-    await commands_cli.main_loop(http_server, executor, teardown, redis_manager)
+    metrics = MagicMock(run=AsyncMock())
+    await commands_cli.main_loop(http_server, executor, teardown, redis_manager, metrics)
+    metrics.run.assert_awaited_once()
     redis_manager.start.assert_awaited_once()
     executor.start.assert_awaited_once()
     teardown.start.assert_awaited_once()

@@ -58,6 +58,7 @@ from discord_commands.types.role_config import RoleConfig
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
 from discord_commands.workers.command_claims import CommandClaims
 from discord_commands.workers.command_executor import CommandExecutor
+from discord_commands.workers.command_metrics import CommandMetrics
 from discord_commands.workers.guild_teardown import GuildTeardown
 
 
@@ -70,12 +71,13 @@ def main(config_file):
 
 
 async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, teardown: GuildTeardown,
-                    redis_manager: RedisManager, health_server=None,
+                    redis_manager: RedisManager, metrics: CommandMetrics, health_server=None,
                     dispatcher: HttpGuildRolesClient | None = None,
                     closers: list[Callable[[], Awaitable]] | None = None):
     '''
     Serve until SIGTERM/SIGINT, then drain the HTTP server, stop the executor and close the clients.
 
+    metrics : polls the queue depth into its gauges until shutdown.
     redis_manager : started before anything is served, and closed with ``closers``, which run after the
         executor and teardown have stopped.
     teardown : stopped after the HTTP server has drained, so no teardown is accepted after it stops,
@@ -90,6 +92,7 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
         await redis_manager.start()
         await executor.start()
         await teardown.start()
+        metrics_task = asyncio.create_task(metrics.run(stop_event))
         asyncio.create_task(http_server.serve())
         # Clients enrol themselves when built, in the synchronous run(); the probes start here, in
         # the first async context, like the gateway does on_ready.
@@ -103,7 +106,7 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
         # be a 202 for a command that is never run.
         logger.info('Main :: Draining commands server...')
         await http_server.drain_and_stop()
-        await asyncio.gather(executor.close(), teardown.close())
+        await asyncio.gather(executor.close(), teardown.close(), metrics_task)
         # After the executor: a command still running needs the dispatcher to send its reply.
         if dispatcher:
             await dispatcher.close()
@@ -163,6 +166,7 @@ def run(settings: dict, general_config: GeneralConfig):
     # its warnings about a command cut off at shutdown are the ones worth seeing.
     redis_manager = require_redis_manager(general_config, 'the commands pod')
     claims = CommandClaims(redis_manager, uuid4().hex)
+    metrics = CommandMetrics(claims)
 
     async def notify(envelope, message: str) -> None:
         await reply(envelope.guild_id, envelope.channel_id, message, delete_after=message_delete_after)
@@ -189,7 +193,7 @@ def run(settings: dict, general_config: GeneralConfig):
     closers = [markov_store.close, playlist_store.close, analytics_store.close, broker_client.close,
                download_client.close, youtube_music_search_client.close, media_search_client.close,
                redis_manager.close]
-    run_loop(main_loop(http_server, executor, teardown, redis_manager, health_server=health_server,
+    run_loop(main_loop(http_server, executor, teardown, redis_manager, metrics, health_server=health_server,
                        dispatcher=dispatcher, closers=closers))
 
 

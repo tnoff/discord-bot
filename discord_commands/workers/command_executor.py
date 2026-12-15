@@ -40,6 +40,7 @@ from discord_core.types.command_wire import parse_args
 from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_context
 
 from discord_commands.workers.command_claims import CommandClaims
+from discord_commands.workers.command_metrics import CommandOutcome, record_discarded, record_reaped, record_redelivered
 from discord_commands.workers.drain import DEFAULT_DRAIN_SECONDS, drain_tasks
 from discord_commands.workers.redelivery import INTERRUPTED_MESSAGE, reruns
 
@@ -138,6 +139,7 @@ class CommandExecutor:
         if reap:
             revived = await self._claims.reap()
             if revived:
+                record_reaped(sum(revived.values()))
                 self.logger.warning(f'CommandExecutor :: put back commands held by a dead worker, guilds {sorted(revived)}')
         for guild_id in await self._claims.guilds():
             self._ensure_worker(guild_id)
@@ -169,10 +171,12 @@ class CommandExecutor:
         except Exception:
             # Written by a build this one does not understand; running it would be a guess.
             self.logger.exception(f'CommandExecutor :: dropping a stored command it cannot read in guild {guild_id}')
+            record_discarded(CommandOutcome.UNREADABLE)
             await self._claims.ack(guild_id, raw)
             return
         if command not in self.handlers:
             self.logger.error(f'CommandExecutor :: dropping "{command}" in guild {guild_id}: no handler in this build')
+            record_discarded(CommandOutcome.NO_HANDLER)
             await self._claims.ack(guild_id, raw)
             return
         claims = await self._claims.record_claim(request_id)
@@ -180,8 +184,11 @@ class CommandExecutor:
         if claims > MAX_CLAIMS or (not first_run and not reruns(command)):
             self.logger.warning(f'CommandExecutor :: not running "{command}" ({request_id}) again in guild {guild_id}, '
                                 f'claimed {claims} time(s)')
+            record_redelivered(CommandOutcome.GIVEN_UP if claims > MAX_CLAIMS else CommandOutcome.INTERRUPTED)
             await self._tell(envelope)
         else:
+            if not first_run:
+                record_redelivered(CommandOutcome.RERUN)
             try:
                 await self._run(command, envelope, args, request_id, item.get('span_context'))
             except CancelledError:

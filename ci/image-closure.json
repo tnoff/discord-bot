@@ -155,6 +155,7 @@
         "discord_commands.workers",
         "discord_commands.workers.command_claims",
         "discord_commands.workers.command_executor",
+        "discord_commands.workers.command_metrics",
         "discord_commands.workers.drain",
         "discord_commands.workers.guild_teardown",
         "discord_commands.workers.redelivery",
