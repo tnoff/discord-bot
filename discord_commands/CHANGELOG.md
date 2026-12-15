@@ -1,4 +1,10 @@
 # Changelog
+## [0.21.0] - 2026-12-15
+
+### Changed
+
+- Accepted commands and guild teardowns now wait in Redis until they have run (`discord_bot:commands:*`), so a pod that crashes no longer drops them; a command cut off mid-run that is not safe to repeat is not run again and the user is told to send it again. Requires `general.redis_url` (or `redis_sentinel`) in the commands config.
+
 ## [0.20.6] - 2026-12-15
 
 ### Changed
