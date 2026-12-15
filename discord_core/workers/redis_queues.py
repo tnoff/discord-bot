@@ -10,7 +10,6 @@ import json
 import redis.asyncio as aioredis
 
 from discord_core.clients.redis_client import RedisManager
-from discord_core.types.download import DownloadResult
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
 from discord_core.interfaces.result_queue import DownloadResultQueue
@@ -111,28 +110,18 @@ RESULT_QUEUE_KEY = 'discord_bot:broker:results'
 class _RedisResultQueue:
     '''Shared single-Redis-list backing for the bot-ready result queues.
 
-    Push -> LPUSH the JSON-serialised model.  Pop -> RPOP and deserialise via
-    the pinned model class.  Multiple broker pods share the same key so any pod
-    can answer the matching GET, and a pod restart doesn't lose pending work.
-    The download and search queues differ only in their list key and model, so
-    that plumbing lives here once.
+    Push -> LPUSH the JSON-serialised model.  Multiple broker pods share the same key and a pod
+    restart doesn't lose pending work; the broker's download-result worker claims from the list
+    (download_result_claims), so nothing here pops it.
     '''
 
-    def __init__(self, manager: RedisManager, key: str, model):
+    def __init__(self, manager: RedisManager, key: str):
         self._manager = manager
         self._key = key
-        self._model = model
 
     async def put(self, item) -> None:
         '''LPUSH the JSON-serialised item onto the shared list.'''
         await self._manager.client.lpush(self._key, item.model_dump_json())
-
-    async def get_nowait(self):
-        '''RPOP and deserialise the oldest item, or None if the list is empty.'''
-        raw = await self._manager.client.rpop(self._key)
-        if raw is None:
-            return None
-        return self._model.model_validate_json(raw)
 
     async def depth(self) -> int:
         '''LLEN the shared list — the true bot-ready backlog across pods.'''
@@ -143,4 +132,4 @@ class RedisDownloadResultQueue(_RedisResultQueue, DownloadResultQueue):
     '''DownloadResultQueue backed by a single Redis list shared across broker pods.'''
 
     def __init__(self, manager: RedisManager, key: str = RESULT_QUEUE_KEY):
-        super().__init__(manager, key, DownloadResult)
+        super().__init__(manager, key)
