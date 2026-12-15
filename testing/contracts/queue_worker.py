@@ -33,13 +33,6 @@ def contracts_for(routes: queue_worker_routes.QueueWorkerRoutes, noun: str) -> d
             'Refuse new requests for a guild.', request=BlockRequestBody,
             replies=(reply(200, out.BlockResponse), reply(422, doc='guild_id is missing.'))),
     }
-    # The status route went with /v1 (#1396). A core that has not retired it yet still serves it from the
-    # pod, so it is described while the installed core has it; the next pin bump drops this.
-    status = getattr(routes, 'status_v1_only', None)
-    if status is not None:
-        contracts[status] = Contract(
-            "A snapshot of the pod's queues, failures and backoff, for the gateway's poller.",
-            replies=(reply(200, getattr(out, 'StatusSnapshotResponse')),))
     return contracts
 
 

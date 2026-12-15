@@ -14,7 +14,6 @@ from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.queue import PutsBlocked, QueueFull, SUBMIT_REJECTION_STATUS
 from discord_core.types.queue_worker_requests import SubmitRequestBody
 
-from testing.queue_status import status_snapshot
 from testing.queue_worker_support import FakeQueueWorker, QueueSuiteBase, playlist_add_request
 from testing.tracing_support import record_spans
 
@@ -25,11 +24,6 @@ class QueueServerSuite(QueueSuiteBase):
     prefix = ''
     # The server's HEARTBEAT_JOB: how the pod's gauge is told apart from the bot-side loop's.
     heartbeat_job = ''
-
-    @property
-    def status_path(self) -> str:
-        '''The status route, which v2 dropped and the pod answers at /v1 only (#1396).'''
-        return '/v1' + self.prefix[len('/v2'):] + '/status'
 
     def make_server(self, worker=None):
         '''A (worker, server) pair; the worker defaults to a FakeQueueWorker.'''
@@ -142,31 +136,6 @@ class QueueServerSuite(QueueSuiteBase):
         assert (resp.status, body) == (200, {'status': 'ok'})
         worker.block_guild.assert_awaited_once_with(7)
 
-    # -- status ------------------------------------------------------------------------------
-
-    @pytest.mark.asyncio
-    async def test_status_endpoint_returns_worker_snapshot(self):
-        '''GET <prefix>/status returns the worker's status_snapshot verbatim.'''
-        _, tc = self.served_client(FakeQueueWorker(status=status_snapshot(
-            summary='2 failures in queue', backoff=10, queue_sizes={'7': 3, '12': 1})))
-        async with tc:
-            resp = await tc.get(self.status_path)
-            body = await resp.json()
-        assert resp.status == 200
-        assert body['failure_summary'] == '2 failures in queue'
-        assert body['backoff_seconds_remaining'] == 10
-        assert body['queue_sizes'] == {'7': 3, '12': 1}
-
-    @pytest.mark.asyncio
-    async def test_status_emits_no_span(self, mocker):
-        '''The bot polls this every second per worker, so a span here would be a root span per tick describing an
-        unremarkable cache refresh; routes that mutate queue state keep theirs.'''
-        exporter = record_spans(mocker)
-        _, tc = self.served_client()
-        async with tc:
-            await tc.get(self.status_path)
-        assert not exporter.get_finished_spans()
-
     # -- refusing a body, draining, heartbeat ------------------------------------------------
 
     @pytest.mark.parametrize('suffix, body', [
@@ -195,7 +164,7 @@ class QueueServerSuite(QueueSuiteBase):
         _, server = self.make_server()
         async with TestClient(TestServer(server.build_app())) as tc:
             server.start_draining()
-            resp = await tc.get(self.status_path)
+            resp = await tc.post(f'{self.prefix}/block', json={'guild_id': 7})
         assert resp.status == 503
 
     @pytest.mark.asyncio
