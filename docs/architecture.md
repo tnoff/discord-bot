@@ -576,7 +576,7 @@ core services have no profile and always start:
 | `redis` | — | `redis:7-alpine` | Shared state; persisted via named volume |
 | `postgres` | — | `postgres:16-alpine` | Bare postgres — **no `discord-db` service sits on top of it** (see caveat below) |
 | `dispatcher` | — | `Dockerfile.dispatcher` | HTTP server + Redis worker; makes outbound Discord REST calls on the bot's behalf |
-| `broker` | — | `Dockerfile.broker` | S3 media checkout/release; persists and serves download/search results to the bot |
+| `broker` | — | `Dockerfile.broker` | S3 media checkout/release; persists download results and hands finished downloads to the player (`DownloadResultWorker`) |
 | `search` | — | `Dockerfile.search` | Standalone search tier; the commands pod posts `!play` inputs and search-queue work to it, it expands inputs and queues each track (to the downloader, the player on a cache hit, or its own search queue), and resolutions return via the broker |
 | `commands` | — | `Dockerfile.commands` | Runs the commands the gateway forwards (no Discord token); replies through the dispatcher |
 | `bot` | — | `Dockerfile.gateway` | Holds the actual Discord gateway connection and the voice player; parses commands and forwards them; plays what the broker has queued |

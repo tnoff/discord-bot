@@ -42,9 +42,9 @@ flowchart TD
         UPLOAD --> POSTRESULT["Post DownloadResult to broker"]
     end
 
-    POSTRESULT --> PDRLOOP["Bot pod: Process Download Results Loop<br/>poll broker for finished result"]
+    POSTRESULT --> PDRLOOP["Broker pod: DownloadResultWorker<br/>claims the result from its Redis list"]
     PDRLOOP -->|terminal failure| FAIL(["Notify user<br/>mark FAILED or REJECTED"])
-    PDRLOOP -->|success| CHECKOUT["Check out file from broker<br/>mark COMPLETED"]
+    PDRLOOP -->|success| CHECKOUT["Register the file and enqueue it<br/>mark COMPLETED"]
     CHECKOUT --> PLAYQ
 ```
 
@@ -855,8 +855,8 @@ discord-downloader pod processes downloads:
     ├─ Upload to S3 / hand off to the broker
     └─ Post the DownloadResult back to the broker
     ↓
-Bot pod: Process Download Results Loop checks out the file from the broker,
-registers the MediaDownload with the broker and enqueues it (enqueue_track)
+Broker pod: DownloadResultWorker claims the result from the shared Redis list,
+registers the MediaDownload and enqueues it (enqueue_track)
     ↓
 Player Loop:
     ├─ Claim the next track from the broker (claim_next_track)
