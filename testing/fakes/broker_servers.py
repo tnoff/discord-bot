@@ -15,13 +15,12 @@ from discord_broker.workers.guild_queue import GuildQueueBroker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
 from discord_broker.workers.redis_broker import RedisBroker
 
-from testing.fakes.asyncio_queues import AsyncioDownloadResultQueue, AsyncioSearchResultQueue
+from testing.fakes.asyncio_queues import AsyncioDownloadResultQueue
 
 
 def make_broker_http_server(broker, **kwargs):
     '''BrokerHttpServer over in-memory result queues unless the test passes its own.'''
     kwargs.setdefault('result_queue', AsyncioDownloadResultQueue())
-    kwargs.setdefault('search_result_queue', AsyncioSearchResultQueue())
     if 'guild_queue' not in kwargs:
         kwargs['guild_queue'] = make_guild_queue_broker()
     if 'gateway_intents' not in kwargs:

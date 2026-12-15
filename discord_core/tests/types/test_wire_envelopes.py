@@ -10,7 +10,6 @@ from discord_core.types.media_search import MediaSearchErrorBody, MediaSearchRes
 from discord_core.types.queue_worker_responses import (
     BlockResponse,
     ClearGuildResponse,
-    StatusSnapshotResponse,
     SubmitAcceptedResponse,
     SubmitRejectedResponse,
 )
@@ -119,11 +118,3 @@ def test_clear_guild_response_uses_a_list_of_bundle_uuids_on_the_wire():
     assert body.model_dump()['preserved_bundle_uuids'] == ['a', 'b']
     with pytest.raises(ValidationError):
         ClearGuildResponse(dropped=[], preserved_bundle_uuids='abc')
-
-
-def test_status_snapshot_keeps_a_missing_backoff_as_none():
-    '''backoff_seconds_remaining may be absent and is reported as None, not 0'''
-    snapshot = StatusSnapshotResponse(failure_summary='none', failure_count=0, queue_sizes={'1': 2})
-    assert snapshot.backoff_seconds_remaining is None
-    with pytest.raises(ValidationError):
-        StatusSnapshotResponse(failure_summary='x', failure_count=0, queue_sizes={'1': 'many'})

@@ -15,18 +15,14 @@ from discord_core.servers.base import AiohttpServerBase
 from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.playlist_add_request import parse_media_request
-from discord_core.types.search_resolution import SearchResolution
-from discord_core.utils.otel import (otel_span_wrapper, create_observable_gauge, METER_PROVIDER,
-                                     MetricNaming, AttributeNaming)
+from discord_core.utils.otel import otel_span_wrapper, create_observable_gauge, METER_PROVIDER, MetricNaming
 
 from discord_core.routes import broker as broker_routes
 from discord_core.routes.cache_corrupt import REPORT_CORRUPT_CACHE_OBJECT
 from discord_core.types import broker_bundles, broker_responses
 from discord_core.types.player_session import PlayerSession
 
-from discord_broker.interfaces.broker_protocols import (DownloadResultQueue, SearchResultQueue,
-                                                     MediaBrokerBase)
-from discord_broker.workers.broker_metrics import BrokerMetricNaming
+from discord_broker.interfaces.broker_protocols import DownloadResultQueue, MediaBrokerBase
 from discord_broker.servers.gateway_intent_handlers import GatewayIntentHandlersMixin
 from discord_broker.servers.guild_queue_handlers import GuildQueueHandlersMixin
 from discord_broker.workers.gateway_intents import GatewayIntentRegistry
@@ -34,16 +30,6 @@ from discord_broker.workers.corrupt_object import evict_corrupt_object
 from discord_broker.workers.guild_queue import GuildQueueBroker
 
 logger = logging.getLogger(__name__)
-
-# Counts GET /results/next outcomes: 'hit' when a result was handed to the bot,
-# 'empty' on a 204. A healthy system alternates; a rising 'hit' rate with the
-# result-queue depth climbing means the bot side has stopped draining.
-_RESULT_FETCH_COUNTER = METER_PROVIDER.create_counter(
-    name=BrokerMetricNaming.RESULT_FETCH.value,
-    description='Result-queue fetch outcomes (hit / empty), by result type',
-    unit='1',
-)
-
 
 class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, AiohttpServerBase):
     '''
@@ -56,9 +42,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         PUT    /requests/{uuid}/status    update_request_status
         POST   /downloads                 register_download_result (worker)
         POST   /downloads/register        register_download (MediaDownload)
-        GET    /results/next              next_result (204 when empty)
-        POST   /search-results            register_search_result (search worker)
-        GET    /search-results/next       next_search_result (204 when empty)
         POST   /requests/{uuid}/checkout  checkout
         POST   /requests/{uuid}/release   release
         POST   /requests/{uuid}/remove    remove
@@ -83,7 +66,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
     # bandit B104: '0.0.0.0' default is intentional — worker/bot pods reach the broker across the docker/k8s network; callers override host via constructor arg
     def __init__(self, broker: MediaBrokerBase, host: str = '0.0.0.0', port: int = 8081,  # nosec B104
                  *, result_queue: DownloadResultQueue,
-                 search_result_queue: SearchResultQueue,
                  guild_queue: GuildQueueBroker | None = None,
                  gateway_intents: GatewayIntentRegistry | None = None):
         super().__init__()
@@ -94,10 +76,9 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         self._gateway_intents = gateway_intents
         self._host = host
         self._port = port
-        # The broker pod passes Redis-backed queues so multiple broker pods
-        # share one bot-ready download-result list and one search-result list.
+        # The broker pod passes a Redis-backed queue so multiple broker pods
+        # push onto one download-result list, which its download-result worker claims from.
         self._result_queue: DownloadResultQueue = result_queue
-        self._search_result_queue: SearchResultQueue = search_result_queue
         # Heartbeat so the broker pod has a first-class liveness series like the
         # bot cogs and the dispatcher. The broker previously emitted no heartbeat
         # at all, so a broker that was down (or not yet accepting connections at
@@ -145,7 +126,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
             broker_routes.LIST_SESSIONS: self._handle_list_player_sessions,
             broker_routes.SAVE_SESSION: self._handle_save_player_session,
             broker_routes.DELETE_SESSION: self._handle_delete_player_session,
-            **self._result_poll_handlers(),
             **self.guild_queue_handlers(),
             **self.gateway_intent_handlers(),
         }
@@ -160,16 +140,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
     # ------------------------------------------------------------------
     # Route handlers
     # ------------------------------------------------------------------
-
-    def _result_poll_handlers(self) -> dict:
-        '''
-        The three result-poll routes, which v2 dropped (#1396) and which are answered at /v1 only, until
-        /v1 is retired. Nothing calls them: the broker's workers take the results.
-        '''
-        v1_only = broker_routes.RESULT_POLL_V1_ONLY
-        return {v1_only['next_result']: self._handle_next_result,
-                v1_only['register_search_result']: self._handle_register_search_result,
-                v1_only['next_search_result']: self._handle_next_search_result}
 
     async def _handle_register_request(self, request: web.Request) -> web.Response:
         ctx, body = await self._read_body(request)
@@ -199,9 +169,9 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
         # Persist successful media downloads (zone=AVAILABLE) so checkout finds
-        # them; push every result onto the bot-ready queue for next_result —
+        # them; push every result onto the result list for the download-result worker —
         # failures and metadata-only PlaylistAddRequest results still need to
-        # reach the bot's process_download_results router.
+        # reach its router.
         with otel_span_wrapper('broker.register_download', context=ctx, kind=SpanKind.SERVER):
             if result.status.success and result.file_name is not None:
                 await self._broker.register_download_result(result)
@@ -223,65 +193,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         with otel_span_wrapper('broker.register_download_direct', context=ctx, kind=SpanKind.SERVER):
             await self._broker.register_download(media_download)
         return web.json_response(broker_responses.RegisterDownloadDirectResponse().model_dump())
-
-    async def _handle_next_result(self, request: web.Request) -> web.Response:
-        '''GET /results/next — pop the next bot-ready DownloadResult, or 204.
-
-        The empty (204) path intentionally mints NO span, mirroring the client
-        half in BrokerClient.next_result, which has skipped it since it was
-        written. This endpoint is polled ~1/second even while idle, and because
-        an empty poll leaves no active span on the client there is no context to
-        attach to — every one landed in Tempo as its own single-span root trace.
-        Measured 2026-08-22: 0.99 spans/s here, the same again on
-        /search-results/next, together 22% of everything reaching Tempo and none
-        of it attached to a real request.
-
-        This has to be fixed here rather than at the collector: SERVER spans are
-        exempt from filter/drop-ok-high-volume-spans by design (dropping the OK
-        half of a SERVER span leaves trace-error-rate-server dividing errors by
-        errors), so nothing downstream will take these.
-
-        Hit/empty accounting is unchanged — _RESULT_FETCH_COUNTER records both
-        outcomes and is what the queue-depth panels read.
-        '''
-        result = await self._result_queue.get_nowait()
-        if result is None:
-            _RESULT_FETCH_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'empty',
-                                      AttributeNaming.RESULT_TYPE.value: 'download'})
-            return web.Response(status=204)
-        _RESULT_FETCH_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'hit',
-                                      AttributeNaming.RESULT_TYPE.value: 'download'})
-        with otel_span_wrapper('broker.next_result', context=extract(request.headers),
-                               kind=SpanKind.SERVER):
-            return web.json_response(result.model_dump(mode='json'))
-
-    async def _handle_register_search_result(self, request: web.Request) -> web.Response:
-        '''POST /search-results — push a resolved search onto the bot-ready queue.'''
-        ctx, body = await self._read_body(request)
-        try:
-            resolution = SearchResolution.model_validate(body)
-        except Exception as exc:
-            raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.register_search_result', context=ctx, kind=SpanKind.SERVER):
-            await self._search_result_queue.put(resolution)
-        return web.json_response(broker_responses.RegisterSearchResultResponse().model_dump(), status=202)
-
-    async def _handle_next_search_result(self, request: web.Request) -> web.Response:
-        '''GET /search-results/next — pop the next bot-ready SearchResolution, or 204.
-
-        Empty polls mint no span, for the reasons spelled out on
-        _handle_next_result above.
-        '''
-        resolution = await self._search_result_queue.get_nowait()
-        if resolution is None:
-            _RESULT_FETCH_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'empty',
-                                          AttributeNaming.RESULT_TYPE.value: 'search'})
-            return web.Response(status=204)
-        _RESULT_FETCH_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'hit',
-                                          AttributeNaming.RESULT_TYPE.value: 'search'})
-        with otel_span_wrapper('broker.next_search_result', context=extract(request.headers),
-                               kind=SpanKind.SERVER):
-            return web.json_response(resolution.model_dump(mode='json'))
 
     async def _handle_checkout(self, request: web.Request) -> web.Response:
         ctx, body = await self._read_body(request)

@@ -203,12 +203,12 @@ are retired.
 
 | pod | API | older majors also served | unversioned paths served until core |
 |---|---|---|---|
-| `discord-broker` | v2 | v1 | — |
+| `discord-broker` | v2 | — | — |
 | `discord-commands` | v1 | — | — |
 | `discord-db` | v2 | — | — |
 | `discord-dispatcher` | v1 | — | — |
-| `discord-downloader` | v2 | v1 | — |
-| `discord-search` | v2 | v1 | — |
+| `discord-downloader` | v2 | — | — |
+| `discord-search` | v2 | — | — |
 
 #### Images that call no seam
 

@@ -11,9 +11,7 @@ import aiohttp
 from aiohttp import web
 from discord_core.cogs.music_helpers.common import MediaRequestLifecycleStage
 from discord_core.types.download import LifecycleEvent, DownloadResult, DownloadStatus, LifecycleStatusUpdate
-from discord_core.types.search_resolution import SearchResolution
 from discord_core.clients.http_broker_client import HttpBrokerClient
-from discord_core.interfaces.result_queue import SearchResultQueue
 
 from discord_core.types.checkout_result import CheckoutResult
 from discord_core.types.player_session import PlayerSession
@@ -88,27 +86,6 @@ class TestAsyncioBrokerClient:
         assert not result_queue.empty()
         queued = result_queue.get_nowait()
         assert queued.media_request is mr
-
-    async def test_register_search_result_enqueues(self):
-        broker, mr = broker_and_request()
-        search_queue: asyncio.Queue = asyncio.Queue()
-        client = AsyncioBrokerClient(broker, search_result_queue=search_queue)
-        await client.register_search_result(SearchResolution(media_request=mr, span_context={'t': 1}))
-        assert not search_queue.empty()
-        assert search_queue.get_nowait().media_request is mr
-
-    async def test_next_search_result_round_trip(self):
-        broker, mr = broker_and_request()
-        client = AsyncioBrokerClient(broker)  # default AsyncioSearchResultQueue
-        assert await client.next_search_result() is None
-        await client.register_search_result(SearchResolution(media_request=mr))
-        popped = await client.next_search_result()
-        assert popped.media_request is mr
-        assert await client.next_search_result() is None
-
-    async def test_search_result_queue_property(self):
-        client = AsyncioBrokerClient(_make_broker())
-        assert isinstance(client.search_result_queue, SearchResultQueue)
 
     async def test_checkout_returns_s3_key(self):
         broker, mr = broker_and_request()
@@ -303,28 +280,6 @@ class TestHttpBrokerClientCacheAndQueue:
             assert result is not None
             assert str(result.file_path) == str(md.file_path)
             assert result.webpage_url == md.webpage_url
-
-    async def test_results_next_serves_a_registered_result(self):
-        '''GET /results/next still answers pods on an older core: the registered result comes back as JSON.'''
-        broker, mr = broker_and_request()
-        await broker.register_request(mr)
-        with downloaded_request(mr) as md:
-            result = successful_download_result(mr, md)
-            server = make_broker_http_server(broker)
-            async with TestClient(TestServer(server.build_app())) as tc:
-                hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-                await hc.register_download_result(result)
-                resp = await tc.get('/v1/results/next')
-                payload = await resp.json()
-        assert resp.status == 200
-        assert payload['media_request']['uuid'] == str(mr.uuid)
-
-    async def test_results_next_is_204_when_nothing_is_queued(self):
-        '''An empty list answers 204, the idle poll an older pod makes.'''
-        server = make_broker_http_server(_make_broker())
-        async with TestClient(TestServer(server.build_app())) as tc:
-            resp = await tc.get('/v1/results/next')
-        assert resp.status == 204
 
     async def test_create_bundle_raises_when_payload_missing_uuid(self):
         '''create_bundle raises if the broker response lacks the uuid field.'''

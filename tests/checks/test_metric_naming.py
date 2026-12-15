@@ -104,8 +104,8 @@ def test_the_broker_pairs_kept_one_name_and_gained_a_label():
     labels do not already distinguish the series.
     '''
     names = ALL_NAMES
-    assert {'result_queue_depth', 'result_fetch'} <= names
-    for gone in ('music.download_result_queue_depth', 'music.search_result_queue_depth',
+    assert 'result_queue_depth' in names
+    for gone in ('music.download_result_queue_depth', 'music.search_result_queue_depth', 'result_fetch',
                  'broker.result_fetch', 'broker.search_result_fetch',
                  'broker_result_queue_depth', 'broker_result_fetch',
                  'dispatch_result_queue_depth'):

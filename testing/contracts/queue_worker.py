@@ -18,8 +18,8 @@ from testing.contracts.model import Contract, reply
 
 
 def contracts_for(routes: queue_worker_routes.QueueWorkerRoutes, noun: str) -> dict:
-    '''The four routes of one prefix, described for the `noun` the pod works through.'''
-    return {
+    '''The routes of one prefix, described for the `noun` the pod works through.'''
+    contracts = {
         routes.submit: Contract(
             f'Queue a request for {noun}.', request=SubmitRequestBody,
             replies=(reply(202, out.SubmitAcceptedResponse),
@@ -32,10 +32,15 @@ def contracts_for(routes: queue_worker_routes.QueueWorkerRoutes, noun: str) -> d
         routes.block: Contract(
             'Refuse new requests for a guild.', request=BlockRequestBody,
             replies=(reply(200, out.BlockResponse), reply(422, doc='guild_id is missing.'))),
-        routes.status_v1_only: Contract(
-            "A snapshot of the pod's queues, failures and backoff, for the gateway's poller.",
-            replies=(reply(200, out.StatusSnapshotResponse),)),
     }
+    # The status route went with /v1 (#1396). A core that has not retired it yet still serves it from the
+    # pod, so it is described while the installed core has it; the next pin bump drops this.
+    status = getattr(routes, 'status_v1_only', None)
+    if status is not None:
+        contracts[status] = Contract(
+            "A snapshot of the pod's queues, failures and backoff, for the gateway's poller.",
+            replies=(reply(200, getattr(out, 'StatusSnapshotResponse')),))
+    return contracts
 
 
 DOWNLOADS = contracts_for(queue_worker_routes.DOWNLOADS, 'download')

@@ -782,51 +782,6 @@ paths:
                 $ref: '#/components/schemas/UpdateStatusResponse'
         '422':
           description: Not a status update.
-  /v1/results/next:
-    get:
-      operationId: get-v1-results-next
-      summary: Take the next download result for the gateway, if there is one.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DownloadResult'
-        '204':
-          description: Nothing is waiting.
-  /v1/search-results:
-    post:
-      operationId: post-v1-search-results
-      summary: Report a resolved search.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SearchResolution'
-      responses:
-        '202':
-          description: Accepted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RegisterSearchResultResponse'
-        '422':
-          description: Not a search resolution.
-  /v1/search-results/next:
-    get:
-      operationId: get-v1-search-results-next
-      summary: Take the next resolved search for the gateway, if there is one.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SearchResolution'
-        '204':
-          description: Nothing is waiting.
   /v1/sessions:
     get:
       operationId: get-v1-sessions
@@ -2875,16 +2830,6 @@ components:
           type: string
       title: RegisterRequestResponse
       type: object
-    RegisterSearchResultResponse:
-      description: 202 from the register-search-result route.
-      properties:
-        status:
-          const: ok
-          default: ok
-          title: Status
-          type: string
-      title: RegisterSearchResultResponse
-      type: object
     ReleaseResponse:
       description: 200 from the release route.
       properties:
@@ -2989,30 +2934,6 @@ components:
           title: Status
           type: string
       title: SavePlayerSessionResponse
-      type: object
-    SearchResolution:
-      description: A resolved search request, ready for the bot-side download hand-off.
-      properties:
-        media_request:
-          discriminator:
-            mapping:
-              'false': '#/components/schemas/PlaylistAddRequest'
-              'true': '#/components/schemas/MediaRequest'
-            propertyName: download_file
-          oneOf:
-          - $ref: '#/components/schemas/MediaRequest'
-          - $ref: '#/components/schemas/PlaylistAddRequest'
-          title: Media Request
-        span_context:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          default: null
-          title: Span Context
-      required:
-      - media_request
-      title: SearchResolution
       type: object
     SearchResult:
       description: SearchClient search results

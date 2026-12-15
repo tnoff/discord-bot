@@ -11,10 +11,9 @@ import redis.asyncio as aioredis
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.types.download import DownloadResult
-from discord_core.types.search_resolution import SearchResolution
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
-from discord_core.interfaces.result_queue import DownloadResultQueue, SearchResultQueue
+from discord_core.interfaces.result_queue import DownloadResultQueue
 from discord_core.utils.dispatch_queue import RedisDispatchQueue
 
 BUNDLE_KEY_PREFIX = 'discord_bot:bundle:'
@@ -107,7 +106,6 @@ class RedisWorkQueue(WorkQueue):
 
 
 RESULT_QUEUE_KEY = 'discord_bot:broker:results'
-SEARCH_RESULT_QUEUE_KEY = 'discord_bot:broker:search_results'
 
 
 class _RedisResultQueue:
@@ -146,10 +144,3 @@ class RedisDownloadResultQueue(_RedisResultQueue, DownloadResultQueue):
 
     def __init__(self, manager: RedisManager, key: str = RESULT_QUEUE_KEY):
         super().__init__(manager, key, DownloadResult)
-
-
-class RedisSearchResultQueue(_RedisResultQueue, SearchResultQueue):
-    '''SearchResultQueue backed by a single Redis list shared across broker pods.'''
-
-    def __init__(self, manager: RedisManager, key: str = SEARCH_RESULT_QUEUE_KEY):
-        super().__init__(manager, key, SearchResolution)

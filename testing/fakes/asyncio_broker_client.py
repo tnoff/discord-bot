@@ -23,7 +23,6 @@ import logging
 
 from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
-from discord_core.types.search_resolution import SearchResolution
 
 from discord_core.types.gateway_intents import GatewayIntent, IntentKind, IntentResult
 from discord_core.types.guild_queue import ClaimedDownload, GuildQueueSnapshot, PlayingSnapshot
@@ -33,10 +32,9 @@ from discord_broker.workers.corrupt_object import evict_corrupt_object
 from discord_broker.interfaces.broker_protocols import (
     CheckoutResult,
     DownloadResultQueue,
-    SearchResultQueue,
     MediaBrokerBase,
 )
-from testing.fakes.asyncio_queues import AsyncioDownloadResultQueue, AsyncioSearchResultQueue
+from testing.fakes.asyncio_queues import AsyncioDownloadResultQueue
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +45,7 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
     components run in the same process.
 
     Wide by design: it implements the full BrokerClient Protocol (~19 methods)
-    plus the result_queue / search_result_queue / local_broker accessors tests
+    plus the result_queue / local_broker accessors tests
     read to reach the engine directly — so it trips too-many-public-methods,
     disabled here as on the Music cog.
 
@@ -56,7 +54,6 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
     '''
     def __init__(self, broker: MediaBrokerBase,
                  result_queue: DownloadResultQueue | None = None,
-                 search_result_queue: SearchResultQueue | None = None,
                  guild_queue=None, gateway_intents=None):
         '''
         guild_queue : a GuildQueueBroker over the same engine as `broker`.  Without one the
@@ -69,20 +66,11 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
         self._result_queue: DownloadResultQueue = (
             result_queue if result_queue is not None else AsyncioDownloadResultQueue()
         )
-        self._search_result_queue: SearchResultQueue = (
-            search_result_queue if search_result_queue is not None else AsyncioSearchResultQueue()
-        )
 
     @property
     def result_queue(self) -> DownloadResultQueue:
         '''Internal queue, exposed so a test can hand it to a BrokerHttpServer.'''
         return self._result_queue
-
-    @property
-    def search_result_queue(self) -> SearchResultQueue:
-        '''Internal search-result queue, exposed so a test can hand it to a
-        BrokerHttpServer.'''
-        return self._search_result_queue
 
     @property
     def local_broker(self) -> MediaBrokerBase:
@@ -111,15 +99,6 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
         if result.status.success and result.file_name is not None:
             await self._broker.register_download_result(result)
         await self._result_queue.put(result)
-
-    async def register_search_result(self, resolution: SearchResolution) -> None:
-        '''Push a resolved search onto the local bot-ready queue for
-        next_search_result.  No broker-engine call — search is passthrough.'''
-        await self._search_result_queue.put(resolution)
-
-    async def next_search_result(self) -> SearchResolution | None:
-        '''Pop the next ready SearchResolution; None if the queue is empty.'''
-        return await self._search_result_queue.get_nowait()
 
     async def checkout(self, uuid: str, guild_id: int) -> CheckoutResult | None:
         '''Delegate to broker.checkout, which already returns a CheckoutResult.'''

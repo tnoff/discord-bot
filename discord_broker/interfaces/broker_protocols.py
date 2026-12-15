@@ -23,7 +23,7 @@ from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 from discord_core.utils.otel import async_otel_span_wrapper
 from discord_core.interfaces.database_protocols import VideoCacheStore
-from discord_core.interfaces.result_queue import DownloadResultQueue, SearchResultQueue
+from discord_core.interfaces.result_queue import DownloadResultQueue
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.interfaces.player_session_store import PlayerSessionStore
@@ -70,7 +70,7 @@ def bucket_for_key(key: str, bucket_name: str | None, cache_bucket_name: str | N
 # discord_core's S3 client (reached via delete_file_async) no longer imports boto3, only
 # requests and aiohttp.  The escapes stay: re-homing a type that other modules now import from
 # its canonical location would be churn.
-__all__ = ['DownloadResultQueue', 'SearchResultQueue', 'CheckoutResult', 'BrokerClient']
+__all__ = ['DownloadResultQueue', 'CheckoutResult', 'BrokerClient']
 
 
 class BundleDispatchSink(Protocol):

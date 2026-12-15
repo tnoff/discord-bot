@@ -53,21 +53,3 @@ class ClearGuildResponse(BaseModel):
     '''
     dropped: list[dict]
     preserved_bundle_uuids: list[str]
-
-
-class StatusSnapshotResponse(BaseModel):
-    '''
-    200 — the poller's view of a worker pod.
-
-    Mirrors `build_status_snapshot`, which is the single place this dict is
-    assembled for both the downloader and search workers.
-
-    `backoff_seconds_remaining` is `int | None` and the None is meaningful: the
-    builder writes `backoff_seconds or None`, so a zero backoff is reported as
-    absent rather than as 0. Typing it plain `int` would change what the poller
-    sees the first time a backoff expires.
-    '''
-    failure_summary: str
-    failure_count: int
-    backoff_seconds_remaining: int | None = None
-    queue_sizes: dict[str, int]

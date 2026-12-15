@@ -40,49 +40,7 @@ class TestObservations:
         assert obs.value == 0
 
 
-def _metrics_with_search(search_depth=0):
-    '''BrokerMetrics wired with a search-result queue (the HA broker path).'''
-    result_queue = MagicMock()
-    result_queue.depth = AsyncMock(return_value=0)
-    search_queue = MagicMock()
-    search_queue.depth = AsyncMock(return_value=search_depth)
-    registry = MagicMock()
-    registry.all_entries = AsyncMock(return_value=[])
-    registry.all_bundles = AsyncMock(return_value=[])
-    return BrokerMetrics(result_queue, registry, search_result_queue=search_queue)
-
-
-class TestSearchQueueDepth:
-    def test_no_search_observation_when_the_broker_has_no_search_queue(self):
-        '''
-        Absence, not a zero.
-
-        A 0 for a queue that does not exist is a real-looking series saying
-        nothing is pending, which reads identically to a drained queue. The
-        collapse onto one metric made this possible to get wrong, so it is
-        asserted rather than assumed.
-        '''
-        bm, _, _ = _metrics()
-        types = {o.attributes['result_type'] for o in bm.result_queue_depth_observations(None)}
-        assert types == {'download'}
-
-    def test_search_queue_depth_defaults_to_zero(self):
-        bm = _metrics_with_search()
-        obs = next(o for o in bm.result_queue_depth_observations(None)
-                   if o.attributes['result_type'] == 'search')
-        assert obs.value == 0
-        assert obs.attributes == {'background_job': 'broker', 'result_type': 'search'}
-
-
 @pytest.mark.asyncio
-class TestSearchQueueDepthRefresh:
-    async def test_refresh_populates_search_queue_depth(self):
-        bm = _metrics_with_search(search_depth=7)
-        await bm.refresh()
-        assert next(o for o in bm.result_queue_depth_observations(None)
-             if o.attributes['result_type'] == 'search').value == 7
-
-
 @pytest.mark.asyncio
 class TestRefresh:
     async def test_refresh_populates_all_gauges(self):

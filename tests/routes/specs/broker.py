@@ -21,7 +21,6 @@ from discord_core.types.download import DownloadResult, DownloadStatus, Lifecycl
 from discord_core.types.gateway_intents import IntentKind
 from discord_core.types.player_session import PlayerSession
 from discord_core.types.playlist_add_request import AnyMediaRequest
-from discord_core.types.search_resolution import SearchResolution
 
 from testing.fakes.broker_servers import make_broker_http_server, make_guild_queue_broker
 from testing.fakes.worker_requests import direct_request, register_track
@@ -172,21 +171,6 @@ async def two_queued(env) -> dict:
     return ctx
 
 
-async def result_waiting(env) -> dict:
-    '''A download result on the bot-ready queue.'''
-    resp = await env.client.post(broker_routes.REGISTER_DOWNLOAD.template, json=download_result_json())
-    assert resp.status == 202
-    return {}
-
-
-async def search_result_waiting(env) -> dict:
-    '''A search resolution on the bot-ready queue.'''
-    resp = await env.client.post(broker_routes.RESULT_POLL_V1_ONLY['register_search_result'].template,
-                                 json={'media_request': media_json()})
-    assert resp.status == 202
-    return {}
-
-
 async def cache_hit(env) -> dict:
     '''A broker whose cache holds the track, so /cache/check can answer with it.'''
     ctx = await downloaded(env)
@@ -292,18 +276,6 @@ OPERATIONS = {
         calls=(Call(200, body=lambda ctx: {'request': media_json(), 'file_path': 'a.mp3',
                                            'ytdl_data': {'id': 'a', 'title': 'a'}}),
                Call(422, body=EMPTY_BODY))),
-    broker_routes.RESULT_POLL_V1_ONLY['next_result']: Operation(
-        'Take the next download result for the gateway, if there is one.',
-        replies=(reply(200, DownloadResult), reply(204, doc='Nothing is waiting.')),
-        calls=(Call(200, arrange=result_waiting), Call(204))),
-    broker_routes.RESULT_POLL_V1_ONLY['register_search_result']: Operation(
-        'Report a resolved search.', request=SearchResolution,
-        replies=(reply(202, out.RegisterSearchResultResponse), reply(422, doc='Not a search resolution.')),
-        calls=(Call(202, body={'media_request': media_json()}), Call(422, body=EMPTY_BODY))),
-    broker_routes.RESULT_POLL_V1_ONLY['next_search_result']: Operation(
-        'Take the next resolved search for the gateway, if there is one.',
-        replies=(reply(200, SearchResolution), reply(204, doc='Nothing is waiting.')),
-        calls=(Call(200, arrange=search_result_waiting), Call(204))),
     # --- video cache -------------------------------------------------------
     broker_routes.CHECK_CACHE: Operation(
         'Ask whether the video cache already holds a request.', request=MediaRequestBody,
