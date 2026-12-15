@@ -197,13 +197,6 @@ EXPECTED_WIRE_PATHS = {
     },
 }
 
-# What v2 dropped (#1396), which the pods still answer at /v1 until it is retired. Spelled out in full
-# because these are explicit /v1 routes, not the current prefix.
-EXPECTED_V1_ONLY_PATHS = {
-    'GET /v1/results/next', 'POST /v1/search-results', 'GET /v1/search-results/next',
-    'GET /v1/downloads/status', 'GET /v1/search/ytmusic/status',
-}
-
 
 _POD_OF_SEAM = {'broker': 'discord_broker', 'dispatch': 'discord_dispatcher',
                 'media_search': 'discord_search', 'commands': 'discord_commands'}
@@ -229,14 +222,6 @@ def test_wire_paths_are_unchanged(seam, registry):
     '''A rename here is a cross-pod protocol change, not a refactor.'''
     actual = {f'{r.method} {r.template}' for r in registry.ALL}
     assert actual == {_on_the_wire(seam, entry) for entry in EXPECTED_WIRE_PATHS[seam]}
-
-
-def test_the_routes_v2_dropped_are_answered_at_v1_only():
-    '''The broker's three result-poll routes and the two queue workers' status routes.'''
-    declared = {f'{r.method} {r.template}' for r in (
-        *broker_routes.RESULT_POLL_V1_ONLY.values(), queue_worker_routes.DOWNLOADS.status_v1_only,
-        queue_worker_routes.YTMUSIC.status_v1_only)}
-    assert declared == EXPECTED_V1_ONLY_PATHS
 
 
 def test_the_commands_seam_is_one_parameterised_post_and_the_teardown():

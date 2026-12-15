@@ -232,35 +232,18 @@ async def test_block_sets_flag(worker):
 
 
 @pytest.mark.asyncio
-async def test_status_reports_queue_sizes(worker):
-    '''Status serves the worker snapshot, with a zero backoff reported as null.'''
-    await worker.enqueue(make_request(guild_id=3), 1.0)
-    worker.snapshot_overrides = {'failure_summary': 'throttled', 'failure_count': 2}
-    client = await _client(worker)
-    try:
-        resp = await client.get('/qw/status')
-        assert resp.status == 200
-        body = await resp.json()
-    finally:
-        await client.close()
-    assert body == {'failure_summary': 'throttled', 'failure_count': 2,
-                    'backoff_seconds_remaining': None, 'queue_sizes': {'3': 1}}
-
-
-@pytest.mark.asyncio
 async def test_contract_route_lists_served_routes(worker):
-    '''The contract endpoint advertises exactly the four queue routes plus itself.'''
+    '''The contract endpoint advertises the queue routes plus itself.'''
     client = await _client(worker)
     try:
         resp = await client.get(contract.CONTRACT_ROUTE.template)
         served = contract.decode(await resp.json())
-        head = await client.head('/qw/status')
     finally:
         await client.close()
     expected = {(route.method, route.template) for route in ROUTES.all}
     expected.add((contract.CONTRACT_ROUTE.method, contract.CONTRACT_ROUTE.template))
     assert expected <= served
-    assert head.status == 200
+    assert ('GET', '/qw/status') not in served
 
 
 @pytest.mark.asyncio

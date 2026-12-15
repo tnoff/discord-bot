@@ -75,17 +75,16 @@ def test_every_served_route_reaches_the_document(surface, factory, _expected, _i
 def test_paths_may_carry_several_methods():
     '''A path with two verbs is one OpenAPI path, not two.
 
-    The broker serves 40 routes at /v2 across 36 paths (GET and POST /guilds/{guild_id}/queue share one,
-    and so do GET and POST /intents/{intent_id}/result), answers every one of them at /v1 as well, and
-    keeps three result-poll routes at /v1 only: 83 operations across 75 paths until /v1 is retired
-    (#1396). Asserting the totals differ
+    The broker serves 40 routes across 36 paths at /v2 (GET and POST /guilds/{guild_id}/queue share one,
+    and so do GET and POST /intents/{intent_id}/result) and answers every one of them at /v1 as well,
+    until /v1 is retired: 80 operations across 72 paths. Asserting the totals differ
     pins the nesting: a generator that emitted one path per route would still
     look right route-by-route above, and would be wrong OpenAPI.
     '''
     broker = MEASURED['broker']
     routes = sum(len(operations) for operations in broker['paths'].values())
-    assert routes == 83
-    assert len(broker["paths"]) == 75
+    assert routes == 80
+    assert len(broker["paths"]) == 72
 
 
 def test_templated_paths_declare_their_parameters():

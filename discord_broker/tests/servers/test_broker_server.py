@@ -4,7 +4,7 @@ Tests for BrokerHttpServer — the aiohttp HTTP server wrapping MediaBroker.
 import asyncio
 import json
 from tempfile import TemporaryDirectory
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import aiohttp
 import pytest
@@ -16,7 +16,6 @@ from discord_core.types.playlist_add_request import PlaylistAddRequest
 
 from discord_broker.servers.broker_server import BrokerHttpServer
 
-from testing.tracing_support import record_spans
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker as MediaBroker
 from testing.fakes.broker_setup import broker_and_request, broker_with_result_queue
@@ -53,122 +52,6 @@ class TestHeartbeatObservations:
         (observation,) = server.heartbeat_observations()
         assert observation.value == 1
         assert observation.attributes == {'background_job': 'broker'}
-
-
-@pytest.mark.asyncio
-class TestNextResultCounter:
-    async def test_empty_increments_empty_outcome(self, mocker):
-        '''GET /results/next with nothing queued returns 204 and counts "empty".'''
-        counter = mocker.patch('discord_broker.servers.broker_server._RESULT_FETCH_COUNTER')
-        queue = MagicMock()
-        queue.get_nowait = AsyncMock(return_value=None)
-        server = make_broker_http_server(_make_broker(), result_queue=queue)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/v1/results/next')
-            assert resp.status == 204
-        counter.add.assert_called_once_with(1, {'outcome': 'empty', 'result_type': 'download'})
-
-    async def test_hit_increments_hit_outcome(self, mocker):
-        '''GET /results/next with a result queued returns 200 and counts "hit".'''
-        counter = mocker.patch('discord_broker.servers.broker_server._RESULT_FETCH_COUNTER')
-        result = MagicMock()
-        result.model_dump.return_value = {'ok': True}
-        queue = MagicMock()
-        queue.get_nowait = AsyncMock(return_value=result)
-        server = make_broker_http_server(_make_broker(), result_queue=queue)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/v1/results/next')
-            assert resp.status == 200
-        counter.add.assert_called_once_with(1, {'outcome': 'hit', 'result_type': 'download'})
-
-    async def test_empty_poll_emits_no_span(self, mocker):
-        '''An empty poll mints no span at all — it is polled ~1/s while idle.'''
-        exporter = record_spans(mocker)
-        mocker.patch('discord_broker.servers.broker_server._RESULT_FETCH_COUNTER')
-        queue = MagicMock()
-        queue.get_nowait = AsyncMock(return_value=None)
-        server = make_broker_http_server(_make_broker(), result_queue=queue)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/v1/results/next')
-            assert resp.status == 204
-        assert [span.name for span in exporter.get_finished_spans()] == []
-
-    async def test_hit_emits_the_span(self, mocker):
-        '''A poll that hands back a result still gets its broker.next_result span.'''
-        exporter = record_spans(mocker)
-        mocker.patch('discord_broker.servers.broker_server._RESULT_FETCH_COUNTER')
-        result = MagicMock()
-        result.model_dump.return_value = {'ok': True}
-        queue = MagicMock()
-        queue.get_nowait = AsyncMock(return_value=result)
-        server = make_broker_http_server(_make_broker(), result_queue=queue)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/v1/results/next')
-            assert resp.status == 200
-        assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_result']
-
-
-@pytest.mark.asyncio
-class TestNextSearchResultCounter:
-    async def test_empty_increments_empty_outcome(self, mocker):
-        '''GET /search-results/next with nothing queued returns 204 and counts "empty".'''
-        counter = mocker.patch('discord_broker.servers.broker_server._RESULT_FETCH_COUNTER')
-        queue = MagicMock()
-        queue.get_nowait = AsyncMock(return_value=None)
-        server = make_broker_http_server(_make_broker(), search_result_queue=queue)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/v1/search-results/next')
-            assert resp.status == 204
-        counter.add.assert_called_once_with(1, {'outcome': 'empty', 'result_type': 'search'})
-
-    async def test_hit_increments_hit_outcome(self, mocker):
-        '''GET /search-results/next with a resolution queued returns 200 and counts "hit".'''
-        counter = mocker.patch('discord_broker.servers.broker_server._RESULT_FETCH_COUNTER')
-        resolution = MagicMock()
-        resolution.model_dump.return_value = {'ok': True}
-        queue = MagicMock()
-        queue.get_nowait = AsyncMock(return_value=resolution)
-        server = make_broker_http_server(_make_broker(), search_result_queue=queue)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/v1/search-results/next')
-            assert resp.status == 200
-        counter.add.assert_called_once_with(1, {'outcome': 'hit', 'result_type': 'search'})
-
-    async def test_empty_poll_emits_no_span(self, mocker):
-        '''Same as /results/next — an empty search poll mints no span.'''
-        exporter = record_spans(mocker)
-        mocker.patch('discord_broker.servers.broker_server._RESULT_FETCH_COUNTER')
-        queue = MagicMock()
-        queue.get_nowait = AsyncMock(return_value=None)
-        server = make_broker_http_server(_make_broker(), search_result_queue=queue)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/v1/search-results/next')
-            assert resp.status == 204
-        assert [span.name for span in exporter.get_finished_spans()] == []
-
-    async def test_hit_emits_the_span(self, mocker):
-        '''A search poll that hands back a resolution still gets its span.'''
-        exporter = record_spans(mocker)
-        mocker.patch('discord_broker.servers.broker_server._RESULT_FETCH_COUNTER')
-        resolution = MagicMock()
-        resolution.model_dump.return_value = {'ok': True}
-        queue = MagicMock()
-        queue.get_nowait = AsyncMock(return_value=resolution)
-        server = make_broker_http_server(_make_broker(), search_result_queue=queue)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get('/v1/search-results/next')
-            assert resp.status == 200
-        assert [span.name for span in exporter.get_finished_spans()] == ['broker.next_search_result']
-
-
-@pytest.mark.asyncio
-class TestRegisterSearchResult:
-    async def test_invalid_body_returns_422(self):
-        '''A body that isn't a valid SearchResolution is rejected with 422.'''
-        server = _make_server(_make_broker())
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post('/v1/search-results', json={'not_a': 'resolution'})
-            assert resp.status == 422
 
 
 @pytest.mark.asyncio

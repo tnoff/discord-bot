@@ -43,10 +43,10 @@ class QueueWorkerHttpServer(AiohttpServerBase):
         POST {prefix}          submit
         POST {prefix}/clear    clear_guild_queue (preserve_playlist_adds flag)
         POST {prefix}/block    block_guild
-        GET  {prefix}/status   queue_size + failure_summary + backoff snapshot
 
-    submit / clear / block mutate the shared Redis queue; status is a read
-    surface the bot pod's HTTP client polls (the bot pod can't read Redis).
+    All three mutate the shared Redis queue. (A fourth, GET {prefix}/status, was the read surface the bot
+    pod's poller used; it is gone from the API since v2, #1396, and the worker's status_snapshot feeds
+    only the pod's own metrics.)
     '''
 
     # The seam's route group for this pod's prefix, set by the subclass to one of
@@ -103,9 +103,6 @@ class QueueWorkerHttpServer(AiohttpServerBase):
             self.ROUTES.submit: self._handle_submit,
             self.ROUTES.clear: self._handle_clear,
             self.ROUTES.block: self._handle_block,
-            # v2 dropped this route (#1396); it is answered at /v1 only, until /v1 is retired. Written to
-            # hold on either side of the core pin that moves it: before, it is `status` and aliased to v2.
-            (getattr(self.ROUTES, 'status_v1_only', None) or self.ROUTES.status): self._handle_status,
         })
         self.add_contract_route(app)
         return app
@@ -188,17 +185,3 @@ class QueueWorkerHttpServer(AiohttpServerBase):
         with otel_span_wrapper(f'{self.SPAN_PREFIX}.block', context=ctx, kind=SpanKind.SERVER):
             await self._worker.block_guild(blocked.guild_id)
         return web.json_response(qw_responses.BlockResponse().model_dump(), status=200)
-
-    async def _handle_status(self, request: web.Request) -> web.Response:
-        '''GET {prefix}/status — live queue/backoff/failure snapshot, for operators.
-
-        Deliberately unspanned: it used to be polled every second per worker by a
-        bot-side client (since removed, #1396), and a span per poll was emitted at
-        the poll rate rather than per unit of work.  Kept unspanned so a pod on an
-        older core that still polls does not turn this route into a span source.
-        Routes that mutate queue state keep theirs.
-        '''
-        del request
-        snapshot = await self._worker.status_snapshot()
-        return web.json_response(
-            qw_responses.StatusSnapshotResponse.model_validate(snapshot).model_dump(), status=200)

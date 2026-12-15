@@ -4,7 +4,7 @@ Response bodies for the broker seam — one model per route.
 Measured before this existed: 22 routes, 25 `json_response` calls, **3 through
 `model_dump()` and 22 dict literals**. [[http-seam-contract]] recorded "broker 4
 named models across 22 routes", which is true about the models existing and
-misleading about coverage — `MediaDownload` and `SearchResolution` were returned
+misleading about coverage — `MediaDownload` and a search resolution were returned
 through models; everything else was hand-built dicts.
 
 **Thirteen of these are `{'status': 'ok'}` and stay separate.** Same rule as the
@@ -55,10 +55,6 @@ class RegisterDownloadResponse(_Ok):
 
 class RegisterDownloadDirectResponse(_Ok):
     '''200 from the direct register-download route.'''
-
-
-class RegisterSearchResultResponse(_Ok):
-    '''202 from the register-search-result route.'''
 
 
 class ReleaseResponse(_Ok):

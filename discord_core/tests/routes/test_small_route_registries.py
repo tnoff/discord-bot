@@ -9,25 +9,22 @@ from discord_core.routes.route import Route
 from testing.api_paths import under
 
 
-def test_queue_worker_prefixes_build_the_four_routes():
-    '''at_prefix hangs submit, clear and block off one prefix, with status as a /v1-only route'''
+def test_queue_worker_prefixes_build_the_three_routes():
+    '''at_prefix hangs submit, clear and block off one prefix'''
     routes = queue_worker.at_prefix('/x')
     assert routes.submit == Route('POST', '/x')
     assert routes.clear == Route('POST', '/x/clear')
     assert routes.block == Route('POST', '/x/block')
-    assert routes.status_v1_only == Route('GET', '/x/status')
     assert routes.prefix == '/x'
     assert routes.all == (routes.submit, routes.clear, routes.block)
 
 
 def test_queue_worker_serves_downloads_and_ytmusic_prefixes():
-    '''The registry lists six routes across the two pods, with no overlap; each pod's status route is /v1-only'''
+    '''The registry lists six routes across the two pods, with no overlap'''
     assert queue_worker.DOWNLOADS.prefix == under('discord_downloader', '/downloads')
     assert queue_worker.YTMUSIC.prefix == under('discord_search', '/search/ytmusic')
     assert len(queue_worker.ALL) == 6
     assert len(set(queue_worker.ALL)) == 6
-    assert queue_worker.DOWNLOADS.status_v1_only.template == '/v1/downloads/status'
-    assert queue_worker.YTMUSIC.status_v1_only.template == '/v1/search/ytmusic/status'
 
 
 def test_media_search_registry_lists_the_provider_and_input_routes():

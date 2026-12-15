@@ -54,10 +54,17 @@ def fully_configured_database():
                               playlist_store=object(), video_cache_store=object())
 
 
+def _with_status(routes) -> tuple:
+    '''A queue-worker group's routes, plus its status route while the installed core still serves it from the
+    pod (it went with /v1, #1396); the next pin bump drops this.'''
+    status = getattr(routes, 'status_v1_only', None)
+    return (*routes.all, status) if status is not None else routes.all
+
+
 # (surface name, server factory, the routes that server should serve, serving image)
 SEAMS = [
     ('broker', lambda: make_broker_http_server(AsyncioBroker()),
-     (*broker_routes.ALL, *broker_routes.RESULT_POLL_V1_ONLY.values()), 'discord-broker'),
+     broker_routes.ALL, 'discord-broker'),
     ('commands', lambda: CommandsHttpServer(object(), object()),
      command_routes.ALL, 'discord-commands'),
     ('database', fully_configured_database, database_routes.ALL, 'discord-db'),
@@ -66,9 +73,9 @@ SEAMS = [
     ('media_search', lambda: MediaSearchHttpServer(object()), media_search_routes.ALL,
      'discord-search'),
     ('queue_worker/downloads', lambda: DownloadHttpServer(object()),
-     (*queue_worker_routes.DOWNLOADS.all, queue_worker_routes.DOWNLOADS.status_v1_only), 'discord-downloader'),
+     _with_status(queue_worker_routes.DOWNLOADS), 'discord-downloader'),
     ('queue_worker/ytmusic', lambda: YoutubeMusicSearchHttpServer(object()),
-     (*queue_worker_routes.YTMUSIC.all, queue_worker_routes.YTMUSIC.status_v1_only), 'discord-search'),
+     _with_status(queue_worker_routes.YTMUSIC), 'discord-search'),
 ]
 
 

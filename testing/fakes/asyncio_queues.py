@@ -11,7 +11,7 @@ import asyncio
 import itertools
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
-from discord_core.interfaces.result_queue import DownloadResultQueue, SearchResultQueue
+from discord_core.interfaces.result_queue import DownloadResultQueue
 
 
 class AsyncioBundleStore(BundleStore):
@@ -140,7 +140,3 @@ class _AsyncioResultQueue:
 
 class AsyncioDownloadResultQueue(_AsyncioResultQueue, DownloadResultQueue):
     '''In-memory DownloadResultQueue backed by asyncio.Queue.'''
-
-
-class AsyncioSearchResultQueue(_AsyncioResultQueue, SearchResultQueue):
-    '''In-memory SearchResultQueue backed by asyncio.Queue.'''

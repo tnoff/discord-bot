@@ -22,12 +22,12 @@ see — name, description, unit, and which pod.
 
 | Name | Description | Unit | Pod | Source |
 |---|---|---|---|---|
-| `broker_bundles` | Active multi-request bundles tracked by the broker | `1` | broker | `discord_broker/workers/broker_metrics.py:83` |
-| `broker_entries` | Broker registry entries by zone | `1` | broker | `discord_broker/workers/broker_metrics.py:80` |
+| `broker_bundles` | Active multi-request bundles tracked by the broker | `1` | broker | `discord_broker/workers/broker_metrics.py:76` |
+| `broker_entries` | Broker registry entries by zone | `1` | broker | `discord_broker/workers/broker_metrics.py:73` |
 | `cache_filesystem_max_bytes` | Max size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:238` |
 | `cache_filesystem_used_bytes` | Used size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:239` |
 | `download_results_processing` | Download results this broker pod holds mid hand-off | `1` | broker | `discord_broker/workers/download_result_worker.py:101` |
-| `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:107` |
+| `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:88` |
 | `heartbeat` | Broker download-result worker heartbeat | `1` | broker | `discord_broker/workers/download_result_worker.py:98` |
 | `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:76` |
 | `heartbeat` | Delete message loop heartbeat | `1` | dispatcher | `discord_dispatcher/workers/delete_messages.py:100` |
@@ -41,7 +41,7 @@ see — name, description, unit, and which pod.
 | `queue_worker_depth` | Pending searches across all guild queues | `1` | search | `discord_core/workers/queue_metrics.py:49` |
 | `queue_worker_failures` | Failures in the shared YouTube failure queue | `1` | downloader | `discord_core/workers/queue_metrics.py:55` |
 | `queue_worker_failures` | Failures in the shared search failure queue | `1` | search | `discord_core/workers/queue_metrics.py:55` |
-| `result_queue_depth` | Pending results on the broker bot-ready queues, by result type | `1` | broker | `discord_broker/workers/broker_metrics.py:77` |
+| `result_queue_depth` | Pending results on the broker result queue, by result type | `1` | broker | `discord_broker/workers/broker_metrics.py:70` |
 | `seam_contract_breach` | 1 when a peer has been missing a called route longer than the grace window | `1` | core (shared) | `discord_core/clients/seam_contract.py:307` |
 | `search_expansion_oldest_waiting_seconds` | Seconds the longest-waiting !play input or track has waited | `s` | search | `discord_search/workers/expansion_metrics.py:45` |
 | `search_expansion_queue_depth` | !play inputs and tracks waiting or held by a worker | `1` | search | `discord_search/workers/expansion_metrics.py:43` |
@@ -80,9 +80,8 @@ gap in the resolver: see `ci/_otel_resolve.py`.
 > `music.multirequest_bundles` is `broker_bundles`, now emitted by the
 > **broker** pod, not the bot; `music.cache_filesystem_max`/`_used` are
 > `cache_filesystem_max_bytes`/`cache_filesystem_used_bytes`;
-> `music.download_result_queue_depth`/`music.search_result_queue_depth` are
-> one gauge, `result_queue_depth`, distinguished by label rather than by
-> name. The **mechanism** described in each section below (why the zero
+> `music.download_result_queue_depth` is `result_queue_depth` with
+> `result_type="download"` (the search-result series is gone). The **mechanism** described in each section below (why the zero
 > matters, the `tracked_by` disagreement signal, the scoping caveats) is
 > still accurate — only the names and the one-name-per-concept shape are
 > stale. Not reconciled in this pass; flagged rather than rewritten so the
@@ -132,17 +131,18 @@ These metrics are exported by the Music cog when enabled.
 
 **Type**: Observable Gauge
 **Unit**: dimensionless (1)
-**Description**: Completed download results sitting on the broker's bot-ready
-queue, waiting for a bot pod to route them to players
+**Description**: Completed download results sitting on the broker's result list,
+waiting for the broker's own download-result worker to claim them (`result_queue_depth{result_type="download"}`)
 **Emitted by**: the broker pod (`cli/broker.py` → `BrokerMetrics`), from a
 background poller — the queue lives in Redis and an observable-gauge callback is
 synchronous, so it reads a cached value refreshed every 15s
 **Labels**:
 - `background_job` = `broker`
 
-**Usage**: A sustained non-zero value means the bot's result consumer
-(`_result_task`) is falling behind or has stalled. Under normal load this drains
-to zero quickly after each download completes.
+**Usage**: A sustained non-zero value means the broker's download-result worker
+(`download_result_worker`) is falling behind or has stalled. Under normal load this drains
+to zero quickly after each download completes. The `result_type="search"` series is gone: the search
+pod routes its own resolved searches, and the search-result queue left with API v1 (#1396).
 
 The bot pod used to publish this same metric with
 `background_job="process_download_results"`, reading a queue that only ever
@@ -151,20 +151,6 @@ existed in single-process mode — under HA that series was a permanent, confide
 dual-path collapse (projects/discord-bot-ha-only); **scope any query for this
 metric to `job="discord-broker"` or to `background_job="broker"`**, not to the
 bare metric name.
-
-### `music.search_result_queue_depth`
-
-**Type**: Observable Gauge
-**Unit**: dimensionless (1)
-**Description**: Resolved searches sitting on the broker's bot-ready queue,
-waiting for a bot pod to submit them to the download pipeline
-**Emitted by**: the broker pod, same poller and same 15s refresh as above
-**Labels**:
-- `background_job` = `broker`
-
-**Usage**: The search-side twin of the download queue. A sustained non-zero value
-stays at zero now that the search pod routes its own resolved searches (#1396); a non-zero value is a search result an older search pod left on the broker. Same scoping caveat: the bot
-pod's permanent-zero copy of this series is gone.
 
 ## MessageDispatcher Metrics
 

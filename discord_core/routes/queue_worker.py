@@ -6,15 +6,15 @@ Imported by `servers/queue_worker_server.py` and
 downloader, search).
 
 **This is one registry and two seams, which is why it does not look like the
-others.** `QueueWorkerHttpServer` defines four routes off a `ROUTE_PREFIX`
+others.** `QueueWorkerHttpServer` defines three routes off a `ROUTE_PREFIX`
 ClassVar and is subclassed twice: `DownloadHttpServer` at `/downloads` in the
 downloader pod, and `YoutubeMusicSearchHttpServer` at `/search/ytmusic` in the
-search pod. The four routes are written once, in the base class, so one registry
+search pod. The three routes are written once, in the base class, so one registry
 module covers both — which is also what keeps this at fanout 3 rather than
 splitting into two modules of 2 and 2.
 
-The route inventory in the project spec counted the class once and so reported 4
-routes here; the served total is 8, because two pods each register the set.
+The route inventory in the project spec counted the class once and so reported 3
+routes here; the served total is 6, because two pods each register the set.
 
 **The prefixes were the duplication.** Before this, `ROUTE_PREFIX` was declared
 as a bare literal on the server subclass AND on the matching client subclass --
@@ -31,7 +31,7 @@ from discord_core.routes.route import Route
 
 @dataclass(frozen=True)
 class QueueWorkerRoutes:
-    '''The four routes a queue-worker pod serves under one prefix.
+    '''The three routes a queue-worker pod serves under one prefix.
 
     A group rather than four module-level constants because the set is
     instantiated per prefix. `submit` is the bare prefix itself, with no suffix,
@@ -40,10 +40,6 @@ class QueueWorkerRoutes:
     submit: Route
     clear: Route
     block: Route
-    #: `GET {prefix}/status`, which v2 dropped (#1396): the bot-side poller it fed is gone and nothing
-    #: calls it. Still answered at /v1 as its own route (a route with no v2 twin is not aliased) until
-    #: /v1 is retired, so it is not in `all`.
-    status_v1_only: Route
 
     @property
     def all(self) -> tuple[Route, ...]:
@@ -56,26 +52,20 @@ class QueueWorkerRoutes:
         return self.submit.template
 
 
-def at_prefix(prefix: str, status_v1_only: str | None = None) -> QueueWorkerRoutes:
-    '''
-    Build the queue-worker route set for one pod's prefix.
-
-    status_v1_only : the path of the dropped status route, which sits under the OLD major's prefix
-        (`/v1/downloads/status`) rather than this one's. Default: `{prefix}/status`, for a toy prefix.
-    '''
+def at_prefix(prefix: str) -> QueueWorkerRoutes:
+    '''Build the queue-worker route set for one pod's prefix.'''
     return QueueWorkerRoutes(
         submit=Route('POST', prefix),
         clear=Route('POST', f'{prefix}/clear'),
         block=Route('POST', f'{prefix}/block'),
-        status_v1_only=Route('GET', status_v1_only or f'{prefix}/status'),
     )
 
 
 #: The downloader pod's set.
-DOWNLOADS = at_prefix(versions.versioned('discord_downloader', '/downloads'), '/v1/downloads/status')
+DOWNLOADS = at_prefix(versions.versioned('discord_downloader', '/downloads'))
 #: The search pod's set. Shares the search pod with the media-search seam's
 #: /search/spotify and /search/youtube, which live in routes/media_search.py.
-YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'), '/v1/search/ytmusic/status')
+YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'))
 
 #: Both groups, for a test that wants every route this seam serves anywhere.
 ALL = DOWNLOADS.all + YTMUSIC.all

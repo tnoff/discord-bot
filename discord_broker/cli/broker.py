@@ -58,7 +58,7 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
-from discord_core.workers.redis_queues import RedisDownloadResultQueue, RedisSearchResultQueue
+from discord_core.workers.redis_queues import RedisDownloadResultQueue
 
 from discord_core.types.video_cache import MusicCacheConfig
 
@@ -358,12 +358,10 @@ def run(settings: dict, general_config: GeneralConfig):
         # A played song moves from the queue bucket into the cache only when the buckets are split.
         retire_download=broker.retire_download if cache_bucket_name else None)
 
-    # Redis-backed bot-ready queues so multiple broker pods share them and a
-    # pod restart doesn't lose in-flight DownloadResults / SearchResolutions.
+    # A Redis-backed result list so multiple broker pods share it and a pod restart doesn't lose
+    # in-flight DownloadResults.
     result_queue = RedisDownloadResultQueue(redis_manager)
-    search_result_queue = RedisSearchResultQueue(redis_manager)
-    broker_metrics = BrokerMetrics(result_queue, registry,
-                                   search_result_queue=search_result_queue)
+    broker_metrics = BrokerMetrics(result_queue, registry)
 
     gateway_intents = GatewayIntentRegistry(redis_manager)
     # Finished downloads are handed on from here, not from the commands pod (#1396). The worker id names
@@ -382,7 +380,6 @@ def run(settings: dict, general_config: GeneralConfig):
         host=broker_cfg.get('host', '0.0.0.0'),  # nosec B104
         port=int(broker_cfg.get('port', 8081)),
         result_queue=result_queue,
-        search_result_queue=search_result_queue,
         guild_queue=guild_queue,
         gateway_intents=gateway_intents,
     )

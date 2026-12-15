@@ -8,8 +8,7 @@ callbacks return, so a slow or unavailable Redis never blocks the metric export
 path — a failed refresh just keeps the last-known values until the next tick.
 
 Gauges (job="discord-broker"):
-    music.download_result_queue_depth {background_job="broker"} — bot-ready backlog
-    music.search_result_queue_depth {background_job="broker"}   — bot-ready search backlog
+    music.download_result_queue_depth {background_job="broker"} — the download-result worker's backlog
     broker.entries {zone="available"|"checked_out"}            — registry entries
     broker.bundles                                             — active multi-request bundles
 '''
@@ -22,7 +21,7 @@ from opentelemetry.metrics import Observation
 
 from discord_core.utils.otel import create_observable_gauge, METER_PROVIDER, AttributeNaming, MetricNaming
 
-from discord_core.interfaces.result_queue import DownloadResultQueue, SearchResultQueue
+from discord_core.interfaces.result_queue import DownloadResultQueue
 
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
 
@@ -41,15 +40,13 @@ class BrokerMetricNaming(Enum):
     are reached by the broker alone, so the names have one home inside the image
     that emits them.
 
-    Both pairs carry a `result_type` label rather than separate names, because
-    both halves come from the broker process -- `job` cannot tell them apart the
-    way it separates the downloader from the search pod.
+    The queue-depth gauge carries a `result_type` label (only `download` since the search-result queue
+    went with API v2, #1396), so a second queue would be a new value rather than a new name.
     '''
     # No `broker_` prefix: `job="discord-broker"` already says which pod, and a
     # pod name in a metric name is a dimension in the wrong place. broker_entries
     # and broker_bundles keep theirs because there the prefix is the CONCEPT --
     # bare `entries` and `bundles` mean nothing on their own.
-    RESULT_FETCH = 'result_fetch'
     BROKER_ENTRIES = 'broker_entries'
     BROKER_BUNDLES = 'broker_bundles'
     HISTORY_EVENT_QUEUE_DEPTH = 'history_event_queue_depth'
@@ -63,20 +60,16 @@ _KNOWN_ZONES = ('in_flight', 'available', 'checked_out')
 class BrokerMetrics:
     '''Polls Redis-backed broker state into gauge-friendly cached values.'''
 
-    def __init__(self, result_queue: DownloadResultQueue, registry: RedisBrokerRegistry,
-                 search_result_queue: SearchResultQueue | None = None):
+    def __init__(self, result_queue: DownloadResultQueue, registry: RedisBrokerRegistry):
         self._result_queue = result_queue
-        self._search_result_queue = search_result_queue
         self._registry = registry
         self._queue_depth = 0
-        self._search_queue_depth = 0
         self._entries_by_zone: dict[str, int] = {}
         self._bundle_count = 0
-        # One gauge, one callback, a result_type dimension. Both streams come from
-        # the broker, so `job` cannot separate them and a label must.
+        # One gauge with a result_type dimension, so a second queue would not need a second name.
         create_observable_gauge(METER_PROVIDER, MetricNaming.RESULT_QUEUE_DEPTH.value,
                                 self.result_queue_depth_observations,
-                                'Pending results on the broker bot-ready queues, by result type')
+                                'Pending results on the broker result queue, by result type')
         create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.BROKER_ENTRIES.value,
                                 self.entry_observations,
                                 'Broker registry entries by zone')
@@ -87,23 +80,13 @@ class BrokerMetrics:
     # OTEL observable-gauge callbacks — public so they can be exercised directly.
     def result_queue_depth_observations(self, _options=None):
         '''
-        Bot-ready result-queue depths, one observation per result type.
-
-        The search queue is reported only when the broker was built with one --
-        emitting a 0 for a queue that does not exist would be a real-looking
-        series saying nothing is pending, which is indistinguishable from a
-        drained queue and exactly the confusion the absent series avoids.
+        The download-result backlog: results the downloaders have posted that the worker has not claimed.
+        A depth that climbs and stays up means the worker has stopped draining.
         '''
-        observations = [Observation(self._queue_depth, attributes={
+        return [Observation(self._queue_depth, attributes={
             AttributeNaming.BACKGROUND_JOB.value: 'broker',
             AttributeNaming.RESULT_TYPE.value: 'download',
         })]
-        if self._search_result_queue is not None:
-            observations.append(Observation(self._search_queue_depth, attributes={
-                AttributeNaming.BACKGROUND_JOB.value: 'broker',
-                AttributeNaming.RESULT_TYPE.value: 'search',
-            }))
-        return observations
 
     def entry_observations(self, _options=None):
         '''Registry entry counts per zone; known zones always reported (even at 0).'''
@@ -125,8 +108,6 @@ class BrokerMetrics:
         the previous values.
         '''
         self._queue_depth = await self._result_queue.depth()
-        if self._search_result_queue is not None:
-            self._search_queue_depth = await self._search_result_queue.depth()
         entries = await self._registry.all_entries()
         self._entries_by_zone = dict(Counter(e.get('zone', 'unknown') for e in entries))
         self._bundle_count = len(await self._registry.all_bundles())
