@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.50.1] - 2026-12-15
+
+### Changed
+
+- Bumped redis to v8.2.1
+
 ## [3.50.0] - 2026-12-15
 
 ### Changed
