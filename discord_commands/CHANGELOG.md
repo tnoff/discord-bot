@@ -1,4 +1,10 @@
 # Changelog
+## [0.22.0] - 2026-12-15
+
+### Changed
+
+- Metrics for the Redis command queue: `command_queue_depth`, `command_queue_held`, `commands_redelivered`, `commands_discarded` and `commands_reaped`. A command cut off mid-run is now repeated only when it just reads and answers; `markov.on`/`off`, `join`, `stop` and `role.add`/`remove` are no longer repeated either, because a repeat of a crashed pod's command can arrive after something newer and undo it.
+
 ## [0.21.0] - 2026-12-15
 
 ### Changed
