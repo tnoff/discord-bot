@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.51.0] - 2026-12-15
+
+### Changed
+
+- Dropped `get_nowait` from `DownloadResultQueue` and `RedisDownloadResultQueue`: the broker's download-result worker claims from the list, so the destructive pop has no caller.
+
 ## [3.50.1] - 2026-12-15
 
 ### Changed
