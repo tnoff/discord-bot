@@ -177,16 +177,6 @@ class TestAsyncioDownloadResultQueue(DownloadResultQueueSuite):
 
 
 @pytest.mark.asyncio
-async def test_download_result_queue_put_then_get():
-    '''put then get_nowait returns the queued result.'''
-    q = AsyncioDownloadResultQueue()
-    r = minimal_download_result()
-    await q.put(r)
-    popped = await q.get_nowait()
-    assert popped is r
-
-
-@pytest.mark.asyncio
 async def test_download_result_queue_raw_queue_is_underlying_queue():
     '''raw_queue exposes the wrapped asyncio.Queue for sync metric reads.'''
     raw = asyncio.Queue()
