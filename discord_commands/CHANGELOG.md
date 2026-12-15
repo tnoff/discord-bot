@@ -1,4 +1,10 @@
 # Changelog
+## [0.20.6] - 2026-12-15
+
+### Changed
+
+- The command executor now logs through the shared `main` logger, so its "dropping N queued command(s)" and drain-budget warnings reach Loki.
+
 ## [0.20.5] - 2026-12-15
 
 ### Changed
