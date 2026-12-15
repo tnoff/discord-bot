@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.12.1] - 2026-12-15
+
+### Changed
+
+- Pinned discord-core to core-v3.50.0 (the `/v1` APIs of the broker, downloader and search pods are retired).
+
 ## [3.12.0] - 2026-12-15
 
 ### Changed
