@@ -108,7 +108,7 @@ class _AsyncioResultQueue:
     '''Shared asyncio.Queue backing for the bot-ready result queues.
 
     The download and search result queues are both FIFO asyncio.Queues that
-    differ only in element type, so the put / get_nowait / depth / raw_queue
+    differ only in element type, so the put / depth / raw_queue
     plumbing lives here once and the two concrete queues just pin the ABC and
     element type.  ``raw_queue`` exposes the
     underlying asyncio.Queue so a test can read ``qsize()`` synchronously.
@@ -125,14 +125,6 @@ class _AsyncioResultQueue:
     async def put(self, item) -> None:
         '''Append an item to the back of the queue.'''
         self._queue.put_nowait(item)
-
-    async def get_nowait(self):
-        '''Pop the oldest item, or None if the queue is empty. Core's DownloadResultQueue no longer declares it;
-        it stays until the pin moves past the core that still does, and is dropped with that bump.'''
-        try:
-            return self._queue.get_nowait()
-        except asyncio.QueueEmpty:
-            return None
 
     async def depth(self) -> int:
         '''Return the number of items currently waiting in the queue.'''
