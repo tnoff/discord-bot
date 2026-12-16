@@ -1,5 +1,4 @@
 '''Tests for the per-download egress exit pool + pluggable proxy resolvers.'''
-import random
 import socket
 
 import pytest
@@ -183,10 +182,10 @@ async def test_grouped_pool_rotates_across_groups():
     assert sorted(got) == sorted(pool.exit_names)
 
 
-def test_interleave_with_rng_shuffles_groups_and_members_but_keeps_one_per_group_per_pass():
-    '''A seeded rng reorders the pass, yet each pass still takes one exit from each city.'''
+def test_interleave_shuffle_shuffles_groups_and_members_but_keeps_one_per_group_per_pass():
+    '''Shuffle reorders the pass, yet each pass still takes one exit from each city.'''
     exits = [f'us-{city}-wg-{n}' for city in ('atl', 'chi', 'nyc', 'sea') for n in (1, 2)]
-    orders = {tuple(interleave(exits, city_of, random.Random(seed))) for seed in range(20)}
+    orders = {tuple(interleave(exits, city_of, True)) for _ in range(20)}
     assert len(orders) > 1
     for order in orders:
         assert sorted(order) == sorted(exits)
@@ -195,10 +194,10 @@ def test_interleave_with_rng_shuffles_groups_and_members_but_keeps_one_per_group
 
 
 @pytest.mark.asyncio
-async def test_pool_with_rng_reshuffles_each_pass_and_never_repeats_within_one():
+async def test_pool_with_shuffle_reshuffles_each_pass_and_never_repeats_within_one():
     '''Every pass leases each exit exactly once; the order differs between passes.'''
     exits = [f'us-{city}-wg-{n}' for city in ('atl', 'chi', 'nyc', 'sea', 'den', 'dal') for n in (1, 2)]
-    pool = ExitPool(exits, group=city_of, rng=random.Random(7))
+    pool = ExitPool(exits, group=city_of, shuffle=True)
     passes = []
     for _ in range(6):
         got = []
@@ -213,9 +212,9 @@ async def test_pool_with_rng_reshuffles_each_pass_and_never_repeats_within_one()
 
 
 @pytest.mark.asyncio
-async def test_pool_rng_is_ignored_without_a_group():
-    '''No group means the listed order is kept (rng only shuffles within the grouped rotation).'''
-    pool = ExitPool(['a', 'b', 'c'], rng=random.Random(1))
+async def test_pool_shuffle_is_ignored_without_a_group():
+    '''No group means the listed order is kept (shuffle only shuffles within the grouped rotation).'''
+    pool = ExitPool(['a', 'b', 'c'], shuffle=True)
     assert [await pool.lease(_reserve_ok) for _ in range(3)] == ['a', 'b', 'c']
 
 

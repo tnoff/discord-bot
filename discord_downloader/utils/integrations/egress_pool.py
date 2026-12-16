@@ -19,9 +19,11 @@ The lease is in-process (a single downloader pod runs N concurrent downloads ove
 one tunnel); backoff stays in redis, injected as a callable so the pool never
 touches redis directly and is trivially testable.
 '''
+import random
 import socket
 from abc import ABC, abstractmethod
 from itertools import zip_longest
+from time import time
 from typing import NamedTuple
 
 from yt_dlp import YoutubeDL
@@ -194,42 +196,44 @@ def city_of(exit_name: str) -> str:
     return '-'.join(exit_name.split('-')[:2])
 
 
-def interleave(exits, group, rng=None) -> list:
+def interleave(exits, group, shuffle=False) -> list:
     '''
     Reorder ``exits`` so consecutive entries come from different groups: one exit from each group per
     pass, groups in the order they first appear, each group's own order kept.  An exit pool listed city by
     city would otherwise send a burst of downloads through one city, and YouTube flags cities together.
 
-    rng : optional ``random.Random``.  When given, the groups and each group's exits are shuffled first, so
-    the pass order is not the listed order.  A fixed order sends every retry through the same neighbours
+    shuffle : when True, the groups and each group's exits are shuffled first (re-seeding from the clock
+    each time, as the ``!play ... shuffle`` path does, so the generator can't stick), so the pass order is
+    not the listed order.  A fixed order sends every retry through the same neighbours
     (a request that fails in one bad city falls through the next bad city listed after it).
     '''
     groups: dict = {}
     for exit_name in exits:
         groups.setdefault(group(exit_name), []).append(exit_name)
     rows = list(groups.values())
-    if rng is not None:
-        rng.shuffle(rows)
+    if shuffle:
+        random.seed(time())
+        random.shuffle(rows)
         for row in rows:
-            rng.shuffle(row)
+            random.shuffle(row)
     return [name for row in zip_longest(*rows) for name in row if name is not None]
 
 
 class ExitPool:
     '''Round-robin lease of free + healthy exits, one per download. Provider-agnostic.'''
 
-    def __init__(self, exits, group=None, rng=None):
+    def __init__(self, exits, group=None, shuffle=False):
         '''
         exits : iterable of opaque exit identifiers (e.g. Mullvad server names).
         group : optional ``exit -> group key``.  When given, the rotation alternates between groups
         (see ``interleave``) instead of walking the exits in the order listed.
-        rng : optional ``random.Random`` (needs ``group``).  The rotation order is reshuffled at start and
+        shuffle : (needs ``group``).  The rotation order is reshuffled at start and
         every time the cursor wraps, so retries do not walk the same neighbouring cities every pass.
         '''
         self._source = tuple(exits)
         self._group = group
-        self._rng = rng if group else None
-        self._exits = interleave(self._source, group, self._rng) if group else list(self._source)
+        self._shuffle = bool(shuffle and group)
+        self._exits = interleave(self._source, group, self._shuffle) if group else list(self._source)
         if not self._exits:
             raise ValueError('ExitPool requires at least one exit')
         self._leased: set[str] = set()
@@ -259,8 +263,8 @@ class ExitPool:
                 self._cursor = self._cursor + offset + 1
                 if self._cursor >= count:
                     self._cursor %= count
-                    if self._rng is not None:
-                        self._exits = interleave(self._source, self._group, self._rng)
+                    if self._shuffle:
+                        self._exits = interleave(self._source, self._group, True)
                 return exit_name
             self._leased.discard(exit_name)
         return None
