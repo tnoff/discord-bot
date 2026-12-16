@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.13.5] - 2026-12-16
+
+### Changed
+
+- Pinned discord-core to core-v3.54.0, which adds the `event_loop_lag_seconds` gauge: the max asyncio event-loop wake-up lag per export window.
+
 ## [3.13.4] - 2026-12-16
 
 ### Changed
