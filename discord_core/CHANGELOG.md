@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.53.1] - 2026-12-16
+
+### Changed
+
+- Fixed Redis `TimeoutError` in `WakeSignal.wait`. redis-py's default socket timeout is 5s, so a 5s BLPOP wait was failed by the client before the server answered. That errored the downloader's worker loop and silently killed the broker's result and history workers. The Redis client now sets an explicit 30s `socket_timeout`, a wait is held a margin under the client's socket timeout, and a Redis error during a wait is logged and ends the wait so the caller carries on to the queue.
+
 ## [3.53.0] - 2026-12-16
 
 ### Changed
