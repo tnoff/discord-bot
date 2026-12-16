@@ -155,5 +155,6 @@ def dirs_for(repo_root: Path, kind: str, name: str | None = None) -> list:
 # module, which is the signal to delete it from this set: it is a queue of contracts waiting for a
 # second consumer, not a place for anything to live.
 #
-# Nothing is queued today: the `!play` input type of #1356 was the last, and the commands pod now posts it.
-SHIPS_AHEAD_OF_CONSUMER = frozenset()
+# Queued today: the wake signal of #1355, which the search, downloader and broker pods adopt in their
+# own PRs once core is released and pinned.
+SHIPS_AHEAD_OF_CONSUMER = frozenset({'discord_core.workers.wake_signal'})
