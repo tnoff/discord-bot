@@ -43,7 +43,7 @@ def _patch_run_deps(mocker, video_cache=None):
         'registry': mocker.patch('discord_broker.cli.broker.RedisBrokerRegistry', return_value=MagicMock()),
         'result_queue': mocker.patch('discord_broker.cli.broker.RedisDownloadResultQueue', return_value=MagicMock()),
         'waking_queue': mocker.patch('discord_broker.cli.broker.WakingResultQueue', return_value=MagicMock()),
-        'broker_wake': mocker.patch('discord_broker.cli.broker.BrokerWake', return_value=MagicMock()),
+        'wake_signal': mocker.patch('discord_broker.cli.broker.WakeSignal', return_value=MagicMock()),
         'metrics': mocker.patch('discord_broker.cli.broker.BrokerMetrics', return_value=MagicMock()),
         'video_cache': mocker.patch('discord_broker.cli.broker._build_video_cache', return_value=video_cache),
         'dispatch': mocker.patch('discord_broker.cli.broker.HttpDispatchClient', return_value=MagicMock()),
@@ -79,7 +79,7 @@ def test_run_constructs_broker_with_dispatcher_and_health(mocker):
     assert kwargs['video_cache'] == 'VC'
     assert kwargs['bucket_name'] == 'my-bucket'
     # Server gets the Redis-backed result queue, wrapped so a put wakes the result worker, no ha_mode.
-    m['waking_queue'].assert_called_once_with(m['result_queue'].return_value, m['broker_wake'].return_value)
+    m['waking_queue'].assert_called_once_with(m['result_queue'].return_value, m['wake_signal'].return_value)
     assert m['server'].call_args.kwargs['result_queue'] is m['waking_queue'].return_value
     # The guild queue is built over the same broker and Redis manager, and handed to the server.
     m['guild_queue_registry'].assert_called_once_with(m['redis_manager'].from_general_config.return_value)

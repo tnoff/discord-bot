@@ -30,8 +30,7 @@ import time
 from dataclasses import dataclass, field
 
 from discord_core.clients.redis_client import RedisManager
-
-from discord_broker.workers.broker_wake import BrokerWake
+from discord_core.workers.wake_signal import WakeSignal
 
 GQUEUE_KEY_PREFIX = 'discord_bot:broker:gqueue:'
 GCLAIM_KEY_PREFIX = 'discord_bot:broker:gclaim:'
@@ -289,7 +288,7 @@ class GuildQueueRegistry:
 
     def __init__(self, manager: RedisManager):
         self._manager = manager
-        self._history_wake = BrokerWake(manager, HISTORY_WAKE_KEY)
+        self._history_wake = WakeSignal(manager, HISTORY_WAKE_KEY)
 
     @property
     def _client(self):
@@ -439,7 +438,7 @@ class GuildQueueRegistry:
             uuid, 1 if record else 0, json.dumps(history_item) if (record or emit) else '',
             history_cap, GUILD_QUEUE_TTL_SECONDS, 1 if emit else 0, HISTORY_EVENTS_MAX)
         if emit:
-            await self._history_wake.notify()
+            await self._history_wake.notify_quietly()
 
     async def pop_history_event(self) -> dict | None:
         '''Take the oldest play record waiting for the history worker, or None.'''
@@ -451,7 +450,7 @@ class GuildQueueRegistry:
         next pop retries it before anything newer.'''
         await self._client.rpush(HISTORY_EVENTS_KEY, json.dumps(event))
         await self._client.expire(HISTORY_EVENTS_KEY, GUILD_QUEUE_TTL_SECONDS)
-        await self._history_wake.notify()
+        await self._history_wake.notify_quietly()
 
     async def wait_for_history_event(self, timeout: float, stop_event: asyncio.Event) -> None:
         '''Block while no play record is waiting: until one is queued or put back, shutdown, or `timeout`.'''

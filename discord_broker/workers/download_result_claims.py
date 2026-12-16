@@ -16,8 +16,7 @@ import asyncio
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
-
-from discord_broker.workers.broker_wake import BrokerWake
+from discord_core.workers.wake_signal import WakeSignal
 
 # Left whenever a result is added or put back, and waited on by an idle worker.
 RESULT_WAKE_KEY = 'discord_bot:broker:results:wake'
@@ -36,7 +35,7 @@ class DownloadResultClaims:
     def __init__(self, manager: RedisManager, worker_id: str):
         self._manager = manager
         self._worker_id = worker_id
-        self._wake = BrokerWake(manager, RESULT_WAKE_KEY)
+        self._wake = WakeSignal(manager, RESULT_WAKE_KEY)
         self._processing_key = f'{PROCESSING_KEY_PREFIX}{worker_id}'
 
     @property
@@ -63,7 +62,7 @@ class DownloadResultClaims:
         '''
         if await self._client.lmove(self._processing_key, RESULT_QUEUE_KEY, 'LEFT', 'RIGHT') is None:
             return False
-        await self._wake.notify()
+        await self._wake.notify_quietly()
         return True
 
     async def wait_for_result(self, timeout: float, stop_event: asyncio.Event) -> None:
@@ -85,7 +84,7 @@ class DownloadResultClaims:
             while await self._client.lmove(key, RESULT_QUEUE_KEY, 'LEFT', 'RIGHT') is not None:
                 moved += 1
         if moved:
-            await self._wake.notify()
+            await self._wake.notify_quietly()
         return moved
 
     async def processing_depth(self) -> int:

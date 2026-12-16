@@ -59,6 +59,7 @@ from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
 from discord_core.workers.redis_queues import RedisDownloadResultQueue
+from discord_core.workers.wake_signal import WakeSignal
 
 from discord_core.types.video_cache import MusicCacheConfig
 
@@ -68,7 +69,6 @@ from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
 from discord_broker.servers.broker_health_server import BrokerHealthServer
 from discord_broker.servers.broker_server import BrokerHttpServer
 from discord_broker.workers.broker_metrics import BrokerMetrics
-from discord_broker.workers.broker_wake import BrokerWake
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
 from discord_broker.workers.download_result_claims import RESULT_WAKE_KEY, DownloadResultClaims
 from discord_broker.workers.download_result_worker import DownloadResultWorker
@@ -363,7 +363,7 @@ def run(settings: dict, general_config: GeneralConfig):
     # A Redis-backed result list so multiple broker pods share it and a pod restart doesn't lose
     # in-flight DownloadResults.
     result_queue = WakingResultQueue(RedisDownloadResultQueue(redis_manager),
-                                     BrokerWake(redis_manager, RESULT_WAKE_KEY))
+                                     WakeSignal(redis_manager, RESULT_WAKE_KEY))
     broker_metrics = BrokerMetrics(result_queue, registry)
 
     gateway_intents = GatewayIntentRegistry(redis_manager)

@@ -30,12 +30,11 @@ import json
 import random
 import uuid as uuid_module
 from asyncio import QueueEmpty
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from time import time
 from typing import Callable, List
 
-from redis.exceptions import RedisError
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.cogs.music_helpers.common import SearchType
@@ -360,10 +359,9 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
         This is also what hands an item back to another driver: a request re-queued because this driver
         found no free exit wakes an idle one, rather than sitting until the next timeout.
         '''
-        with suppress(RedisError):
-            await self._wake.notify()
-            if direct:
-                await self._wake_direct.notify()
+        await self._wake.notify_quietly()
+        if direct:
+            await self._wake_direct.notify_quietly()
 
     async def _idle_wait_seconds(self) -> float:
         '''
