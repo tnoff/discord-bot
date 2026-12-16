@@ -15,7 +15,7 @@ serves two callers:
     check then demands. Because both read `touched_packages`, the bump and the
     check cannot disagree about what "touched" means;
   * the full list (`--list-all`): every package's `VERSION`, touched or not,
-    needing no diff -- release.yml hands it to `assemble-changelog` to fold each
+    needing no diff -- cd.yml hands it to `assemble-changelog` to fold each
     package's own `changelog.d/` into its own `CHANGELOG.md`.
 
 Neither has an installed package or dependencies to lean on -- so, like
@@ -40,7 +40,7 @@ downstream can observe.
 A PACKAGE'S OWN tests/ DOES NOT COUNT
 -------------------------------------
 A path under `<package>/tests/` is not a change to the package. VERSION is what
-release.yml tags and what the pods' `core-v...` pins and image tags follow, and
+cd.yml tags and what the pods' `core-v...` pins and image tags follow, and
 test code ships in no image and no distribution (each pyproject.toml's
 `packages.find` excludes it, and `_affected_images.module_for` carves it out for
 the same reason). Requiring a bump for it only cut empty patch releases. A PR

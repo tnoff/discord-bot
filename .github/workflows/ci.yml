@@ -1,9 +1,22 @@
 name: CI
 
-# Pull-request checks, ported from .gitlab-ci.yml's pr-check and test stages.
-# Shared jobs come from tnoff/github-workflows, SHA-pinned the same way the
-# GitLab `include:` refs were; Renovate's github-actions manager keeps the
-# pins current.
+# Pull-request checks. One `changes` job decides what the diff can affect, and every later job gates on it:
+#
+#   changes        which files changed (the metadata/tests gate, the images to build, whether .github/ moved)
+#   checks         secret scan, workflow contracts, package version bumps, discord_core pin agreement
+#   tox            the test matrix (container image with ffmpeg, git and tox)
+#   build          one build-and-scan leg per image this PR can change
+#   bump-version   Renovate's dev- PRs only
+#   result         the one aggregate context the branch ruleset requires
+#
+# The `changes` logic lives in ci/ (standard library only, with tests) rather than in shell here: it has edge
+# cases, such as a rename out of a package into docs/, that shell in a workflow cannot test. Shared checks are
+# composite actions from tnoff/github-workflows, SHA-pinned; Renovate's github-actions manager keeps the pins
+# current.
+#
+# This MUST stay job-level `if:` gating and never become a workflow-level `paths-ignore`. The branch ruleset
+# requires the `CI result` context; `paths-ignore` stops the whole workflow, so that context never reports at all,
+# and a required check that never reports blocks the PR forever, where a SKIPPED job scores as success.
 
 on:
   pull_request:
@@ -16,53 +29,29 @@ permissions:
   contents: read
 
 jobs:
-  # A PR that touches only renovate.json changes nothing any job here inspects:
-  # no source, no image input, no packaging metadata, no workflow. So all of them
-  # gate on this and CI reduces to the aggregate. (catalog-info.yaml is NOT in this
-  # set: tests/checks/test_catalog_apis.py reads it.)
-  #
-  # This MUST stay a job-level `if:` and never become a workflow-level
-  # `paths-ignore`. The branch ruleset requires the `CI result` context;
-  # `paths-ignore` stops the whole workflow, so that context never reports at all
-  # -- and a required check that never reports blocks the PR forever, where a
-  # SKIPPED job scores as success. The two failure modes look nothing alike.
-  #
-  # Two files, named exactly, anchored. Not a prefix, not a glob, not a
-  # deny-list of "things that feel unimportant": a list that grows by feel is one
-  # somebody eventually adds a file to that did matter.
-  #
-  # A second, narrower answer gates only `tox`: a PR that changes nothing but
-  # documentation no test reads (see ci/_skippable_changes.py) skips the
-  # three-version test matrix. The secret scan, the version and pin checks and the
-  # workflow-contract check still run on it -- seconds each, and prose is where an
-  # example token gets pasted. The list is still an allow-list, now with a test
-  # (test_skippable_changes.py) that fails if a test starts reading a doc on it:
-  # docs/architecture.md, configuration.md and two under monitoring/ are compared
-  # against the code, and docs/openapi/ is generated, so those are inputs. The
-  # exception is a hand edit to one of the four that leaves its GENERATED blocks
-  # byte-identical, which the comparison cannot see.
-  #
-  # The filter lives in that module rather than in shell here, for the reason
-  # `changes` below does: it has edge cases (a rename out of a package into docs/)
-  # that deserve tests, which shell in a workflow cannot have.
-  #
-  # An empty or unreadable diff yields false, which runs everything.
-  metadata:
-    name: Detect metadata-only change
+  changes:
+    name: Detect what changed
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
     outputs:
-      only: ${{ steps.filter.outputs.only }}
-      tests_skippable: ${{ steps.filter.outputs.tests_skippable }}
+      only: ${{ steps.meta.outputs.only }}
+      tests_skippable: ${{ steps.meta.outputs.tests_skippable }}
+      workflows: ${{ steps.flags.outputs.workflows }}
+      matrix: ${{ steps.images.outputs.matrix }}
+      any: ${{ steps.images.outputs.any }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Filter
-        id: filter
+      # A PR that touches only renovate.json changes nothing any job here inspects, so every job gates on `only`.
+      # `tests_skippable` is a superset of it: a PR that changes nothing but documentation no test reads skips the
+      # tox matrix, while the secret scan and the version and pin checks still run (prose is where an example token
+      # gets pasted). The list is an allow-list with a test (test_skippable_changes.py) that fails if a test starts
+      # reading a doc on it. catalog-info.yaml is NOT on it: tests/checks/test_catalog_apis.py reads it. An empty or
+      # unreadable diff yields false, which runs everything.
+      - name: Filter metadata-only changes
+        id: meta
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
@@ -70,104 +59,97 @@ jobs:
           git fetch --no-tags --quiet origin "${BASE_REF}"
           python3 -m ci._skippable_changes --base "origin/${BASE_REF}" >> "$GITHUB_OUTPUT"
 
-  secrets:
-    name: Scan for secrets
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
-    uses: tnoff/github-workflows/.github/workflows/trufflehog.yml@dd119a7430da418835d5d6891130b5fc4951976b  # trufflehog-v1.0.4
+      - name: Detect workflow changes
+        id: flags
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          files="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          if [ -z "${files}" ] || printf '%s\n' "${files}" | grep -q '^\.github/'; then
+            echo "workflows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "workflows=false" >> "$GITHUB_OUTPUT"
+          fi
 
-  tox:
-    name: Tox
-    needs: metadata
-    # `tests_skippable` is a superset of `only`, so this also skips on a
-    # metadata-only PR.
-    if: needs.metadata.outputs.tests_skippable != 'true'
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
-    with:
-      # Runs in the prebuilt image (tnoff/ci-base-images, amd64, public on OCIR),
-      # which carries ffmpeg, git and tox. {0} is the matrix Python minor.
-      container_image: '${{ vars.OCI_REGISTRY }}/${{ vars.OCI_NAMESPACE }}/ci-base-images:{0}'
-      # This workflow only runs on pull_request, and a cache saved by a PR is
-      # readable by that PR alone, so saving here bought nothing past the PR's
-      # own re-runs while every PR added ~330 MB (three interpreters). That
-      # took the repo to 10.7 GB of a 10 GB limit in November 2026, evicting
-      # live entries. scheduled.yml's `tox-cache` job is the one place that
-      # saves; PRs restore from it through the shared restore-keys prefix.
-      cache_save_on_pull_request: false
+      # Which images this PR can actually change, from ci/_affected_images.py against the MEASURED closure in
+      # ci/image-closure.json (the closure has to come from importing each entrypoint; a static walk misses the one
+      # PEP 562 import in the tree). It is deliberately allowed to FAIL: a file no image's closure claims is
+      # ambiguous between dead code and a gap in the graph, and only one of those is safe to ignore.
+      - name: Detect image-input changes
+        id: images
+        if: steps.meta.outputs.only != 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          python3 -m ci._affected_images --base "origin/${BASE_REF}" >> "$GITHUB_OUTPUT"
 
-  # Which images this PR can actually change.
+  # The cheap checks, as steps of one job. Standard library only, no install step: diagnostics go to stderr and
+  # the exit code is the whole contract.
   #
-  # This used to be a single boolean over `discord_bot/*|alembic/*|docker/*|
-  # pyproject.toml|VERSION`, so ANY match built and trufflehog-scanned all six.
-  # Measured over 80 commits, that was six builds where two would do: module
-  # fanout forces all six on 2% of them, and the rest were `VERSION` (genuinely
-  # all-six) and `pyproject.toml` (which is not -- extras are per-image, so a
-  # [test] bump changes no image at all and rebuilt every one).
-  #
-  # The mapping lives in ci/_affected_images.py against the MEASURED
-  # closure in ci/image-closure.json, not in shell here. Two reasons: the
-  # closure has to come from importing each entrypoint (a static walk misses the
-  # one PEP 562 import in the tree), and a filter with real edge cases -- a
-  # deleted module, an unparseable base -- deserves tests, which shell in a
-  # workflow cannot have.
-  #
-  # It is deliberately allowed to FAIL. A file no image's closure claims is
-  # ambiguous between dead code and a gap in the graph, and only one of those is
-  # safe to skip; see the 2026-09-04 finding for what the silent version costs.
-  #
-  # Still git rather than a path-filter action, and still not a workflow-level
-  # `paths:` filter -- that would gate the secret scan and the tox matrix too.
-  changes:
-    name: Detect image-input changes
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
+  #   secret scan      always (except a renovate.json-only PR)
+  #   contracts        a `uses:` whose inputs or secrets no longer match the pinned callee fails the calling
+  #                    workflow at STARTUP -- no job, no check, no workflow_run event -- so nothing else can see it
+  #   package versions each of the seven packages tracks its own VERSION (DEVELOPMENT.md, "Per-package
+  #                    versions"); a PR that touches a package must bump it. ci/_package_versions.py reads the diff
+  #                    and ci/_roots.py's declared roots, not a second hand-kept list
+  #   package pins     the six pods each pin discord_core to a released tag; nothing stops a PR bumping one pin
+  #                    without the other five, which would run six pods on different discord_core releases. This
+  #                    checks the working tree, not the diff
+  checks:
+    name: Secrets, contracts, versions and pins
+    needs: changes
+    if: needs.changes.outputs.only != 'true'
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-    outputs:
-      matrix: ${{ steps.filter.outputs.matrix }}
-      any: ${{ steps.filter.outputs.any }}
-      images: ${{ steps.filter.outputs.images }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Filter
-        id: filter
+      - name: Scan for secrets
+        uses: tnoff/github-workflows/actions/trufflehog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-trufflehog-v1.0.0
+
+      - name: Check workflow contracts
+        if: ${{ !cancelled() && needs.changes.outputs.workflows == 'true' }}
+        uses: tnoff/github-workflows/actions/check-workflow-contracts@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-check-workflow-contracts-v1.0.0
+
+      - name: Check package version bumps
+        if: ${{ !cancelled() }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
           git fetch --no-tags --quiet origin "${BASE_REF}"
-          # Standard library only, and no install step: the module reads the
-          # committed closure and pyproject rather than importing the package.
-          # Diagnostics go to stderr, the three outputs to stdout.
-          python3 -m ci._affected_images --base "origin/${BASE_REF}" >> "$GITHUB_OUTPUT"
+          python3 -m ci._package_versions --base "origin/${BASE_REF}"
 
-  # One leg per image this PR can actually change, not one per image that
-  # exists. GitLab needed TEN jobs for this -- five buildkit-build-check plus
-  # five trufflehog-image, with the built image shipped between each pair as a
-  # tarball through an object-storage bucket. docker-build-check builds and
-  # scans in one job, so the bucket, the uploads and the downloads are gone.
+      - name: Check discord_core pin agreement
+        if: ${{ !cancelled() }}
+        run: python3 -m ci._package_pins
+
+  tox:
+    name: Tox
+    needs: changes
+    if: needs.changes.outputs.tests_skippable != 'true'
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
+    with:
+      # Runs in the prebuilt image (tnoff/ci-base-images, amd64, public on OCIR), which carries ffmpeg, git and
+      # tox, so it keeps the reusable workflow rather than the composite tox action. {0} is the matrix Python minor.
+      container_image: '${{ vars.OCI_REGISTRY }}/${{ vars.OCI_NAMESPACE }}/ci-base-images:{0}'
+      # A cache saved by a PR is readable by that PR alone, so saving here bought nothing past the PR's own
+      # re-runs while every PR added ~330 MB (three interpreters). That took the repo to 10.7 GB of a 10 GB limit in
+      # November 2026, evicting live entries. scheduled.yml's `tox-cache` job is the one place that saves; PRs
+      # restore from it through the shared restore-keys prefix.
+      cache_save_on_pull_request: false
+
+  # One leg per image this PR can actually change, not one per image that exists. docker-build-check builds and
+  # scans in one job. The matrix is GENERATED by `changes` from IMAGE_DOCKERFILES in ci/_image_deps.py (checked
+  # against the filesystem by test_every_dockerfile_exists), so the set of images is written down in one place.
+  # `any` guards the job because an empty matrix is a workflow error, not an empty run.
   #
-  # The matrix is GENERATED by `changes` rather than listed here. It was a
-  # hardcoded image -> dockerfile table, which made this the second place the
-  # set of images was written down; it now comes from IMAGE_DOCKERFILES in
-  # ci/_image_deps.py, checked against the filesystem by
-  # test_every_dockerfile_exists. The 2026-09-04 finding is what a second copy
-  # costs: discord-db was added to five of six places, missed release.yml, and
-  # built green while shipping nothing for four days.
-  #
-  # `any` guards the job because an empty matrix is a workflow error, not an
-  # empty run -- and "this PR changes no image" is now a common, correct answer
-  # rather than an edge case.
-  #
-  # NOTE: conditional AND dynamically named, so these must never be added to
-  # required_status_checks. A required check that skips blocks the merge, and
-  # the leg names now vary per PR, so requiring one by name would block on a
-  # context that may never report. `CI result` stays the required context.
+  # Conditional AND dynamically named, so these must never be added to required_status_checks: a required check
+  # that skips blocks the merge, and the leg names vary per PR. `CI result` stays the required context.
   build:
     name: Build and scan
     needs: changes
@@ -179,66 +161,9 @@ jobs:
     with:
       dockerfile: ${{ matrix.dockerfile }}
 
-  # Each of the seven packages (discord_core plus the six pods) tracks its own
-  # VERSION independently -- see DEVELOPMENT.md's "Per-package versions".
-  # Renovate's dev- PRs are bumped by `bump-version` below; every other PR bumps
-  # by hand, and this job catches the one that forgets to, the same shape as the
-  # `changes` job above and for the same reason:
-  # ci/_package_versions.py reads the diff and ci/_roots.py's
-  # declared roots rather than a second hand-maintained list, so a package
-  # cannot silently fall out of the check the way a hardcoded per-image list
-  # has dropped one entry in this repo before.
-  #
-  # Standard library only, and no install step, matching `changes` above:
-  # diagnostics go to stderr, the pass/fail message to stderr too, and the
-  # exit code is the whole contract.
-  package-versions:
-    name: Detect package version bumps
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Check
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --quiet origin "${BASE_REF}"
-          python3 -m ci._package_versions --base "origin/${BASE_REF}"
-
-  # Criterion 8 step 7: each of the six pods now pins discord_core to a real
-  # released tag in its own pyproject.toml (see ci/_package_pins.py),
-  # rather than installing it from this checkout -- the same shape
-  # `dappertable` already used. Nothing stops a PR from bumping one pod's pin
-  # without the other five, which would leave six pods running different
-  # discord_core releases in production and nothing short of this check would
-  # notice before then. Same shape as `package-versions` above: standard
-  # library only, no install step, diagnostics to stderr, exit code is the
-  # whole contract. Unlike `package-versions`, this does not diff against the
-  # base branch -- it is not "did this PR bump a pin", it is "do the six pins
-  # agree right now", so it checks the working tree directly and needs no
-  # `--base`.
-  package-pins:
-    name: Detect discord_core pin drift
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Check
-        run: python3 -m ci._package_pins
-
+  # Each of the seven packages tracks its own VERSION. Renovate's dev- PRs are bumped here; every other PR bumps by
+  # hand, and `checks` catches the one that forgets. The command is ci/_package_versions.py's `--list`, the same
+  # "which packages did this PR touch" rule the check enforces, so the bump and the check cannot disagree.
   bump-version:
     name: Bump version
     if: startsWith(github.head_ref, 'renovate/dev-')
@@ -246,77 +171,36 @@ jobs:
       contents: write
     uses: tnoff/github-workflows/.github/workflows/bump-version.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # bump-version-v1.1.2
     with:
-      # Bumps each touched package's own VERSION (and drops a fragment in that
-      # package's changelog.d/), not a repo-wide file -- there is none. The
-      # command is ci/_package_versions.py's `--list`: the same
-      # "which packages did this PR touch" rule the `package-versions` job
-      # below enforces, so the bump and the check cannot disagree.
       version_files_command: python3 -m ci._package_versions --base "origin/${BASE_REF}" --list
       bump_changelog: true
     secrets:
       app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
       app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
-  # Catches a `uses:` whose inputs or secrets no longer match the pinned callee.
-  # That mismatch fails the calling workflow at STARTUP -- no job is created, no
-  # check reports, and no `workflow_run` event fires -- so neither this checks
-  # list nor notify-failure.yml can see it. It is how one upstream secret rename
-  # left `Release` dead in nine repos for five days in September 2026.
-  contracts:
-    name: Workflow contracts
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
-    uses: tnoff/github-workflows/.github/workflows/check-workflow-contracts.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # check-workflow-contracts-v1.0.0
-
   result:
     name: CI result
-    # The stable name for the branch ruleset to require.
-    #
-    # Requiring the individual jobs by name does not gate anything: GitHub
-    # scores a `skipped` required check as SUCCESS, and every shared workflow
-    # here carries an `allow_fork_prs` gate that can skip its only job.
-    #
-    # Tox is the sharp case: its matrix legs come from `tox -l` at runtime,
-    # so naming `tox (3.13)` couples this ruleset to a file in another repo,
-    # and a required check that never reports blocks merging with no failing
-    # job to point at.
-    #
-    # The image build is conditional on `changes`, so it is `skipped` on a
-    # PR that touches no image input -- correct, and why skipped passes below.
-    # It is also why the build legs must never be required by name: they
-    # would pass vacuously.
-    #
-    # This job always runs and its name never changes, so the ruleset requires
-    # exactly one context and the jobs underneath stay free to change.
+    # The stable name for the branch ruleset to require. Requiring individual jobs by name does not gate anything:
+    # GitHub scores a `skipped` required check as SUCCESS, tox's matrix legs come from `tox -l` at runtime, and the
+    # build legs are named per PR. This job always runs and its name never changes, so the ruleset requires exactly
+    # one context and the jobs underneath stay free to change. `skipped` passes: the build is skipped on a PR that
+    # touches no image input, and a fork PR skips the shared workflows.
     if: always()
-    needs: [secrets, tox, changes, build, contracts, metadata, package-versions, package-pins]
+    needs: [changes, checks, tox, build]
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
     steps:
       - name: Summarise
         run: |
-          echo "secrets:           ${{ needs.secrets.result }}"
-          echo "metadata:          ${{ needs.metadata.result }}"
-          echo "tox:               ${{ needs.tox.result }}"
-          echo "changes:           ${{ needs.changes.result }}"
-          echo "build:             ${{ needs.build.result }}"
-          echo "contracts:         ${{ needs.contracts.result }}"
-          echo "package-versions:  ${{ needs.package-versions.result }}"
-          echo "package-pins:      ${{ needs.package-pins.result }}"
+          echo "changes:      ${{ needs.changes.result }}"
+          echo "checks:       ${{ needs.checks.result }}"
+          echo "tox:          ${{ needs.tox.result }}"
+          echo "build:        ${{ needs.build.result }}"
 
       - name: Fail if any job failed
-        # `skipped` is deliberately allowed: with allow_fork_prs false a fork
-        # PR skips the cascade, which is the intended outcome, not a failure.
         if: >-
-          needs.secrets.result == 'failure' || needs.secrets.result == 'cancelled' ||
-          needs.tox.result == 'failure' || needs.tox.result == 'cancelled' ||
           needs.changes.result == 'failure' || needs.changes.result == 'cancelled' ||
-          needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
-          needs.contracts.result == 'failure' || needs.contracts.result == 'cancelled' ||
-          needs.metadata.result == 'failure' || needs.metadata.result == 'cancelled' ||
-          needs.package-versions.result == 'failure' || needs.package-versions.result == 'cancelled' ||
-          needs.package-pins.result == 'failure' || needs.package-pins.result == 'cancelled'
+          needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||
+          needs.tox.result == 'failure' || needs.tox.result == 'cancelled' ||
+          needs.build.result == 'failure' || needs.build.result == 'cancelled'
         run: |
           echo "::error::One or more CI jobs did not pass."
           exit 1

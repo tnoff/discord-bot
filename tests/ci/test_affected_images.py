@@ -310,20 +310,20 @@ def test_generated_closure_covers_every_image_the_matrix_needs():
         )
 
 
-def test_release_yml_gates_each_push_on_its_own_image():
-    """`release.yml` must ask `_affected_images` and gate every push per image.
+def test_cd_yml_gates_each_push_on_its_own_image():
+    """`cd.yml` must ask `_affected_images` and gate every push per image.
 
     It used to be one boolean over a `case` glob gating all six pushes, so a
     change confined to discord_db (#1017) pushed and bumped all six images.
     The pairing is read from the workflow rather than restated here, so adding
     an image to the closure without a gated `push-<image>` job fails.
     """
-    workflow = (REPO_ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
-    assert 'ci._affected_images' in workflow, 'release.yml no longer uses the shared filter'
+    workflow = (REPO_ROOT / '.github/workflows/cd.yml').read_text(encoding='utf-8')
+    assert 'ci._affected_images' in workflow, 'cd.yml no longer uses the shared filter'
     assert "outputs.image ==" not in workflow, 'a single all-six boolean gate is back'
     closure = json.loads(CLOSURE_DOC.read_text(encoding='utf-8'))
     for image in (i['image'] for i in closure['images']):
-        gate = f"contains(fromJSON(needs.changes.outputs.images), '{image}')"
+        gate = f"contains(needs.release.outputs.images, '\"{image}\"')"
         assert workflow.count(gate) == 1, f'push job for {image} is not gated on exactly its own image'
 
 
