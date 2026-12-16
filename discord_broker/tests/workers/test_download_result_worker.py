@@ -549,3 +549,24 @@ async def test_an_idle_loop_is_woken_by_a_result_rather_than_waiting_out_the_int
     stop.set()
     await asyncio.wait_for(task, 2)
     assert await rig.queued() == [request_uuid]
+
+
+@pytest.mark.asyncio
+async def test_a_failing_idle_wait_is_logged_and_does_not_end_the_worker(mocker, caplog):
+    '''The idle wait sits outside the pass guard; an error from it must not silently end the loop.'''
+    rig = Rig()
+    await _open_guild(rig)
+    mocker.patch.object(rig.claims, 'wait_for_result', side_effect=RuntimeError('wait broke'))
+    stop = asyncio.Event()
+    task = asyncio.create_task(rig.worker.run(stop))
+    await asyncio.sleep(0.1)
+    assert not task.done()
+    request_uuid = await rig.push(_success())
+    for _ in range(100):
+        if await rig.queued():
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(task, 2)
+    assert await rig.queued() == [request_uuid]
+    assert 'wait for a result failed' in caplog.text
