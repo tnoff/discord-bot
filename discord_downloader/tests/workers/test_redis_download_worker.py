@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 import pytest
+from redis.exceptions import RedisError
 from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -28,6 +29,7 @@ from discord_core.types.queue import PutsBlocked
 from discord_downloader.workers.redis_download_worker import (
     RedisDownloadWorker, DirectItemAvailableException,
     DEFERRED_RETRIES_KEY, FAILURES_DIRECT_KEY, GUILDS_DIRECT_KEY, GUILDS_YOUTUBE_KEY,
+    IDLE_WAIT_MINIMUM_SECONDS, IDLE_WAIT_SECONDS, WAKE_DIRECT_KEY, WAKE_KEY,
     youtube_failures_key, youtube_wait_until_key,
 )
 
@@ -366,19 +368,39 @@ async def test_backoff_wait_returns_when_elapsed():
 
 
 @pytest.mark.asyncio
-async def test_backoff_wait_shutdown_mid_wait(monkeypatch):
+async def test_backoff_wait_shutdown_mid_wait():
     w = _worker()
     w._startup_wait_until = w._now_seconds() + 100
     ev = asyncio.Event()
-
-    real_sleep = asyncio.sleep
-
-    async def _sleep_then_shutdown(_seconds):
-        ev.set()
-        await real_sleep(0)
-    monkeypatch.setattr('discord_downloader.workers.redis_download_worker.sleep', _sleep_then_shutdown)
+    waiter = asyncio.create_task(w.backoff_wait(ev))
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+    ev.set()
     with pytest.raises(ExitEarlyException):
-        await w.backoff_wait(ev)
+        await asyncio.wait_for(waiter, 1.0)
+
+
+@pytest.mark.asyncio
+async def test_backoff_wait_is_woken_by_a_direct_arrival_not_a_poll():
+    '''A DIRECT item queued mid-backoff ends the wait at once, not on the next poll.'''
+    w = _worker()
+    w._startup_wait_until = w._now_seconds() + 100
+    waiter = asyncio.create_task(w.backoff_wait(asyncio.Event()))
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+    await w.submit(7, queue_request(guild_id=7, direct=True))
+    with pytest.raises(DirectItemAvailableException):
+        await asyncio.wait_for(waiter, 1.0)
+
+
+@pytest.mark.asyncio
+async def test_backoff_wait_is_not_woken_by_a_youtube_arrival():
+    '''A YouTube item leaves the DIRECT wake list alone, so it cannot end a backoff early.'''
+    w = _worker()
+    w._startup_wait_until = w._now_seconds() + 100
+    await w.submit(7, queue_request(guild_id=7))
+    assert await w._manager.client.llen(WAKE_DIRECT_KEY) == 0
+    assert await w._manager.client.llen(WAKE_KEY) == 1
 
 
 # --------------------------------------------------------------------------- #
@@ -1055,3 +1077,96 @@ async def test_a_cancelled_download_is_dropped_when_its_guild_was_torn_down(mock
     w = _worker()
     await _cancel_a_hanging_download(w, mocker, block_guild=True)
     assert await w.queue_size(7) == 0
+
+
+# --------------------------------------------------------------------------- #
+# wake signal (#1355)
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.asyncio
+async def test_enqueue_leaves_a_wake_token_and_direct_leaves_both():
+    '''Every queued request wakes an idle driver; a DIRECT one also wakes a backoff_wait.'''
+    w = _worker()
+    client = w._manager.client
+    await w.submit(7, queue_request(guild_id=7))
+    assert (await client.llen(WAKE_KEY), await client.llen(WAKE_DIRECT_KEY)) == (1, 0)
+    await w.submit(7, queue_request(guild_id=7, direct=True))
+    assert (await client.llen(WAKE_KEY), await client.llen(WAKE_DIRECT_KEY)) == (2, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_retry_put_back_on_the_queue_wakes_a_driver():
+    '''A request re-queued without a free exit, a promoted retry or a cancelled one all go through
+    _enqueue_request, so each hands the item to another idle driver.'''
+    w = _worker()
+    request = queue_request(guild_id=7)
+    await w._enqueue_request(7, request)
+    await w._manager.client.delete(WAKE_KEY)
+    await w._enqueue_deferred_request(7, request, w._now_seconds() - 1)
+    assert await w._manager.client.llen(WAKE_KEY) == 0  # parking it is not ready work
+    await w._promote_ready_retries()
+    assert await w._manager.client.llen(WAKE_KEY) == 1
+
+
+@pytest.mark.asyncio
+async def test_enqueue_still_queues_when_the_wake_token_cannot_be_left(mocker):
+    '''The token is a hint: a Redis error leaving it must not fail the enqueue.'''
+    w = _worker()
+    mocker.patch.object(w._wake, 'notify', side_effect=RedisError('connection lost'))
+    await w.submit(7, queue_request(guild_id=7))
+    assert await w.queue_size(7) == 1
+
+
+@pytest.mark.asyncio
+async def test_wait_for_work_returns_at_once_for_a_waiting_token():
+    w = _worker()
+    await w.submit(7, queue_request(guild_id=7))
+    await asyncio.wait_for(w._wait_for_work(asyncio.Event()), 1.0)
+    assert await w._manager.client.llen(WAKE_KEY) == 0
+
+
+@pytest.mark.asyncio
+async def test_wait_for_work_is_woken_by_a_submit_and_by_shutdown():
+    w = _worker()
+    waiter = asyncio.create_task(w._wait_for_work(asyncio.Event()))
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+    await w.submit(7, queue_request(guild_id=7))
+    await asyncio.wait_for(waiter, 1.0)
+    stop = asyncio.Event()
+    waiter = asyncio.create_task(w._wait_for_work(stop))
+    await asyncio.sleep(0.05)
+    stop.set()
+    await asyncio.wait_for(waiter, 1.0)
+
+
+@pytest.mark.asyncio
+async def test_idle_wait_is_capped_and_cut_to_the_next_thing_due_by_time():
+    '''Nothing pending waits IDLE_WAIT_SECONDS; a retry coming due or a backoff window ending shortens it,
+    and nothing already due makes it shorter than the minimum.'''
+    w = _worker()
+    w._now_seconds = lambda: 1000.0
+    assert await w._idle_wait_seconds() == IDLE_WAIT_SECONDS
+    await w._manager.client.zadd(DEFERRED_RETRIES_KEY, {'7:late': 1003.0})
+    assert await w._idle_wait_seconds() == 3.0
+    await w._manager.client.zadd(DEFERRED_RETRIES_KEY, {'7:soon': 1001.5})
+    assert await w._idle_wait_seconds() == 1.5
+    await w._manager.client.zadd(DEFERRED_RETRIES_KEY, {'7:due': 990.0})
+    assert await w._idle_wait_seconds() == IDLE_WAIT_MINIMUM_SECONDS
+    await w._manager.client.delete(DEFERRED_RETRIES_KEY)
+    w._wait_timestamp = 1002.0
+    assert await w._idle_wait_seconds() == 2.0
+    w._wait_timestamp = 900.0  # a window that already ended is not a reason to wake
+    assert await w._idle_wait_seconds() == IDLE_WAIT_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_run_on_an_empty_queue_blocks_until_a_submit_wakes_it():
+    '''The consumer loop no longer sleeps a second and looks again: it returns as soon as work is queued.'''
+    w = _worker()
+    idle = asyncio.create_task(w.run(asyncio.Event()))
+    await asyncio.sleep(0.05)
+    assert not idle.done()
+    await w.submit(7, queue_request(guild_id=7))
+    await asyncio.wait_for(idle, 1.0)
+    assert await w.queue_size(7) == 1
