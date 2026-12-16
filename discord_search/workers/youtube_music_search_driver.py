@@ -28,6 +28,7 @@ imported for the same reason.
 import asyncio
 import logging
 from asyncio import QueueEmpty
+from typing import Awaitable, Callable
 
 from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import StatusCode
@@ -58,8 +59,9 @@ SEARCH_SPAN_NAME = 'music.search_youtube_music'
 # restarts a pod over a rate limit a restart cannot fix.
 SEARCH_BACKOFF_SLICE_SECONDS = 30.0
 
-# Idle backoff when the queue is empty, so an idle pod doesn't busy-spin the
-# pop (which is a Redis round-trip per call in the HA shape).
+# Idle backoff when the queue is empty and the driver has no wake hook (``idle_wait``), so it doesn't
+# busy-spin the pop (which is a Redis round-trip per call in the HA shape). The pod passes a hook that
+# blocks on a wake token instead (#1355), so this is the fallback, not the pod's idle cost.
 SEARCH_IDLE_POLL_BACKOFF_SECONDS = 0.25
 
 
@@ -78,6 +80,8 @@ class YoutubeMusicSearchDriver:
         lifecycle transitions.
     track_queue : the track queue the resolved request goes back on, where the track worker
         takes it to the cache check and the downloader.
+    idle_wait : awaited, given the shutdown event, when the queue is empty, in place of sleeping
+        ``idle_sleep_seconds``. The pod passes the worker's ``wait_for_work``.
     max_retries : re-enqueue budget per request before it is failed.
     queue_priority : {guild_id: priority} used when re-enqueueing a retry, so a
         retried request keeps its guild's queue priority instead of silently
@@ -86,7 +90,8 @@ class YoutubeMusicSearchDriver:
     def __init__(self, search_client, broker_client, track_queue: SearchTrackQueue, logger: logging.Logger,
                  max_retries: int = 3, queue_priority: dict[int, int] | None = None,
                  backoff_slice_seconds: float = SEARCH_BACKOFF_SLICE_SECONDS,
-                 idle_sleep_seconds: float = SEARCH_IDLE_POLL_BACKOFF_SECONDS):
+                 idle_sleep_seconds: float = SEARCH_IDLE_POLL_BACKOFF_SECONDS,
+                 idle_wait: Callable[[asyncio.Event], Awaitable[None]] | None = None):
         '''Wire the driver to its queue, broker and retry policy.'''
         self.search_client = search_client
         self.broker_client = broker_client
@@ -96,6 +101,7 @@ class YoutubeMusicSearchDriver:
         self.queue_priority = queue_priority or {}
         self.backoff_slice_seconds = backoff_slice_seconds
         self.idle_sleep_seconds = idle_sleep_seconds
+        self.idle_wait = idle_wait
 
     async def _push_lifecycle(self, media_request: MediaRequest, event: LifecycleEvent,
                               **details) -> None:
@@ -170,9 +176,12 @@ class YoutubeMusicSearchDriver:
         try:
             media_request = await self.search_client.get_input_nowait()
         except QueueEmpty:
-            # Idle: no search queued — back off before the caller re-runs rather
-            # than busy-spinning.
-            await asyncio.sleep(self.idle_sleep_seconds)
+            # Idle: no search queued. Block until a submit wakes us (or shutdown, or the hook's own
+            # timeout), else sleep, rather than busy-spinning.
+            if self.idle_wait is None:
+                await asyncio.sleep(self.idle_sleep_seconds)
+            else:
+                await self.idle_wait(shutdown_event)
             return True
 
         # Default lifecycle_stage is already SEARCHING — register_request rendered

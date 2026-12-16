@@ -35,6 +35,8 @@ class SearchTrackQueue:
 
     def __init__(self, redis_manager: RedisManager):
         self._queue = RedisLeaseQueue(redis_manager, TRACK_PREFIX)
+        # Block while no track is waiting: until one is put or released, shutdown, or a timeout.
+        self.wait_for_track = self._queue.wait_for_work
 
     async def put_track(self, media_request: MediaRequest, index: int, submitted_at: float | None = None) -> bool:
         '''Store one track under its uuid; returns False when that uuid was already stored.'''

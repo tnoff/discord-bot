@@ -178,3 +178,16 @@ async def test_with_nothing_waiting_it_idles(monkeypatch):
     stop.set()
     await rig.worker.run_once(stop)
     rig.search_client.check_source.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_an_idle_worker_is_woken_by_a_submit_rather_than_waiting_out_the_timeout(monkeypatch):
+    rig = Rig()
+    monkeypatch.setattr('discord_search.workers.redis_lease_queue.IDLE_WAIT_SECONDS', 30.0)
+    waiting = asyncio.create_task(rig.worker.run_once(asyncio.Event()))
+    await asyncio.sleep(0.05)
+    assert waiting.done() is False
+    await rig.inputs.submit_input(make_input())
+    await asyncio.wait_for(waiting, 1.0)
+    await rig.worker.run_once(asyncio.Event())
+    rig.search_client.check_source.assert_awaited()

@@ -268,6 +268,7 @@ def run(settings: dict, general_config: GeneralConfig):
         logger,
         max_retries=int(download_cfg.get('max_youtube_music_search_retries', 3)),
         queue_priority=queue_priority,
+        idle_wait=worker.wait_for_work,
     )
 
     server_cfg = settings.get('general', {}).get('search_server', {})

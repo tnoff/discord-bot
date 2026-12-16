@@ -211,3 +211,16 @@ async def test_with_nothing_waiting_and_no_shutdown_it_returns_after_the_idle_wa
     rig = Rig()
     await rig.worker.run_once(asyncio.Event())
     rig.broker.register_request.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_an_idle_worker_is_woken_by_a_put_rather_than_waiting_out_the_timeout(monkeypatch):
+    monkeypatch.setattr('discord_search.workers.redis_lease_queue.IDLE_WAIT_SECONDS', 30.0)
+    rig = Rig()
+    idle = asyncio.create_task(rig.worker.run_once(asyncio.Event()))
+    await asyncio.sleep(0.05)
+    assert not idle.done()
+    await rig.queue.put_track(make_track(), 0)
+    await asyncio.wait_for(idle, 1.0)
+    await rig.worker.run_once(asyncio.Event())
+    rig.search_worker.submit.assert_awaited_once()
