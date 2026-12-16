@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.3] - 2026-12-16
+
+### Changed
+
+- Pinned discord-core to core-v3.53.1, which keeps wake-signal waits under the Redis socket timeout.
+
 ## [3.19.2] - 2026-12-16
 
 ### Changed
