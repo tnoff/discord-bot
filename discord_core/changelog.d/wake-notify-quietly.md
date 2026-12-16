@@ -1,1 +1,0 @@
-Added `WakeSignal.notify_quietly`: leaves the tokens, or logs a warning and returns False on a Redis error, for a submit that has already stored its work and must not fail over a wake hint. The search, downloader and broker pods each carried their own copy of this (#1355).
