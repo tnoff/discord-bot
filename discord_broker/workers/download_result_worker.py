@@ -297,8 +297,12 @@ class DownloadResultWorker:
     async def _pause(self, stop_event: asyncio.Event, outcome: ResultOutcome) -> None:
         '''Wait before the next pass: for a result to arrive when idle, a fixed backoff after a failure; a stop ends the wait.'''
         if outcome is ResultOutcome.IDLE:
-            await self._claims.wait_for_result(self._idle_interval, stop_event)
-            return
+            try:
+                await self._claims.wait_for_result(self._idle_interval, stop_event)
+                return
+            except Exception:
+                # Outside the pass guard in run(): an error escaping here would end the worker for good.
+                logger.exception('DownloadResultWorker :: wait for a result failed, backing off')
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(stop_event.wait(), timeout=self._error_backoff)
 

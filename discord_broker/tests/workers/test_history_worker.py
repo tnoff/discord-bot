@@ -393,3 +393,22 @@ async def test_an_idle_loop_is_woken_by_a_record_rather_than_waiting_out_the_int
     stop.set()
     await asyncio.wait_for(task, 2)
     assert len(idle_env.playlists.written) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_wait_that_fails_is_logged_and_the_loop_keeps_draining(env, mocker, caplog):
+    '''The idle wait sits outside the pass guard; a failure there must back off, not end the worker.'''
+    mocker.patch.object(env.queues, 'wait_for_history_event', side_effect=RuntimeError('wait broke'))
+    stop = asyncio.Event()
+    task = asyncio.create_task(env.worker.run(stop))
+    await asyncio.sleep(0.1)
+    assert not task.done()
+    await env.push(_event(title='After'))
+    for _ in range(100):
+        if env.playlists.written:
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(task, 2)
+    assert len(env.playlists.written) == 1
+    assert 'wait for a play record failed' in caplog.text
