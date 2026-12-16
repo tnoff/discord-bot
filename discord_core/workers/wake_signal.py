@@ -1,0 +1,81 @@
+'''
+A wake hint beside a Redis work queue (#1355).
+
+A worker that finds its queue empty used to sleep a fixed interval and look again, whether or not
+anything was coming. A WakeSignal replaces the sleep: submitters ``notify()`` after they put work on
+the queue, and an idle worker ``wait()``s on the signal, blocked in Redis and issuing no commands,
+until a token arrives or its timeout runs out. It then goes back to the queue and pops as before.
+
+The signal is only a hint. The queue stays the source of truth, so a lost token, an extra token or a
+token that races a pop costs one empty pop or a wait of up to the timeout, never a lost or duplicated
+item. That is also why every wait carries a timeout: work that becomes ready by time (a deferred
+retry, an expired lease) is found when it runs out, not by a token.
+
+The signal is a Redis list capped with LTRIM, so tokens do not pile up while no worker is listening.
+A worker that never waits on it simply ignores the tokens, which is what lets a submitter pod be
+released before its consumer does.
+'''
+import asyncio
+from contextlib import suppress
+
+from discord_core.clients.redis_client import RedisManager
+
+# Tokens kept while nobody is listening. One is enough to wake a worker; the rest are for the
+# workers that share the key (the downloader runs one driver per egress exit).
+WAKE_LIST_CAP = 64
+
+
+class WakeSignal:
+    '''Push a token when work becomes ready; block until one arrives (or a timeout) when idle.'''
+
+    def __init__(self, manager: RedisManager, key: str, cap: int = WAKE_LIST_CAP):
+        '''
+        manager : Owns the shared Redis connection
+        key : Redis list holding the tokens, e.g. `<queue prefix>:wake`
+        cap : Most tokens kept on the list
+        '''
+        self._manager = manager
+        self._key = key
+        self._cap = cap
+
+    @property
+    def key(self) -> str:
+        '''Redis key of the token list.'''
+        return self._key
+
+    async def notify(self, count: int = 1) -> None:
+        '''Leave `count` tokens, keeping the list at its cap. Call it after the work is on the queue.'''
+        pipe = self._manager.client.pipeline(transaction=True)
+        pipe.lpush(self._key, *(['1'] * count))
+        pipe.ltrim(self._key, 0, self._cap - 1)
+        await pipe.execute()
+
+    async def wait(self, timeout: float, stop_event: asyncio.Event | None = None) -> bool:
+        '''
+        Block for a token. Returns True when one was taken, False on timeout or when `stop_event` is set.
+
+        A wait that is cut short by `stop_event` or cancellation may drop a token the server had just
+        handed over. That is harmless: the token was only a hint, and the next wait times out into a pop.
+        '''
+        if timeout <= 0:
+            # BLPOP treats 0 as "block forever", which is never what a caller asking for no wait means.
+            return False
+        if stop_event is None:
+            return await self._take(timeout)
+        if stop_event.is_set():
+            return False
+        taker = asyncio.create_task(self._take(timeout))
+        stopper = asyncio.create_task(stop_event.wait())
+        try:
+            await asyncio.wait({taker, stopper}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (taker, stopper):
+                if not task.done():
+                    task.cancel()
+            for task in (taker, stopper):
+                with suppress(asyncio.CancelledError):
+                    await task
+        return taker.done() and not taker.cancelled() and taker.result()
+
+    async def _take(self, timeout: float) -> bool:
+        return await self._manager.client.blpop(self._key, timeout=timeout) is not None
