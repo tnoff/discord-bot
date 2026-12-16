@@ -29,6 +29,7 @@ see — name, description, unit, and which pod.
 | `command_queue_depth` | Commands accepted and not yet claimed, over every guild | `1` | commands | `discord_commands/workers/command_metrics.py:86` |
 | `command_queue_held` | Commands this pod has claimed and not yet acked | `1` | commands | `discord_commands/workers/command_metrics.py:88` |
 | `download_results_processing` | Download results this broker pod holds mid hand-off | `1` | broker | `discord_broker/workers/download_result_worker.py:103` |
+| `event_loop_lag_seconds` | Max event-loop wake-up lag since the last export | `s` | core (shared) | `discord_core/utils/loop_lag.py:49` |
 | `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:88` |
 | `heartbeat` | Broker download-result worker heartbeat | `1` | broker | `discord_broker/workers/download_result_worker.py:100` |
 | `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:78` |

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import signal
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -129,11 +129,13 @@ def test_setup_loop_health_unconfigured_leaves_default():
 
 
 def test_run_loop_starts_new_loop_when_none_running():
-    '''Outside a running loop the coroutine is handed to asyncio.run.'''
+    '''Outside a running loop the monitored coroutine is handed to asyncio.run.'''
     coro = MagicMock()
-    with patch.object(common.asyncio, 'run') as run:
+    with patch.object(common.asyncio, 'run') as run, \
+            patch.object(common, '_with_loop_lag_monitor', new_callable=MagicMock) as wrap:
         common.run_loop(coro)
-    run.assert_called_once_with(coro)
+    wrap.assert_called_once_with(coro)
+    run.assert_called_once_with(wrap.return_value)
 
 
 @pytest.mark.asyncio
@@ -148,6 +150,37 @@ async def test_run_loop_schedules_on_running_loop():
         common.run_loop(work())
         await asyncio.wait_for(ran.wait(), timeout=2)
     run.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_with_loop_lag_monitor_runs_monitor_alongside_coro():
+    '''The monitor is running while the coroutine runs, its result is returned, and it is stopped after.'''
+    seen = {}
+
+    async def work():
+        seen['running'] = monitor.start.called
+        return 'result'
+
+    with patch.object(common, 'EventLoopLagMonitor') as monitor_cls:
+        monitor = monitor_cls.return_value
+        monitor.stop = AsyncMock()
+        assert await common._with_loop_lag_monitor(work()) == 'result'  # pylint: disable=protected-access
+    assert seen['running'] is True
+    monitor.stop.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_with_loop_lag_monitor_stops_monitor_when_coro_raises():
+    '''A failing main coroutine still stops the monitor.'''
+    async def work():
+        raise RuntimeError('boom')
+
+    with patch.object(common, 'EventLoopLagMonitor') as monitor_cls:
+        monitor = monitor_cls.return_value
+        monitor.stop = AsyncMock()
+        with pytest.raises(RuntimeError):
+            await common._with_loop_lag_monitor(work())  # pylint: disable=protected-access
+    monitor.stop.assert_awaited_once()
 
 
 @pytest.mark.asyncio
