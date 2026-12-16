@@ -29,6 +29,12 @@ dependencies = [
     # Renovate bumps yt-dlp alone; discord_downloader/tests/utils/test_ytdlp_ejs_version.py fails if
     # the two ever disagree. [default] also brings brotli, mutagen, pycryptodomex and websockets.
     "yt-dlp[default]==2026.12.12",
+    # PO-token plugin: yt-dlp asks a provider for a YouTube PO token and attaches it. The provider is
+    # the bgutil-pot sidecar in the downloader pod (docker-apps apps/discord/downloader-app.yaml), reached
+    # at the plugin's default http://127.0.0.1:4416, so no yt-dlp option is needed. The plugin and the
+    # sidecar image (brainicism/bgutil-ytdlp-pot-provider) must be the same version: bump them together.
+    # Without a provider listening the plugin finds none and yt-dlp carries on without a token.
+    "bgutil-ytdlp-pot-provider==2.0.2",
 ]
 
 [project.scripts]
