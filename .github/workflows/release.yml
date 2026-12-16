@@ -217,7 +217,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@5394575b8cd018a7f63a8b7c0fd869dac042e5b8  # docker-push-oidc-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
     with:
       oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
       oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
@@ -241,7 +241,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@5394575b8cd018a7f63a8b7c0fd869dac042e5b8  # docker-push-oidc-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
     with:
       oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
       oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
@@ -265,7 +265,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@5394575b8cd018a7f63a8b7c0fd869dac042e5b8  # docker-push-oidc-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
     with:
       oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
       oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
@@ -289,7 +289,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@5394575b8cd018a7f63a8b7c0fd869dac042e5b8  # docker-push-oidc-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
     with:
       oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
       oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
@@ -313,7 +313,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@5394575b8cd018a7f63a8b7c0fd869dac042e5b8  # docker-push-oidc-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
     with:
       oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
       oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
@@ -337,7 +337,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@5394575b8cd018a7f63a8b7c0fd869dac042e5b8  # docker-push-oidc-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
     with:
       oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
       oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
@@ -374,7 +374,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@5394575b8cd018a7f63a8b7c0fd869dac042e5b8  # docker-push-oidc-v1.1.0
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
     with:
       oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
       oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
