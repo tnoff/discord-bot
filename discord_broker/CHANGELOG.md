@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.13.1] - 2026-12-16
+
+### Changed
+
+- Pinned discord-core to core-v3.53.0. The result and history wake tokens are written with `WakeSignal.notify_quietly`, replacing `BrokerWake`.
+
 ## [3.13.0] - 2026-12-16
 
 ### Changed

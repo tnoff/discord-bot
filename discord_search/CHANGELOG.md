@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.1] - 2026-12-16
+
+### Changed
+
+- Pinned discord-core to core-v3.53.0. The search workers call `WakeSignal.notify_quietly` directly, replacing the local `wake_hint` helper.
+
 ## [3.6.0] - 2026-12-16
 
 ### Changed
