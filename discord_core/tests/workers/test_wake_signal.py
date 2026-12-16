@@ -1,7 +1,9 @@
 '''Tests for the wake hint beside a Redis work queue.'''
 import asyncio
+import logging
 
 import pytest
+from redis.exceptions import RedisError
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.wake_signal import WAKE_LIST_CAP, WakeSignal
@@ -116,3 +118,27 @@ async def test_cancelled_wait_leaves_no_task_behind(signal):
     waiter.cancel()
     with pytest.raises(asyncio.CancelledError):
         await waiter
+
+
+@pytest.mark.asyncio
+async def test_notify_quietly_leaves_the_tokens_and_says_so(signal, redis_client):
+    '''The quiet write is the ordinary write when Redis answers.'''
+    assert await signal.notify_quietly(2) is True
+    assert await redis_client.llen(KEY) == 2
+
+
+@pytest.mark.asyncio
+async def test_notify_quietly_logs_a_redis_error_and_does_not_raise(signal, mocker, caplog):
+    '''A token that cannot be left must not fail the submit that stored the work.'''
+    mocker.patch.object(signal, 'notify', side_effect=RedisError('connection lost'))
+    with caplog.at_level(logging.WARNING):
+        assert await signal.notify_quietly() is False
+    assert KEY in caplog.text and 'connection lost' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_notify_quietly_still_raises_what_is_not_a_redis_error(signal, mocker):
+    '''Only the transport failing is forgiven; a bug is not hidden.'''
+    mocker.patch.object(signal, 'notify', side_effect=ValueError('bug'))
+    with pytest.raises(ValueError):
+        await signal.notify_quietly()
