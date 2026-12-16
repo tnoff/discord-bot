@@ -2,7 +2,6 @@
 # White-box: the token lists and the workers' wake hooks are read directly.
 # pylint: disable=protected-access
 import asyncio
-import logging
 from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
@@ -11,54 +10,16 @@ from redis.exceptions import RedisError
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
+from discord_core.workers.wake_signal import WakeSignal
 
-from discord_broker.workers.broker_wake import BrokerWake
 from discord_broker.workers.download_result_claims import PROCESSING_KEY_PREFIX, RESULT_WAKE_KEY, DownloadResultClaims
 from discord_broker.workers.guild_queue_registry import HISTORY_WAKE_KEY, GuildQueueRegistry
 from discord_broker.workers.waking_result_queue import WakingResultQueue
-
-KEY = 'wtest:broker:wake'
 
 
 def _rig():
     client = fakeredis.aioredis.FakeRedis(decode_responses=True)
     return client, RedisManager.from_client(client)
-
-
-# ---------------------------------------------------------------------------
-# BrokerWake
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_notify_leaves_a_token_and_wait_takes_it():
-    client, manager = _rig()
-    wake = BrokerWake(manager, KEY)
-    await wake.notify()
-    assert await client.llen(KEY) == 1
-    assert await wake.wait(1.0, asyncio.Event()) is True
-    assert await client.llen(KEY) == 0
-
-
-@pytest.mark.asyncio
-async def test_wait_times_out_and_ends_on_shutdown():
-    _, manager = _rig()
-    wake = BrokerWake(manager, KEY)
-    assert await wake.wait(0.05, asyncio.Event()) is False
-    stop = asyncio.Event()
-    waiter = asyncio.create_task(wake.wait(30.0, stop))
-    await asyncio.sleep(0.05)
-    stop.set()
-    assert await asyncio.wait_for(waiter, 1.0) is False
-
-
-@pytest.mark.asyncio
-async def test_a_token_that_cannot_be_left_is_logged_not_raised(mocker, caplog):
-    _, manager = _rig()
-    wake = BrokerWake(manager, KEY)
-    mocker.patch.object(wake._signal, 'notify', side_effect=RedisError('connection lost'))
-    with caplog.at_level(logging.WARNING):
-        await wake.notify()
-    assert 'Could not leave a wake token' in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -82,7 +43,7 @@ class _Results:
 async def test_a_result_put_through_the_wrapper_is_stored_then_wakes_the_worker():
     client, manager = _rig()
     inner = _Results()
-    queue = WakingResultQueue(inner, BrokerWake(manager, RESULT_WAKE_KEY))
+    queue = WakingResultQueue(inner, WakeSignal(manager, RESULT_WAKE_KEY))
     await queue.put('result')
     assert inner.put_results == ['result']
     assert await queue.depth() == 1
@@ -116,7 +77,7 @@ async def test_reaping_a_dead_workers_results_wakes_a_worker_only_when_something
 async def test_wait_for_result_is_woken_by_a_put_and_ends_on_timeout():
     client, manager = _rig()
     claims = DownloadResultClaims(manager, 'w1')
-    queue = WakingResultQueue(_Results(), BrokerWake(manager, RESULT_WAKE_KEY))
+    queue = WakingResultQueue(_Results(), WakeSignal(manager, RESULT_WAKE_KEY))
     waiter = asyncio.create_task(claims.wait_for_result(30.0, asyncio.Event()))
     await asyncio.sleep(0.05)
     assert not waiter.done()
@@ -170,6 +131,16 @@ async def test_wait_for_history_event_is_woken_by_a_record_and_ends_on_timeout()
 async def test_a_failed_token_write_never_fails_putting_a_record_back(mocker):
     _, manager = _rig()
     reg = GuildQueueRegistry(manager)
-    mocker.patch.object(reg._history_wake._signal, 'notify', AsyncMock(side_effect=RedisError('lost')))
+    mocker.patch.object(reg._history_wake, 'notify', AsyncMock(side_effect=RedisError('lost')))
     await reg.requeue_history_event({'n': 1})
     assert await reg.history_event_depth() == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_token_write_never_fails_putting_a_result(mocker):
+    _, manager = _rig()
+    wake = WakeSignal(manager, RESULT_WAKE_KEY)
+    mocker.patch.object(wake, 'notify', AsyncMock(side_effect=RedisError('lost')))
+    inner = _Results()
+    await WakingResultQueue(inner, wake).put('result')
+    assert inner.put_results == ['result']

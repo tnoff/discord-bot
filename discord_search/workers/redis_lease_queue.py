@@ -25,8 +25,6 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.redis_guild_queue import redis_pop_lock
 from discord_core.workers.wake_signal import WakeSignal
 
-from discord_search.workers.wake_hint import notify_quietly
-
 # Longest an idle worker waits for a wake token before it claims anyway. A submit or a release leaves a
 # token, so this only has to cover what becomes claimable by time: a lease that ran out.
 IDLE_WAIT_SECONDS = 5.0
@@ -82,7 +80,7 @@ class RedisLeaseQueue:
             return False
         await self._client.set(self._key('item', item_id), payload, ex=ITEM_TTL_SECONDS)
         await self._client.zadd(self._key('pending'), {item_id: self._now() if score is None else score})
-        await notify_quietly(self._wake)
+        await self._wake.notify_quietly()
         return True
 
     async def claim(self, lease_seconds: float) -> Claim | None:
@@ -130,7 +128,7 @@ class RedisLeaseQueue:
         if await self._client.zrem(self._key('leased'), item_id):
             await self._client.hincrby(self._key('deliveries'), item_id, -1)
             await self._client.zadd(self._key('pending'), {item_id: self._now()})
-            await notify_quietly(self._wake)
+            await self._wake.notify_quietly()
 
     async def oldest_waiting_age(self) -> float:
         '''Seconds the longest-waiting pending item has waited, 0 when nothing is pending, for a gauge.'''

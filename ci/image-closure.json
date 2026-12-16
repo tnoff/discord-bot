@@ -24,7 +24,6 @@
         "discord_broker.workers",
         "discord_broker.workers.broker_metrics",
         "discord_broker.workers.broker_registry",
-        "discord_broker.workers.broker_wake",
         "discord_broker.workers.corrupt_object",
         "discord_broker.workers.download_result_claims",
         "discord_broker.workers.download_result_worker",
@@ -765,7 +764,6 @@
         "discord_search.workers.search_metrics",
         "discord_search.workers.search_track_queue",
         "discord_search.workers.search_track_worker",
-        "discord_search.workers.wake_hint",
         "discord_search.workers.youtube_music_search_driver"
       ]
     }

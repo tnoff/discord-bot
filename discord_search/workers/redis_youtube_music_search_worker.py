@@ -48,7 +48,6 @@ from discord_core.workers.redis_guild_queue import (
     build_status_snapshot, collect_queue_sizes, drain_guild_zset, redis_pop_lock,
 )
 
-from discord_search.workers.wake_hint import notify_quietly
 
 REQUEST_KEY_PREFIX = 'discord_bot:ytmusic_search:request:'
 GUILD_QUEUE_PREFIX = 'discord_bot:ytmusic_search:guild:'
@@ -162,7 +161,7 @@ class RedisYoutubeMusicSearchWorker(RedisGuildBlockMixin, YoutubeMusicSearchWork
                           {request_uuid: self._build_score(priority)})
         # ZADD NX so an already-listed guild keeps its round-robin position.
         await client.zadd(GUILDS_KEY, {str(guild_id): self._now_seconds()}, nx=True)
-        await notify_quietly(self._wake)
+        await self._wake.notify_quietly()
 
     async def wait_for_work(self, stop_event: asyncio.Event) -> None:
         '''

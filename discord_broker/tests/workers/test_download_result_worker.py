@@ -17,10 +17,10 @@ from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.search import SearchResult
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopStatus
 from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
+from discord_core.workers.wake_signal import WakeSignal
 
 from discord_broker.workers import download_result_worker
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
-from discord_broker.workers.broker_wake import BrokerWake
 from discord_broker.workers.download_result_claims import RESULT_WAKE_KEY, DownloadResultClaims
 from discord_broker.workers.download_result_worker import DownloadResultWorker, ResultOutcome
 from discord_broker.workers.gateway_intents import GatewayIntentRegistry
@@ -541,7 +541,7 @@ async def test_an_idle_loop_is_woken_by_a_result_rather_than_waiting_out_the_int
     task = asyncio.create_task(rig.worker.run(stop))
     await asyncio.sleep(0.1)
     request_uuid = await rig.push(_success())
-    await BrokerWake(RedisManager.from_client(rig.client), RESULT_WAKE_KEY).notify()
+    await WakeSignal(RedisManager.from_client(rig.client), RESULT_WAKE_KEY).notify()
     for _ in range(100):
         if await rig.queued():
             break
