@@ -364,6 +364,9 @@ def _is_scaffolding(module: str) -> bool:
 #: utils.retry arrived with #1358: the db pod now builds an HttpDispatchClient to fetch history for the markov
 #: loop it runs, which was the last image that reached none of the HTTP clients. It is the retry-with-backoff
 #: helper those clients share, and changes rarely.
+#:
+#: utils.loop_lag arrived with #1332: `run_loop` starts the event-loop lag monitor in every pod entrypoint, so every
+#: image reaches it. It is one small class (a sleep loop and a max) with no seam knowledge, and changes rarely.
 ALL_IMAGES = frozenset({
     'discord_core.cli._lib.common',
     'discord_core.cogs.music_helpers.common',
@@ -381,6 +384,7 @@ ALL_IMAGES = frozenset({
     'discord_core.utils.discord_utils',
     'discord_core.utils.gc_census',
     'discord_core.utils.loop_health',
+    'discord_core.utils.loop_lag',
     'discord_core.utils.memory_profiler',
     'discord_core.utils.otel',
     'discord_core.utils.process_metrics',

@@ -38,6 +38,7 @@ from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import get_logger, GeneralConfig
 from discord_core.utils.gc_census import GcCensusProfiler
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.loop_lag import EventLoopLagMonitor
 # HealthServer is intentionally NOT imported here — it transitively pulls in
 # sqlalchemy, which the dispatcher image (base extras only) does not install.
 # cli.bot and cli.full import it via discord_bot.cli.health instead.
@@ -149,8 +150,26 @@ def setup_profiling(general_config: GeneralConfig, logger):
         GcCensusProfiler(interval_seconds=interval_seconds, top_n=top_n).start()
 
 
+async def _with_loop_lag_monitor(coro):
+    '''
+    Run *coro* with an EventLoopLagMonitor alongside it.
+
+    Wrapped here rather than started in run_loop's body because run_loop is
+    called before any loop exists (asyncio.run creates it), and the monitor
+    needs a running loop. Every pod entrypoint goes through run_loop, and the
+    monitor stops when the main coroutine ends.
+    '''
+    monitor = EventLoopLagMonitor()
+    monitor.start()
+    try:
+        return await coro
+    finally:
+        await monitor.stop()
+
+
 def run_loop(coro) -> None:
     '''Schedule *coro* on the running event loop or start a new one.'''
+    coro = _with_loop_lag_monitor(coro)
     logger = logging.getLogger('main')
     try:
         loop = get_running_loop()

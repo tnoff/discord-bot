@@ -43,6 +43,12 @@ class MetricNaming(Enum):
     # Shared by every image.
     HEARTBEAT = 'heartbeat'
 
+    # How late the asyncio event loop wakes a sleeping task, max since the last
+    # export. Every pod emits it (started from run_loop); `job` separates them.
+    # heartbeat only catches a wedge of tens of seconds, this catches a stall of
+    # a few hundred milliseconds.
+    EVENT_LOOP_LAG_SECONDS = 'event_loop_lag_seconds'
+
     # Readiness. Two metrics, not one, because a pod reporting its OWN health and
     # the bot PROBING a peer answer different questions -- and folding them into
     # one name would make every query depend on remembering a filter, where a
