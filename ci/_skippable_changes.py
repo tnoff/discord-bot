@@ -76,7 +76,7 @@ DOC_DIRS_READ_BY_TESTS = ('docs/openapi/',)
 
 # Repo-root prose that no test reads.
 ROOT_DOCS = frozenset({
-    'AGENTS.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'DEVELOPMENT.md', 'LICENSE', 'README.md',
+    'AGENTS.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'DEVELOPMENT.md', 'LICENSE', 'README.md', 'mkdocs.yml',
 })
 
 
