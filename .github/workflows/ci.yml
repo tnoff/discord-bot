@@ -175,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
-    uses: tnoff/github-workflows/.github/workflows/docker-build-check.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # docker-build-check-v1.0.0
+    uses: tnoff/github-workflows/.github/workflows/docker-build-check.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-build-check-v1.1.0
     with:
       dockerfile: ${{ matrix.dockerfile }}
 
