@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.54.0] - 2026-12-16
+
+### Changed
+
+- Added the `event_loop_lag_seconds` gauge: every pod now measures how late its asyncio event loop wakes a 0.5s sleeping task and exports the maximum since the last export, so a stall of a few hundred milliseconds shows up where `heartbeat` (minutes-wide staleness window) cannot. `run_loop` starts the monitor alongside the main coroutine and stops it when that coroutine ends; pods pick it up when their pinned core tag is bumped. See #1332.
+
 ## [3.53.1] - 2026-12-16
 
 ### Changed
