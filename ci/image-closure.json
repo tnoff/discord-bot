@@ -508,6 +508,7 @@
         "discord_core.workers",
         "discord_core.workers.queue_metrics",
         "discord_core.workers.redis_guild_queue",
+        "discord_core.workers.wake_signal",
         "discord_downloader",
         "discord_downloader.cli",
         "discord_downloader.cli.downloader",

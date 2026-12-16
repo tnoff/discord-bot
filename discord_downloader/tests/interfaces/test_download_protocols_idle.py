@@ -35,3 +35,14 @@ async def test_run_idle_backoff_active_empty_queue_backs_off(mocker):
     mocker.patch.object(worker, 'backoff_wait', new=AsyncMock(return_value=None))
     await worker.run(asyncio.Event())
     sleep_mock.assert_awaited_once_with(download_protocols._IDLE_POLL_BACKOFF_SECONDS)  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio()
+async def test_run_idle_during_shutdown_does_not_sleep(mocker):
+    """With shutdown already under way the default idle wait returns without sleeping."""
+    sleep_mock = mocker.patch('discord_downloader.interfaces.download_protocols.sleep')
+    worker = AsyncioDownloadWorker(None, Path('/tmp'))
+    stop = asyncio.Event()
+    stop.set()
+    await worker.run(stop)
+    sleep_mock.assert_not_awaited()
