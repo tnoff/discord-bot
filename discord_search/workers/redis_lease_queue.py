@@ -23,18 +23,15 @@ from dataclasses import dataclass
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.redis_guild_queue import redis_pop_lock
+from discord_core.workers.wake_signal import WakeSignal
 
-IDLE_WAIT_SECONDS = 1.0
+from discord_search.workers.wake_hint import notify_quietly
+
+# Longest an idle worker waits for a wake token before it claims anyway. A submit or a release leaves a
+# token, so this only has to cover what becomes claimable by time: a lease that ran out.
+IDLE_WAIT_SECONDS = 5.0
 ITEM_TTL_SECONDS = 86400
 SEEN_TTL_SECONDS = 86400
-
-
-async def idle(stop_event: asyncio.Event) -> None:
-    '''Wait out an empty queue: a second, or until shutdown, whichever comes first.'''
-    try:
-        await asyncio.wait_for(stop_event.wait(), IDLE_WAIT_SECONDS)
-    except asyncio.TimeoutError:
-        pass
 
 
 @dataclass(frozen=True)
@@ -55,6 +52,7 @@ class RedisLeaseQueue:
         '''
         self._manager = redis_manager
         self._prefix = prefix
+        self._wake = WakeSignal(redis_manager, f'{prefix}:wake')
 
     @property
     def _client(self):
@@ -67,6 +65,14 @@ class RedisLeaseQueue:
     def _now() -> float:
         return time.time()
 
+    async def wait_for_work(self, stop_event: asyncio.Event) -> None:
+        '''
+        Wait out an empty queue: until a put or a release leaves a token, shutdown, or IDLE_WAIT_SECONDS.
+
+        The caller claims again afterwards whichever it was, so a token is only ever a hint.
+        '''
+        await self._wake.wait(IDLE_WAIT_SECONDS, stop_event)
+
     async def put(self, item_id: str, payload: str, score: float | None = None) -> bool:
         '''
         Store an item, once per id. Returns False when the id was already put, however long ago, so a
@@ -76,6 +82,7 @@ class RedisLeaseQueue:
             return False
         await self._client.set(self._key('item', item_id), payload, ex=ITEM_TTL_SECONDS)
         await self._client.zadd(self._key('pending'), {item_id: self._now() if score is None else score})
+        await notify_quietly(self._wake)
         return True
 
     async def claim(self, lease_seconds: float) -> Claim | None:
@@ -123,6 +130,7 @@ class RedisLeaseQueue:
         if await self._client.zrem(self._key('leased'), item_id):
             await self._client.hincrby(self._key('deliveries'), item_id, -1)
             await self._client.zadd(self._key('pending'), {item_id: self._now()})
+            await notify_quietly(self._wake)
 
     async def oldest_waiting_age(self) -> float:
         '''Seconds the longest-waiting pending item has waited, 0 when nothing is pending, for a gauge.'''

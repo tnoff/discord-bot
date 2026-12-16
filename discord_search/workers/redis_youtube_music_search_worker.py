@@ -42,10 +42,13 @@ from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import parse_media_request
 
 from discord_core.interfaces.youtube_music_search_protocols import YoutubeMusicSearchWorkerBase
+from discord_core.workers.wake_signal import WakeSignal
 from discord_core.workers.redis_guild_queue import (
     RedisGuildBlockMixin,
     build_status_snapshot, collect_queue_sizes, drain_guild_zset, redis_pop_lock,
 )
+
+from discord_search.workers.wake_hint import notify_quietly
 
 REQUEST_KEY_PREFIX = 'discord_bot:ytmusic_search:request:'
 GUILD_QUEUE_PREFIX = 'discord_bot:ytmusic_search:guild:'
@@ -53,7 +56,11 @@ GUILDS_KEY = 'discord_bot:ytmusic_search:guilds'
 WAIT_UNTIL_KEY = 'discord_bot:ytmusic_search:wait_until'
 FAILURES_KEY = 'discord_bot:ytmusic_search:failures'
 POP_LOCK_KEY = 'discord_bot:ytmusic_search:poplock'
+WAKE_KEY = 'discord_bot:ytmusic_search:wake'
 
+# Longest an idle driver waits for a wake token before it pops anyway. A submit leaves a token, so this only
+# has to cover work that did not (a token that could not be written).
+IDLE_WAIT_SECONDS = 5.0
 REQUEST_TTL_SECONDS = 86400  # 24h fallback so abandoned items eventually expire
 WAIT_TTL_SECONDS_MULTIPLIER = 4  # wait_until expires after wait_period * 4 * multiplier
 FAILURE_TTL_SECONDS = 600  # 10 min — matches FailureQueue.max_age_seconds default
@@ -83,6 +90,7 @@ class RedisYoutubeMusicSearchWorker(RedisGuildBlockMixin, YoutubeMusicSearchWork
         '''
         super().__init__(*args, **kwargs)
         self._manager = redis_manager
+        self._wake = WakeSignal(redis_manager, WAKE_KEY)
         # Per-pod caches for the sync properties, refreshed by the async hooks.
         self._failure_summary_cache = _DEFAULT_FAILURE_SUMMARY
         self._failure_count_cache = 0
@@ -154,6 +162,15 @@ class RedisYoutubeMusicSearchWorker(RedisGuildBlockMixin, YoutubeMusicSearchWork
                           {request_uuid: self._build_score(priority)})
         # ZADD NX so an already-listed guild keeps its round-robin position.
         await client.zadd(GUILDS_KEY, {str(guild_id): self._now_seconds()}, nx=True)
+        await notify_quietly(self._wake)
+
+    async def wait_for_work(self, stop_event: asyncio.Event) -> None:
+        '''
+        Block while the queue is empty: until a submit leaves a token, shutdown, or IDLE_WAIT_SECONDS.
+
+        The driver pops again afterwards whichever it was, so a token is only ever a hint.
+        '''
+        await self._wake.wait(IDLE_WAIT_SECONDS, stop_event)
 
     async def _queue_is_empty(self) -> bool:
         '''

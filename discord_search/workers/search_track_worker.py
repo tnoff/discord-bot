@@ -26,7 +26,7 @@ from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_con
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 
-from discord_search.workers.redis_lease_queue import Claim, idle
+from discord_search.workers.redis_lease_queue import Claim
 from discord_search.workers.search_track_queue import SearchTrackQueue, is_resolved
 
 OTEL_SPAN_PREFIX = 'search'
@@ -53,10 +53,10 @@ class SearchTrackWorker:
         self.lease_seconds = lease_seconds
 
     async def run_once(self, stop_event: asyncio.Event) -> None:
-        '''Route at most one track. With nothing waiting, idle briefly (or until shutdown) and return.'''
+        '''Route at most one track. With nothing waiting, wait for work (or shutdown, or a timeout) and return.'''
         claimed = await self.track_queue.claim(self.lease_seconds)
         if claimed is None:
-            await idle(stop_event)
+            await self.track_queue.wait_for_track(stop_event)
             return
         media_request, claim = claimed
         try:

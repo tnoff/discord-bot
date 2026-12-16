@@ -20,6 +20,8 @@ class SearchInputQueue:
 
     def __init__(self, redis_manager: RedisManager):
         self._queue = RedisLeaseQueue(redis_manager, INPUT_PREFIX)
+        # Block while no input is waiting: until one is put or released, shutdown, or a timeout.
+        self.wait_for_input = self._queue.wait_for_work
 
     async def submit_input(self, request: SearchInputRequest) -> bool:
         '''Store the input; returns True when its request_id was already stored (a retried POST).'''

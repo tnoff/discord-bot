@@ -174,6 +174,23 @@ async def test_run_once_idle_sleeps_when_queue_empty(mocker):
 
 
 @pytest.mark.asyncio
+async def test_run_once_idle_waits_on_the_wake_hook_when_given_one(mocker):
+    '''With an idle_wait hook an empty queue blocks on it, with the shutdown event, instead of sleeping.'''
+    client = FakeSearchClient(queued=[])
+    broker = FakeBroker()
+    sleep_mock = mocker.patch('discord_search.workers.youtube_music_search_driver.asyncio.sleep',
+                              new=mocker.AsyncMock())
+    idle_wait = mocker.AsyncMock()
+    driver = _driver(client, broker, mocker, idle_wait=idle_wait)
+    shutdown = asyncio.Event()
+
+    assert await driver.run_once(shutdown) is True
+
+    idle_wait.assert_awaited_once_with(shutdown)
+    sleep_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_run_once_retries_a_rate_limited_request(mocker):
     '''
     A 429 under the retry budget re-enqueues the request and pushes RETRY_SEARCH.

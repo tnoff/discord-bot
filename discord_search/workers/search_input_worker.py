@@ -21,7 +21,7 @@ from discord_core.types.search_input import SearchInputRequest
 from discord_core.utils.otel import capture_span_context
 
 from discord_search.utils.search_client import SearchClient
-from discord_search.workers.redis_lease_queue import Claim, idle
+from discord_search.workers.redis_lease_queue import Claim
 from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.workers.search_track_queue import SearchTrackQueue
 
@@ -55,10 +55,10 @@ class SearchInputWorker:
         self.lease_seconds = lease_seconds
 
     async def run_once(self, stop_event: asyncio.Event) -> None:
-        '''Handle at most one input. With nothing waiting, idle briefly (or until shutdown) and return.'''
+        '''Handle at most one input. With nothing waiting, wait for work (or shutdown, or a timeout) and return.'''
         claimed = await self.input_queue.claim(self.lease_seconds)
         if claimed is None:
-            await idle(stop_event)
+            await self.input_queue.wait_for_input(stop_event)
             return
         search_input, claim = claimed
         try:

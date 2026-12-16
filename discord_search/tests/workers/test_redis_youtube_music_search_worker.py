@@ -14,6 +14,7 @@ from asyncio import QueueEmpty
 
 import fakeredis.aioredis
 import pytest
+from redis.exceptions import RedisError
 
 from discord_core.clients.redis_client import RedisManager
 
@@ -22,7 +23,7 @@ from discord_core.utils.failure_queue import FailureQueue
 
 from discord_search.utils.integrations.youtube_music import YoutubeMusicRetryException
 from discord_search.workers.redis_youtube_music_search_worker import (
-    RedisYoutubeMusicSearchWorker, FAILURES_KEY, GUILDS_KEY, POP_LOCK_KEY, WAIT_UNTIL_KEY,
+    RedisYoutubeMusicSearchWorker, FAILURES_KEY, GUILDS_KEY, POP_LOCK_KEY, WAIT_UNTIL_KEY, WAKE_KEY,
 )
 
 from testing.fakes.worker_requests import queue_request
@@ -428,3 +429,46 @@ async def test_stale_guild_entry_is_reaped_under_the_lock():
     with pytest.raises(QueueEmpty):
         await w.get_input_nowait()
     assert await w._queue_is_empty() is True
+
+
+@pytest.mark.asyncio
+async def test_submit_leaves_a_wake_token_and_wait_for_work_takes_it():
+    '''A submit wakes an idle driver at once instead of leaving it to its poll.'''
+    manager = _manager()
+    worker = _worker(manager)
+    await worker.submit(7, queue_request(guild_id=7))
+    assert await manager.client.llen(WAKE_KEY) == 1
+    await asyncio.wait_for(worker.wait_for_work(asyncio.Event()), 1.0)
+    assert await manager.client.llen(WAKE_KEY) == 0
+
+
+@pytest.mark.asyncio
+async def test_wait_for_work_is_woken_by_a_later_submit():
+    '''A driver already blocked on an empty queue is woken by the next submit.'''
+    worker = _worker()
+    waiter = asyncio.create_task(worker.wait_for_work(asyncio.Event()))
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+    await worker.submit(7, queue_request(guild_id=7))
+    await asyncio.wait_for(waiter, 1.0)
+
+
+@pytest.mark.asyncio
+async def test_wait_for_work_ends_on_shutdown_and_at_the_timeout(monkeypatch):
+    '''Neither shutdown nor an empty wake list leaves the driver stuck.'''
+    monkeypatch.setattr('discord_search.workers.redis_youtube_music_search_worker.IDLE_WAIT_SECONDS', 0.05)
+    worker = _worker()
+    await asyncio.wait_for(worker.wait_for_work(asyncio.Event()), 1.0)
+    stop = asyncio.Event()
+    stop.set()
+    await asyncio.wait_for(worker.wait_for_work(stop), 1.0)
+
+
+@pytest.mark.asyncio
+async def test_submit_still_queues_when_the_wake_token_cannot_be_left(mocker):
+    '''The token is a hint: a Redis error leaving it must not fail a submit that already stored the request.'''
+    worker = _worker()
+    mocker.patch.object(worker._wake, 'notify', side_effect=RedisError('connection lost'))
+    request = queue_request(guild_id=7)
+    await worker.submit(7, request)
+    assert await worker.queue_size(7) == 1
