@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.52.0] - 2026-12-16
+
+### Changed
+
+- Added `WakeSignal` (`discord_core.workers.wake_signal`): a capped Redis token list that submitters `notify()` and idle workers `wait()` on, so a worker can block until work is ready instead of sleeping and polling an empty queue (#1355). Nothing uses it yet.
+
 ## [3.51.0] - 2026-12-15
 
 ### Changed
