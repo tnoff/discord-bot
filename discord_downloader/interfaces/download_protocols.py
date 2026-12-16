@@ -338,7 +338,7 @@ class DownloadWorkerBase(ABC):
             for exit_name in egress_exits or []:
                 resolver.proxy_url(exit_name)
             self._egress = PoolEgress(
-                ExitPool(egress_exits or [], group=city_of, rng=random.Random()),
+                ExitPool(egress_exits or [], group=city_of, rng=random.SystemRandom()),
                 ExitClients(ytdlopts, resolver),
             )
         self._broker = broker
