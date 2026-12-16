@@ -42,6 +42,8 @@ def _patch_run_deps(mocker, video_cache=None):
         'redis_manager': mocker.patch('discord_broker.cli.broker.RedisManager', return_value=MagicMock()),
         'registry': mocker.patch('discord_broker.cli.broker.RedisBrokerRegistry', return_value=MagicMock()),
         'result_queue': mocker.patch('discord_broker.cli.broker.RedisDownloadResultQueue', return_value=MagicMock()),
+        'waking_queue': mocker.patch('discord_broker.cli.broker.WakingResultQueue', return_value=MagicMock()),
+        'broker_wake': mocker.patch('discord_broker.cli.broker.BrokerWake', return_value=MagicMock()),
         'metrics': mocker.patch('discord_broker.cli.broker.BrokerMetrics', return_value=MagicMock()),
         'video_cache': mocker.patch('discord_broker.cli.broker._build_video_cache', return_value=video_cache),
         'dispatch': mocker.patch('discord_broker.cli.broker.HttpDispatchClient', return_value=MagicMock()),
@@ -76,8 +78,9 @@ def test_run_constructs_broker_with_dispatcher_and_health(mocker):
     kwargs = m['broker'].call_args.kwargs
     assert kwargs['video_cache'] == 'VC'
     assert kwargs['bucket_name'] == 'my-bucket'
-    # Server gets the Redis-backed result queue, no ha_mode.
-    assert m['server'].call_args.kwargs['result_queue'] is m['result_queue'].return_value
+    # Server gets the Redis-backed result queue, wrapped so a put wakes the result worker, no ha_mode.
+    m['waking_queue'].assert_called_once_with(m['result_queue'].return_value, m['broker_wake'].return_value)
+    assert m['server'].call_args.kwargs['result_queue'] is m['waking_queue'].return_value
     # The guild queue is built over the same broker and Redis manager, and handed to the server.
     m['guild_queue_registry'].assert_called_once_with(m['redis_manager'].from_general_config.return_value)
     m['guild_queue'].assert_called_once_with(
@@ -86,7 +89,7 @@ def test_run_constructs_broker_with_dispatcher_and_health(mocker):
         retire_download=None)
     assert m['server'].call_args.kwargs['guild_queue'] is m['guild_queue'].return_value
     # Metrics poller built from the result queue + registry, handed to run_broker.
-    m['metrics'].assert_called_once_with(m['result_queue'].return_value, m['registry'].return_value)
+    m['metrics'].assert_called_once_with(m['waking_queue'].return_value, m['registry'].return_value)
     assert m['run_broker'].call_args.args[3] is m['metrics'].return_value
 
 

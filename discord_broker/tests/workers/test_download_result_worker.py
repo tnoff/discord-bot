@@ -20,7 +20,8 @@ from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
 
 from discord_broker.workers import download_result_worker
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
-from discord_broker.workers.download_result_claims import DownloadResultClaims
+from discord_broker.workers.broker_wake import BrokerWake
+from discord_broker.workers.download_result_claims import RESULT_WAKE_KEY, DownloadResultClaims
 from discord_broker.workers.download_result_worker import DownloadResultWorker, ResultOutcome
 from discord_broker.workers.gateway_intents import GatewayIntentRegistry
 from discord_broker.workers.guild_queue import GuildQueueBroker
@@ -68,7 +69,7 @@ class FakePlaylists:
 class Rig:
     '''A worker over fakeredis, with the request-status calls recorded.'''
 
-    def __init__(self, playlists='fake', **kwargs):
+    def __init__(self, playlists='fake', idle_interval=0.01, **kwargs):
         self.client = fakeredis.aioredis.FakeRedis(decode_responses=True)
         manager = RedisManager.from_client(self.client)
         self.broker = RedisBroker(RedisBrokerRegistry(manager), bucket_name='bucket')
@@ -81,7 +82,7 @@ class Rig:
         self.worker = DownloadResultWorker(
             self.claims, self.broker, self.guild_queue, self.intents, self.playlists,
             queue_max_size=QUEUE_MAX, server_playlist_max_size=PLAYLIST_MAX,
-            idle_interval=0.01, error_backoff=0.01, reap_interval=0.01, **kwargs)
+            idle_interval=idle_interval, error_backoff=0.01, reap_interval=0.01, **kwargs)
 
     async def push(self, result: DownloadResult) -> str:
         await self.client.lpush(RESULT_QUEUE_KEY, result.model_dump_json())
@@ -529,3 +530,22 @@ async def test_a_pass_that_raises_is_logged_and_the_loop_keeps_going(caplog):
 def test_the_worker_names_its_loop_for_the_heartbeat():
     '''A heartbeat series per loop is how an outage shows on the dashboard.'''
     assert download_result_worker.LOOP_DOWNLOAD_RESULT_WORKER == 'download_result_worker'
+
+
+@pytest.mark.asyncio
+async def test_an_idle_loop_is_woken_by_a_result_rather_than_waiting_out_the_interval():
+    '''With a 30s idle interval the result is still handed on at once: the put leaves a wake token.'''
+    rig = Rig(idle_interval=30.0)
+    await _open_guild(rig)
+    stop = asyncio.Event()
+    task = asyncio.create_task(rig.worker.run(stop))
+    await asyncio.sleep(0.1)
+    request_uuid = await rig.push(_success())
+    await BrokerWake(RedisManager.from_client(rig.client), RESULT_WAKE_KEY).notify()
+    for _ in range(100):
+        if await rig.queued():
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(task, 2)
+    assert await rig.queued() == [request_uuid]

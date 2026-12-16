@@ -24,6 +24,7 @@
         "discord_broker.workers",
         "discord_broker.workers.broker_metrics",
         "discord_broker.workers.broker_registry",
+        "discord_broker.workers.broker_wake",
         "discord_broker.workers.corrupt_object",
         "discord_broker.workers.download_result_claims",
         "discord_broker.workers.download_result_worker",
@@ -34,6 +35,7 @@
         "discord_broker.workers.media_bundle",
         "discord_broker.workers.play_order",
         "discord_broker.workers.redis_broker",
+        "discord_broker.workers.waking_result_queue",
         "discord_core",
         "discord_core.cli",
         "discord_core.cli._lib",
@@ -113,7 +115,8 @@
         "discord_core.utils.process_metrics",
         "discord_core.utils.retry",
         "discord_core.workers",
-        "discord_core.workers.redis_queues"
+        "discord_core.workers.redis_queues",
+        "discord_core.workers.wake_signal"
       ]
     },
     {

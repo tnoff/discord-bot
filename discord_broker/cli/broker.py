@@ -68,14 +68,16 @@ from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
 from discord_broker.servers.broker_health_server import BrokerHealthServer
 from discord_broker.servers.broker_server import BrokerHttpServer
 from discord_broker.workers.broker_metrics import BrokerMetrics
+from discord_broker.workers.broker_wake import BrokerWake
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
-from discord_broker.workers.download_result_claims import DownloadResultClaims
+from discord_broker.workers.download_result_claims import RESULT_WAKE_KEY, DownloadResultClaims
 from discord_broker.workers.download_result_worker import DownloadResultWorker
 from discord_broker.workers.gateway_intents import GatewayIntentRegistry
 from discord_broker.workers.guild_queue import GuildQueueBroker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
 from discord_broker.workers.history_worker import HistoryWorker
 from discord_broker.workers.redis_broker import RedisBroker
+from discord_broker.workers.waking_result_queue import WakingResultQueue
 
 logger = logging.getLogger(__name__)
 
@@ -360,7 +362,8 @@ def run(settings: dict, general_config: GeneralConfig):
 
     # A Redis-backed result list so multiple broker pods share it and a pod restart doesn't lose
     # in-flight DownloadResults.
-    result_queue = RedisDownloadResultQueue(redis_manager)
+    result_queue = WakingResultQueue(RedisDownloadResultQueue(redis_manager),
+                                     BrokerWake(redis_manager, RESULT_WAKE_KEY))
     broker_metrics = BrokerMetrics(result_queue, registry)
 
     gateway_intents = GatewayIntentRegistry(redis_manager)
