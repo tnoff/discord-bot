@@ -139,7 +139,8 @@ def test_run_wires_collaborators(mocker):
     mocks['run_downloader'].assert_called_once_with(
         worker, server, None, redis_manager, download_metrics, exit_probe, driver_count=1,
         broker_client=broker_client, egress_stats=None,
-        shutdown_drain_seconds=downloader_cli.DEFAULT_SHUTDOWN_DRAIN_SECONDS)
+        shutdown_drain_seconds=downloader_cli.DEFAULT_SHUTDOWN_DRAIN_SECONDS,
+        pause=None, paused_drivers=0)
 
 
 def test_run_wires_egress_stats_when_a_bucket_is_configured(mocker):
@@ -391,9 +392,9 @@ async def test_main_loop_registers_one_shared_health_for_the_driver_pool(mocker)
     handles = []
     real_drive = downloader_cli._drive_worker  # pylint: disable=protected-access
 
-    async def _spy_drive(drv_worker, evt, log, health):
+    async def _spy_drive(drv_worker, evt, log, health, **kwargs):
         handles.append(health)
-        await real_drive(drv_worker, evt, log, health)
+        await real_drive(drv_worker, evt, log, health, **kwargs)
 
     mocker.patch.object(downloader_cli, '_drive_worker', new=_spy_drive)
 
@@ -556,7 +557,8 @@ def test_run_downloader_delegates_to_run_loop(mocker):
     main_loop.assert_called_once_with(worker, server, health, redis_manager, metrics,
                                       exit_probe, driver_count=1, broker_client=None,
                                       egress_stats=None,
-                                      shutdown_drain_seconds=downloader_cli.DEFAULT_SHUTDOWN_DRAIN_SECONDS)
+                                      shutdown_drain_seconds=downloader_cli.DEFAULT_SHUTDOWN_DRAIN_SECONDS,
+                                      pause=None, paused_drivers=0)
     run_loop.assert_called_once_with(sentinel)
 
 
@@ -753,3 +755,63 @@ async def test_main_loop_runs_the_recent_outcomes_flusher(mocker):
     )
 
     assert len(seen) == 1 and seen[0].is_set()
+
+
+def test_parse_download_pause():
+    """Absent or all-zero means no pause; a bad shape or order fails at startup."""
+    assert downloader_cli.parse_download_pause(None) is None
+    assert downloader_cli.parse_download_pause([0, 0]) is None
+    assert downloader_cli.parse_download_pause([5, 15]) == (5.0, 15.0)
+    for bad in ('5', [5], [5, 1, 2], [-1, 3], [10, 5]):
+        with pytest.raises(DiscordBotException):
+            downloader_cli.parse_download_pause(bad)
+
+
+@pytest.mark.asyncio
+async def test_main_loop_pauses_only_the_first_paused_drivers(mocker):
+    """paused_drivers=1 of 3 gives driver 0 the pause and the others none, each with its own number."""
+    redis_manager, server, metrics = shutdown_mocks(mocker)
+    worker = _pod_worker(mocker)
+
+    async def _run(evt):
+        await evt.wait()
+
+    worker.run = _run
+    seen = {}
+    real_drive = downloader_cli._drive_worker  # pylint: disable=protected-access
+
+    async def _spy_drive(drv_worker, evt, log, health, **kwargs):
+        seen[kwargs['driver']] = kwargs['pause']
+        await real_drive(drv_worker, evt, log, health, **kwargs)
+
+    mocker.patch.object(downloader_cli, '_drive_worker', new=_spy_drive)
+    captured = {}
+    mocker.patch.object(cli_common.signal, 'signal', new=captured.__setitem__)
+    await asyncio.gather(
+        downloader_cli.main_loop(worker, server, None, redis_manager, metrics, None,
+                                 driver_count=3, pause=(5.0, 15.0), paused_drivers=1),
+        fire_sigterm(captured),
+    )
+    assert seen == {0: (5.0, 15.0), 1: None, 2: None}
+
+
+def test_run_pause_defaults_to_none(mocker):
+    """No download_pause_seconds: nobody pauses."""
+    mocks = _patch_collaborators(mocker)
+    downloader_cli.run(_settings(), GeneralConfig())
+    kwargs = mocks['run_downloader'].call_args.kwargs
+    assert kwargs['pause'] is None
+
+
+def test_run_pause_applies_to_every_driver_unless_limited(mocker):
+    """download_pause_seconds alone paces all drivers; download_pause_drivers limits it to the first N."""
+    mocks = _patch_collaborators(mocker)
+    base = {'egress_mode': 'mullvad-socks5', 'egress_exits': ['a', 'b', 'c'], 'worker_count': 2,
+            'download_pause_seconds': [5, 15]}
+    downloader_cli.run(_settings(extra_download=base), GeneralConfig())
+    kwargs = mocks['run_downloader'].call_args.kwargs
+    assert (kwargs['pause'], kwargs['paused_drivers']) == ((5.0, 15.0), 2)
+    downloader_cli.run(_settings(extra_download={**base, 'download_pause_drivers': 1}), GeneralConfig())
+    assert mocks['run_downloader'].call_args.kwargs['paused_drivers'] == 1
+    downloader_cli.run(_settings(extra_download={**base, 'download_pause_drivers': 9}), GeneralConfig())
+    assert mocks['run_downloader'].call_args.kwargs['paused_drivers'] == 2
