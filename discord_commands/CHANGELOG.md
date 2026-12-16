@@ -1,4 +1,10 @@
 # Changelog
+## [0.22.4] - 2026-12-16
+
+### Changed
+
+- SCAN passes over the keyspace now ask for 500 keys per call instead of Redis's default of 10. The metrics refresh and the reapers scan every 15-30s, and with a growing keyspace they were the largest source of idle Redis commands (about 25 a second).
+
 ## [0.22.3] - 2026-12-16
 
 ### Changed
