@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.13.0] - 2026-12-16
+
+### Changed
+
+- Idle broker workers now block on a wake token instead of polling once a second: the download-result worker is woken by the `/downloads` handler adding a result (and by a result being put back or reaped from a dead worker), and the history worker by a play record being queued or put back. Both still look after 5s, and a token that cannot be written is logged and never fails the request (#1355).
+
 ## [3.12.4] - 2026-12-16
 
 ### Changed

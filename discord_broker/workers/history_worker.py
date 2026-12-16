@@ -37,7 +37,9 @@ from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
 logger = logging.getLogger(__name__)
 
 LOOP_HISTORY_WORKER = 'history_worker'
-DEFAULT_IDLE_INTERVAL_SECONDS = 1.0
+# Longest an idle worker waits for a wake token before it looks again; a token is left for every play record
+# queued or put back, so this only bounds a token that could not be written.
+DEFAULT_IDLE_INTERVAL_SECONDS = 5.0
 DEFAULT_ERROR_BACKOFF_SECONDS = 5.0
 MAX_ATTEMPTS = 5
 
@@ -148,7 +150,7 @@ class HistoryWorker:
         return Outcome.DONE
 
     async def run(self, stop_event: asyncio.Event) -> None:
-        '''Drain until stop_event is set; busy while there are records, polling when idle.'''
+        '''Drain until stop_event is set; busy while there are records, waiting for a wake token when idle.'''
         health = LOOP_HEALTH.register(LOOP_HISTORY_WORKER)
         try:
             while not stop_event.is_set():
@@ -166,9 +168,11 @@ class HistoryWorker:
                 else:
                     health.record_error()
                 await self._refresh_depth()
-                delay = self._idle_interval if outcome is Outcome.IDLE else self._error_backoff
+                if outcome is Outcome.IDLE:
+                    await self._queues.wait_for_history_event(self._idle_interval, stop_event)
+                    continue
                 try:
-                    await asyncio.wait_for(stop_event.wait(), timeout=delay)
+                    await asyncio.wait_for(stop_event.wait(), timeout=self._error_backoff)
                 except asyncio.TimeoutError:
                     pass
         finally:

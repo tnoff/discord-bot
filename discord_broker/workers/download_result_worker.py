@@ -47,7 +47,9 @@ logger = logging.getLogger(__name__)
 
 LOOP_DOWNLOAD_RESULT_WORKER = 'download_result_worker'
 OTEL_SPAN_PREFIX = 'broker'
-DEFAULT_IDLE_INTERVAL_SECONDS = 1.0
+# Longest an idle worker waits for a wake token before it looks again. A token is left for every result added
+# or put back, so this only bounds how long the lease and the reaper go unserved (60s and 30s).
+DEFAULT_IDLE_INTERVAL_SECONDS = 5.0
 DEFAULT_ERROR_BACKOFF_SECONDS = 5.0
 DEFAULT_REAP_INTERVAL_SECONDS = 30.0
 MAX_ATTEMPTS = 5
@@ -293,13 +295,15 @@ class DownloadResultWorker:
             self._processing = 0
 
     async def _pause(self, stop_event: asyncio.Event, outcome: ResultOutcome) -> None:
-        '''Wait before the next pass: briefly when idle, longer after a failure; a stop ends the wait.'''
-        delay = self._idle_interval if outcome is ResultOutcome.IDLE else self._error_backoff
+        '''Wait before the next pass: for a result to arrive when idle, a fixed backoff after a failure; a stop ends the wait.'''
+        if outcome is ResultOutcome.IDLE:
+            await self._claims.wait_for_result(self._idle_interval, stop_event)
+            return
         with suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(stop_event.wait(), timeout=delay)
+            await asyncio.wait_for(stop_event.wait(), timeout=self._error_backoff)
 
     async def run(self, stop_event: asyncio.Event) -> None:
-        '''Drain until stop_event is set; busy while there are results, polling when idle.'''
+        '''Drain until stop_event is set; busy while there are results, waiting for a wake token when idle.'''
         health = LOOP_HEALTH.register(LOOP_DOWNLOAD_RESULT_WORKER)
         reap_at = 0.0
         loop = asyncio.get_running_loop()
