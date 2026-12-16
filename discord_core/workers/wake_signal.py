@@ -16,9 +16,14 @@ A worker that never waits on it simply ignores the tokens, which is what lets a 
 released before its consumer does.
 '''
 import asyncio
+import logging
 from contextlib import suppress
 
+from redis.exceptions import RedisError
+
 from discord_core.clients.redis_client import RedisManager
+
+logger = logging.getLogger(__name__)
 
 # Tokens kept while nobody is listening. One is enough to wake a worker; the rest are for the
 # workers that share the key (the downloader runs one driver per egress exit).
@@ -49,6 +54,22 @@ class WakeSignal:
         pipe.lpush(self._key, *(['1'] * count))
         pipe.ltrim(self._key, 0, self._cap - 1)
         await pipe.execute()
+
+    async def notify_quietly(self, count: int = 1) -> bool:
+        '''
+        Leave `count` tokens, or log why not. Returns whether they were left.
+
+        For a submit that has already stored its work: the token is a hint, the worker's wait timeout
+        finds the work anyway, and raising here would fail a request that succeeded (and make the sender
+        retry work that is queued). Only Redis errors are caught; anything else is a bug and still raises.
+        '''
+        try:
+            await self.notify(count)
+        except RedisError as exc:
+            logger.warning('Could not leave a wake token on %s, the worker will find the work when its wait ends: %s',
+                           self._key, exc)
+            return False
+        return True
 
     async def wait(self, timeout: float, stop_event: asyncio.Event | None = None) -> bool:
         '''
