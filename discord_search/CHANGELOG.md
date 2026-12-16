@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.0] - 2026-12-16
+
+### Changed
+
+- Idle search workers now block on a wake token left by each submit instead of polling an empty queue: the YouTube Music search driver (was 0.25s) and the input and track lease workers (was 1s) wait up to 5s for a token, then look anyway. A token that cannot be written never fails a submit (#1355).
+
 ## [3.5.18] - 2026-12-16
 
 ### Changed
