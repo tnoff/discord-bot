@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.4] - 2026-12-16
+
+### Changed
+
+- Shuffle the egress exit rotation instead of walking cities in the listed order. The pool reshuffles which city comes next, and the exits within each city, at start and every time it wraps, so a request that fails on one bad city no longer falls through the same neighbouring bad cities on every pass. Retries on the failing exit's neighbours had been landing in runs of 4-5 failures in a row (2026-12-16 telemetry).
+
 ## [3.19.3] - 2026-12-16
 
 ### Changed
