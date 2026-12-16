@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.7] - 2026-12-16
+
+### Changed
+
+- Add `music.download.youtube_failure_park_seconds`: a floor under how long an exit sits out after a failed download (default 0, unchanged). A flagged exit tends to fail every video for a stretch, then pass every video, so the exponential per-exit backoff alone brings it back too soon.
+
 ## [3.19.6] - 2026-12-16
 
 ### Changed
