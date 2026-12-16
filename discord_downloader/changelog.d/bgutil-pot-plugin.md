@@ -1,1 +1,0 @@
-Install the `bgutil-ytdlp-pot-provider` yt-dlp plugin (2.0.2) so yt-dlp can attach a YouTube PO token from a provider on `127.0.0.1:4416`. Nothing changes until the provider sidecar is added to the pod, and with no provider listening yt-dlp carries on without a token. This is the downloader half of the answer to the bot checks and 403s seen since 2026-12-10.
