@@ -168,8 +168,7 @@ class HistoryWorker:
                 else:
                     health.record_error()
                 await self._refresh_depth()
-                if outcome is Outcome.IDLE:
-                    await self._queues.wait_for_history_event(self._idle_interval, stop_event)
+                if outcome is Outcome.IDLE and await self._wait_for_record(stop_event):
                     continue
                 try:
                     await asyncio.wait_for(stop_event.wait(), timeout=self._error_backoff)
@@ -177,6 +176,20 @@ class HistoryWorker:
                     pass
         finally:
             health.mark_stopped()
+
+    async def _wait_for_record(self, stop_event: asyncio.Event) -> bool:
+        '''
+        Block until a play record is queued, shutdown or the idle interval; False if the wait itself failed.
+
+        Called outside run()'s pass guard, where an error would end the worker with nothing logged, so a
+        failure is logged and the caller backs off instead.
+        '''
+        try:
+            await self._queues.wait_for_history_event(self._idle_interval, stop_event)
+        except Exception:
+            logger.exception('HistoryWorker :: wait for a play record failed, backing off')
+            return False
+        return True
 
     async def close(self) -> None:
         '''Close the db clients' HTTP sessions.'''
