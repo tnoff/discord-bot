@@ -280,3 +280,13 @@ async def test_all_sessions_skips_corrupt_payload():
     await reg.set_session(1, {'guild_id': 1})
     await client.set(f'{SESSION_KEY_PREFIX}2', 'not-json')
     assert [s['guild_id'] for s in await reg.all_sessions()] == [1]
+
+
+@pytest.mark.asyncio
+async def test_a_scan_over_the_registry_asks_for_a_large_batch_per_call(mocker):
+    '''Redis's default of 10 keys per SCAN call makes every metrics refresh a hundred round trips.'''
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    registry = RedisBrokerRegistry(RedisManager.from_client(client))
+    scan = mocker.spy(client, 'scan_iter')
+    await registry.all_bundles()
+    assert scan.call_args.kwargs['count'] == broker_registry.SCAN_COUNT

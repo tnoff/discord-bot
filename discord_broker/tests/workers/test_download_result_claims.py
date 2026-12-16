@@ -5,6 +5,7 @@ import pytest
 from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
 
+from discord_broker.workers.broker_registry import SCAN_COUNT
 from discord_broker.workers.download_result_claims import (
     DONE_KEY_PREFIX, LEASE_KEY_PREFIX, PROCESSING_KEY_PREFIX, DownloadResultClaims)
 
@@ -106,3 +107,12 @@ async def test_done_is_remembered_with_an_expiry():
     await claims.mark_done('a')
     assert await claims.is_done('a') is True
     assert await client.ttl(f'{DONE_KEY_PREFIX}a') > 0
+
+
+@pytest.mark.asyncio
+async def test_the_reaper_scans_in_large_batches(mocker):
+    '''The reaper walks the keyspace every pass; a small SCAN batch multiplies that into round trips.'''
+    client, manager = _make()
+    spy = mocker.spy(client, 'scan_iter')
+    await DownloadResultClaims(manager, 'me').reap()
+    assert spy.call_args.kwargs['count'] == SCAN_COUNT
