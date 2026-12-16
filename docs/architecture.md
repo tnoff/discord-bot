@@ -64,6 +64,7 @@ flowchart LR
     BROKER -.-> REDIS
     DOWNLOADER -.-> REDIS
     SEARCH -.-> REDIS
+    COMMANDS -.-> REDIS
     DB -.-> DATABASE
 ```
 
@@ -115,11 +116,12 @@ missing:
   `music.download.cache.enable_cache_files`, `general.database_http_url`,
   and `music.storage.bucket_name` are all set; otherwise the video cache is
   disabled for that broker instance.
-- **Dispatcher, Broker, Downloader, Search → Redis**: each holds its own
-  `RedisManager`; the bot, the commands pod and the db pod do not connect to
-  Redis at all. The gateway and the commands
-  pod coordinate through the broker and the dispatcher, never through Redis
-  directly.
+- **Dispatcher, Broker, Downloader, Search, Commands → Redis**: each holds its own
+  `RedisManager`; the gateway and the db pod do not connect to Redis at all.
+  The commands pod keeps the commands it has accepted there until they have
+  run (see [The commands pod](#the-commands-pod)). The gateway talks to the
+  commands pod over HTTP and to the rest through the broker and the dispatcher,
+  never through Redis directly.
 - **DB → Postgres or SQLite**: the only pod with a database engine; every other pod's
   `[database]` extra was removed along with its SQLAlchemy/asyncpg imports.
 
@@ -236,14 +238,50 @@ runs it and replies through the dispatcher.
    A command is not idempotent (`play` twice queues twice), so nothing
    retries it.
 3. The pod validates the arguments against the command's model
-   (`discord_core/types/command_args.py`), queues the command and answers
-   **202** — accepted, not run.
+   (`discord_core/types/command_args.py`), puts the command on its guild's
+   Redis list and answers **202** — durably queued, not run. If Redis cannot
+   take it the pod answers 5xx, so the gateway tells the user "Commands are
+   unavailable right now" and nothing is left half-queued.
 4. `CommandExecutor` runs each guild's commands one at a time, in arrival
    order, with one worker task per guild, so a slow command in one guild holds
    up no other. A command that raises is logged and its span marked as an
    error; the guild's next command still runs.
 5. The command replies through the dispatcher
    (`POST /dispatch/send`), exactly as a gateway cog would.
+
+### The command queue
+
+The accepted commands live in Redis (`discord_commands/workers/command_claims.py`,
+#1427), not in the pod's memory, so a pod that dies with commands in hand does
+not lose them. The shape is the one the broker's download-result worker uses:
+
+- A guild's commands are a list, `discord_bot:commands:queue:{guild_id}`. Accepting
+  is one atomic step (Lua): the `request_id` dedup key, the push onto the list and
+  the guild's entry in the `guilds` set, so a retry of the same request is dropped
+  as a duplicate and a pod that dies mid-accept leaves nothing a retry would
+  wrongly skip.
+- A worker **claims** the oldest command with `LMOVE` onto its own processing
+  list, runs it, and **acks** with `LREM`. The worker's lease key
+  (`worker:{id}`, 60 s, refreshed every 5 s) says it is alive. Any pod's reaper
+  puts back what a worker with a lapsed lease was holding.
+- The queue is at-least-once, and a command is not idempotent, so the executor
+  records that a command *started* just before it runs. A claim that finds the mark
+  is a repeat, and `discord_commands/workers/redelivery.py` decides: commands that
+  only read and answer (`RERUN`) run again; everything else is dropped and the user
+  is told "The bot restarted while it was running your command. Please send it
+  again." A command that is not in the table is not repeated, and a command claimed
+  more than three times is dropped.
+- Guild teardowns are recorded in a Redis set until they finish, so a restarted
+  pod redoes the ones it was in the middle of.
+- `command_queue_depth` and `command_queue_held` (gauges) and the
+  `commands_redelivered`, `commands_discarded` and `commands_reaped` counters say how
+  much is waiting, held, and recovered; see the [metrics
+  reference](monitoring/metrics_reference.md).
+
+There is no per-guild lock in Redis: with one replica the guild's worker task is
+what serializes it. During a rolling update the old and new pod overlap, and both
+can run commands for the same guild until the old one has drained. Making every pod
+safe past one replica is tracked in #1431.
 
 If the pod cannot take a command (unreachable, refusing connections, timing
 out) the gateway tells the user "Commands are unavailable right now" and drops
@@ -318,7 +356,8 @@ pods get from `worker_pod_main_loop`: on SIGTERM it stops taking work, finishes
 what it holds within a budget, and only what is still running after that is
 cancelled, logged at WARNING (`discord_commands/workers/drain.py`). That covers
 teardowns in flight and the command executor, which runs the commands it already answered 202 for
-once the HTTP server has stopped accepting. The jobs drain side by side, so the
+once the HTTP server has stopped accepting. A command the budget cuts off goes back on the front
+of its guild's list, and anything not yet claimed is still there, for the next pod. The jobs drain side by side, so the
 shutdown is a few budgets long, not their sum.
 
 The **markov history loop** does not run here: it moved to the db pod
