@@ -1,1 +1,0 @@
-The download-result and history workers log and back off when their idle wait fails, instead of ending silently. The wait sits outside the pass guard, so an error there used to stop the worker with nothing logged while its queue grew.
