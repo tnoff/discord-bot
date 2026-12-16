@@ -28,15 +28,15 @@ see — name, description, unit, and which pod.
 | `cache_filesystem_used_bytes` | Used size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:239` |
 | `command_queue_depth` | Commands accepted and not yet claimed, over every guild | `1` | commands | `discord_commands/workers/command_metrics.py:86` |
 | `command_queue_held` | Commands this pod has claimed and not yet acked | `1` | commands | `discord_commands/workers/command_metrics.py:88` |
-| `download_results_processing` | Download results this broker pod holds mid hand-off | `1` | broker | `discord_broker/workers/download_result_worker.py:101` |
+| `download_results_processing` | Download results this broker pod holds mid hand-off | `1` | broker | `discord_broker/workers/download_result_worker.py:103` |
 | `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:88` |
-| `heartbeat` | Broker download-result worker heartbeat | `1` | broker | `discord_broker/workers/download_result_worker.py:98` |
-| `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:76` |
+| `heartbeat` | Broker download-result worker heartbeat | `1` | broker | `discord_broker/workers/download_result_worker.py:100` |
+| `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:78` |
 | `heartbeat` | Delete message loop heartbeat | `1` | dispatcher | `discord_dispatcher/workers/delete_messages.py:100` |
 | `heartbeat` | Download HTTP server heartbeat | `1` | downloader | `discord_core/servers/queue_worker_server.py:76` |
 | `heartbeat` | Message dispatcher worker pool heartbeat | `1` | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:347` |
 | `heartbeat` | Youtube music search HTTP server heartbeat | `1` | search | `discord_core/servers/queue_worker_server.py:76` |
-| `history_event_queue_depth` | Play records waiting for the broker history worker | `1` | broker | `discord_broker/workers/history_worker.py:79` |
+| `history_event_queue_depth` | Play records waiting for the broker history worker | `1` | broker | `discord_broker/workers/history_worker.py:81` |
 | `queue_worker_backoff_seconds` | Seconds remaining on the shared YouTube backoff window | `s` | downloader | `discord_core/workers/queue_metrics.py:52` |
 | `queue_worker_backoff_seconds` | Seconds remaining on the shared search backoff window | `s` | search | `discord_core/workers/queue_metrics.py:52` |
 | `queue_worker_depth` | Pending downloads across all guild queues | `1` | downloader | `discord_core/workers/queue_metrics.py:49` |

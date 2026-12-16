@@ -376,3 +376,20 @@ async def test_a_record_cancelled_at_shutdown_goes_back_on_the_list(env, caplog)
     requeued = await env.queues.pop_history_event()
     assert requeued['guild_id'] == 3
     assert requeued['analytics_done'] is True
+
+
+@pytest.mark.asyncio
+async def test_an_idle_loop_is_woken_by_a_record_rather_than_waiting_out_the_interval():
+    '''With a 30s idle interval a record put back is still recorded at once: the put leaves a wake token.'''
+    idle_env = Env(idle_interval=30.0, error_backoff=0.01)
+    stop = asyncio.Event()
+    task = asyncio.create_task(idle_env.worker.run(stop))
+    await asyncio.sleep(0.1)
+    await idle_env.queues.requeue_history_event(_event(title='Woken'))
+    for _ in range(100):
+        if idle_env.playlists.written:
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(task, 2)
+    assert len(idle_env.playlists.written) == 1

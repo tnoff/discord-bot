@@ -12,9 +12,15 @@ result goes to exactly one of them.
 
 Hand-off is at-least-once, so ``mark_done`` / ``is_done`` guard the one step that is not idempotent.
 '''
+import asyncio
+
 from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
 
+from discord_broker.workers.broker_wake import BrokerWake
+
+# Left whenever a result is added or put back, and waited on by an idle worker.
+RESULT_WAKE_KEY = 'discord_bot:broker:results:wake'
 PROCESSING_KEY_PREFIX = 'discord_bot:broker:results:processing:'
 LEASE_KEY_PREFIX = 'discord_bot:broker:results:worker:'
 ATTEMPTS_KEY_PREFIX = 'discord_bot:broker:results:attempts:'
@@ -30,6 +36,7 @@ class DownloadResultClaims:
     def __init__(self, manager: RedisManager, worker_id: str):
         self._manager = manager
         self._worker_id = worker_id
+        self._wake = BrokerWake(manager, RESULT_WAKE_KEY)
         self._processing_key = f'{PROCESSING_KEY_PREFIX}{worker_id}'
 
     @property
@@ -54,7 +61,14 @@ class DownloadResultClaims:
 
         Returns False when there was nothing on the processing list.
         '''
-        return await self._client.lmove(self._processing_key, RESULT_QUEUE_KEY, 'LEFT', 'RIGHT') is not None
+        if await self._client.lmove(self._processing_key, RESULT_QUEUE_KEY, 'LEFT', 'RIGHT') is None:
+            return False
+        await self._wake.notify()
+        return True
+
+    async def wait_for_result(self, timeout: float, stop_event: asyncio.Event) -> None:
+        '''Block while the list is empty: until a result is added or put back, shutdown, or `timeout`.'''
+        await self._wake.wait(timeout, stop_event)
 
     async def reap(self) -> int:
         '''
@@ -70,6 +84,8 @@ class DownloadResultClaims:
                 continue
             while await self._client.lmove(key, RESULT_QUEUE_KEY, 'LEFT', 'RIGHT') is not None:
                 moved += 1
+        if moved:
+            await self._wake.notify()
         return moved
 
     async def processing_depth(self) -> int:

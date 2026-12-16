@@ -23,12 +23,15 @@ One key is not per guild:
     discord_bot:broker:history_events      →  LIST of JSON play records waiting for the history worker, oldest
                                               at the tail; pushed by finish, drained by workers/history_worker
 '''
+import asyncio
 import json
 import random
 import time
 from dataclasses import dataclass, field
 
 from discord_core.clients.redis_client import RedisManager
+
+from discord_broker.workers.broker_wake import BrokerWake
 
 GQUEUE_KEY_PREFIX = 'discord_bot:broker:gqueue:'
 GCLAIM_KEY_PREFIX = 'discord_bot:broker:gclaim:'
@@ -40,6 +43,8 @@ GCLOSED_KEY_PREFIX = 'discord_bot:broker:gclosed:'
 GCHANNEL_KEY_PREFIX = 'discord_bot:broker:gchannel:'
 GCURRENT_KEY_PREFIX = 'discord_bot:broker:gcurrent:'
 HISTORY_EVENTS_KEY = 'discord_bot:broker:history_events'
+# Left whenever a play record is queued or put back, and waited on by the idle history worker.
+HISTORY_WAKE_KEY = 'discord_bot:broker:history_wake'
 # The most play records kept waiting for the history worker. A db that stays down long enough to
 # fill this has bigger problems; past it the OLDEST records are dropped, so the newest plays are
 # the ones kept.
@@ -284,6 +289,7 @@ class GuildQueueRegistry:
 
     def __init__(self, manager: RedisManager):
         self._manager = manager
+        self._history_wake = BrokerWake(manager, HISTORY_WAKE_KEY)
 
     @property
     def _client(self):
@@ -432,6 +438,8 @@ class GuildQueueRegistry:
             keys['current'], HISTORY_EVENTS_KEY,
             uuid, 1 if record else 0, json.dumps(history_item) if (record or emit) else '',
             history_cap, GUILD_QUEUE_TTL_SECONDS, 1 if emit else 0, HISTORY_EVENTS_MAX)
+        if emit:
+            await self._history_wake.notify()
 
     async def pop_history_event(self) -> dict | None:
         '''Take the oldest play record waiting for the history worker, or None.'''
@@ -443,6 +451,11 @@ class GuildQueueRegistry:
         next pop retries it before anything newer.'''
         await self._client.rpush(HISTORY_EVENTS_KEY, json.dumps(event))
         await self._client.expire(HISTORY_EVENTS_KEY, GUILD_QUEUE_TTL_SECONDS)
+        await self._history_wake.notify()
+
+    async def wait_for_history_event(self, timeout: float, stop_event: asyncio.Event) -> None:
+        '''Block while no play record is waiting: until one is queued or put back, shutdown, or `timeout`.'''
+        await self._history_wake.wait(timeout, stop_event)
 
     async def history_event_depth(self) -> int:
         '''How many play records are waiting for the history worker.'''
