@@ -6,7 +6,7 @@ import pytest
 from redis.exceptions import RedisError
 
 from discord_core.clients.redis_client import RedisManager
-from discord_core.workers.wake_signal import WAKE_LIST_CAP, WakeSignal
+from discord_core.workers.wake_signal import ERROR_PAUSE_SECONDS, WAKE_LIST_CAP, WakeSignal
 
 KEY = 'wtest:wake'
 
@@ -142,3 +142,37 @@ async def test_notify_quietly_still_raises_what_is_not_a_redis_error(signal, moc
     mocker.patch.object(signal, 'notify', side_effect=ValueError('bug'))
     with pytest.raises(ValueError):
         await signal.notify_quietly()
+
+
+@pytest.mark.asyncio
+async def test_a_wait_is_held_under_the_clients_socket_timeout(signal, redis_client, mocker):
+    '''
+    A BLPOP allowed to run as long as the socket read timeout is failed by the client as a TimeoutError
+    before the server answers, so the wait is cut a margin short of it.
+    '''
+    redis_client.connection_pool.connection_kwargs['socket_timeout'] = 5
+    blpop = mocker.spy(redis_client, 'blpop')
+    assert await signal.wait(5.0) is False
+    assert blpop.call_args.kwargs['timeout'] == 4.0
+    await signal.wait(0.1)
+    assert blpop.call_args.kwargs['timeout'] == 0.1
+
+
+@pytest.mark.asyncio
+async def test_a_wait_without_a_socket_timeout_is_left_as_asked(signal, redis_client, mocker):
+    '''A client with no socket timeout (None) has nothing to stay under.'''
+    redis_client.connection_pool.connection_kwargs['socket_timeout'] = None
+    blpop = mocker.spy(redis_client, 'blpop')
+    await signal.wait(0.2)
+    assert blpop.call_args.kwargs['timeout'] == 0.2
+
+
+@pytest.mark.asyncio
+async def test_a_redis_error_during_the_wait_ends_it_quietly_after_a_pause(signal, redis_client, mocker, caplog):
+    '''A timeout or dropped connection mid-wait must not error the worker loop: it logs and returns.'''
+    mocker.patch.object(redis_client, 'blpop', side_effect=RedisError('Timeout reading'))
+    slept = mocker.patch('discord_core.workers.wake_signal.asyncio.sleep')
+    with caplog.at_level(logging.WARNING):
+        assert await signal.wait(5.0) is False
+    assert 'carrying on to the queue' in caplog.text
+    slept.assert_awaited_once_with(ERROR_PAUSE_SECONDS)
