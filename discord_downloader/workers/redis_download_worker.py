@@ -29,11 +29,13 @@ import asyncio
 import json
 import random
 import uuid as uuid_module
-from asyncio import QueueEmpty, sleep
-from contextlib import asynccontextmanager
+from asyncio import QueueEmpty
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from time import time
 from typing import Callable, List
+
+from redis.exceptions import RedisError
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.cogs.music_helpers.common import SearchType
@@ -46,6 +48,7 @@ from discord_core.workers.redis_guild_queue import (
     RedisGuildBlockMixin,
     build_status_snapshot, collect_queue_sizes, drain_guild_zset, redis_pop_lock,
 )
+from discord_core.workers.wake_signal import WakeSignal
 
 from discord_downloader.interfaces.download_protocols import (
     DownloadWorkerBase, DirectItemAvailableException,
@@ -77,7 +80,20 @@ DEFERRED_PROMOTE_BATCH = 32
 
 REQUEST_TTL_SECONDS = 86400  # 24h fallback so abandoned items eventually expire
 FAILURE_TTL_SECONDS = 600  # 10 min — matches FailureQueue.max_age_seconds default
-BACKOFF_POLL_SECONDS = 0.1  # granularity of backoff_wait's shutdown/direct-interrupt polling
+# Wake signals (#1355). A token is left whenever a request lands on a queue, and an idle driver blocks on
+# one instead of polling. WAKE_KEY wakes any idle driver; WAKE_DIRECT_KEY is left only for DIRECT items and
+# is what backoff_wait blocks on, so a driver waiting out a backoff is woken by the one thing that can end
+# it early and does not swallow the tokens meant for idle drivers.
+WAKE_KEY = 'discord_bot:download:wake'
+WAKE_DIRECT_KEY = 'discord_bot:download:wake:direct'
+# Longest an idle driver blocks before it looks again. A token covers every submit and every retry that is
+# promoted or put back; this only has to cover what becomes ready by time (see _idle_wait_seconds) or a token
+# that could not be written.
+IDLE_WAIT_SECONDS = 5.0
+# Shortest block, so a retry or window that is due right now cannot make a tight loop.
+IDLE_WAIT_MINIMUM_SECONDS = 0.1
+# Longest backoff_wait blocks between checks of shutdown and the DIRECT queue.
+BACKOFF_WAIT_SECONDS = 5.0
 
 
 def youtube_wait_until_key(egress_key: str) -> str:
@@ -122,6 +138,8 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
         '''
         super().__init__(*args, **kwargs)
         self._manager = redis_manager
+        self._wake = WakeSignal(redis_manager, WAKE_KEY)
+        self._wake_direct = WakeSignal(redis_manager, WAKE_DIRECT_KEY)
         self._youtube_egress_key = youtube_egress_key
         self._youtube_wait_until_key = youtube_wait_until_key(youtube_egress_key)
         self._youtube_failures_key = youtube_failures_key(youtube_egress_key)
@@ -332,6 +350,38 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
                           {str(guild_id): self._now_seconds()}, nx=True)
         if direct:
             self._direct_pending_cache = True
+        await self._wake_idle_drivers(direct=direct)
+
+    async def _wake_idle_drivers(self, *, direct: bool) -> None:
+        '''
+        Leave a wake token for the request just queued. Never fails the enqueue: the request is stored, and
+        a driver that misses the token finds it when its wait runs out.
+
+        This is also what hands an item back to another driver: a request re-queued because this driver
+        found no free exit wakes an idle one, rather than sitting until the next timeout.
+        '''
+        with suppress(RedisError):
+            await self._wake.notify()
+            if direct:
+                await self._wake_direct.notify()
+
+    async def _idle_wait_seconds(self) -> float:
+        '''
+        How long an idle driver may block: IDLE_WAIT_SECONDS, cut to the soonest thing that becomes ready by
+        time rather than by a submit (a deferred retry coming due, a backoff window ending).
+        '''
+        now = self._now_seconds()
+        soonest = now + IDLE_WAIT_SECONDS
+        next_retry = await self._manager.client.zrange(DEFERRED_RETRIES_KEY, 0, 0, withscores=True)
+        if next_retry:
+            soonest = min(soonest, next_retry[0][1])
+        if self._wait_timestamp and self._wait_timestamp > now:
+            soonest = min(soonest, self._wait_timestamp)
+        return max(IDLE_WAIT_MINIMUM_SECONDS, soonest - now)
+
+    async def _wait_for_work(self, shutdown_event: asyncio.Event) -> None:
+        '''Block until a request is queued, shutdown, or something becomes ready by time.'''
+        await self._wake.wait(await self._idle_wait_seconds(), shutdown_event)
 
     @staticmethod
     def _deferred_member(guild_id: int, request_uuid: str) -> str:
@@ -477,7 +527,7 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
             if await self._direct_pending_in_redis():
                 self._direct_pending_cache = True
                 raise DirectItemAvailableException()
-            await sleep(min(BACKOFF_POLL_SECONDS, deadline - self._now_seconds()))
+            await self._wake_direct.wait(min(BACKOFF_WAIT_SECONDS, deadline - self._now_seconds()), shutdown_event)
 
     async def _direct_pending_in_redis(self) -> bool:
         '''True when at least one guild has a DIRECT item queued.'''

@@ -179,6 +179,9 @@ CACHE_KEY_PREFIX = 'cache/'
 # Also paces create_source's NO_EXIT_AVAILABLE yield, where every exit is leased or
 # backed off and the item goes straight back on the queue.
 #
+# A queue that can wake its consumers overrides _wait_for_work instead of sleeping this long (the Redis
+# worker does, #1355); the two "no exit available" sleeps below still use it, to pace a failing proxy.
+#
 # Every idle poll costs redis work per driver, and pool mode runs one driver per
 # worker_count, so the pod's floor traffic is this rate times the driver count. The
 # trade is pickup latency: a request queued just after a poll waits up to this long
@@ -597,6 +600,16 @@ class DownloadWorkerBase(ABC):
             media_request.span_context = capture_span_context()
         await self._enqueue_request(guild_id, media_request, priority=priority)
 
+    async def _wait_for_work(self, shutdown_event: asyncio.Event) -> None:
+        '''
+        Wait out an empty queue before the loop runner calls run() again.
+
+        Sleeps _IDLE_POLL_BACKOFF_SECONDS, unless shutdown is already under way. A queue that can wake
+        its consumers (the Redis worker) overrides this to block until work arrives instead.
+        '''
+        if not shutdown_event.is_set():
+            await sleep(_IDLE_POLL_BACKOFF_SECONDS)
+
     async def get_input_nowait(self) -> MediaRequest:
         '''Return the next pending MediaRequest, raising QueueEmpty if none available.'''
         return await self._merged_get_nowait()
@@ -657,17 +670,17 @@ class DownloadWorkerBase(ABC):
                     try:
                         media_request = await self._peek_next_request()
                     except QueueEmpty:
-                        # Idle: nothing ready after backoff — back off before the
+                        # Idle: nothing ready after backoff — wait for work before the
                         # loop runner re-calls rather than busy-spinning.
-                        await sleep(_IDLE_POLL_BACKOFF_SECONDS)
+                        await self._wait_for_work(shutdown_event)
                         return
         else:
             try:
                 media_request = await self._peek_next_request()
             except QueueEmpty:
-                # Idle: no pending request — back off before re-poll instead of
+                # Idle: no pending request — wait for work before the re-poll instead of
                 # busy-spinning every ~10ms (which throttled busy downloads too).
-                await sleep(_IDLE_POLL_BACKOFF_SECONDS)
+                await self._wait_for_work(shutdown_event)
                 return
 
         request_uuid = str(media_request.uuid)

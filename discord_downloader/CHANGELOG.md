@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.0] - 2026-12-16
+
+### Changed
+
+- Idle download drivers now block on a wake token left by every request that is queued, re-queued or promoted from its retry hold-off, instead of sleeping 1s and polling an empty queue; `backoff_wait` blocks on a DIRECT-only token instead of polling every 0.1s. The wait is cut to the next deferred retry or backoff window and is at most 5s, and a token that cannot be written never fails the enqueue (#1355).
+
 ## [3.18.19] - 2026-12-16
 
 ### Changed
