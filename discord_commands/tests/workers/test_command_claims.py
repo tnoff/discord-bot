@@ -91,3 +91,11 @@ async def test_teardowns_are_recorded_until_finished():
     assert await claims.pending_teardowns() == [3, 7]
     await claims.finish_teardown(3)
     assert await claims.pending_teardowns() == [7]
+
+
+@pytest.mark.asyncio
+async def test_reap_walks_the_keyspace_with_a_wide_scan(mocker):
+    manager = fake_manager()
+    scan = mocker.spy(manager.client, 'scan_iter')
+    await make_claims(manager).reap()
+    assert scan.call_args.kwargs['count'] == command_claims.SCAN_COUNT

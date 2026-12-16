@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 ENTRY_KEY_PREFIX = 'discord_bot:broker:entry:'
 LOCK_KEY_PREFIX = 'discord_bot:broker:lock:'
 BUNDLE_KEY_PREFIX = 'discord_bot:broker:bundle:'
+# Keys SCAN is asked to look at per call. Redis's default of 10 turns a pass over a thousand-key
+# keyspace into a hundred round trips, which the metrics refresh and the reapers repeat every 15-30s.
+SCAN_COUNT = 500
 BUNDLE_LOCK_KEY_PREFIX = 'discord_bot:broker:bundlelock:'
 ENTRY_TTL_SECONDS = 86400  # 24h — stale cleanup if broker restarts without releasing
 # in_flight entries are transient (a request still downloading). Each lifecycle
@@ -92,7 +95,7 @@ class RedisBrokerRegistry:
         Skips entries whose JSON is unparseable; the warning identifies which
         kind of record (entry / bundle) so logs are searchable.
         '''
-        keys = [k async for k in self._client.scan_iter(f'{prefix}*')]
+        keys = [k async for k in self._client.scan_iter(f'{prefix}*', count=SCAN_COUNT)]
         if not keys:
             return []
         values = await self._client.mget(*keys)

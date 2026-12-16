@@ -21,6 +21,9 @@ Keys, all under ``discord_bot:commands:``:
 '''
 from discord_core.clients.redis_client import RedisManager
 
+# Keys SCAN is asked to look at per call: Redis's default of 10 makes a pass over a thousand-key keyspace
+# a hundred round trips, repeated by the reaper every 30s.
+SCAN_COUNT = 500
 PREFIX = 'discord_bot:commands:'
 QUEUE_PREFIX = f'{PREFIX}queue:'
 PROCESSING_PREFIX = f'{PREFIX}processing:'
@@ -118,7 +121,7 @@ class CommandClaims:
         again is the executor's rule for a command that was already started (workers/redelivery.py).
         '''
         revived: dict[int, int] = {}
-        async for key in self._client.scan_iter(f'{PROCESSING_PREFIX}*'):
+        async for key in self._client.scan_iter(f'{PROCESSING_PREFIX}*', count=SCAN_COUNT):
             worker_id, guild_id = key[len(PROCESSING_PREFIX):].rsplit(':', 1)
             if worker_id == self.worker_id or await self._client.exists(f'{LEASE_PREFIX}{worker_id}'):
                 continue

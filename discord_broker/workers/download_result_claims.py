@@ -18,6 +18,8 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
 from discord_core.workers.wake_signal import WakeSignal
 
+from discord_broker.workers.broker_registry import SCAN_COUNT
+
 # Left whenever a result is added or put back, and waited on by an idle worker.
 RESULT_WAKE_KEY = 'discord_bot:broker:results:wake'
 PROCESSING_KEY_PREFIX = 'discord_bot:broker:results:processing:'
@@ -77,7 +79,7 @@ class DownloadResultClaims:
         and guarded by ``is_done`` is what makes that harmless.
         '''
         moved = 0
-        async for key in self._client.scan_iter(f'{PROCESSING_KEY_PREFIX}*'):
+        async for key in self._client.scan_iter(f'{PROCESSING_KEY_PREFIX}*', count=SCAN_COUNT):
             worker_id = key[len(PROCESSING_KEY_PREFIX):]
             if worker_id == self._worker_id or await self._client.exists(f'{LEASE_KEY_PREFIX}{worker_id}'):
                 continue
