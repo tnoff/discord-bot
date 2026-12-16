@@ -90,7 +90,10 @@ IMAGE_IMPORTS = {
     # alembic arrived with the migration runner (cli/_lib/migrations.py). Only
     # this image installs it and only this image ships the revisions, so this is
     # the one declaration that may name it.
-    'discord_db.cli.database': frozenset({'sqlalchemy', 'alembic', 'dappertable'}),
+    #
+    # s3_client arrived with the SQLite backup worker (#1321), which uploads its snapshots. The
+    # video-cache catalog is still a pure catalog: only workers/backup_loop.py reaches the store.
+    'discord_db.cli.database': frozenset({'sqlalchemy', 'alembic', 'dappertable', 's3_client'}),
     # The command logic's vocabulary arrives with it, one command group at a time, and the
     # declaration grows with them: urban's bs4 and dappertable (shorten_string).
     'discord_commands.cli.commands': frozenset({'bs4', 'dappertable'}),

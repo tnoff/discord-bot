@@ -9,6 +9,8 @@ FROM python:3.15-slim-bookworm
 # broker's image lists it — see the note on the extra in pyproject.toml.  No
 # boto3: VideoCacheClient is a pure DB catalog and every file operation stayed
 # with the broker, which is the property that let the catalog move at all.
+# The s3-client package is here for one reason only: the SQLite backup worker
+# (#1321, workers/backup_loop.py) uploads its snapshots through it.
 #
 # This image ships the migration files, and it is the ONLY one that does: the
 # runner lives on this pod's entrypoint (projects/alembic-migration-ownership),

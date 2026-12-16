@@ -352,6 +352,7 @@
         "discord_db.cogs.music_helpers.video_cache_client",
         "discord_db.database",
         "discord_db.loop_logic",
+        "discord_db.loop_logic.backup",
         "discord_db.loop_logic.markov",
         "discord_db.servers",
         "discord_db.servers.database_health_server",
@@ -362,6 +363,7 @@
         "discord_db.utils",
         "discord_db.utils.sql_retry",
         "discord_db.workers",
+        "discord_db.workers.backup_loop",
         "discord_db.workers.dispatch_loops"
       ]
     },

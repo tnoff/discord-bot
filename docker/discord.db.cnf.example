@@ -16,6 +16,13 @@ general:
     health_server:
       enabled: true
       port: 8080
+# Back up the SQLite file (sql_connection_statement above) to object storage on a timer. Off unless
+# enabled. The store comes from the environment (S3_BACKEND / AWS_* variables), not from here; see
+# docs/db_backup.md.
+# backup:
+#   enabled: true
+#   bucket: discord_database_backups
+#   interval_seconds: 21600
 music:
   download:
     # The video-cache CATALOG's policy, and this pod's to hold: max_cache_files
