@@ -127,15 +127,21 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
 
     GUILD_KEY_PREFIX = GUILD_QUEUE_PREFIX
     def __init__(self, *args, redis_manager: RedisManager,
-                 youtube_egress_key: str = DEFAULT_YOUTUBE_EGRESS_KEY, **kwargs):
+                 youtube_egress_key: str = DEFAULT_YOUTUBE_EGRESS_KEY,
+                 failure_park_seconds: int = 0, **kwargs):
         '''
         Forward all yt-dlp / backoff / broker kwargs to DownloadWorkerBase, then
         wire the Redis client + per-egress keys.
 
         redis_manager : RedisManager whose .client is the shared aioredis handle
         youtube_egress_key : bucket for the shared YouTube wait/failure keys
+        failure_park_seconds : floor on how long an exit sits out after a failed download.  An exit is
+            usually clean or flagged for a stretch (it fails every video, then passes every video), so
+            the exponential per-exit backoff alone brings a flagged exit back too soon.  0 keeps only
+            the exponential backoff.
         '''
         super().__init__(*args, **kwargs)
+        self._failure_park_seconds = failure_park_seconds
         self._manager = redis_manager
         self._wake = WakeSignal(redis_manager, WAKE_KEY)
         self._wake_direct = WakeSignal(redis_manager, WAKE_DIRECT_KEY)
@@ -600,13 +606,14 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
         await client.zadd(key, {uuid_module.uuid4().hex: self._now_seconds()})
         return await client.zcard(key)
 
-    async def _extend_wait_until(self, multiplier: int = 1, exit_name: str | None = None) -> None:
+    async def _extend_wait_until(self, multiplier: int = 1, exit_name: str | None = None,
+                                 floor_seconds: float = 0) -> None:
         '''Max-extend a YouTube backoff window with jitter.  Keyed by the leased
         exit in pool mode (exit_name), else the pod default bucket.  The key's TTL
         tracks the window duration so key-existence == window-active, which the
         per-exit SET NX reserve relies on to tell a busy exit from a free one.'''
         now = self._now_seconds()
-        new_ts = now + self._wait_period_minimum * multiplier
+        new_ts = now + max(self._wait_period_minimum * multiplier, floor_seconds)
         random.seed(time())
         # bandit B311: backoff jitter, not security-sensitive
         new_ts += random.randint(1000, self._wait_period_max_variance * 1000) / 1000  # nosec B311
@@ -638,7 +645,8 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
             # never calls super, so the by-exit failure log must fire here too.
             self._log_exit_failure(error_type, exit_name)
             count = await self._record_failure(direct=False, exit_name=exit_name)
-            await self._extend_wait_until(multiplier=2 ** count, exit_name=exit_name)
+            await self._extend_wait_until(multiplier=2 ** count, exit_name=exit_name,
+                                          floor_seconds=self._failure_park_seconds)
             return
         await self._extend_wait_until(exit_name=exit_name)
 

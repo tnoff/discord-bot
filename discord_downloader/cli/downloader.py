@@ -321,6 +321,7 @@ def run(settings: dict, general_config: GeneralConfig):
         banned_video_list=download_cfg.get('banned_videos_list'),
         wait_period_minimum=int(download_cfg.get('youtube_wait_period_minimum', 30)),
         wait_period_max_variance=int(download_cfg.get('youtube_wait_period_max_variance', 10)),
+        failure_park_seconds=int(download_cfg.get('youtube_failure_park_seconds', 0)),
         bucket_name=bucket_name,
         cache_bucket_name=storage_cfg.get('cache_bucket_name'),
         normalize_audio=bool(download_cfg.get('normalize_audio', False)),

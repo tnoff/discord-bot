@@ -41,12 +41,13 @@ def _manager() -> RedisManager:
     return RedisManager.from_client(fakeredis.aioredis.FakeRedis(decode_responses=True))
 
 
-def _worker(manager=None, *, egress='default', wait_min=10, variance=2,
+def _worker(manager=None, *, egress='default', wait_min=10, variance=2, park=0,
             suppress_download_readiness_auto_instrumentation=True):
     worker = RedisDownloadWorker(
         None, Path('/tmp'),
         redis_manager=manager or _manager(),
         youtube_egress_key=egress,
+        failure_park_seconds=park,
         wait_period_minimum=wait_min,
         wait_period_max_variance=variance,
         max_retries=2,
@@ -541,6 +542,40 @@ async def test_update_youtube_tracking_failure_keys_by_exit():
     # Default bucket + a sibling exit are untouched.
     assert await client.get(w._youtube_wait_until_key) is None
     assert await client.zcard(youtube_failures_key('us-nyc-wg-301')) == 0
+
+
+@pytest.mark.asyncio
+async def test_failed_exit_is_parked_for_the_floor_when_it_exceeds_the_backoff():
+    """A failed download parks its exit for at least failure_park_seconds, not just 2**n windows."""
+    w = _worker(park=1200)
+    w._now_seconds = lambda: 1000.0
+    result = _result(queue_request(), success=False, error_type=DownloadErrorType.BOT_FLAGGED)
+    await w._update_youtube_tracking(result, 'us-lax-wg-001')
+    stamp = float(await w._manager.client.get(youtube_wait_until_key('us-lax-wg-001')))
+    assert stamp >= 1000.0 + 1200
+
+
+@pytest.mark.asyncio
+async def test_failed_exit_keeps_the_longer_exponential_backoff_over_a_short_floor():
+    """The floor never shortens the exponential backoff: 2**n windows still wins when it is longer."""
+    w = _worker(park=5)
+    w._now_seconds = lambda: 1000.0
+    result = _result(queue_request(), success=False, error_type=DownloadErrorType.RETRYABLE)
+    await w._update_youtube_tracking(result, 'us-lax-wg-001')
+    stamp = float(await w._manager.client.get(youtube_wait_until_key('us-lax-wg-001')))
+    assert stamp >= 1000.0 + 20  # 2 windows of 10s
+    assert stamp < 1000.0 + 30
+
+
+@pytest.mark.asyncio
+async def test_success_is_not_parked():
+    """A success only spaces the exit by one window; the floor applies to failures."""
+    w = _worker(park=1200)
+    w._now_seconds = lambda: 1000.0
+    await w._update_youtube_tracking(_result(queue_request(), success=True, extractor='youtube'),
+                                     'us-sea-wg-001')
+    stamp = float(await w._manager.client.get(youtube_wait_until_key('us-sea-wg-001')))
+    assert stamp < 1000.0 + 30
 
 
 @pytest.mark.asyncio

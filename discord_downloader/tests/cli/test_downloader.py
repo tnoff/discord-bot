@@ -815,3 +815,12 @@ def test_run_pause_applies_to_every_driver_unless_limited(mocker):
     assert mocks['run_downloader'].call_args.kwargs['paused_drivers'] == 1
     downloader_cli.run(_settings(extra_download={**base, 'download_pause_drivers': 9}), GeneralConfig())
     assert mocks['run_downloader'].call_args.kwargs['paused_drivers'] == 2
+
+
+def test_run_forwards_the_failure_park_floor(mocker):
+    """music.download.youtube_failure_park_seconds reaches the worker; unset means 0 (no floor)."""
+    mocks = _patch_collaborators(mocker)
+    downloader_cli.run(_settings(), GeneralConfig())
+    assert mocks['RedisDownloadWorker'].call_args.kwargs['failure_park_seconds'] == 0
+    downloader_cli.run(_settings(extra_download={'youtube_failure_park_seconds': 1200}), GeneralConfig())
+    assert mocks['RedisDownloadWorker'].call_args.kwargs['failure_park_seconds'] == 1200
