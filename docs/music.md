@@ -433,6 +433,18 @@ music:
     youtube_wait_period_max_variance: 15
 ```
 
+#### Parking a failed exit
+
+In `mullvad-socks5` pool mode a failed download backs its exit off for `2**n` wait periods (n is that exit's failures in the last 10 minutes). An exit is usually flagged for a stretch, failing every video and then passing every video, so that backoff can bring a flagged exit back sooner than it recovers. `youtube_failure_park_seconds` sets a floor under it: after any failure the exit sits out at least that many seconds. The longer of the two wins. A success is unchanged (one wait period). Default `0`, which keeps only the exponential backoff.
+
+```
+music:
+  download:
+    youtube_failure_park_seconds: 1200
+```
+
+Parking shrinks the pool by about `failure rate x downloads per second x park seconds` exits at steady state, so keep it well under what the pool can spare.
+
 ### Download Concurrency
 
 Downloads run in the standalone downloader pod, so concurrency is the pod's
