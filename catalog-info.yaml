@@ -183,8 +183,9 @@ metadata:
   description: >-
     Runs the logic behind the gateway's commands (#1030). No gateway connection and no Discord
     token: the gateway parses a command, forwards it here over HTTP and gets a 202, and this
-    pod runs it, one at a time per guild, replying through the dispatcher. Every command group
-    runs here. The commands pod has no background result loops: the broker's download-result worker
+    pod runs it, one at a time per guild, replying through the dispatcher. Accepted commands
+    wait on a per-guild Redis list until they have run, so a pod that dies with commands in hand
+    does not lose them (#1427). Every command group runs here. The commands pod has no background result loops: the broker's download-result worker
     hands finished downloads to the player (#1396), and the markov history loop runs in the db pod (#1358). The role commands read and change roles through the dispatcher.
     The music commands reach the player through the broker, whose gateway intents the gateway
     carries out, and queue tracks through the search and downloader pods.
@@ -200,6 +201,7 @@ spec:
     - component:default/discord-dispatcher
     - component:default/discord-downloader
     - component:default/discord-search
+    - resource:default/redis
   providesApis:
     - api:default/commands
   consumesApis:
