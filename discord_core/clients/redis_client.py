@@ -11,6 +11,13 @@ from redis.backoff import ExponentialBackoff
 DEFAULT_MAX_CONNECTIONS = 100
 
 
+# How long one command may wait for Redis to answer. redis-py's own default is 5s, which a blocking
+# command (BLPOP in WakeSignal) with a wait of 5s or more runs into: the client gives up on the read
+# just before the server's timeout reply, and the retry policy repeats it. Blocking waits must stay
+# below this; WakeSignal clamps to it.
+SOCKET_TIMEOUT_SECONDS = 30
+
+
 def _resilience_kwargs(max_connections: int = DEFAULT_MAX_CONNECTIONS) -> dict:
     '''Connection kwargs shared by the direct-URL and Sentinel connection paths.
 
@@ -20,6 +27,7 @@ def _resilience_kwargs(max_connections: int = DEFAULT_MAX_CONNECTIONS) -> dict:
       - retry_on_error: retry commands that hit a connection/timeout error
       - health_check_interval: proactively ping idle connections
       - socket_keepalive / socket_connect_timeout: detect dead sockets fast
+      - socket_timeout: bound a read, explicitly (see SOCKET_TIMEOUT_SECONDS)
     On the Sentinel path a retried command also re-resolves the primary, so a
     promotion is transparent to callers.
     '''
@@ -31,6 +39,7 @@ def _resilience_kwargs(max_connections: int = DEFAULT_MAX_CONNECTIONS) -> dict:
         'health_check_interval': 30,
         'socket_keepalive': True,
         'socket_connect_timeout': 5,
+        'socket_timeout': SOCKET_TIMEOUT_SECONDS,
     }
 
 

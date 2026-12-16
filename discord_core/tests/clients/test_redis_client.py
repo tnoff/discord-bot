@@ -105,6 +105,7 @@ async def test_redis_manager_start_opens_connection(mocker):
     assert kwargs['health_check_interval'] == 30
     assert kwargs['socket_keepalive'] is True
     assert kwargs['socket_connect_timeout'] == 5
+    assert kwargs['socket_timeout'] == redis_client_module.SOCKET_TIMEOUT_SECONDS
     assert kwargs['retry_on_error'] == [
         redis.exceptions.ConnectionError, redis.exceptions.TimeoutError,
     ]

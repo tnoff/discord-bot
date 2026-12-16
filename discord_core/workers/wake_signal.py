@@ -29,6 +29,11 @@ logger = logging.getLogger(__name__)
 # workers that share the key (the downloader runs one driver per egress exit).
 WAKE_LIST_CAP = 64
 
+# Pause after a failed wait before the caller looks at the queue, and how far under the client's
+# socket timeout a blocking wait is held.
+ERROR_PAUSE_SECONDS = 1.0
+SOCKET_TIMEOUT_MARGIN_SECONDS = 1.0
+
 
 class WakeSignal:
     '''Push a token when work becomes ready; block until one arrives (or a timeout) when idle.'''
@@ -99,4 +104,22 @@ class WakeSignal:
         return taker.done() and not taker.cancelled() and taker.result()
 
     async def _take(self, timeout: float) -> bool:
-        return await self._manager.client.blpop(self._key, timeout=timeout) is not None
+        try:
+            return await self._manager.client.blpop(self._key, timeout=self._clamped(timeout)) is not None
+        except RedisError as exc:
+            # A Redis blip is not a reason to fail the worker loop: the token is only a hint and the caller
+            # pops the queue next. Pause so a down Redis is not hammered, then let the caller carry on.
+            logger.warning('Wait on wake list %s failed, carrying on to the queue: %s', self._key, exc)
+            await asyncio.sleep(min(timeout, ERROR_PAUSE_SECONDS))
+            return False
+
+    def _clamped(self, timeout: float) -> float:
+        '''
+        `timeout`, kept below the client's socket timeout. A BLPOP that is allowed to outlast the socket
+        read timeout fails with TimeoutError instead of returning empty (the downloader stalled on this).
+        '''
+        pool = getattr(self._manager.client, 'connection_pool', None)
+        socket_timeout = getattr(pool, 'connection_kwargs', {}).get('socket_timeout')
+        if socket_timeout and timeout >= socket_timeout:
+            return max(socket_timeout - SOCKET_TIMEOUT_MARGIN_SECONDS, 0.1)
+        return timeout
