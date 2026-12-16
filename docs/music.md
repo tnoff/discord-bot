@@ -451,6 +451,17 @@ music:
     worker_count: 1              # standalone downloader pod; Default: 1
 ```
 
+#### Pausing between downloads
+
+`music.download.download_pause_seconds: [min, max]` makes a driver sit out a random number of seconds in that range after each download it attempts (success or failure), before it takes the next item. The default is no pause. `music.download.download_pause_drivers: N` limits the pause to the first `N` drivers, so one driver can be paced while another is not and the two compared in the same window. Every attempt logs `Download attempt finished :: driver=<n> outcome=<...> pause=<s>s`, which is what the comparison reads. The pause ends early at shutdown.
+
+```
+music:
+  download:
+    download_pause_seconds: [5, 15]
+    download_pause_drivers: 1    # only driver 0 pauses; omit to pause every driver
+```
+
 ### Download Retry Logic
 
 The bot includes automatic retry logic for transient download failures. When certain temporary errors occur (such as network timeouts or TLS handshake failures), the bot will automatically retry the download up to a configurable number of times before marking it as failed.

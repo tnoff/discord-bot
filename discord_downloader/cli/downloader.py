@@ -72,7 +72,7 @@ from discord_core.utils.loop_health import LoopHealth
 
 from discord_core.clients.http_broker_client import HttpBrokerClient
 
-from discord_downloader.interfaces.download_protocols import RETRY_BACKOFF_SECONDS_MINIMUM
+from discord_downloader.interfaces.download_protocols import DRIVER_PACING, RETRY_BACKOFF_SECONDS_MINIMUM
 from discord_downloader.servers.download_server import DownloadHttpServer
 from discord_downloader.utils.egress_report import (
     DEFAULT_FAILURE_THRESHOLD, DEFAULT_MIN_ATTEMPTS, WEBHOOK_ENV, run_report,
@@ -173,8 +173,21 @@ async def run_egress_sweep(settings: dict, general_config: GeneralConfig | None 
         await redis_manager.close()
 
 
+def parse_download_pause(raw) -> tuple | None:
+    '''``music.download.download_pause_seconds``: ``[min, max]`` seconds, or absent for no pause.'''
+    if raw is None:
+        return None
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        raise DiscordBotException('music.download.download_pause_seconds must be [min, max]')
+    low, high = float(raw[0]), float(raw[1])
+    if low < 0 or high < low:
+        raise DiscordBotException('music.download.download_pause_seconds needs 0 <= min <= max')
+    return (low, high) if high > 0 else None
+
+
 async def _drive_worker(worker: RedisDownloadWorker, stop_event: asyncio.Event,
-                        driver_logger: logging.Logger, health: LoopHealth) -> None:
+                        driver_logger: logging.Logger, health: LoopHealth,
+                        driver: int = 0, pause: tuple | None = None) -> None:
     '''
     Drive the worker's consumer loop until shutdown.
 
@@ -184,12 +197,16 @@ async def _drive_worker(worker: RedisDownloadWorker, stop_event: asyncio.Event,
     yt-dlp calls just collide in the same rate-limit bucket; pool (socks5) mode
     runs several, each on a distinct exit (see module docstring).
 
+    ``driver`` numbers this driver in the logs and ``pause`` is the ``(min, max)`` seconds it sits out
+    after each download (None: no pause); both ride a context variable, so each driver task has its own.
+
     ``health`` is the pool's shared LoopHealth, registered once by the caller and
     passed in — every driver reports into it, so the pod probes healthy while any
     driver is still making progress.  Marking it stopped is the caller's job too:
     a driver returning is not the pool shutting down when its siblings are still
     running.
     '''
+    DRIVER_PACING.set((driver, pause))
     await drive_loop(worker.run, stop_event, driver_logger, health,
                      'Downloader :: worker loop error, backing off')
 
@@ -199,7 +216,8 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
                     download_metrics: DownloadMetrics, exit_probe: ExitProbe | None,
                     driver_count: int = 1, broker_client=None,
                     egress_stats: EgressStatsTracker | None = None,
-                    shutdown_drain_seconds: float = DEFAULT_SHUTDOWN_DRAIN_SECONDS):
+                    shutdown_drain_seconds: float = DEFAULT_SHUTDOWN_DRAIN_SECONDS,
+                    pause: tuple | None = None, paused_drivers: int = 0):
     '''
     Run the downloader until SIGTERM/SIGINT, then drain the HTTP server and Redis.
 
@@ -221,8 +239,9 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
         # mode fans out across driver_count concurrent drivers, each popping and
         # reserving a distinct exit so downloads run in parallel; fixed-proxy
         # mode runs a single driver.
-        tasks = [_drive_worker(worker, stop_event, logger, worker_health)
-                 for _ in range(driver_count)]
+        tasks = [_drive_worker(worker, stop_event, logger, worker_health, driver=driver,
+                               pause=pause if driver < paused_drivers else None)
+                 for driver in range(driver_count)]
         # Metrics poller exits on its own when stop_event is set.
         tasks.append(download_metrics.run(stop_event))
         # Egress exit probe (optional): refreshes the cached exit through the
@@ -251,12 +270,14 @@ def run_downloader(worker: RedisDownloadWorker, download_http_server: DownloadHt
                    download_metrics: DownloadMetrics, exit_probe: ExitProbe | None,
                    driver_count: int = 1, broker_client=None,
                    egress_stats: EgressStatsTracker | None = None,
-                   shutdown_drain_seconds: float = DEFAULT_SHUTDOWN_DRAIN_SECONDS):
+                   shutdown_drain_seconds: float = DEFAULT_SHUTDOWN_DRAIN_SECONDS,
+                   pause: tuple | None = None, paused_drivers: int = 0):
     '''Schedule main_loop on an event loop.'''
     run_loop(main_loop(worker, download_http_server, health_server, redis_manager,
                        download_metrics, exit_probe, driver_count=driver_count,
                        broker_client=broker_client, egress_stats=egress_stats,
-                       shutdown_drain_seconds=shutdown_drain_seconds))
+                       shutdown_drain_seconds=shutdown_drain_seconds,
+                       pause=pause, paused_drivers=paused_drivers))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -362,11 +383,18 @@ def run(settings: dict, general_config: GeneralConfig):
         worker_count = max(1, int(download_cfg.get('worker_count', 1)))
         driver_count = min(worker_count, len(download_cfg.get('egress_exits') or [worker_count]))
 
+    pause = parse_download_pause(download_cfg.get('download_pause_seconds'))
+    paused_drivers = 0
+    if pause is not None:
+        limit = download_cfg.get('download_pause_drivers')
+        paused_drivers = driver_count if limit is None else max(0, min(driver_count, int(limit)))
+
     run_downloader(worker, download_http_server, health_server, redis_manager,
                    download_metrics, exit_probe, driver_count=driver_count,
                    broker_client=broker_client, egress_stats=egress_stats,
                    shutdown_drain_seconds=float(download_cfg.get(
-                       'shutdown_drain_seconds', DEFAULT_SHUTDOWN_DRAIN_SECONDS)))
+                       'shutdown_drain_seconds', DEFAULT_SHUTDOWN_DRAIN_SECONDS)),
+                   pause=pause, paused_drivers=paused_drivers)
 
 
 if __name__ == '__main__':  # pragma: no cover
