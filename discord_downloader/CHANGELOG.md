@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.6] - 2026-12-16
+
+### Changed
+
+- Add `music.download.download_pause_seconds: [min, max]` and `download_pause_drivers`: a driver sits out a random time after each attempted download before taking the next item, and each attempt logs `Download attempt finished :: driver=N outcome=... pause=...`. Off by default. Meant for a same-window comparison of a paced driver against an unpaced one while investigating bursts of YouTube bot checks.
+
 ## [3.19.5] - 2026-12-16
 
 ### Changed
