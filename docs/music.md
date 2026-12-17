@@ -514,6 +514,26 @@ music:
     retry_backoff_seconds_minimum: 30  # Default: 30; 0 = retry immediately
 ```
 
+The wait before retry N is `retry_backoff_seconds_minimum * 2**(N-1)`, capped at 300 seconds, so the
+first retry waits the minimum and the later ones double:
+
+| `retry_backoff_seconds_minimum` | `max_download_retries` | Waits (seconds) | Total |
+|---|---|---|---|
+| 30 (default) | 5 | 30, 60, 120, 240, 300 | 750 |
+| 5 | 5 | 5, 10, 20, 40, 80 | 155 |
+| 5 | 7 | 5, 10, 20, 40, 80, 160, 300 | 615 |
+
+Two things pull in opposite directions. In pool mode every retry leases a *different* exit, and a
+failed attempt returns in a couple of seconds, so a long first wait mostly delays a request that
+would likely succeed on the next exit; on 2026-12-17 a 30 second minimum made the 31% of requests
+that needed a retry take a median 82 seconds to finish (p90 123 seconds), against about 18 seconds
+for one that succeeded first time. A long total wait, on the other hand, is what lets a request
+outlast a bad YouTube stretch (10 to 25 minutes has been seen) instead of exhausting its retries
+inside it. A short minimum therefore goes with more retries, to keep the total near the old one:
+the third row above waits 615 seconds in all, where the default waits 750. The number to watch is
+the time from a request's first attempt to its successful download, and the share of requests that
+still end in `Download failed after N attempts`.
+
 This is a **per-request** wait, distinct from the per-exit windows that
 `youtube_wait_period_minimum` controls. In pool (`egress_mode`) deployments a
 retry that goes straight back on the queue simply leases the next free exit, so
