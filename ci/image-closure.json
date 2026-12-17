@@ -115,6 +115,7 @@
         "discord_core.utils.process_metrics",
         "discord_core.utils.retry",
         "discord_core.workers",
+        "discord_core.workers.drain",
         "discord_core.workers.redis_queues",
         "discord_core.workers.wake_signal"
       ]
@@ -159,7 +160,6 @@
         "discord_commands.workers.command_claims",
         "discord_commands.workers.command_executor",
         "discord_commands.workers.command_metrics",
-        "discord_commands.workers.drain",
         "discord_commands.workers.guild_teardown",
         "discord_commands.workers.redelivery",
         "discord_core",

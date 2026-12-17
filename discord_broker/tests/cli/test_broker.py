@@ -184,7 +184,7 @@ async def test_main_loop_closes_the_catalog_client(mocker):
     broker_metrics.run = mocker.AsyncMock()
     video_cache = mocker.AsyncMock()
     mocker.patch.object(broker_cli.asyncio, 'Event', return_value=mocker.AsyncMock(wait=mocker.AsyncMock()))
-    mocker.patch.object(broker_cli.signal, 'signal')
+    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
     await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics,
                                video_cache=video_cache)
@@ -204,7 +204,7 @@ async def test_main_loop_waits_for_queue_bucket_cleanups_before_closing_redis(mo
     guild_queue = mocker.AsyncMock()
     guild_queue.wait_for_retired.side_effect = lambda: order.append('cleanups done')
     mocker.patch.object(broker_cli.asyncio, 'Event', return_value=mocker.AsyncMock(wait=mocker.AsyncMock()))
-    mocker.patch.object(broker_cli.signal, 'signal')
+    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
     await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics, guild_queue=guild_queue)
 
@@ -221,7 +221,7 @@ async def test_main_loop_gives_up_on_cleanups_that_outlast_the_drain_window(mock
     guild_queue = mocker.AsyncMock()
     guild_queue.wait_for_retired.side_effect = asyncio.TimeoutError
     mocker.patch.object(broker_cli.asyncio, 'Event', return_value=mocker.AsyncMock(wait=mocker.AsyncMock()))
-    mocker.patch.object(broker_cli.signal, 'signal')
+    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
     with caplog.at_level('WARNING'):
         await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics, guild_queue=guild_queue)
@@ -232,7 +232,7 @@ async def test_main_loop_gives_up_on_cleanups_that_outlast_the_drain_window(mock
 
 @pytest.mark.asyncio
 async def test_main_loop_lets_the_history_worker_finish_before_closing_redis(mocker):
-    '''A play record popped at SIGTERM is written while Redis and the db clients are still open.'''
+    '''A play record popped at SIGTERM is written while Redis and the db clients are still open, and Redis closes last.'''
     order = []
     stop_event = asyncio.Event()
     stop_event.set()
@@ -249,11 +249,12 @@ async def test_main_loop_lets_the_history_worker_finish_before_closing_redis(moc
     history_worker.run = finish_record
     history_worker.close = mocker.AsyncMock(side_effect=lambda: order.append('db clients closed'))
     mocker.patch.object(broker_cli.asyncio, 'Event', return_value=stop_event)
-    mocker.patch.object(broker_cli.signal, 'signal')
+    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
     await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics, history_worker=history_worker)
 
-    assert order == ['record written', 'redis closed', 'db clients closed']
+    # The db clients close before Redis, the reverse of startup
+    assert order == ['record written', 'db clients closed', 'redis closed']
 
 
 @pytest.mark.asyncio
@@ -269,7 +270,7 @@ async def test_main_loop_cancels_a_background_job_that_outlasts_the_budget(mocke
         await asyncio.sleep(60)
     broker_metrics.run = hang
     mocker.patch.object(broker_cli.asyncio, 'Event', return_value=stop_event)
-    mocker.patch.object(broker_cli.signal, 'signal')
+    mocker.patch('discord_core.cli._lib.common.signal.signal')
     mocker.patch.object(broker_cli, 'TASK_DRAIN_SECONDS', 0.01)
 
     with caplog.at_level('WARNING'):
@@ -287,7 +288,7 @@ async def test_main_loop_survives_a_catalog_without_close(mocker):
     broker_metrics = mocker.MagicMock()
     broker_metrics.run = mocker.AsyncMock()
     mocker.patch.object(broker_cli.asyncio, 'Event', return_value=mocker.AsyncMock(wait=mocker.AsyncMock()))
-    mocker.patch.object(broker_cli.signal, 'signal')
+    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
     await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics,
                                video_cache=object())

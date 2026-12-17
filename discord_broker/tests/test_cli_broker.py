@@ -205,7 +205,7 @@ def test_build_video_cache_constructs_the_http_store():
 @pytest.mark.asyncio
 async def test_main_loop_drains_on_signal(mocker):
     captured = {}
-    mocker.patch('discord_broker.cli.broker.signal.signal', side_effect=captured.__setitem__)
+    mocker.patch('discord_core.cli._lib.common.signal.signal', side_effect=captured.__setitem__)
     broker_server = MagicMock()
     broker_server.serve = AsyncMock()
     broker_server.drain_and_stop = AsyncMock()
@@ -233,7 +233,7 @@ async def test_main_loop_drains_on_signal(mocker):
 async def test_main_loop_runs_and_closes_the_history_worker(mocker):
     '''The worker runs until the stop event, and its db clients are closed on the way out.'''
     captured = {}
-    mocker.patch('discord_broker.cli.broker.signal.signal', side_effect=captured.__setitem__)
+    mocker.patch('discord_core.cli._lib.common.signal.signal', side_effect=captured.__setitem__)
     broker_server = MagicMock(serve=AsyncMock(), drain_and_stop=AsyncMock())
     redis_manager = MagicMock(start=AsyncMock(), close=AsyncMock())
     broker_metrics = MagicMock(run=AsyncMock())
@@ -253,7 +253,7 @@ async def test_main_loop_runs_and_closes_the_history_worker(mocker):
 async def test_main_loop_runs_and_closes_the_result_worker(mocker):
     '''The worker runs until the stop event, and its db client is closed on the way out.'''
     captured = {}
-    mocker.patch('discord_broker.cli.broker.signal.signal', side_effect=captured.__setitem__)
+    mocker.patch('discord_core.cli._lib.common.signal.signal', side_effect=captured.__setitem__)
     broker_server = MagicMock(serve=AsyncMock(), drain_and_stop=AsyncMock())
     redis_manager = MagicMock(start=AsyncMock(), close=AsyncMock())
     broker_metrics = MagicMock(run=AsyncMock())
