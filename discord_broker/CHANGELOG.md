@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.13.7] - 2026-12-17
+
+### Changed
+
+- Pinned core-v3.56.0 and put the broker on the pod lifecycle: it begins as `broker`, is `RUNNING` once its jobs are scheduled, `DRAINING` while the HTTP server and background jobs finish, `CLOSING` while the outbound clients and Redis close, and `STOPPED` at the end. The phase is exported as `pod_lifecycle_phase{pod="broker"}`, so a broker killed mid-drain shows in metrics. The history and result workers still mark their own loops stopped; those go once loop health reads the lifecycle itself. See #1349.
+
 ## [3.13.6] - 2026-12-17
 
 ### Changed
