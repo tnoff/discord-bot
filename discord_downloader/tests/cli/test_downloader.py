@@ -12,6 +12,7 @@ from discord_core.cli._lib import worker_pod
 from discord_core.cli._lib import common as cli_common
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth, LoopStatus
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_downloader.cli import downloader as downloader_cli
 
@@ -414,19 +415,17 @@ async def test_main_loop_registers_one_shared_health_for_the_driver_pool(mocker)
 
 
 @pytest.mark.asyncio
-async def test_main_loop_owns_marking_the_pool_stopped(mocker):
+async def test_main_loop_drains_through_the_pod_lifecycle_and_no_driver_marks_the_pool_stopped(mocker):
     '''
-    main_loop marks the pool stopped on shutdown — the drivers never do.
-
-    Asserted on the call rather than the resulting status: a driver finishing its
-    final iteration after the drain calls record_success(), which re-arms the
-    entry to 'ok'. That is harmless (both 'ok' and 'stopped' pass the probe;
-    mark_stopped only guards against a false 'stalled'), but it makes the end
-    state racy, whereas "who calls it" is exactly the regression under test.
+    A deliberate drain is the pod lifecycle's to declare, not the drivers': main_loop takes the pod through
+    DRAINING (which is what stops the health server counting the pool as stalled), and neither of the two
+    drivers marks their shared loop-health entry stopped on its way out.
     '''
     redis_manager, server, metrics = shutdown_mocks(mocker)
 
     worker = _pod_worker(mocker)
+    phase_while_draining = []
+    server.drain_and_stop.side_effect = lambda: phase_while_draining.append(POD_LIFECYCLE.phase)
 
     async def _run(evt):
         await evt.wait()
@@ -436,11 +435,7 @@ async def test_main_loop_owns_marking_the_pool_stopped(mocker):
     captured = {}
     mocker.patch.object(cli_common.signal, 'signal', new=captured.__setitem__)
 
-    # Spy on the registry-level call so we can attribute it to main_loop, and on
-    # the per-loop call so we can prove no driver makes it.
-    registry_stops = []
-    mocker.patch.object(LOOP_HEALTH, 'mark_stopped',
-                        new=lambda *names: registry_stops.extend(names))
+    # Spy on the per-loop call so we can prove no driver makes it.
     per_loop_stop = mocker.patch.object(LoopHealth, 'mark_stopped')
 
     await asyncio.gather(
@@ -449,7 +444,9 @@ async def test_main_loop_owns_marking_the_pool_stopped(mocker):
         fire_sigterm(captured),
     )
 
-    assert registry_stops == [downloader_cli.LOOP_DOWNLOADER_WORKER]
+    assert phase_while_draining == [Phase.DRAINING]
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['downloader']
     # Two drivers exited; neither marked the shared entry stopped.
     per_loop_stop.assert_not_called()
 

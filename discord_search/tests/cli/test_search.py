@@ -8,6 +8,7 @@ import pytest
 # scaffolding now (cli/_lib/worker_pod.py), so that is where they are patched.
 from discord_core.cli._lib import worker_pod
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.workers.search_input_worker import SearchInputWorker
@@ -371,23 +372,24 @@ async def test_main_loop_drains_without_a_broker_client(mocker):
 
 
 @pytest.mark.asyncio
-async def test_main_loop_marks_the_loop_stopped_on_drain(mocker):
+async def test_main_loop_drains_through_the_pod_lifecycle(mocker):
     '''
-    A deliberate drain marks the loop stopped, so a draining pod doesn't fail its
-    own liveness probe on the way out.
+    A deliberate drain takes the pod through DRAINING, which is what stops the health server counting its loop
+    as stalled, so a draining pod doesn't fail its own liveness probe on the way out.
     '''
     driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
     captured = capture_signals(mocker)
-    registry_stops = []
-    mocker.patch.object(LOOP_HEALTH, 'mark_stopped',
-                        new=lambda *names: registry_stops.extend(names))
+    phase_while_draining = []
+    server.drain_and_stop.side_effect = lambda: phase_while_draining.append(POD_LIFECYCLE.phase)
 
     await asyncio.gather(
         search_cli.main_loop(driver, server, None, redis_manager, metrics),
         fire_sigterm(captured, signum=signal.SIGINT),
     )
 
-    assert registry_stops == [search_cli.LOOP_SEARCH_WORKER]
+    assert phase_while_draining == [Phase.DRAINING]
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['search']
 
 
 @pytest.mark.asyncio

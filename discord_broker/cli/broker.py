@@ -57,6 +57,7 @@ from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
 from discord_core.workers.drain import drain_tasks
 from discord_core.workers.redis_queues import RedisDownloadResultQueue
@@ -206,6 +207,7 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
     # Kept, not fire-and-forget: the history worker pops a play record from Redis before writing
     # it, so one killed mid-write by the process exiting is a record lost.
     tasks: list[asyncio.Task] = []
+    POD_LIFECYCLE.begin('broker')
     await redis_manager.start()
     start_seam_checks()
     with shutdown_event_signals() as stop_event:
@@ -219,9 +221,13 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
                 tasks.append(asyncio.create_task(history_worker.run(stop_event)))
             if result_worker is not None:
                 tasks.append(asyncio.create_task(result_worker.run(stop_event)))
+            POD_LIFECYCLE.advance(Phase.RUNNING)
             logger.info('Main :: Broker running')
             await stop_event.wait()
         finally:
+            # Not ready from here, and the health server stops counting a loop as stalled while the jobs
+            # below finish. Redis and the clients stay open until CLOSING: a finishing item reports through them.
+            POD_LIFECYCLE.advance(Phase.DRAINING)
             logger.info('Main :: Draining broker server...')
             await asyncio.gather(broker_server.drain_and_stop(),
                                  drain_tasks(tasks, TASK_DRAIN_SECONDS, logger, 'Main :: Broker'))
@@ -234,6 +240,7 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
                     await asyncio.wait_for(guild_queue.wait_for_retired(), RETIRE_DRAIN_SECONDS)
                 except asyncio.TimeoutError:
                     logger.warning('Main :: Queue-bucket clean-ups still running after %ss, leaving them', RETIRE_DRAIN_SECONDS)
+            POD_LIFECYCLE.advance(Phase.CLOSING)
             # Outbound clients first, then Redis: the jobs that used them have stopped, and closing in
             # the reverse of startup keeps Redis open for anything still finishing above. The catalog is
             # an HTTP client, so it owns an aiohttp session that aiohttp complains about ("Unclosed
@@ -247,6 +254,7 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
             if result_worker is not None:
                 await result_worker.close()
             await redis_manager.close()
+            POD_LIFECYCLE.advance(Phase.STOPPED)
             logger.info('Main :: Shutdown complete')
 
 
