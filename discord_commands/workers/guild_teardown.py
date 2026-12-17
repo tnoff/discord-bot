@@ -27,9 +27,10 @@ from discord_core.interfaces.download_client_protocol import DownloadClient
 from discord_core.interfaces.youtube_music_search_protocols import YoutubeMusicSearchClient
 from discord_core.types.download import LifecycleEvent
 from discord_core.types.media_request import MediaRequest
+from discord_core.workers.drain import drain_tasks
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
 from discord_commands.workers.command_claims import CommandClaims
-from discord_commands.workers.drain import DEFAULT_DRAIN_SECONDS, drain_tasks
+from discord_commands.workers.command_executor import DEFAULT_DRAIN_SECONDS
 
 SHUTDOWN_GRACE_SECONDS = DEFAULT_DRAIN_SECONDS
 
