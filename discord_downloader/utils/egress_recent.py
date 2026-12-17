@@ -1,12 +1,11 @@
 '''
-The most recent outcomes per egress exit, per city and pool-wide, kept in Redis.
+The most recent outcomes per egress exit and pool-wide, kept in Redis.
 
 The exit-ejection sweep judges by *attempts*, not by time (tnoff/discord-bot#1038).  A bot that is
 idle for days and busy for an afternoon has nothing useful in "the last six hours", and the same
 window is dominated by whichever session ran last.  So each attempt is also pushed onto capped lists:
 
     discord_bot:download:egress_recent:exit:<exit>    last EXIT_CAP outcomes through one exit
-    discord_bot:download:egress_recent:city:<city>    last CITY_CAP outcomes through one city
     discord_bot:download:egress_recent:pool           last POOL_CAP outcomes through any exit
     discord_bot:download:egress_recent:probe:<exit>   last PROBE_CAP failed background probes
     discord_bot:download:egress_recent:total          every attempt ever counted (no TTL, never trimmed)
@@ -28,7 +27,6 @@ from collections import deque
 
 from discord_core.utils.common import LoggingConfig, get_logger
 from discord_downloader.utils.egress_stats import OUTCOME_PROBE_FAILED, flush_until_stopped
-from discord_downloader.utils.integrations.egress_pool import city_of
 
 # A failed background probe is not a download attempt, so it is kept apart from the exit's attempts and
 # never counts toward the attempt caps.
@@ -36,11 +34,9 @@ KEY_PREFIX = 'discord_bot:download:egress_recent'
 POOL_KEY = f'{KEY_PREFIX}:pool'
 ATTEMPTS_KEY = f'{KEY_PREFIX}:total'
 EXIT_PREFIX = f'{KEY_PREFIX}:exit:'
-CITY_PREFIX = f'{KEY_PREFIX}:city:'
 PROBE_PREFIX = f'{KEY_PREFIX}:probe:'
 
 EXIT_CAP = 20
-CITY_CAP = 20
 POOL_CAP = 200
 PROBE_CAP = 10
 RECENT_TTL_SECONDS = 14 * 24 * 3600
@@ -52,11 +48,6 @@ MAX_BUFFERED = 5000
 def exit_key(exit_name: str) -> str:
     '''Redis list of the exit's most recent outcomes.'''
     return f'{EXIT_PREFIX}{exit_name}'
-
-
-def city_key(city: str) -> str:
-    '''Redis list of the city's most recent outcomes.'''
-    return f'{CITY_PREFIX}{city}'
 
 
 def probe_key(exit_name: str) -> str:
@@ -80,13 +71,12 @@ async def attempts_total(client) -> int:
     return int(await client.get(ATTEMPTS_KEY) or 0)
 
 
-async def clear(client, exits=(), cities=()) -> None:
+async def clear(client, exits=()) -> None:
     '''
-    Forget the evidence for ``exits`` (their attempts and failed probes) and ``cities``.  An ejection
+    Forget the evidence for ``exits`` (their attempts and failed probes).  An ejection
     does this so that what brought the exit back is judged on attempts made after it returned.
     '''
     keys = [key for name in exits for key in (exit_key(name), probe_key(name))]
-    keys += [city_key(city) for city in cities]
     if keys:
         await client.delete(*keys)
 
@@ -135,7 +125,6 @@ class RecentOutcomes:
                     self._queue(pipe, probe_key(exit_name), entry, PROBE_CAP)
                     continue
                 self._queue(pipe, exit_key(exit_name), entry, EXIT_CAP)
-                self._queue(pipe, city_key(city_of(exit_name)), entry, CITY_CAP)
                 self._queue(pipe, POOL_KEY, entry, POOL_CAP)
                 attempts += 1
             if attempts:
