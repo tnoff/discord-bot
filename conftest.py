@@ -5,11 +5,14 @@ The database tests run on SQLite: `fake_db_dsn` hands each test a fresh file, an
 `fake_engine` (testing/helpers.py) builds the engine over it through the same
 `setup_db` the db pod uses. Nothing here starts or needs a database server.
 '''
+from unittest.mock import patch
+
 import fakeredis.aioredis
 import pytest
 
 from discord_core.clients.http_client_base import SEAM_CLIENTS
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE
 
 from testing.helpers import fake_context #pylint:disable=unused-import,wrong-import-position
 
@@ -48,6 +51,21 @@ def reset_loop_health():
     LOOP_HEALTH.reset()
     yield
     LOOP_HEALTH.reset()
+
+
+@pytest.fixture(autouse=True)
+def reset_pod_lifecycle():
+    '''Put the process-global pod lifecycle back to STARTING and unnamed between tests.
+
+    Same reason as LOOP_HEALTH above: a pod's main loop run by one test ends at STOPPED, which would leave
+    every later health probe in the process reporting not-ready. The gauge it registers when a pod names
+    itself is patched out, so no test touches the real meter. (Core's own tests have their own copy, since
+    they run against this checkout rather than the pinned release.)
+    '''
+    with patch('discord_core.utils.pod_lifecycle.create_observable_gauge'):
+        POD_LIFECYCLE.reset()
+        yield
+        POD_LIFECYCLE.reset()
 
 
 @pytest.fixture(autouse=True)

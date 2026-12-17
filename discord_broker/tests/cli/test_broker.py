@@ -7,6 +7,7 @@ from click.testing import CliRunner
 
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import SeamContractConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_broker.cli import broker as broker_cli
 from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
@@ -278,6 +279,36 @@ async def test_main_loop_cancels_a_background_job_that_outlasts_the_budget(mocke
 
     assert 'cancelling 1 task(s) mid-work' in caplog.text
     redis_manager.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker):
+    '''Starting while Redis comes up, draining while jobs finish, closing while the clients and Redis go.'''
+    seen = {}
+    # The pod is waiting for its stop signal when it is running, so that is where its phase is read
+    stop_event = mocker.AsyncMock(wait=mocker.AsyncMock(side_effect=lambda: seen.setdefault('running', POD_LIFECYCLE.phase)))
+    broker_server = mocker.AsyncMock()
+    broker_server.drain_and_stop.side_effect = lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase)
+    redis_manager = mocker.AsyncMock()
+    redis_manager.start.side_effect = lambda: seen.setdefault('redis start', POD_LIFECYCLE.phase)
+    redis_manager.close.side_effect = lambda: seen.setdefault('redis close', POD_LIFECYCLE.phase)
+    video_cache = mocker.AsyncMock()
+    video_cache.close.side_effect = lambda: seen.setdefault('catalog close', POD_LIFECYCLE.phase)
+    guild_queue = mocker.AsyncMock()
+    guild_queue.wait_for_retired.side_effect = lambda: seen.setdefault('cleanups', POD_LIFECYCLE.phase)
+    broker_metrics = mocker.MagicMock()
+    broker_metrics.run = mocker.AsyncMock()
+    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=stop_event)
+    mocker.patch('discord_core.cli._lib.common.signal.signal')
+
+    await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics,
+                               video_cache=video_cache, guild_queue=guild_queue)
+
+    assert seen == {'redis start': Phase.STARTING, 'running': Phase.RUNNING, 'http drain': Phase.DRAINING,
+                    'cleanups': Phase.DRAINING, 'catalog close': Phase.CLOSING, 'redis close': Phase.CLOSING}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    # Filed under the same name its health server uses for pod_ready_check
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['broker']
 
 
 @pytest.mark.asyncio
