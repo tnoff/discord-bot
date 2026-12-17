@@ -67,6 +67,7 @@ from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, resolve_tracing_config
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_core.types.video_cache import MusicCacheConfig
 
@@ -201,6 +202,7 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
     The loops stop first, so no write is half done when the server drains, and the dispatcher
     closes after them.
     '''
+    POD_LIFECYCLE.begin('database')
     with shutdown_event_signals() as stop_event:
         try:
             if health_server:
@@ -212,17 +214,24 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
                 loop.start(stop_event)
             if backup_worker:
                 backup_worker.start(stop_event)
+            POD_LIFECYCLE.advance(Phase.RUNNING)
             logger.info('Main :: Database running')
             await stop_event.wait()
         finally:
+            # DRAINING from the first step, so every loop reads as stopped (the probe and the heartbeat gauge
+            # agree) while they are cancelled and the server drains. The database engine and the dispatcher
+            # client stay open until CLOSING: the loops still use them as they finish.
+            POD_LIFECYCLE.advance(Phase.DRAINING)
             logger.info('Main :: Stopping loops...')
             await asyncio.gather(*(loop.stop() for loop in dispatch_loops or []))
             if backup_worker:
                 await backup_worker.stop()
             logger.info('Main :: Draining database server...')
             await database_server.drain_and_stop()
+            POD_LIFECYCLE.advance(Phase.CLOSING)
             if dispatcher:
                 await dispatcher.close()
+            POD_LIFECYCLE.advance(Phase.STOPPED)
             logger.info('Main :: Shutdown complete')
 
 

@@ -7,6 +7,7 @@ import pytest
 from discord_core.types.dispatch_request import FetchChannelHistoryRequest, FetchGuildEmojisRequest
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_core.utils.otel import loop_heartbeat_observations
 
 from discord_db.loop_logic.markov import MarkovLoop
@@ -88,7 +89,7 @@ async def test_a_bad_result_is_logged_and_the_next_is_still_taken(caplog):
 
 
 @pytest.mark.asyncio()
-async def test_stop_cancels_the_loops_and_marks_them_stopped():
+async def test_stop_cancels_the_loops_and_the_pods_drain_reads_them_as_stopped():
     pair = make_pair()
     pair.start(asyncio.Event())
     await asyncio.sleep(0)
@@ -96,6 +97,10 @@ async def test_stop_cancels_the_loops_and_marks_them_stopped():
     await pair.stop()
     assert all(task.done() for task in tasks)
     assert not pair.tasks
+    # Stopping them is not what marks them stopped (a loop that died for another reason should go stalled);
+    # the pod's drain does
+    assert LOOP_HEALTH.get('cog_check').status == 'ok'
+    POD_LIFECYCLE.advance(Phase.DRAINING)
     assert LOOP_HEALTH.get('cog_check').status == 'stopped'
     assert LOOP_HEALTH.get('cog_result').status == 'stopped'
 

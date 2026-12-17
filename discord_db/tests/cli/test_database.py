@@ -19,6 +19,7 @@ from click.testing import CliRunner
 from sqlalchemy import text
 
 from discord_core.exceptions import DiscordBotException
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_db.cli import database as database_cli
 from discord_db.clients.guild_analytics_client import GuildAnalyticsClient
@@ -446,6 +447,32 @@ def test_the_markov_loop_is_built_on_the_local_store(mocker, fake_engine):  # py
     assert loops[0].sleep_interval == 5
     # The loop writes through the very store the routes serve: no HTTP hop to itself.
     assert loops[0].request.__self__.markov_store is server._markov_store  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_main_loop_walks_the_pod_lifecycle_and_keeps_stopping_loops_before_the_server(mocker):
+    '''Draining from the first step, so loops read as stopped while they go; the dispatcher client closes later.'''
+    seen = {}
+    server = _shutdown_collaborators(mocker)
+    server.drain_and_stop.side_effect = lambda: seen.setdefault('server drain', POD_LIFECYCLE.phase)
+    loop = mocker.Mock()
+    loop.start = mocker.Mock(side_effect=lambda event: seen.setdefault('loop start', POD_LIFECYCLE.phase))
+    loop.stop = mocker.AsyncMock(side_effect=lambda: seen.setdefault('loop stop', POD_LIFECYCLE.phase))
+    worker = mocker.Mock()
+    worker.start = mocker.Mock()
+    worker.stop = mocker.AsyncMock(side_effect=lambda: seen.setdefault('backup stop', POD_LIFECYCLE.phase))
+    dispatcher = mocker.Mock()
+    dispatcher.close = mocker.AsyncMock(side_effect=lambda: seen.setdefault('dispatcher close', POD_LIFECYCLE.phase))
+    mocker.patch.object(database_cli, 'start_seam_checks')
+    captured = capture_signals(mocker)
+
+    await asyncio.gather(database_cli.main_loop(server, None, [loop], dispatcher, worker), fire_sigterm(captured))
+
+    assert seen == {'loop start': Phase.STARTING, 'loop stop': Phase.DRAINING, 'backup stop': Phase.DRAINING,
+                    'server drain': Phase.DRAINING, 'dispatcher close': Phase.CLOSING}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    # Filed under the name its health server uses for pod_ready_check
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['database']
 
 
 @pytest.mark.asyncio
