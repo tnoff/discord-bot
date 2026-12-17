@@ -68,6 +68,11 @@ class PodLifecycle:
         return self._phase
 
     @property
+    def begun(self) -> bool:
+        '''True once the pod has opted in with ``begin``. A pod that has not is left alone by shared shutdown code.'''
+        return self._pod is not None
+
+    @property
     def draining(self) -> bool:
         '''True from DRAINING on: the pod has been told to stop and is no longer taking work.'''
         return self._phase >= Phase.DRAINING

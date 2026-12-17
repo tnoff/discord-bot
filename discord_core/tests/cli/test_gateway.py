@@ -7,6 +7,7 @@ from discord.ext.commands import Bot
 
 from discord_core.cli._lib import gateway
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 
 def _fake_bot(closed=False):
@@ -172,3 +173,68 @@ async def test_register_on_ready_leaves_rejectlisted_guilds():
     await captured['on_ready']()
     bad.leave.assert_awaited_once()
     good.leave.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_signal_drains_a_pod_on_the_lifecycle_and_leaves_one_that_is_not_alone(captured_signals):
+    '''DRAINING from the moment the signal lands, but only for a pod that opted in.'''
+    with gateway.handle_shutdown_signals(_fake_bot()):
+        captured_signals[signal.SIGTERM](signal.SIGTERM, None)
+    assert POD_LIFECYCLE.phase == Phase.STARTING
+
+    POD_LIFECYCLE.begin('dispatcher')
+    with gateway.handle_shutdown_signals(_fake_bot()):
+        captured_signals[signal.SIGTERM](signal.SIGTERM, None)
+        assert POD_LIFECYCLE.phase == Phase.DRAINING
+
+
+@pytest.mark.asyncio
+async def test_bot_lifecycle_with_a_pod_walks_starting_draining_stopped(captured_signals):
+    '''Named at the start, DRAINING while cogs unload and on_shutdown runs (the pod may declare CLOSING), then STOPPED.'''
+    seen = {}
+    bot = _fake_bot()
+
+    async def unload():
+        seen['unload'] = POD_LIFECYCLE.phase
+
+    async def on_shutdown():
+        seen['on_shutdown'] = POD_LIFECYCLE.phase
+        POD_LIFECYCLE.advance(Phase.CLOSING)
+
+    async with gateway.bot_lifecycle(bot, [_cog(unload)], on_shutdown=on_shutdown, pod='bot') as shutdown:
+        seen['inside'] = POD_LIFECYCLE.phase
+        captured_signals[signal.SIGTERM](signal.SIGTERM, None)
+        assert shutdown.triggered
+
+    assert seen == {'inside': Phase.STARTING, 'unload': Phase.DRAINING, 'on_shutdown': Phase.DRAINING}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['bot']
+
+
+@pytest.mark.asyncio
+async def test_bot_lifecycle_keyboard_interrupt_drains_and_stops_a_pod_on_the_lifecycle(captured_signals):
+    '''No signal was delivered, but the shutdown still goes through DRAINING to STOPPED.'''
+    async with gateway.bot_lifecycle(_fake_bot(closed=True), [], pod='bot'):
+        raise KeyboardInterrupt
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    assert captured_signals  # handlers were registered; none fired
+
+
+@pytest.mark.asyncio
+async def test_bot_lifecycle_without_a_pod_never_touches_the_lifecycle(captured_signals):
+    '''Pods that have not adopted it behave exactly as before, whatever core they are on.'''
+    async with gateway.bot_lifecycle(_fake_bot(), [], on_shutdown=AsyncMock()) as shutdown:
+        shutdown.triggered = True
+    assert captured_signals
+    assert POD_LIFECYCLE.phase == Phase.STARTING
+    assert not POD_LIFECYCLE.begun
+    assert not POD_LIFECYCLE.observations()
+
+
+@pytest.mark.asyncio
+async def test_a_pod_that_ends_without_a_shutdown_is_left_where_it_was(captured_signals):
+    '''A crashed pod is not reported stopped: its last phase is the evidence.'''
+    async with gateway.bot_lifecycle(_fake_bot(), [], pod='bot'):
+        raise ValueError('loop ended')
+    assert POD_LIFECYCLE.phase == Phase.STARTING
+    assert captured_signals

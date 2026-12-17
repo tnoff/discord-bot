@@ -58,6 +58,14 @@ def test_draining_is_true_from_draining_on():
     assert seen == [False, False, True, True, True]
 
 
+def test_begun_says_whether_the_pod_opted_in(mocker):
+    mocker.patch.object(pod_lifecycle, 'create_observable_gauge')
+    lifecycle = PodLifecycle()
+    assert not lifecycle.begun
+    lifecycle.begin('db')
+    assert lifecycle.begun
+
+
 def test_a_pod_that_never_began_is_ready_until_it_drains():
     lifecycle = PodLifecycle()
     seen = []
