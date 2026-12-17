@@ -152,30 +152,27 @@ class HistoryWorker:
     async def run(self, stop_event: asyncio.Event) -> None:
         '''Drain until stop_event is set; busy while there are records, waiting for a wake token when idle.'''
         health = LOOP_HEALTH.register(LOOP_HISTORY_WORKER)
-        try:
-            while not stop_event.is_set():
-                try:
-                    outcome = await self.process_one()
-                except Exception:
-                    logger.exception('HistoryWorker :: pass failed')
-                    health.record_error()
-                    outcome = Outcome.RETRY
-                if outcome is Outcome.DONE:
-                    health.record_success()
-                    continue
-                if outcome is Outcome.IDLE:
-                    health.record_success()
-                else:
-                    health.record_error()
-                await self._refresh_depth()
-                if outcome is Outcome.IDLE and await self._wait_for_record(stop_event):
-                    continue
-                try:
-                    await asyncio.wait_for(stop_event.wait(), timeout=self._error_backoff)
-                except asyncio.TimeoutError:
-                    pass
-        finally:
-            health.mark_stopped()
+        while not stop_event.is_set():
+            try:
+                outcome = await self.process_one()
+            except Exception:
+                logger.exception('HistoryWorker :: pass failed')
+                health.record_error()
+                outcome = Outcome.RETRY
+            if outcome is Outcome.DONE:
+                health.record_success()
+                continue
+            if outcome is Outcome.IDLE:
+                health.record_success()
+            else:
+                health.record_error()
+            await self._refresh_depth()
+            if outcome is Outcome.IDLE and await self._wait_for_record(stop_event):
+                continue
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=self._error_backoff)
+            except asyncio.TimeoutError:
+                pass
 
     async def _wait_for_record(self, stop_event: asyncio.Event) -> bool:
         '''
