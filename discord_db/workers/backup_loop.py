@@ -84,8 +84,6 @@ class BackupWorker:
                 await self.task
             except CancelledError:
                 pass
-        # A deliberate stop is not a wedge: do not let a draining pod fail its own liveness probe.
-        LOOP_HEALTH.mark_stopped(LOOP_BACKUP)
         self.task = None
 
 
