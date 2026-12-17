@@ -147,8 +147,6 @@ class DispatchLoopPair:
                                     'spent, cancelling 1 task(s) mid-work')
                 consumer.cancel()
             await gather(producer, consumer, return_exceptions=True)
-        # A deliberate stop is not a wedge: do not let a draining pod fail its own liveness probe.
-        LOOP_HEALTH.mark_stopped(self.check_job, self.result_job)
         self.tasks = []
 
 

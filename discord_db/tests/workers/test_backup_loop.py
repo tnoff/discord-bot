@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_core.utils.otel import loop_heartbeat_observations
 
 from discord_db.loop_logic.backup import SqliteBackupLoop
@@ -150,7 +151,7 @@ async def test_a_failing_backup_does_not_kill_the_loop():
 
 
 @pytest.mark.asyncio
-async def test_stop_cancels_a_backup_in_flight_and_marks_the_loop_stopped():
+async def test_stop_cancels_a_backup_in_flight_and_the_pods_drain_reads_the_loop_as_stopped():
     started = asyncio.Event()
 
     async def run():
@@ -161,6 +162,8 @@ async def test_stop_cancels_a_backup_in_flight_and_marks_the_loop_stopped():
     worker.start(asyncio.Event())
     await asyncio.wait_for(started.wait(), 5)
     await asyncio.wait_for(worker.stop(), 5)
+    assert LOOP_HEALTH.get(LOOP_BACKUP).status == 'ok'
+    POD_LIFECYCLE.advance(Phase.DRAINING)
     assert LOOP_HEALTH.get(LOOP_BACKUP).status == 'stopped'
 
 
