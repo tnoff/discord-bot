@@ -9,6 +9,14 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+
+
+@pytest.fixture(autouse=True, name='no_lifecycle_gauge')
+def _no_lifecycle_gauge():
+    '''worker_pod_main_loop names the pod, which registers a gauge; keep the real meter out of these tests.'''
+    with patch('discord_core.utils.pod_lifecycle.create_observable_gauge') as gauge:
+        yield gauge
 
 
 @pytest.fixture(autouse=True)
@@ -182,7 +190,8 @@ async def test_main_loop_runs_until_signal_then_drains(captured_signals):
     assert gauge.call_args.args[2].args == ('search_loop',)
     assert seen['extra'] is True
     assert seen['health'] is LOOP_HEALTH.get('search_loop')
-    assert seen['health'].status == 'stopped'
+    assert seen['health'].status == 'ok'  # the lifecycle, not a per-loop mark, keeps a drain from failing liveness
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
     http_server.serve.assert_awaited_once()
     health_server.serve.assert_awaited_once()
     http_server.drain_and_stop.assert_awaited_once()
@@ -247,7 +256,7 @@ async def test_main_loop_drains_even_when_task_factory_fails(captured_signals):
     assert captured_signals
     http_server.drain_and_stop.assert_awaited_once()
     redis_manager.close.assert_awaited_once()
-    assert LOOP_HEALTH.get('broken_loop').status == 'stopped'
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
 
 
 @pytest.mark.asyncio
@@ -312,3 +321,37 @@ async def test_main_loop_cancels_tasks_past_the_drain_budget(captured_signals):
     log.warning.assert_called_once()
     assert 'cancelling 1 task(s)' in log.warning.call_args.args[0] % log.warning.call_args.args[1:]
     redis_manager.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_main_loop_walks_the_lifecycle_in_order(captured_signals, no_lifecycle_gauge):
+    '''Starting until the tasks are scheduled, draining while they finish, closing while the clients go.'''
+    http_server, health_server = _servers()
+    redis_manager = _redis_manager()
+    broker = MagicMock()
+    phases = {}
+    http_server.drain_and_stop = AsyncMock(side_effect=lambda: phases.setdefault('http drain', POD_LIFECYCLE.phase))
+    broker.close = AsyncMock(side_effect=lambda: phases.setdefault('broker close', POD_LIFECYCLE.phase))
+    redis_manager.close = AsyncMock(side_effect=lambda: phases.setdefault('redis close', POD_LIFECYCLE.phase))
+
+    def task_factory(_stop_event, _loop_health):
+        phases['task factory'] = POD_LIFECYCLE.phase
+
+        async def trigger():
+            phases['running'] = POD_LIFECYCLE.phase
+            captured_signals[signal.SIGTERM](signal.SIGTERM, None)
+        return [trigger()]
+
+    with patch.object(worker_pod, 'start_seam_checks'), \
+            patch.object(worker_pod, 'create_observable_gauge'):
+        await asyncio.wait_for(worker_pod.worker_pod_main_loop(
+            http_server, health_server, redis_manager, 'search_loop', 'Search', task_factory,
+            broker_client=broker), timeout=5)
+
+    assert phases == {'task factory': Phase.STARTING, 'running': Phase.RUNNING, 'http drain': Phase.DRAINING,
+                      'broker close': Phase.CLOSING, 'redis close': Phase.CLOSING}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    # Named after the pod, in the form its health server files pod_ready_check under, and left at 4 (stopped)
+    [observation] = POD_LIFECYCLE.observations()
+    assert (observation.value, observation.attributes) == (4, {'pod': 'search'})
+    no_lifecycle_gauge.assert_called_once()

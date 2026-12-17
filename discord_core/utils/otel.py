@@ -49,6 +49,11 @@ class MetricNaming(Enum):
     # a few hundred milliseconds.
     EVENT_LOOP_LAG_SECONDS = 'event_loop_lag_seconds'
 
+    # Which phase the pod is in: 0 starting, 1 running, 2 draining, 3 closing, 4 stopped
+    # (utils/pod_lifecycle.py). Every pod emits it, `pod` separates them, and it joins
+    # pod_ready_check on that label. A pod killed mid-drain leaves a last value below 4.
+    POD_LIFECYCLE_PHASE = 'pod_lifecycle_phase'
+
     # Readiness. Two metrics, not one, because a pod reporting its OWN health and
     # the bot PROBING a peer answer different questions -- and folding them into
     # one name would make every query depend on remembering a filter, where a

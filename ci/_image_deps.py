@@ -370,6 +370,10 @@ def _is_scaffolding(module: str) -> bool:
 #:
 #: utils.loop_lag arrived with #1332: `run_loop` starts the event-loop lag monitor in every pod entrypoint, so every
 #: image reaches it. It is one small class (a sleep loop and a max) with no seam knowledge, and changes rarely.
+#:
+#: utils.pod_lifecycle arrived with #1349: the health server every image runs reads the pod's phase (readiness is false
+#: unless it is RUNNING; no loop counts as stalled once it is DRAINING), so every image reaches it. It is an enum
+#: and one small class, imports only the shared otel enum, and changes only if a phase is added.
 ALL_IMAGES = frozenset({
     'discord_core.cli._lib.common',
     'discord_core.cogs.music_helpers.common',
@@ -390,6 +394,7 @@ ALL_IMAGES = frozenset({
     'discord_core.utils.loop_lag',
     'discord_core.utils.memory_profiler',
     'discord_core.utils.otel',
+    'discord_core.utils.pod_lifecycle',
     'discord_core.utils.process_metrics',
     'discord_core.utils.retry',
 })

@@ -28,6 +28,7 @@ from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth
 from discord_core.utils.otel import (METER_PROVIDER, MetricNaming, create_observable_gauge,
                                     loop_heartbeat_observations)
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_core.workers.drain import drain_tasks
 
 logger = logging.getLogger(__name__)
@@ -201,17 +202,18 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
             if health_server:
                 asyncio.create_task(health_server.serve())
             asyncio.create_task(http_server.serve())
+            POD_LIFECYCLE.begin(pod_label.lower())
             loop_health = LOOP_HEALTH.register(loop_name)
             _publish_loop_heartbeat(loop_name, pod_label)
             for coro in task_factory(stop_event, loop_health):
                 tasks.append(asyncio.create_task(coro))
+            POD_LIFECYCLE.advance(Phase.RUNNING)
             logger.info('Main :: %s running', pod_label)
             await stop_event.wait()
         finally:
-            # A deliberate drain is not a wedge: mark the loop stopped once, here,
-            # so a draining pod doesn't fail its own liveness probe while the
-            # drivers wind down (the drivers never mark it themselves).
-            LOOP_HEALTH.mark_stopped(loop_name)
+            # DRAINING is what keeps a draining pod from failing its own liveness probe while the drivers
+            # wind down (the health server reads it), and what makes /ready false.
+            POD_LIFECYCLE.advance(Phase.DRAINING)
             logger.info('Main :: Draining %s server...', pod_label)
             # Together: the HTTP drain refuses new submits while in-flight tasks
             # finish, and neither waits on the other.
@@ -220,7 +222,9 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
             # Outbound first, then redis: the drivers have stopped, so the broker
             # session has no in-flight work, and closing it before redis keeps the
             # teardown order the mirror of startup.
+            POD_LIFECYCLE.advance(Phase.CLOSING)
             if broker_client is not None:
                 await broker_client.close()
             await redis_manager.close()
+            POD_LIFECYCLE.advance(Phase.STOPPED)
             logger.info('Main :: Shutdown complete')
