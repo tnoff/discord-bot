@@ -157,11 +157,8 @@ async def test_an_old_timed_strike_is_forgotten_after_its_week(client):
 
 @pytest.mark.asyncio
 async def test_enforce_only_ejects_the_kinds_enabled(client):
-    '''Dead exits, flagged exits and cities are switched on separately.'''
-    verdict = {'would_eject': [{'exit': 'd', 'reason': 'dead'}, {'exit': 'f', 'reason': 'flagged'}],
-               'would_eject_cities': [{'city': 'us-atl', 'exits': ['us-atl-wg-001', 'us-atl-wg-002']}]}
+    '''Dead exits and flagged exits are switched on separately.'''
+    verdict = {'would_eject': [{'exit': 'd', 'reason': 'dead'}, {'exit': 'f', 'reason': 'flagged'}]}
     assert [r['exit'] for r in await enforce(client, verdict, ('dead',), NOW)] == ['d']
-    assert [r['exit'] for r in await enforce(client, verdict, ('flagged', 'cities'), NOW)] == [
-        'f', 'us-atl-wg-001', 'us-atl-wg-002']
-    assert json.loads(await client.hget(EJECTED_KEY, 'us-atl-wg-001'))['reason'] == 'city us-atl'
+    assert [r['exit'] for r in await enforce(client, verdict, ('flagged',), NOW)] == ['f']
     assert await enforce(client, verdict, (), NOW) == []

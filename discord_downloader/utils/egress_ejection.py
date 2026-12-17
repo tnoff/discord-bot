@@ -19,7 +19,7 @@ count is reached.  An idle bot never moves the count, so it never spends an ejec
 ``egress:ejected`` (a hash, exit -> JSON) is the bookkeeping: the counter value when the exit went
 out and when it is due back, how many times it has been ejected, and why.  A repeat ejection
 escalates; a strike is forgotten once ``STRIKE_DECAY_ATTEMPTS`` downloads have passed since the exit was
-due back.  An ejection also clears the exit's (or city's) recent outcomes, so an exit that comes
+due back.  An ejection also clears the exit's recent outcomes, so an exit that comes
 back is judged on what it does next and not re-flagged on the failures that put it out.
 
 Records written before ejections were counted in downloads carry only ``until`` (a time) and are
@@ -38,8 +38,7 @@ EJECTED_KEY = 'discord_bot:download:egress_ejected'
 
 KIND_DEAD = 'dead'
 KIND_FLAGGED = 'flagged'
-KIND_CITIES = 'cities'
-ENFORCE_KINDS = (KIND_DEAD, KIND_FLAGGED, KIND_CITIES)
+ENFORCE_KINDS = (KIND_DEAD, KIND_FLAGGED)
 
 # How many downloads (pool-wide attempts) an exit sits out, by strike: about one playlist round, three, ten.
 COOLDOWN_DOWNLOADS = (100, 300, 1000)
@@ -131,18 +130,12 @@ async def eject(client, exit_name: str, reason: str, now: float) -> dict:
 async def enforce(client, verdict: dict, kinds: tuple, now: float) -> list[dict]:
     '''
     Eject what ``verdict`` (from ``egress_sweep.decide``) chose, limited to the ``kinds`` enabled:
-    dead exits, flagged exits, whole flagged cities.  Returns the records written.
+    dead exits, flagged exits.  Returns the records written.
 
-    The evidence an ejection was based on is cleared with it (the exit's attempts and probes, and a
-    city's pooled attempts), so the exit is judged afresh on what it does after it comes back, not
+    The evidence an ejection was based on is cleared with it (the exit's attempts and probes), so the exit is judged afresh on what it does after it comes back, not
     re-flagged on the failures that put it out.
     '''
     targets = [(item['exit'], item['reason']) for item in verdict['would_eject'] if item['reason'] in kinds]
-    cities = []
-    if KIND_CITIES in kinds:
-        targets += [(name, f'city {city["city"]}') for city in verdict['would_eject_cities']
-                    for name in city['exits']]
-        cities = [city['city'] for city in verdict['would_eject_cities']]
     records = [await eject(client, name, reason, now) for name, reason in targets]
-    await clear(client, exits=[name for name, _ in targets], cities=cities)
+    await clear(client, exits=[name for name, _ in targets])
     return records

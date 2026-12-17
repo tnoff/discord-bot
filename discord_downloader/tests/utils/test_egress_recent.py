@@ -6,7 +6,7 @@ import pytest
 
 from discord_downloader.utils import egress_recent
 from discord_downloader.utils.egress_recent import (
-    ATTEMPTS_KEY, CITY_CAP, EXIT_CAP, POOL_CAP, POOL_KEY, PROBE_CAP, RECENT_TTL_SECONDS, RecentOutcomes, city_key,
+    ATTEMPTS_KEY, EXIT_CAP, POOL_CAP, POOL_KEY, PROBE_CAP, RECENT_TTL_SECONDS, RecentOutcomes,
     attempts_total, exit_key, parse_entry, probe_key, read_outcomes,
 )
 
@@ -43,13 +43,12 @@ def test_parse_entry():
 
 
 @pytest.mark.asyncio
-async def test_an_attempt_lands_on_the_exit_city_and_pool_lists_newest_first(client, recent):
-    '''One outcome is written to all three lists, and the newest is at the front.'''
+async def test_an_attempt_lands_on_the_exit_and_pool_lists_newest_first(client, recent):
+    '''One outcome is written to both lists, and the newest is at the front.'''
     recent.record('us-atl-wg-001', 'success')
     recent.record('us-atl-wg-002', 'bot_flagged')
     assert await recent.flush() is True
     assert await read_outcomes(client, exit_key('us-atl-wg-001')) == [(1000.0, 'success')]
-    assert await read_outcomes(client, city_key('us-atl')) == [(1001.0, 'bot_flagged'), (1000.0, 'success')]
     assert [outcome for _, outcome in await read_outcomes(client, POOL_KEY)] == ['bot_flagged', 'success']
     assert 0 < await client.ttl(POOL_KEY) <= RECENT_TTL_SECONDS
     assert RECENT_TTL_SECONDS == 14 * 24 * 3600
@@ -62,18 +61,17 @@ async def test_each_list_is_capped_at_its_own_size(client, recent):
         recent.record('us-atl-wg-001', 'success')
     await recent.flush()
     assert await client.llen(exit_key('us-atl-wg-001')) == EXIT_CAP
-    assert await client.llen(city_key('us-atl')) == CITY_CAP
     assert await client.llen(POOL_KEY) == POOL_CAP
 
 
 @pytest.mark.asyncio
 async def test_probe_failures_are_kept_apart_from_attempts(client, recent):
-    '''A probe failure is not an attempt: it never touches the exit, city or pool lists.'''
+    '''A probe failure is not an attempt: it never touches the exit or pool lists.'''
     for _ in range(PROBE_CAP + 3):
         recent.record('us-atl-wg-001', 'probe_failed')
     await recent.flush()
     assert await client.llen(probe_key('us-atl-wg-001')) == PROBE_CAP
-    assert not await client.exists(exit_key('us-atl-wg-001'), city_key('us-atl'), POOL_KEY)
+    assert not await client.exists(exit_key('us-atl-wg-001'), POOL_KEY)
 
 
 @pytest.mark.asyncio

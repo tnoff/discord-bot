@@ -29,10 +29,10 @@ Configure with:
                                     from EGRESS_REPORT_WEBHOOK_URL.
     music.download.egress_ejection     — optional; thresholds for `--egress-sweep`
                                     (exit_attempts, pool_attempts, dead_min_signals, flagged_min_attempts,
-                                    flagged_min_rate, flagged_margin, city_min_attempts,
-                                    city_min_rate, pool_failing_rate, max_ejected_fraction)
+                                    flagged_min_rate, flagged_margin, pool_failing_rate,
+                                    max_ejected_fraction)
                                     and `enforce`, a list of what to really eject: any of
-                                    dead, flagged, cities. Empty (the default) is a dry run;
+                                    dead, flagged. Empty (the default) is a dry run;
                                     enforcing needs general.redis_url. See
                                     discord_downloader/utils/egress_ejection.py.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
