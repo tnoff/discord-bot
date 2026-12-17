@@ -108,7 +108,7 @@ window (300 s by default, see [Background Loop Health](loop_health.md)) fails li
 That is the same wedge detection every other pod has, and it takes about
 `stale_after_seconds` plus three probes.
 
-**Readiness is informational today.** The Services' readiness probes are TCP checks on
+**Readiness is informational today.** (`/ready` is also 503 while the pod is starting, draining or closing; see [pod lifecycle](loop_health.md#pod-lifecycle).) The Services' readiness probes are TCP checks on
 the service ports (the dispatcher's 8082, the broker's 8081, and so on), not `/ready`,
 so a Redis outage does not take these pods out of their Services. Every probe on either
 path is counted on `pod_ready_check`; with liveness no longer pinging, only `/ready`

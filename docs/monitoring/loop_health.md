@@ -48,10 +48,35 @@ Two consequences worth internalising:
 way out — cancelling a task never runs the loop runner's exit path, so shutdown
 paths call `LOOP_HEALTH.mark_stopped(...)` explicitly.
 
+A pod that has adopted the [pod lifecycle](#pod-lifecycle) does not need the explicit mark: from
+`DRAINING` on, the health server stops treating any loop as stalled.
+
 *Unregistered* matters just as much: a loop that legitimately doesn't run in a
 given deployment mode (the bot-side download loop under HA, where the loop lives
 in the downloader pod) emits **no series at all**, rather than a permanent `0`
 that would peg the stalled-loop alert forever.
+
+## Pod lifecycle
+
+`discord_core/utils/pod_lifecycle.py` holds the one thing every pod shares about shutdown, the order:
+`STARTING -> RUNNING -> DRAINING -> CLOSING -> STOPPED`. It only moves forward. What each pod does in
+each phase stays its own rule; this is where the phase is kept, so it can be read and exported once.
+
+| Phase | Meaning | `/ready` | stalled loops fail `/health` |
+|---|---|---|---|
+| `STARTING` | bringing up Redis, the startup sweeps, the seam checks | 503 | yes |
+| `RUNNING` | serving | 200 | yes |
+| `DRAINING` | no new work, in-flight jobs finish within their budget; clients and Redis still open | 503 | **no** |
+| `CLOSING` | jobs stopped; outbound clients close, then Redis | 503 | no |
+| `STOPPED` | nothing left to close | 503 | no |
+
+A pod opts in with `POD_LIFECYCLE.begin(pod)`, using the same `pod` its health server files
+`pod_ready_check` under. Until it does, it is treated as ready, so a pod that has not adopted this behaves
+as before. While not ready the health payload carries `"phase"`. The downloader and search pods
+(`worker_pod_main_loop`) are the first on it.
+
+The phase is exported as the `pod_lifecycle_phase` gauge (0 to 4, label `pod`). A pod that was killed
+mid-drain leaves a last value below 4 (stopped), where before it left only a WARNING log.
 
 ## Configuration
 

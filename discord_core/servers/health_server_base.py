@@ -12,6 +12,7 @@ import logging
 from typing import ClassVar
 
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE
 from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, MetricNaming
 
 # ONE instrument for every pod that reports its own readiness, created once.
@@ -101,6 +102,11 @@ class HealthServerBase:
         loops = LOOP_HEALTH.snapshot()
         if not loops:
             return ok, extra
+        if POD_LIFECYCLE.draining:
+            # A drain is deliberate: the loops stopped taking work on purpose, so none of them is a wedge
+            # however long the drain runs. Kubernetes' grace period bounds it, and a liveness probe that
+            # failed here would only kill the pod partway through finishing its work.
+            return ok, {**extra, 'loops': loops}
         stalled = LOOP_HEALTH.stalled_names()
         if stalled:
             logger.warning('Health probe failing: stalled background loops: %s', ', '.join(stalled))
@@ -130,9 +136,13 @@ class HealthServerBase:
 
             if path in _READINESS_PATHS:
                 ok, extra = await self._readiness_check()
+                # Ready only while RUNNING: not before it has finished starting, not once it stops taking work.
+                ok = ok and POD_LIFECYCLE.ready
             else:
                 ok, extra = await self._check()
             ok, extra = self._apply_loop_health(ok, extra)
+            if not POD_LIFECYCLE.ready:
+                extra = {**extra, 'phase': POD_LIFECYCLE.phase.name.lower()}
             # Recorded HERE, and the position is the point. The broker and db
             # servers used to count inside their own _check, which runs BEFORE
             # loop health is folded in -- so a stalled consumer loop made the

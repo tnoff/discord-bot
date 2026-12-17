@@ -1,0 +1,127 @@
+'''
+One lifecycle state per pod: STARTING -> RUNNING -> DRAINING -> CLOSING -> STOPPED.
+
+Every pod used to track its own way of being "on the way out": a ``stop_event`` in the worker pods,
+broker, commands and db, ``ShutdownState.triggered`` in the gateway, ``MessageDispatcher._shutdown``,
+per-job flags. What each pod does at each step stays its own business (the downloader finishes its
+current item, a producer is cancelled at once, gateway intents are re-delivered by lease). What this
+holds is the one thing they share, the order, so it can be read, exported and enforced in one place:
+
+- ``STARTING``: bringing up what the pod needs (Redis, the startup sweeps, the seam checks) before it
+  serves. A pod stuck here shows in the gauge instead of reading the same as a healthy one.
+- ``RUNNING``: serving, taking work. This is the only phase a pod is ready in.
+- ``DRAINING``: told to stop. No new work is accepted (the HTTP drain) and in-flight jobs finish within
+  their budget (``discord_core.workers.drain.drain_tasks``). Clients and Redis are still open, because a
+  finishing item reports through them and a cancelled one puts itself back through them.
+- ``CLOSING``: every job has stopped. Outbound clients close, then Redis.
+- ``STOPPED``: nothing is left to close.
+
+``advance`` only moves forward, so work cannot be restarted once draining has begun, and a pod that
+closed Redis cannot be sent back to a phase that expects it.
+
+What reads the phase, so the pod does not have to say it in several places:
+
+- The health server (``servers/health_server_base.py``): readiness is true only in RUNNING, and a loop
+  that stopped taking work is not "stalled", so a long drain does not fail the pod's own liveness probe.
+  That replaces the per-pod ``LOOP_HEALTH.mark_stopped`` calls as pods move onto this.
+- The ``pod_lifecycle_phase`` gauge (0-3), so a pod killed mid-drain is visible in metrics, not only in a
+  WARNING log: its last exported value is below 4.
+
+A pod opts in by calling ``begin``. Until it does, the pod is treated as ready (it has said nothing about
+starting) so a pod that has not adopted this never fails a readiness probe for lack of an ``advance``.
+
+One process is one pod, so this is process-wide state like ``LOOP_HEALTH``.
+'''
+import logging
+from enum import IntEnum
+
+from opentelemetry.metrics import Observation
+
+from discord_core.utils.otel import (METER_PROVIDER, AttributeNaming, MetricNaming,
+                                    create_observable_gauge)
+
+logger = logging.getLogger(__name__)
+
+
+class Phase(IntEnum):
+    '''The phases of a pod's life, in the order it passes through them. The value is the gauge's.'''
+    STARTING = 0
+    RUNNING = 1
+    DRAINING = 2
+    CLOSING = 3
+    STOPPED = 4
+
+
+class PodLifecycle:
+    '''The phase this process is in, moving forward only. See the module docstring.'''
+
+    def __init__(self):
+        self._phase = Phase.STARTING
+        self._pod: str | None = None
+        self._gauge_registered = False
+
+    @property
+    def phase(self) -> Phase:
+        '''The phase the pod is in now.'''
+        return self._phase
+
+    @property
+    def draining(self) -> bool:
+        '''True from DRAINING on: the pod has been told to stop and is no longer taking work.'''
+        return self._phase >= Phase.DRAINING
+
+    @property
+    def ready(self) -> bool:
+        '''
+        True when the pod should be taking traffic: RUNNING, or STARTING for a pod that never ``begin``-ed.
+
+        The second case is what keeps a pod that has not adopted the lifecycle ready: it never advances to
+        RUNNING, and must not read as starting forever. Once it is draining it is not ready either way.
+        '''
+        if self._pod is None:
+            return not self.draining
+        return self._phase == Phase.RUNNING
+
+    def begin(self, pod: str) -> None:
+        '''
+        Name this pod and start exporting its phase, which is STARTING until the pod advances.
+
+        ``pod`` is the same value the pod's health server files ``pod_ready_check`` under, so the two
+        series join. Safe to call more than once: OTel keeps the first instrument registered under a
+        name and drops later ones silently, so the gauge is created once per process.
+        '''
+        self._pod = pod
+        if not self._gauge_registered:
+            create_observable_gauge(METER_PROVIDER, MetricNaming.POD_LIFECYCLE_PHASE.value,
+                                    self.observations, 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4 stopped')
+            self._gauge_registered = True
+
+    def advance(self, to: Phase) -> Phase:
+        '''
+        Move to ``to``, which may not be earlier than the current phase, and return the phase.
+
+        Asking for the phase the pod is already in does nothing (a signal can land twice). Asking for an
+        earlier one raises: it would mean something tried to restart work after draining began.
+        '''
+        if to < self._phase:
+            raise ValueError(f'a pod cannot go back from {self._phase.name} to {to.name}')
+        if to > self._phase:
+            logger.info('Lifecycle :: %s -> %s', self._phase.name, to.name)
+            self._phase = to
+        return self._phase
+
+    def observations(self, _options=None) -> list[Observation]:
+        '''Gauge callback. Emits nothing until ``begin`` has named the pod.'''
+        if self._pod is None:
+            return []
+        return [Observation(int(self._phase), attributes={AttributeNaming.POD.value: self._pod})]
+
+    def reset(self) -> None:
+        '''Back to STARTING, unnamed and with no gauge registered. For tests: one process is one pod everywhere else.'''
+        self._phase = Phase.STARTING
+        self._pod = None
+        self._gauge_registered = False
+
+
+# Process-wide, like LOOP_HEALTH. Entrypoints call begin(); shutdown paths call advance().
+POD_LIFECYCLE = PodLifecycle()
