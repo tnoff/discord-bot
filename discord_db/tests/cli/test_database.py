@@ -314,7 +314,7 @@ def test_run_database_schedules_the_loop(mocker):
 
     database_cli.run_database('server', 'health')
 
-    main_loop.assert_called_once_with('server', 'health', None, None)
+    main_loop.assert_called_once_with('server', 'health', None, None, None)
     run_loop.assert_called_once_with(main_loop.return_value)
 
 
@@ -425,7 +425,7 @@ def _markov_settings(**general):
 def test_the_markov_loop_is_off_unless_included(mocker, fake_engine):  # pylint: disable=redefined-outer-name
     run_database = _patch_process_collaborators(mocker, fake_engine)
     database_cli.run(_settings(), _GeneralConfig())
-    assert run_database.call_args.args[2:] == ([], None)
+    assert run_database.call_args.args[2:] == ([], None, None)
 
 
 def test_the_markov_loop_needs_the_dispatcher_url(mocker, fake_engine):  # pylint: disable=redefined-outer-name
@@ -440,7 +440,7 @@ def test_the_markov_loop_is_built_on_the_local_store(mocker, fake_engine):  # py
     settings = _markov_settings(dispatch_http_url='http://dispatcher:8084')
     settings['markov'] = {'loop_sleep_interval': 5}
     database_cli.run(settings, _GeneralConfig())
-    server, _, loops, dispatcher = run_database.call_args.args
+    server, _, loops, dispatcher, _ = run_database.call_args.args
     assert dispatcher._base_url == 'http://dispatcher:8084'  # pylint: disable=protected-access
     assert [pair.cog_name for pair in loops] == ['markov']
     assert loops[0].sleep_interval == 5
@@ -488,3 +488,33 @@ def test_the_markov_loop_logs_through_the_main_logger(mocker, fake_engine):  # p
     database_cli.run(_markov_settings(dispatch_http_url='http://dispatcher:8082'), _GeneralConfig())
     loops = run_database.call_args.args[2]
     assert loops[0].logger.name == 'main'
+
+
+def test_the_backup_worker_is_off_unless_enabled(mocker, fake_engine):  # pylint: disable=redefined-outer-name
+    run_database = _patch_process_collaborators(mocker, fake_engine)
+    database_cli.run(_settings(), _GeneralConfig())
+    assert run_database.call_args.args[4] is None
+
+
+def test_the_backup_worker_is_built_when_enabled(mocker, fake_engine):  # pylint: disable=redefined-outer-name
+    run_database = _patch_process_collaborators(mocker, fake_engine)
+    mocker.patch.object(database_cli, 'build_backup_worker', return_value='worker')
+    settings = _settings()
+    settings['backup'] = {'enabled': True, 'bucket': 'b'}
+    database_cli.run(settings, _GeneralConfig())
+    assert run_database.call_args.args[4] == 'worker'
+
+
+@pytest.mark.asyncio
+async def test_main_loop_runs_the_backup_worker_between_start_and_drain(mocker):
+    order = []
+    server = _shutdown_collaborators(mocker)
+    server.drain_and_stop.side_effect = lambda: order.append('drain')
+    worker = mocker.Mock()
+    worker.start = mocker.Mock(side_effect=lambda event: order.append('start'))
+    worker.stop = mocker.AsyncMock(side_effect=lambda: order.append('stop'))
+    captured = capture_signals(mocker)
+
+    await asyncio.gather(database_cli.main_loop(server, None, backup_worker=worker), fire_sigterm(captured))
+
+    assert order == ['start', 'stop', 'drain']

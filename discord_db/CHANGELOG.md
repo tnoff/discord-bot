@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.16] - 2026-12-17
+
+### Changed
+
+- Added an in-pod SQLite backup worker (`backup.enabled`, #1321): every `backup.interval_seconds` (default 6 hours) it takes a consistent online copy, integrity-checks and gzips it, and uploads `<UTC timestamp>.sqlite.gz` to `backup.bucket` through s3-client, one replica per interval under a `loop_lease` row. It replaces the nightly CronJob that had to share the pod's volume, never affects the probes, and reports through `heartbeat{background_job="db_backup"}`. Adds the s3-client dependency.
+
 ## [3.4.15] - 2026-12-16
 
 ### Changed

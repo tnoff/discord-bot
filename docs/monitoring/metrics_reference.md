@@ -33,6 +33,7 @@ see — name, description, unit, and which pod.
 | `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:88` |
 | `heartbeat` | Broker download-result worker heartbeat | `1` | broker | `discord_broker/workers/download_result_worker.py:100` |
 | `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:78` |
+| `heartbeat` | Database backup loop heartbeat | `1` | db | `discord_db/workers/backup_loop.py:75` |
 | `heartbeat` | Delete message loop heartbeat | `1` | dispatcher | `discord_dispatcher/workers/delete_messages.py:100` |
 | `heartbeat` | Download HTTP server heartbeat | `1` | downloader | `discord_core/servers/queue_worker_server.py:76` |
 | `heartbeat` | Message dispatcher worker pool heartbeat | `1` | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:347` |
@@ -193,6 +194,7 @@ probes, so this metric and the pod's readiness can never disagree.
 | `markov_check` | bot | Markov producer loop (submits Discord fetch requests) |
 | `markov_result` | bot | Markov dispatch-result consumer |
 | `delete_message_check` | dispatcher pod | Message-deletion scan loop; ran in the commands pod (with a `delete_message_result` consumer and its result-queue-depth series) until #1351 |
+| `db_backup` | db pod | SQLite backup worker (`backup.enabled`, [db_backup.md](../db_backup.md)): 0 once it has gone three intervals with no completed iteration. Its own report, not proof the object landed; see the doc |
 | `cleanup_players` | bot | Inactive music player cleanup (Music) |
 | `download_files` | downloader pod | Audio download loop — the bot no longer runs one, so the series only ever carries the pod's label set |
 | `download_result_worker` | broker pod | Download result routing (Music); ran in the commands pod as `process_download_results` until #1396 |

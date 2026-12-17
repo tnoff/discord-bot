@@ -197,7 +197,7 @@ hand-maintained list here):
   `cli/_lib/migrations.py` runs alembic; `clients/` and `cogs/music_helpers/`
   hold the store implementations the other pods reach over HTTP. It also runs the markov
   history loop (#1358, `workers/dispatch_loops.py`, off unless `general.include.markov`),
-  the pod's one background task; it takes a `loop_lease` row per scan and never gates the probes.
+  its main background task; it takes a `loop_lease` row per scan and never gates the probes. The other is the SQLite backup worker (#1321, `workers/backup_loop.py`, off unless `backup.enabled`, see `docs/db_backup.md`), the only code in this pod that touches an object store.
 - **`discord_downloader/`** — the `discord-downloader` pod: yt-dlp downloads.
   `workers/redis_download_worker.py` is the HA worker;
   `interfaces/download_protocols.py` defines the shared download protocol.
