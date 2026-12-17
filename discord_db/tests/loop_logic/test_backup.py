@@ -95,8 +95,8 @@ def test_snapshot_gzipped_leaves_only_the_gzip(tmp_path):
     source = make_database(tmp_path / 'discord.db')
     staging = tmp_path / 'staging'
     staging.mkdir()
-    packed = snapshot_gzipped(str(source), str(staging), '2026-12-16-11-30-05.sqlite.gz')
-    assert [p.name for p in staging.iterdir()] == ['2026-12-16-11-30-05.sqlite.gz']
+    packed = snapshot_gzipped(str(source), str(staging))
+    assert [p.name for p in staging.iterdir()] == ['snapshot.sqlite.gz']
     restored = tmp_path / 'restored.db'
     restored.write_bytes(gzip.decompress(packed.read_bytes()))
     assert read_rows(restored) == [('g0',), ('g1',), ('g2',)]
@@ -118,6 +118,19 @@ async def test_backup_once_uploads_the_gzip_under_the_timestamp_key_and_cleans_u
     assert (seen['bucket'], seen['key'], seen['existed']) == ('bucket', '2026-12-16-11-30-05.sqlite.gz', True)
     assert seen['rows'].startswith(b'SQLite format 3')
     assert not list(staging.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('key', ['discord.sqlite.gz', 'discord-db', 'nested/discord.sqlite.gz'])
+async def test_a_fixed_key_is_used_as_is_every_time(tmp_path, key):
+    source = make_database(tmp_path / 'discord.db')
+    upload = AsyncMock()
+    loop = SqliteBackupLoop(LOGGER, str(source), 'bucket', 0, 0, upload, key=key, clock=lambda: NOW)
+    assert await loop.backup_once() == key
+    assert await loop.backup_once() == key
+    assert [call.args[2] for call in upload.await_args_list] == [key, key]
+    # Staged under its own fixed name, so a key with no .gz suffix or a slash cannot clash with the copy.
+    assert all(call.args[1].name == 'snapshot.sqlite.gz' for call in upload.await_args_list)
 
 
 @pytest.mark.asyncio

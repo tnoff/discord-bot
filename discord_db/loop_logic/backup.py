@@ -9,7 +9,8 @@ The copy is taken the way ``database_backup`` took it: SQLite's online-backup AP
 connection, so it is consistent while the pod writes (WAL included), written as one self-contained
 file with no ``-wal`` or ``-shm``, integrity-checked, and refused if it has no tables. It is gzipped and
 uploaded under ``<UTC timestamp>.sqlite.gz``, the key format the CronJob used, so a restore and the
-bucket's lifecycle rule do not change.
+bucket's lifecycle rule do not change. With ``backup.key`` set it is uploaded to that one key instead,
+overwriting the last backup: the history is then the bucket's object versions.
 
 Discord-free and clock-free: the upload and the lease are injected, which is the seam the tests use.
 '''
@@ -73,10 +74,13 @@ def snapshot(source_path: str, destination_path: str) -> None:
         destination.close()
 
 
-def snapshot_gzipped(source_path: str, staging_dir: str, key: str) -> Path:
-    '''Snapshot into ``staging_dir`` and gzip it to ``<staging_dir>/<key>``; the uncompressed copy is removed.'''
-    raw = Path(staging_dir) / key.removesuffix('.gz')
-    packed = Path(staging_dir) / key
+def snapshot_gzipped(source_path: str, staging_dir: str) -> Path:
+    '''
+    Snapshot into ``staging_dir`` and gzip it; the uncompressed copy is removed. The staged names are
+    fixed, not the object key, so any key (a timestamp, or one fixed name) stages the same way.
+    '''
+    raw = Path(staging_dir) / 'snapshot.sqlite'
+    packed = Path(staging_dir) / 'snapshot.sqlite.gz'
     snapshot(source_path, str(raw))
     with raw.open('rb') as src, gzip.open(packed, 'wb') as dst:
         shutil.copyfileobj(src, dst)
@@ -102,7 +106,8 @@ class SqliteBackupLoop:
 
     def __init__(self, logger: Logger, source_path: str, bucket: str, interval_seconds: float,
                  retry_seconds: float, upload: Upload, take_lease: TakeLease | None = None,
-                 staging_dir: str | None = None, clock: Callable[[], datetime] | None = None):
+                 staging_dir: str | None = None, clock: Callable[[], datetime] | None = None,
+                 key: str | None = None):
         self.logger = logger
         self.source_path = source_path
         self.bucket = bucket
@@ -112,14 +117,17 @@ class SqliteBackupLoop:
         self.take_lease = take_lease
         self.staging_dir = staging_dir
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.key = key
 
     async def backup_once(self) -> str:
         '''Take one backup, upload it, and return its key. Nothing is left on disk afterwards.'''
-        key = backup_key(self.clock())
+        # A fixed key overwrites the last backup in place (the bucket's versioning keeps the history);
+        # without one, every backup is a new object and nothing is ever overwritten.
+        key = self.key or backup_key(self.clock())
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.run', kind=SpanKind.INTERNAL):
             # A directory per run, so two runs (the surge pod of a rollout) cannot clobber each other.
             with tempfile.TemporaryDirectory(dir=self.staging_dir, prefix='sqlite-backup-') as staging:
-                packed = await asyncio.to_thread(snapshot_gzipped, self.source_path, staging, key)
+                packed = await asyncio.to_thread(snapshot_gzipped, self.source_path, staging)
                 await self.upload(self.bucket, packed, key)
         self.logger.info(f'Backup :: uploaded {key} to {self.bucket}')
         return key
