@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.55.0] - 2026-12-17
+
+### Changed
+
+- Added `discord_core.workers.drain.drain_tasks`, the shutdown rule every pod follows (wait up to a budget for background tasks to finish what they hold, then cancel the rest with a WARNING and await them before anything closes), as a public helper that returns how many tasks it cancelled. `worker_pod_main_loop` now uses it instead of its private copy, so its drain log lines read `Main :: <pod> :: ...`. The broker and commands pods each carry their own copy; they drop them when their pin is bumped. See #1349.
+
 ## [3.54.0] - 2026-12-16
 
 ### Changed
