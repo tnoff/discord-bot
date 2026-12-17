@@ -21,9 +21,10 @@ closed Redis cannot be sent back to a phase that expects it.
 
 What reads the phase, so the pod does not have to say it in several places:
 
-- The health server (``servers/health_server_base.py``): readiness is true only in RUNNING, and a loop
-  that stopped taking work is not "stalled", so a long drain does not fail the pod's own liveness probe.
+- Loop health (``utils/loop_health.py``): from DRAINING on every loop reads as stopped, not stalled, so a long
+  drain fails neither the pod's own liveness probe nor the ``heartbeat`` gauge, which read the same status.
   That replaces the per-pod ``LOOP_HEALTH.mark_stopped`` calls as pods move onto this.
+- The health server (``servers/health_server_base.py``): readiness is true only in RUNNING.
 - The ``pod_lifecycle_phase`` gauge (0-3), so a pod killed mid-drain is visible in metrics, not only in a
   WARNING log: its last exported value is below 4.
 
@@ -37,6 +38,7 @@ from enum import IntEnum
 
 from opentelemetry.metrics import Observation
 
+from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import (METER_PROVIDER, AttributeNaming, MetricNaming,
                                     create_observable_gauge)
 
@@ -108,6 +110,9 @@ class PodLifecycle:
         if to > self._phase:
             logger.info('Lifecycle :: %s -> %s', self._phase.name, to.name)
             self._phase = to
+            if self.draining:
+                # Every loop reads as stopped from here: the probe and the heartbeat gauge share one answer.
+                LOOP_HEALTH.set_draining(True)
         return self._phase
 
     def observations(self, _options=None) -> list[Observation]:
@@ -121,6 +126,7 @@ class PodLifecycle:
         self._phase = Phase.STARTING
         self._pod = None
         self._gauge_registered = False
+        LOOP_HEALTH.set_draining(False)
 
 
 # Process-wide, like LOOP_HEALTH. Entrypoints call begin(); shutdown paths call advance().

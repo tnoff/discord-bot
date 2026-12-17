@@ -283,3 +283,58 @@ def test_success_and_restart_clear_the_peer_unavailable_count():
     health.record_peer_unavailable()
     health.mark_running()
     assert health.peer_unavailable_count == 0
+
+
+def test_a_draining_pod_reads_every_loop_as_stopped_however_stale_it_is():
+    clock = FakeClock()
+    registry = LoopHealthRegistry()
+    slow = registry.register('slow', stale_after_seconds=10, time_func=clock)
+    clock.advance(500)
+    assert slow.status == LoopStatus.STALLED
+    assert not registry.draining
+
+    registry.set_draining(True)
+
+    assert registry.draining
+    assert slow.status == LoopStatus.STOPPED
+    assert registry.is_healthy
+    assert registry.snapshot() == {'slow': LoopStatus.STOPPED}
+    assert registry.stalled_names() == []
+
+
+def test_a_driver_finishing_its_last_item_cannot_undo_the_drain():
+    # record_success clears a loop's own stopped mark; the pod-wide drain is not that mark
+    clock = FakeClock()
+    registry = LoopHealthRegistry()
+    loop = registry.register('consumer', stale_after_seconds=10, time_func=clock)
+    registry.set_draining(True)
+    loop.record_success()
+    clock.advance(500)
+    assert loop.status == LoopStatus.STOPPED
+
+
+def test_a_loop_registered_after_the_drain_began_is_stopped_too():
+    registry = LoopHealthRegistry()
+    registry.set_draining(True)
+    assert registry.register('late').status == LoopStatus.STOPPED
+
+
+def test_the_drain_ends_with_a_reset_and_with_set_draining_false():
+    registry = LoopHealthRegistry()
+    loop = registry.register('loop')
+    registry.set_draining(True)
+    registry.set_draining(False)
+    assert loop.status == LoopStatus.OK
+    registry.set_draining(True)
+    registry.reset()
+    assert not registry.draining
+
+
+def test_the_heartbeat_gauge_and_the_probe_agree_through_a_long_drain():
+    clock = FakeClock()
+    LOOP_HEALTH.register('loop', stale_after_seconds=10, time_func=clock)
+    clock.advance(500)
+    assert heartbeat_observation_value('loop') == 0
+    LOOP_HEALTH.set_draining(True)
+    assert heartbeat_observation_value('loop') == 1
+    assert LOOP_HEALTH.is_healthy

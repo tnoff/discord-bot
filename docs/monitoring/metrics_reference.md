@@ -39,7 +39,7 @@ see — name, description, unit, and which pod.
 | `heartbeat` | Message dispatcher worker pool heartbeat | `1` | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:347` |
 | `heartbeat` | Youtube music search HTTP server heartbeat | `1` | search | `discord_core/servers/queue_worker_server.py:76` |
 | `history_event_queue_depth` | Play records waiting for the broker history worker | `1` | broker | `discord_broker/workers/history_worker.py:81` |
-| `pod_lifecycle_phase` | Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4 stopped | `1` | core (shared) | `discord_core/utils/pod_lifecycle.py:95` |
+| `pod_lifecycle_phase` | Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4 stopped | `1` | core (shared) | `discord_core/utils/pod_lifecycle.py:97` |
 | `queue_worker_backoff_seconds` | Seconds remaining on the shared YouTube backoff window | `s` | downloader | `discord_core/workers/queue_metrics.py:52` |
 | `queue_worker_backoff_seconds` | Seconds remaining on the shared search backoff window | `s` | search | `discord_core/workers/queue_metrics.py:52` |
 | `queue_worker_depth` | Pending downloads across all guild queues | `1` | downloader | `discord_core/workers/queue_metrics.py:49` |

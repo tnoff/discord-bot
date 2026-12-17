@@ -71,8 +71,12 @@ class LoopHealth:
     """
 
     def __init__(self, name: str, stale_after_seconds: float = DEFAULT_STALE_AFTER_SECONDS,
-                 time_func: Callable[[], float] = time.monotonic, pinned: bool = False):
+                 time_func: Callable[[], float] = time.monotonic, pinned: bool = False,
+                 draining: Callable[[], bool] = lambda: False):
         self.name = name
+        # Whether the pod is draining, read on every status check: a loop that stopped taking work because the
+        # pod is shutting down is stopped, however long ago its last iteration was.
+        self._draining = draining
         self.stale_after_seconds = stale_after_seconds
         # A pinned window was sized for this loop's own cadence (a producer loop
         # that sleeps 5 minutes per iteration cannot be judged by a window built
@@ -141,7 +145,7 @@ class LoopHealth:
     @property
     def status(self) -> str:
         """``ok`` / ``stalled`` / ``stopped`` — the value shown in the health payload."""
-        if self._stopped:
+        if self._stopped or self._draining():
             return LoopStatus.STOPPED
         alive_at = max(self._last_success, self._last_peer_unavailable or self._last_success)
         if self._time() - alive_at > self.stale_after_seconds:
@@ -167,6 +171,22 @@ class LoopHealthRegistry:
     def __init__(self, stale_after_seconds: float = DEFAULT_STALE_AFTER_SECONDS):
         self._stale_after_seconds = stale_after_seconds
         self._loops: dict[str, LoopHealth] = {}
+        self._draining = False
+
+    @property
+    def draining(self) -> bool:
+        """True once the pod has begun draining, which every loop here, present or later, reads as stopped."""
+        return self._draining
+
+    def set_draining(self, draining: bool) -> None:
+        """
+        Say whether the pod is draining. Called by the pod lifecycle as it crosses into DRAINING.
+
+        Registry-wide rather than per loop, so no loop has to be told: the health probe and the heartbeat
+        gauge read the same status, and both see every loop as stopped for as long as the drain lasts. A late
+        ``record_success`` from a driver finishing its last item cannot undo it.
+        """
+        self._draining = draining
 
     def configure(self, stale_after_seconds: float) -> None:
         """
@@ -203,6 +223,7 @@ class LoopHealthRegistry:
             stale_after_seconds=stale_after_seconds if stale_after_seconds is not None else self._stale_after_seconds,
             time_func=time_func,
             pinned=stale_after_seconds is not None,
+            draining=lambda: self._draining,
         )
         self._loops[name] = loop
         return loop
@@ -249,6 +270,7 @@ class LoopHealthRegistry:
         """Drop every registered loop and restore the default window. For tests."""
         self._loops.clear()
         self._stale_after_seconds = DEFAULT_STALE_AFTER_SECONDS
+        self._draining = False
 
     def snapshot(self) -> dict[str, str]:
         """``{loop_name: status}`` for the health payload."""

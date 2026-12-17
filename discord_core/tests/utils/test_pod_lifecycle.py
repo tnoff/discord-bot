@@ -3,6 +3,7 @@ import logging
 import pytest
 
 from discord_core.utils import pod_lifecycle
+from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import AttributeNaming, MetricNaming
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodLifecycle
 
@@ -110,3 +111,24 @@ def test_the_process_wide_lifecycle_starts_fresh_for_each_test():
     # The root conftest resets it, so a test that drains it does not leave the next one not-ready
     assert POD_LIFECYCLE.phase == Phase.STARTING
     assert POD_LIFECYCLE.ready
+
+
+def test_reaching_draining_makes_every_loop_read_as_stopped_and_reset_undoes_it():
+    lifecycle = PodLifecycle()
+    LOOP_HEALTH.register('consumer')
+    assert not LOOP_HEALTH.draining
+    lifecycle.advance(Phase.RUNNING)
+    assert not LOOP_HEALTH.draining
+    lifecycle.advance(Phase.DRAINING)
+    assert LOOP_HEALTH.draining
+    assert LOOP_HEALTH.snapshot() == {'consumer': 'stopped'}
+    # Later phases, and asking again, leave it set
+    lifecycle.advance(Phase.CLOSING)
+    assert LOOP_HEALTH.draining
+    lifecycle.reset()
+    assert not LOOP_HEALTH.draining
+
+
+def test_skipping_straight_to_closing_also_drains_the_loops():
+    PodLifecycle().advance(Phase.CLOSING)
+    assert LOOP_HEALTH.draining

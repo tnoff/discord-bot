@@ -190,7 +190,7 @@ async def test_main_loop_runs_until_signal_then_drains(captured_signals):
     assert gauge.call_args.args[2].args == ('search_loop',)
     assert seen['extra'] is True
     assert seen['health'] is LOOP_HEALTH.get('search_loop')
-    assert seen['health'].status == 'ok'  # the lifecycle, not a per-loop mark, keeps a drain from failing liveness
+    assert seen['health'].status == 'stopped'  # the pod's drain, not a per-loop mark, keeps it from failing liveness
     assert POD_LIFECYCLE.phase == Phase.STOPPED
     http_server.serve.assert_awaited_once()
     health_server.serve.assert_awaited_once()

@@ -49,7 +49,8 @@ way out — cancelling a task never runs the loop runner's exit path, so shutdow
 paths call `LOOP_HEALTH.mark_stopped(...)` explicitly.
 
 A pod that has adopted the [pod lifecycle](#pod-lifecycle) does not need the explicit mark: from
-`DRAINING` on, the health server stops treating any loop as stalled.
+`DRAINING` on, every loop reads as `stopped` (the registry's drain flag, set by the lifecycle). The probe and
+the `heartbeat` gauge read the same status, so they agree however long the drain lasts.
 
 *Unregistered* matters just as much: a loop that legitimately doesn't run in a
 given deployment mode (the bot-side download loop under HA, where the loop lives
@@ -62,7 +63,7 @@ that would peg the stalled-loop alert forever.
 `STARTING -> RUNNING -> DRAINING -> CLOSING -> STOPPED`. It only moves forward. What each pod does in
 each phase stays its own rule; this is where the phase is kept, so it can be read and exported once.
 
-| Phase | Meaning | `/ready` | stalled loops fail `/health` |
+| Phase | Meaning | `/ready` | stalled loops fail `/health` and zero `heartbeat` |
 |---|---|---|---|
 | `STARTING` | bringing up Redis, the startup sweeps, the seam checks | 503 | yes |
 | `RUNNING` | serving | 200 | yes |
