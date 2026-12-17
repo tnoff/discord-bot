@@ -17,7 +17,8 @@ It is off unless `backup.enabled` is set, and it needs `general.sql_connection_s
    consistent while the pod writes (WAL included). The copy is one self-contained file with no `-wal` or
    `-shm`, is integrity-checked, and is refused if it has no tables. A bad copy is never uploaded.
 3. Gzips it and uploads it as `<UTC timestamp>.sqlite.gz` (`%Y-%m-%d-%H-%M-%S`), the key the CronJob used,
-   so restores and the bucket's lifecycle rule are unchanged. New keys are never overwrites.
+   so restores and the bucket's lifecycle rule are unchanged. New keys are never overwrites. With
+   `backup.key` set, every backup goes to that one key instead (see [One object, many versions](#one-object-many-versions)).
 4. Removes its staging directory, whether or not the upload worked.
 
 A failed backup raises inside the loop runner, which records the error and retries with backoff. It never
@@ -33,6 +34,7 @@ backup:
   interval_seconds: 21600   # default: every 6 hours
   retry_seconds: 300        # default: how long a replica without the lease waits
   staging_dir: /scratch     # default: the system temp directory
+  key: discord.sqlite.gz    # default unset: a new <UTC timestamp>.sqlite.gz object per backup
 ```
 
 The object store is chosen by the environment, through the
@@ -45,6 +47,20 @@ disk, so a pod with a read-only root filesystem needs a writable `staging_dir`.
 **The db process now holds a credential.** The pod used to have none; with the worker it carries an
 identity that can write to the backup bucket. The OCI policy should allow no more than `manage objects`
 in that one bucket.
+
+## One object, many versions
+
+With `backup.key` set, each backup overwrites that one key and the bucket's **object versioning** is the
+history. That is only safe on a versioned bucket with a lifecycle rule for previous versions
+(`versioning_enabled` and `delete_previous_versions_after` in the terraform bucket module): on an unversioned
+bucket a bad backup would replace the last good one, so turn versioning on **before** setting the key. The
+bucket should not expire current objects either (`delete_after = 0`), or a worker that stays down would let
+the lifecycle delete the only copy.
+
+The write is a plain PUT through the OCI native API, so the bucket creates the version; no gateway sits in
+between to drop an overwrite. Restoring picks a version id (OCI console or CLI, `--version-id`) instead of
+a timestamp, since s3-client lists and heads objects but does not list versions. A freshness check reads
+the key's modification time with a head request, and a delete marker or a 404 counts as stale.
 
 ## Monitoring
 

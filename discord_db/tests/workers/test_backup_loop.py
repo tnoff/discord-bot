@@ -29,6 +29,21 @@ def test_config_defaults_to_off_every_few_hours():
     assert (config.enabled, config.interval_seconds, config.retry_seconds) == (False, 21600.0, 300.0)
 
 
+def test_config_key_is_unset_by_default_and_a_plain_name_when_set():
+    assert BackupConfig.model_validate({}).key is None
+    assert BackupConfig.model_validate({'key': 'discord.sqlite.gz'}).key == 'discord.sqlite.gz'
+    for bad in ('', '/discord.sqlite.gz'):
+        with pytest.raises(ValidationError, match='backup.key'):
+            BackupConfig.model_validate({'key': bad})
+
+
+@pytest.mark.asyncio
+async def test_build_passes_a_fixed_key_through():
+    worker = build_backup_worker({'backup': {'enabled': True, 'bucket': 'b', 'key': 'discord.sqlite.gz'}},
+                                 general(), MagicMock(), LOGGER)
+    assert worker.loop.key == 'discord.sqlite.gz'
+
+
 def test_config_needs_a_bucket_only_when_enabled():
     assert BackupConfig.model_validate({'bucket': 'b'}).bucket == 'b'
     with pytest.raises(ValidationError, match='backup.bucket'):
@@ -74,6 +89,7 @@ async def test_build_wires_the_lease_for_one_interval():
     assert (loop.source_path, loop.bucket, loop.interval_seconds, loop.retry_seconds, loop.staging_dir) == (
         '/data/discord.db', 'b', 90, 7, '/scratch')
     assert loop.upload is upload_to_store
+    assert loop.key is None
     assert await loop.take_lease() is True
     lease.acquire.assert_awaited_once_with(LEASE_BACKUP, 90)
 

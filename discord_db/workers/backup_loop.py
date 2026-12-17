@@ -111,5 +111,5 @@ def build_backup_worker(settings: dict, general_config: GeneralConfig, lease: Lo
                             config.retry_seconds, upload_to_store,
                             # Held for the interval and left to expire, so one replica backs up per interval.
                             lambda: lease.acquire(LEASE_BACKUP, config.interval_seconds),
-                            staging_dir=config.staging_dir)
+                            staging_dir=config.staging_dir, key=config.key)
     return BackupWorker(logger, loop)

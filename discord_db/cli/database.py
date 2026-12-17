@@ -45,7 +45,7 @@ Configure with:
     markov.*                         — loop_sleep_interval, message_check_limit,
                                        history_retention_days (see docs/markov.md)
     backup.*                         — enabled, bucket, interval_seconds, retry_seconds,
-                                       staging_dir: back the SQLite file up to object
+                                       staging_dir, key: back the SQLite file up to object
                                        storage on a timer (see docs/db_backup.md)
     music.download.cache             — VideoCache catalog config. Disabled or
                                        absent means the video_cache routes are
