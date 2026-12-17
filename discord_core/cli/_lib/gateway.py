@@ -21,6 +21,7 @@ from discord import Intents
 from discord.ext.commands import Bot, when_mentioned_or
 
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 
 def build_bot(general_config: GeneralConfig) -> Bot:
@@ -66,6 +67,9 @@ def handle_shutdown_signals(bot: Bot) -> Iterator[ShutdownState]:
             return
         state.triggered = True
         logger.info(f'Main :: Received {signal.Signals(signum).name}, triggering graceful shutdown...')
+        if POD_LIFECYCLE.begun:
+            # Not ready, and no loop counts as stalled, from the moment the signal lands.
+            POD_LIFECYCLE.advance(Phase.DRAINING)
         if not bot.is_closed():
             loop.create_task(bot.close())
 
@@ -88,7 +92,7 @@ async def unload_cogs(cog_list: list) -> None:
 
 @asynccontextmanager
 async def bot_lifecycle(bot: Bot, cog_list: list, health_server=None,
-                        on_shutdown: Callable | None = None):
+                        on_shutdown: Callable | None = None, pod: str | None = None):
     '''
     Async context manager encapsulating the shared bot try/except/finally pattern.
 
@@ -96,6 +100,13 @@ async def bot_lifecycle(bot: Bot, cog_list: list, health_server=None,
     server, then yields control so the caller can run bot.start() or bot.login().
     On exit (normal or signal), unloads cogs, closes the bot, and calls on_shutdown
     if provided.
+
+    ``pod`` puts the process on the pod lifecycle (``utils/pod_lifecycle.py``), under the name its health
+    server files ``pod_ready_check`` under. The pod is STARTING until the caller advances it to RUNNING (a
+    gateway when the bot is ready, the dispatcher once it has logged in); DRAINING from the moment a signal
+    lands; and STOPPED after ``on_shutdown``. CLOSING is the caller's to declare, from ``on_shutdown``, for a
+    pod that has a stage between stopping its jobs and closing its clients (the dispatcher); one that does not
+    goes straight from DRAINING to STOPPED. Left out, nothing about the lifecycle changes.
 
     Usage::
 
@@ -105,6 +116,8 @@ async def bot_lifecycle(bot: Bot, cog_list: list, health_server=None,
             await bot.start(token)
     '''
     logger = logging.getLogger('main')
+    if pod is not None:
+        POD_LIFECYCLE.begin(pod)
     with handle_shutdown_signals(bot) as shutdown:
         async with bot:
             for cog in cog_list:
@@ -120,11 +133,16 @@ async def bot_lifecycle(bot: Bot, cog_list: list, health_server=None,
                 logger.debug('Main :: Shutting down main loop: %s', str(exc))
             finally:
                 if shutdown:
+                    # The signal handler did this already; a KeyboardInterrupt sets the flag directly.
+                    if POD_LIFECYCLE.begun:
+                        POD_LIFECYCLE.advance(Phase.DRAINING)
                     await unload_cogs(cog_list)
                     if not bot.is_closed():
                         await bot.close()
                     if on_shutdown is not None:
                         await on_shutdown()
+                    if POD_LIFECYCLE.begun:
+                        POD_LIFECYCLE.advance(Phase.STOPPED)
                     logger.info('Main :: Graceful shutdown complete')
 
 
