@@ -562,7 +562,7 @@ Every `music.download` key that paces or spreads downloads, in one place. Defaul
 | `egress_mode` | `http-proxy` | How a download leaves the network: one shared proxy, or a different Mullvad exit per download (`mullvad-socks5`, `cluster-socks5`). | `cluster-socks5` |
 | `egress_exits` | none | The exit servers a pool mode rotates through. The pool is walked city by city in a shuffled order that is re-shuffled on every pass, so consecutive downloads do not follow a fixed order (not configurable). | 176 US exits |
 | `egress_proxy` | none | `cluster-socks5` only: the proxy `host` and an `exit_ports` map from each exit to its port. | `discord-vpn` |
-| `egress_probe` | off | Polls the live exit IP through the same proxy, for attribution and for the dead-exit signal. | `mullvad` |
+| `egress_probe` | off | Polls the live exit IP through the same proxy, for exit attribution (see Egress Exit Attribution). | not set |
 | `youtube_wait_period_minimum` | `30` | Seconds an exit is not leased again after a lease. A failure stamps it for `2**n` of this (n is the exit's failures in the last 10 minutes). A downloader restart also waits one window before its first YouTube download. | `300` |
 | `youtube_wait_period_max_variance` | `10` | Random 1 to N seconds added to every window, so the spacing is not uniform. | `15` |
 | `youtube_failure_park_seconds` | `0` | Floor on how long a failed exit sits out. The longer of this and the `2**n` backoff wins. | `1200`: the largest improvement measured |
