@@ -13,6 +13,7 @@ expectation together and assert nothing.
 import json
 
 import pytest
+import yaml
 
 import ci._run_tests as run_tests
 from ci._affected_images import (
@@ -325,6 +326,41 @@ def test_cd_yml_gates_each_push_on_its_own_image():
     for image in (i['image'] for i in closure['images']):
         gate = f"contains(needs.release.outputs.images, '\"{image}\"')"
         assert workflow.count(gate) == 1, f'push job for {image} is not gated on exactly its own image'
+
+
+def test_cd_yml_has_a_push_and_a_bump_job_for_exactly_every_image():
+    """Every image in the closure has a `push-<image>` job and a `bump-<image>` job wired to it, and
+    `cd.yml` has no others (discord-bot#1012).
+
+    The build matrix in `ci.yml` is generated from the closure, but the push and bump jobs are written
+    out by hand: a matrix leg's outputs cannot be addressed by a downstream job, so the bump cannot
+    follow a matrix of pushes. An image added to the closure without them builds and scans on every PR
+    and never ships, or ships and is never pinned in docker-apps. That is how discord_db went unshipped
+    for four days (2026-09-04, "a green build matrix is not a shipped image").
+
+    The gate test above only counts the gate strings; this one reads the job graph, so a gate sitting on
+    a mis-named job, a bump with no `needs`, or a push to the wrong Dockerfile or OCIR repo fails too.
+    """
+    jobs = yaml.safe_load((REPO_ROOT / '.github/workflows/cd.yml').read_text(encoding='utf-8'))['jobs']
+    closure = json.loads(CLOSURE_DOC.read_text(encoding='utf-8'))['images']
+    images = {i['image']: i for i in closure}
+
+    assert {n.removeprefix('push-') for n in jobs if n.startswith('push-')} == set(images), (
+        'the push-<image> jobs in cd.yml do not match the images in ci/image-closure.json')
+    assert {n.removeprefix('bump-') for n in jobs if n.startswith('bump-')} == set(images), (
+        'the bump-<image> jobs in cd.yml do not match the images in ci/image-closure.json')
+
+    for name, image in images.items():
+        push, bump = jobs[f'push-{name}'], jobs[f'bump-{name}']
+        assert f"'\"{name}\"'" in push['if'], f'push-{name} is not gated on its own image'
+        assert push['with']['dockerfile'] == image['dockerfile'], f'push-{name} builds the wrong Dockerfile'
+        assert push['with']['repo_name'] == f'${{{{ vars.OCI_REPO_NAME_{name.upper()} }}}}', (
+            f'push-{name} pushes to the wrong OCIR repository')
+        assert bump['needs'] == f'push-{name}', f'bump-{name} does not wait for push-{name}'
+        assert bump['with']['bump_source'] == f'discord-{name}', f'bump-{name} bumps the wrong docker-apps pin'
+        assert bump['with']['image'] == f'${{{{ needs.push-{name}.outputs.image }}}}', f'bump-{name} sends the wrong image'
+        assert bump['with']['image_tag'] == f'${{{{ needs.push-{name}.outputs.secondary_tag }}}}', (
+            f'bump-{name} sends the wrong tag')
 
 
 def test_the_declared_roots_are_exactly_the_packages_on_disk():
