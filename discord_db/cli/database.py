@@ -21,12 +21,17 @@ engine, then serve.
 
 This pod has **no Redis**, and its stores have no consumer loop: a store call
 is request/response by definition, so there is nothing to queue and nothing to
-drive. The one background task is the markov history loop (#1358), which lives
+drive. Two background tasks run here, both off by default and neither gating the probes. The main one is
+the markov history loop (#1358), which lives
 here because everything it reads and writes is this pod's data. It is off unless
 `general.include.markov` is set, and then the pod gains one outbound dependency,
 the dispatcher (`general.dispatch_http_url`, required only in that case). A
 replica takes a lease row (`loop_lease`) before each scan, since there is no
 Redis lock. The loop never gates the pod's probes: see workers/dispatch_loops.py.
+
+The other is the SQLite backup worker (#1321, `backup.enabled`, workers/backup_loop.py): it copies the
+database to object storage every few hours, under a lease of its own, and is the one place this pod
+reaches an object store. A failing bucket is an alert on its heartbeat, not a failed probe.
 
 Configure with:
     general.sql_connection_statement — postgresql:// or sqlite:/// DSN (required; no
@@ -39,6 +44,9 @@ Configure with:
     general.dispatch_http_url        — dispatcher URL; required when the loop is on
     markov.*                         — loop_sleep_interval, message_check_limit,
                                        history_retention_days (see docs/markov.md)
+    backup.*                         — enabled, bucket, interval_seconds, retry_seconds,
+                                       staging_dir: back the SQLite file up to object
+                                       storage on a timer (see docs/db_backup.md)
     music.download.cache             — VideoCache catalog config. Disabled or
                                        absent means the video_cache routes are
                                        not registered at all and answer 404,
@@ -72,6 +80,7 @@ from discord_db.clients.playlist_client import PlaylistClient
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 from discord_db.servers.database_health_server import DatabasePingHealthServer
 from discord_db.servers.database_server import DEFAULT_PORT, DatabaseHttpServer
+from discord_db.workers.backup_loop import BackupWorker, build_backup_worker
 from discord_db.workers.dispatch_loops import DispatchLoopPair, build_dispatch_loops
 
 # 'main', not __name__: the OTLP log handler hangs off the 'main' logger (every other pod's entrypoint
@@ -177,7 +186,8 @@ def build_video_cache_store(cache_cfg: dict, session_generator):
 
 
 async def main_loop(database_server: DatabaseHttpServer, health_server,
-                    dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None):
+                    dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None,
+                    backup_worker: BackupWorker | None = None):
     '''
     Run the persistence pod until SIGTERM/SIGINT, then drain the loops and the HTTP server.
 
@@ -185,6 +195,8 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
         heartbeat gauge, which is separate from the database ping in DatabasePingHealthServer: a
         stuck loop must not fail this pod's probes, since commands and the broker depend on it.
     dispatcher : the dispatcher client the loops fetch through, closed last.
+    backup_worker : the SQLite backup loop (``backup.enabled``), if on. Like the markov loop it never
+        gates the probes: a bucket that is down is an alert, not a reason to drop the database.
 
     The loops stop first, so no write is half done when the server drains, and the dispatcher
     closes after them.
@@ -198,11 +210,15 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
                 start_seam_checks()
             for loop in dispatch_loops or []:
                 loop.start(stop_event)
+            if backup_worker:
+                backup_worker.start(stop_event)
             logger.info('Main :: Database running')
             await stop_event.wait()
         finally:
             logger.info('Main :: Stopping loops...')
             await asyncio.gather(*(loop.stop() for loop in dispatch_loops or []))
+            if backup_worker:
+                await backup_worker.stop()
             logger.info('Main :: Draining database server...')
             await database_server.drain_and_stop()
             if dispatcher:
@@ -211,9 +227,10 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
 
 
 def run_database(database_server: DatabaseHttpServer, health_server,
-                 dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None):
+                 dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None,
+                 backup_worker: BackupWorker | None = None):
     '''Schedule main_loop on an event loop.'''
-    run_loop(main_loop(database_server, health_server, dispatch_loops, dispatcher))
+    run_loop(main_loop(database_server, health_server, dispatch_loops, dispatcher, backup_worker))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -269,7 +286,9 @@ def run(settings: dict, general_config: GeneralConfig):
 
         dispatcher, dispatch_loops = build_markov_loop(settings, general_config, markov_store, session_generator)
 
-        run_database(database_server, health_server, dispatch_loops, dispatcher)
+        backup_worker = build_backup_worker(settings, general_config, LoopLeaseClient(session_generator), logger)
+
+        run_database(database_server, health_server, dispatch_loops, dispatcher, backup_worker)
 
 
 if __name__ == '__main__':  # pragma: no cover
