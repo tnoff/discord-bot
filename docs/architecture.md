@@ -354,7 +354,7 @@ restart skips the teardown: the queues are parked, not drained.
 **Shutdown.** Every background job in the pod follows the rule the queue-consumer
 pods get from `worker_pod_main_loop`: on SIGTERM it stops taking work, finishes
 what it holds within a budget, and only what is still running after that is
-cancelled, logged at WARNING (`discord_commands/workers/drain.py`). That covers
+cancelled, logged at WARNING (`discord_core.workers.drain.drain_tasks`). That covers
 teardowns in flight and the command executor, which runs the commands it already answered 202 for
 once the HTTP server has stopped accepting. A command the budget cuts off goes back on the front
 of its guild's list, and anything not yet claimed is still there, for the next pod. The jobs drain side by side, so the

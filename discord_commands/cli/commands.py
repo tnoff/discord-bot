@@ -99,7 +99,7 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
         start_seam_checks()
         logger.info('Main :: commands running')
         await stop_event.wait()
-        # Every job gets to finish what it holds (workers/drain.py), each within its own budget. The
+        # Every job gets to finish what it holds (core's workers/drain.py), each within its own budget. The
         # executor and teardown drain side by side, so the shutdown is a few budgets long rather
         # than the sum of them all.
         # Drain the HTTP server first so nothing is accepted after the executor stops, which would

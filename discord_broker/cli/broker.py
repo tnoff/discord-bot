@@ -47,17 +47,18 @@ still queues tracks, but a playlist-add download fails with a message to the use
 import asyncio
 import logging
 import os
-import signal
 from uuid import uuid4
 
 import click
 
-from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
+from discord_core.cli._lib.common import (parse_and_validate_config, run_loop, setup_observability,
+                                          shutdown_event_signals)
 from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
+from discord_core.workers.drain import drain_tasks
 from discord_core.workers.redis_queues import RedisDownloadResultQueue
 from discord_core.workers.wake_signal import WakeSignal
 
@@ -191,21 +192,6 @@ async def flush_cache_entries(settings: dict, general_config: GeneralConfig,
         await redis_manager.close()
 
 
-async def _drain_tasks(tasks: list[asyncio.Task], timeout: float) -> None:
-    '''Give the background jobs ``timeout`` seconds to finish what they hold, then cancel them.'''
-    pending = [task for task in tasks if not task.done()]
-    if not pending:
-        return
-    _, unfinished = await asyncio.wait(pending, timeout=timeout)
-    if not unfinished:
-        return
-    logger.warning('Main :: Broker drain budget of %ss spent, cancelling %d task(s) mid-work',
-                   timeout, len(unfinished))
-    for task in unfinished:
-        task.cancel()
-    await asyncio.gather(*unfinished, return_exceptions=True)
-
-
 async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manager: RedisManager,
                     broker_metrics: BrokerMetrics, video_cache=None, history_worker=None,
                     guild_queue: GuildQueueBroker | None = None,
@@ -217,58 +203,51 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
     run() is synchronous, so there is no loop yet when they are built. They are
     not named: each enrolled itself when it was given a seam contract config.
     '''
-    await redis_manager.start()
-    start_seam_checks()
-    stop_event = asyncio.Event()
-    loop = asyncio.get_running_loop()
-
-    def _handle_signal(signum, _frame):
-        logger.info('Main :: Received %s, triggering graceful shutdown...', signal.Signals(signum).name)
-        loop.call_soon_threadsafe(stop_event.set)
-
-    signal.signal(signal.SIGTERM, _handle_signal)
-    signal.signal(signal.SIGINT, _handle_signal)
     # Kept, not fire-and-forget: the history worker pops a play record from Redis before writing
     # it, so one killed mid-write by the process exiting is a record lost.
     tasks: list[asyncio.Task] = []
-    try:
-        if health_server:
-            asyncio.create_task(health_server.serve())
-        asyncio.create_task(broker_server.serve())
-        # Both background jobs stop taking work once stop_event is set.
-        tasks.append(asyncio.create_task(broker_metrics.run(stop_event)))
-        if history_worker is not None:
-            tasks.append(asyncio.create_task(history_worker.run(stop_event)))
-        if result_worker is not None:
-            tasks.append(asyncio.create_task(result_worker.run(stop_event)))
-        logger.info('Main :: Broker running')
-        await stop_event.wait()
-    finally:
-        logger.info('Main :: Draining broker server...')
-        await asyncio.gather(broker_server.drain_and_stop(), _drain_tasks(tasks, TASK_DRAIN_SECONDS))
-        # Queue-bucket clean-ups (a played song's copy into the cache) outlive the request that
-        # started them. The server is drained, so none can start now, and they need Redis and the
-        # catalog client below. Bounded, because the pod's termination grace period is: what is
-        # left is removed by the queue bucket's expiry.
-        if guild_queue is not None:
-            try:
-                await asyncio.wait_for(guild_queue.wait_for_retired(), RETIRE_DRAIN_SECONDS)
-            except asyncio.TimeoutError:
-                logger.warning('Main :: Queue-bucket clean-ups still running after %ss, leaving them', RETIRE_DRAIN_SECONDS)
-        await redis_manager.close()
-        # The catalog is an HTTP client now, so it owns an aiohttp session that
-        # aiohttp complains about ("Unclosed client session") if the process exits
-        # holding it. Ordered after drain_and_stop because an in-flight request may
-        # still be reading the cache. Guarded on the attribute rather than on None:
-        # tests pass a stub, and a stub without close() should not take the
-        # shutdown path down with it.
-        if video_cache is not None and hasattr(video_cache, 'close'):
-            await video_cache.close()
-        if history_worker is not None:
-            await history_worker.close()
-        if result_worker is not None:
-            await result_worker.close()
-        logger.info('Main :: Shutdown complete')
+    await redis_manager.start()
+    start_seam_checks()
+    with shutdown_event_signals() as stop_event:
+        try:
+            if health_server:
+                asyncio.create_task(health_server.serve())
+            asyncio.create_task(broker_server.serve())
+            # Both background jobs stop taking work once stop_event is set.
+            tasks.append(asyncio.create_task(broker_metrics.run(stop_event)))
+            if history_worker is not None:
+                tasks.append(asyncio.create_task(history_worker.run(stop_event)))
+            if result_worker is not None:
+                tasks.append(asyncio.create_task(result_worker.run(stop_event)))
+            logger.info('Main :: Broker running')
+            await stop_event.wait()
+        finally:
+            logger.info('Main :: Draining broker server...')
+            await asyncio.gather(broker_server.drain_and_stop(),
+                                 drain_tasks(tasks, TASK_DRAIN_SECONDS, logger, 'Main :: Broker'))
+            # Queue-bucket clean-ups (a played song's copy into the cache) outlive the request that
+            # started them. The server is drained, so none can start now, and they need Redis and the
+            # catalog client below. Bounded, because the pod's termination grace period is: what is
+            # left is removed by the queue bucket's expiry.
+            if guild_queue is not None:
+                try:
+                    await asyncio.wait_for(guild_queue.wait_for_retired(), RETIRE_DRAIN_SECONDS)
+                except asyncio.TimeoutError:
+                    logger.warning('Main :: Queue-bucket clean-ups still running after %ss, leaving them', RETIRE_DRAIN_SECONDS)
+            # Outbound clients first, then Redis: the jobs that used them have stopped, and closing in
+            # the reverse of startup keeps Redis open for anything still finishing above. The catalog is
+            # an HTTP client, so it owns an aiohttp session that aiohttp complains about ("Unclosed
+            # client session") if the process exits holding it. Guarded on the attribute rather than
+            # on None: tests pass a stub, and a stub without close() should not take the shutdown
+            # path down with it.
+            if video_cache is not None and hasattr(video_cache, 'close'):
+                await video_cache.close()
+            if history_worker is not None:
+                await history_worker.close()
+            if result_worker is not None:
+                await result_worker.close()
+            await redis_manager.close()
+            logger.info('Main :: Shutdown complete')
 
 
 def run_broker(broker_server: BrokerHttpServer, health_server, redis_manager: RedisManager,
