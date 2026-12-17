@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.13.8] - 2026-12-17
+
+### Changed
+
+- Pinned core-v3.57.0 and removed the history and download-result workers' own `mark_stopped`. The pod's drain now makes every loop read as stopped, so the probe and the `heartbeat` gauge agree through it. A worker that exits for any other reason (an unexpected error out of its loop) is no longer hidden as "stopped" and goes stalled instead. See #1349.
+
 ## [3.13.7] - 2026-12-17
 
 ### Changed

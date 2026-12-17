@@ -1,4 +1,10 @@
 # Changelog
+## [0.22.8] - 2026-12-17
+
+### Changed
+
+- Pinned core-v3.57.0 and put the commands pod on the pod lifecycle: it begins as `commands`, is `RUNNING` once everything is started, `DRAINING` while the HTTP server stops accepting and the executor, teardown and metrics finish, `CLOSING` while the dispatcher client and the other clients close and Redis last, and `STOPPED` at the end. The phase is exported as `pod_lifecycle_phase{pod="commands"}`. See #1349.
+
 ## [0.22.7] - 2026-12-17
 
 ### Changed
