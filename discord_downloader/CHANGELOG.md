@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.8] - 2026-12-17
+
+### Changed
+
+- Remove city-level exit ejection: the `cities` value of `egress_ejection.enforce`, the `city_min_attempts` / `city_min_rate` thresholds, the per-city recent-outcome lists in Redis and `would_eject_cities` in the sweep record. Exits are judged one by one (`dead`, `flagged`). City rotation of the exit pool and the city section of the egress report are unchanged. A config that still sets the removed keys now fails at startup.
+
 ## [3.19.7] - 2026-12-16
 
 ### Changed
