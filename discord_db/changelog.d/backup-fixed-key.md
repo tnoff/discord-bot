@@ -1,1 +1,0 @@
-Added the optional `backup.key` to the SQLite backup worker: set, every backup overwrites that one object (the bucket's object versioning keeps the history) instead of writing a new `<UTC timestamp>.sqlite.gz` each time. Unset, nothing changes. The staged copy is now named independently of the key.
