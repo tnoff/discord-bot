@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.9] - 2026-12-17
+
+### Changed
+
+- Pinned core-v3.55.0, which adds the public `drain_tasks` helper. No change in this pod. See #1349.
+
 ## [3.19.8] - 2026-12-17
 
 ### Changed
