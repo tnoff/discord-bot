@@ -311,27 +311,24 @@ class DownloadResultWorker:
         health = LOOP_HEALTH.register(LOOP_DOWNLOAD_RESULT_WORKER)
         reap_at = 0.0
         loop = asyncio.get_running_loop()
-        try:
-            while not stop_event.is_set():
-                try:
-                    await self._claims.refresh_lease()
-                    if loop.time() >= reap_at:
-                        reap_at = loop.time() + self._reap_interval
-                        reaped = await self._claims.reap()
-                        if reaped:
-                            logger.warning('Put back %s download result(s) held by a worker that is gone', reaped)
-                            _PROCESSED_COUNTER.add(reaped, {AttributeNaming.OUTCOME.value: 'reaped'})
-                    outcome = await self.process_one()
-                except Exception:
-                    logger.exception('DownloadResultWorker :: pass failed')
-                    outcome = ResultOutcome.RETRY
-                if outcome is ResultOutcome.RETRY:
-                    health.record_error()
-                else:
-                    health.record_success()
-                if outcome is not ResultOutcome.IDLE:
-                    _PROCESSED_COUNTER.add(1, {AttributeNaming.OUTCOME.value: outcome.value})
-                if outcome in (ResultOutcome.IDLE, ResultOutcome.RETRY):
-                    await self._pause(stop_event, outcome)
-        finally:
-            health.mark_stopped()
+        while not stop_event.is_set():
+            try:
+                await self._claims.refresh_lease()
+                if loop.time() >= reap_at:
+                    reap_at = loop.time() + self._reap_interval
+                    reaped = await self._claims.reap()
+                    if reaped:
+                        logger.warning('Put back %s download result(s) held by a worker that is gone', reaped)
+                        _PROCESSED_COUNTER.add(reaped, {AttributeNaming.OUTCOME.value: 'reaped'})
+                outcome = await self.process_one()
+            except Exception:
+                logger.exception('DownloadResultWorker :: pass failed')
+                outcome = ResultOutcome.RETRY
+            if outcome is ResultOutcome.RETRY:
+                health.record_error()
+            else:
+                health.record_success()
+            if outcome is not ResultOutcome.IDLE:
+                _PROCESSED_COUNTER.add(1, {AttributeNaming.OUTCOME.value: outcome.value})
+            if outcome in (ResultOutcome.IDLE, ResultOutcome.RETRY):
+                await self._pause(stop_event, outcome)

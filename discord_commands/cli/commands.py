@@ -36,6 +36,7 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 from discord_core.clients.http_download_client import HttpDownloadClient
@@ -85,6 +86,7 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
     closers : each client's close (or stop), awaited in order after the executor.
     '''
     logger = logging.getLogger('main')
+    POD_LIFECYCLE.begin('commands')
     with shutdown_event_signals() as stop_event:
         if health_server:
             asyncio.create_task(health_server.serve())
@@ -97,8 +99,12 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
         # Clients enrol themselves when built, in the synchronous run(); the probes start here, in
         # the first async context, like the gateway does on_ready.
         start_seam_checks()
+        POD_LIFECYCLE.advance(Phase.RUNNING)
         logger.info('Main :: commands running')
         await stop_event.wait()
+        # Not ready from here, and no loop counts as stalled while the jobs below finish. Redis and the
+        # clients stay open until CLOSING: a command still running needs them to reply.
+        POD_LIFECYCLE.advance(Phase.DRAINING)
         # Every job gets to finish what it holds (core's workers/drain.py), each within its own budget. The
         # executor and teardown drain side by side, so the shutdown is a few budgets long rather
         # than the sum of them all.
@@ -108,10 +114,12 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
         await http_server.drain_and_stop()
         await asyncio.gather(executor.close(), teardown.close(), metrics_task)
         # After the executor: a command still running needs the dispatcher to send its reply.
+        POD_LIFECYCLE.advance(Phase.CLOSING)
         if dispatcher:
             await dispatcher.close()
         for close in closers or []:
             await close()
+        POD_LIFECYCLE.advance(Phase.STOPPED)
         logger.info('Main :: Shutdown complete')
 
 

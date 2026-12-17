@@ -11,6 +11,7 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.playlist import PlaylistItemWrite
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopStatus
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_broker.workers import history_worker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry, HISTORY_EVENTS_KEY
@@ -278,14 +279,19 @@ async def test_run_drains_the_backlog_then_stops_when_told(env):
 
 
 @pytest.mark.asyncio
-async def test_run_registers_a_heartbeat_and_marks_it_stopped_on_the_way_out(env):
-    '''The loop is visible to the heartbeat gauge while it runs, and not a false alarm after.'''
+async def test_run_registers_a_heartbeat_that_reads_stopped_once_the_pod_drains(env):
+    '''
+    The loop is visible to the heartbeat gauge while it runs. It does not mark itself stopped on the way
+    out (a worker that died for any other reason should go stalled, not hide): the pod's drain does that.
+    '''
     stop = asyncio.Event()
     task = asyncio.create_task(env.worker.run(stop))
     await asyncio.sleep(0.05)
     assert LOOP_HEALTH.get(history_worker.LOOP_HISTORY_WORKER).status == LoopStatus.OK
     stop.set()
     await asyncio.wait_for(task, timeout=1)
+    assert LOOP_HEALTH.get(history_worker.LOOP_HISTORY_WORKER).status == LoopStatus.OK
+    POD_LIFECYCLE.advance(Phase.DRAINING)
     assert LOOP_HEALTH.get(history_worker.LOOP_HISTORY_WORKER).status == LoopStatus.STOPPED
 
 

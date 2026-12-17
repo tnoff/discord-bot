@@ -16,6 +16,7 @@ from discord_core.types.playlist import PlaylistEntry, PlaylistItemAddOutcome, P
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.search import SearchResult
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopStatus
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
 from discord_core.workers.wake_signal import WakeSignal
 
@@ -499,6 +500,9 @@ async def test_the_loop_drains_the_list_reaps_dead_workers_and_stops_when_told()
     await _run_until(rig, both_queued)
 
     assert set(await rig.queued()) == {first, second}
+    # Registered for the heartbeat, and not self-marked stopped on exit: the pod's drain does that
+    assert LOOP_HEALTH.snapshot()['download_result_worker'] == LoopStatus.OK
+    POD_LIFECYCLE.advance(Phase.DRAINING)
     assert LOOP_HEALTH.snapshot()['download_result_worker'] == LoopStatus.STOPPED
 
 

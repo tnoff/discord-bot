@@ -8,6 +8,7 @@ from click.testing import CliRunner
 from pydantic import ValidationError
 
 from discord_core.exceptions import DiscordBotException
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_commands.cli import commands as commands_cli
 from discord_commands.clients.http_guild_roles_client import HttpGuildRolesClient
@@ -230,6 +231,42 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     assert {'serve', 'health', 'seams'} <= set(order)
     # What a previous pod left is picked up before anything is served.
     assert order.index('redis') < order.index('executor-start') < order.index('teardown-start') < order.index('serve')
+
+
+@pytest.mark.asyncio
+async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker):
+    '''Starting while Redis and the executor come up, draining while jobs finish, closing as the clients go.'''
+    seen = {}
+    stop_event = mocker.MagicMock()
+    stop_event.wait = AsyncMock(side_effect=lambda: seen.setdefault('running', POD_LIFECYCLE.phase))
+
+    @contextlib.contextmanager
+    def fake_signals():
+        yield stop_event
+
+    mocker.patch.object(commands_cli, 'shutdown_event_signals', fake_signals)
+    mocker.patch.object(commands_cli, 'start_seam_checks')
+    http_server = MagicMock(serve=AsyncMock())
+    http_server.drain_and_stop = AsyncMock(side_effect=lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase))
+    redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: seen.setdefault('redis start', POD_LIFECYCLE.phase)))
+    executor = MagicMock(start=AsyncMock())
+    executor.close = AsyncMock(side_effect=lambda: seen.setdefault('executor close', POD_LIFECYCLE.phase))
+    teardown = MagicMock(start=AsyncMock(), close=AsyncMock())
+    metrics = MagicMock(run=AsyncMock())
+    dispatcher = MagicMock(close=AsyncMock(side_effect=lambda: seen.setdefault('dispatcher close', POD_LIFECYCLE.phase)))
+
+    async def close_redis():
+        seen['redis close'] = POD_LIFECYCLE.phase
+
+    await commands_cli.main_loop(http_server, executor, teardown, redis_manager, metrics,
+                                 dispatcher=dispatcher, closers=[close_redis])
+
+    assert seen == {'redis start': Phase.STARTING, 'running': Phase.RUNNING, 'http drain': Phase.DRAINING,
+                    'executor close': Phase.DRAINING, 'dispatcher close': Phase.CLOSING,
+                    'redis close': Phase.CLOSING}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    # Filed under the same name its health server uses for pod_ready_check
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['commands']
 
 
 @pytest.mark.asyncio
