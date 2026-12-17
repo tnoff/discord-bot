@@ -142,7 +142,7 @@ def test_list_and_check_agree_once_the_listed_files_are_bumped(repo):  # pylint:
 
 def test_list_all_names_every_package_without_a_diff(capsys):
     '''`--list-all` needs no base ref and no git history: it is the declared
-    package set, which is what release.yml folds changelogs for.'''
+    package set, which is what cd.yml folds changelogs for.'''
     assert main(['--list-all']) == 0
     listed = capsys.readouterr().out.splitlines()
     assert listed == sorted(f'{root}/VERSION' for root in package_versions.PACKAGE_ROOTS.values())

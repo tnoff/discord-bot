@@ -1,0 +1,408 @@
+name: CD
+
+# Everything that happens on a push to main, in one run:
+#
+#   release     scope of the push, changelog assembly, package tags and the GitLab mirror
+#   push/bump   one pair per image: push it to OCIR, then ask docker-apps to bump its pin
+#   tox-cache   warm the tox cache when the dependencies changed
+#   techdocs    publish the docs when they changed
+#
+# Replaces release.yml, tox-cache.yml and mirror.yml. A merge is not a release: the release steps run only when a
+# package's VERSION file changed, and an image is pushed only when ITS package's VERSION changed AND
+# ci/_affected_images.py says one of its inputs changed. So a docs, CI or tests-only merge pushes nothing, and a
+# change to discord_core alone pushes no pod image: the pods pin discord_core to a released tag, so a core change
+# reaches an image only through the pin bump in that pod, which bumps the pod's VERSION too.
+#
+# The changelog fold commit carries `[skip ci]` and the same run tags that commit, so no second run is needed.
+
+on:
+  push:
+    branches:
+      - main
+
+# One CD run at a time. The release steps push to main (the fold commit) and create tags, and the image jobs tag
+# builds by the commit they ran on.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    outputs:
+      images: ${{ steps.scope.outputs.images }}
+      tox: ${{ steps.scope.outputs.tox }}
+      docs: ${{ steps.scope.outputs.docs }}
+    steps:
+      # persist-credentials false so the changelog App's token, not the checkout's, pushes the fold commit.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # What this push can affect. The previous head is unknown on a new branch or a force-push; then do everything.
+      - name: Scope of the push
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ALL="$(python3 -c "import json; print(json.dumps(sorted(i['image'] for i in json.load(open('ci/image-closure.json'))['images'])))")"
+          known=false
+          files=""
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            known=true
+            files="$(git diff --name-only "${BEFORE}" "${AFTER}")"
+          fi
+
+          scope() {
+            local name="$1" pattern="$2" value=true
+            if [ "${known}" = true ]; then
+              value=false
+              if printf '%s\n' "${files}" | grep -qE "${pattern}"; then
+                value=true
+              fi
+            fi
+            echo "${name}: ${value}"
+            echo "${name}=${value}" >> "$GITHUB_OUTPUT"
+          }
+
+          # An image whose own VERSION did not change is not released, whatever else the push touched.
+          if [ "${known}" = true ]; then
+            if affected="$(python3 -m ci._affected_images --base "${BEFORE}" --head "${AFTER}")"; then
+              affected="$(printf '%s\n' "${affected}" | sed -n 's/^images=//p')"
+            else
+              echo "::warning::_affected_images failed -- treating every image as affected"
+              affected="${ALL}"
+            fi
+          else
+            affected="${ALL}"
+          fi
+          images='[]'
+          for image in $(jq -r '.[]' <<<"${affected}"); do
+            if [ "${known}" = false ] || printf '%s\n' "${files}" | grep -qxF "discord_${image}/VERSION"; then
+              images="$(jq -c --arg i "${image}" '. + [$i]' <<<"${images}")"
+            fi
+          done
+          echo "images to push: ${images}"
+          echo "images=${images}" >> "$GITHUB_OUTPUT"
+
+          scope release '^discord_[a-z]+/VERSION$'
+          scope tox '^(pyproject\.toml|tox\.ini|[^/]+/pyproject\.toml)$'
+          scope docs '^(docs/|mkdocs\.yml$|catalog-info\.yaml$|(README|AGENTS|DEVELOPMENT|CONTRIBUTING)\.md$)'
+
+      # Folds each package's changelog.d/ into its own CHANGELOG.md in one commit and pushes it with the changelog
+      # App (the identity the branch ruleset lets through).
+      - name: Assemble changelog
+        id: assemble
+        if: steps.scope.outputs.release == 'true'
+        uses: tnoff/github-workflows/actions/assemble-changelog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-assemble-changelog-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CHANGELOG_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CHANGELOG_APP_PRIVATE_KEY }}
+          version_files_command: python3 -m ci._package_versions --list-all
+
+      - name: Mint tnoff-ci token
+        id: app-token
+        if: steps.scope.outputs.release == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ secrets.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+      # Tags the fold commit (the checkout is at it after the assemble step) once per package that has no tag for
+      # its current VERSION yet. `<short>-v<version>`, the names the pods' pins and Renovate follow.
+      - name: Tag packages
+        if: steps.scope.outputs.release == 'true'
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          python3 <<'PY' > "${RUNNER_TEMP}/package-roots.txt"
+          from ci._package_versions import PACKAGE_ROOTS
+          for short, root in sorted(PACKAGE_ROOTS.items()):
+              print(f'{short} {root}')
+          PY
+
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          while read -r short root; do
+            version="$(tr -d '[:space:]' < "${root}/VERSION")"
+            tag="${short}-v${version}"
+            if git ls-remote --exit-code --tags "${remote}" "refs/tags/${tag}" >/dev/null 2>&1; then
+              echo "${tag}: already exists, skipping"
+              continue
+            fi
+            echo "${tag}: creating"
+            git tag "${tag}"
+            git push "${remote}" "refs/tags/${tag}"
+          done < "${RUNNER_TEMP}/package-roots.txt"
+
+      # Last, and whatever happened above, so the mirror never trails main by a failed release step.
+      - name: Mirror to GitLab
+        if: ${{ !cancelled() }}
+        uses: tnoff/github-workflows/actions/mirror-dispatch@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-mirror-dispatch-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          source_sha: ${{ steps.assemble.outputs.sha || github.sha }}
+
+  push-gateway:
+    name: Push gateway image
+    needs: release
+    if: ${{ !cancelled() && contains(needs.release.outputs.images, '"gateway"') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
+    with:
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+      registry: ${{ vars.OCI_REGISTRY }}
+      namespace: ${{ vars.OCI_NAMESPACE }}
+      repo_name: ${{ vars.OCI_REPO_NAME_GATEWAY }}
+      dockerfile: docker/Dockerfile.gateway
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  bump-gateway:
+    name: Trigger docker-apps bump (gateway)
+    needs: push-gateway
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: discord-gateway
+      image: ${{ needs.push-gateway.outputs.image }}
+      image_tag: ${{ needs.push-gateway.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  push-dispatcher:
+    name: Push dispatcher image
+    needs: release
+    if: ${{ !cancelled() && contains(needs.release.outputs.images, '"dispatcher"') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
+    with:
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+      registry: ${{ vars.OCI_REGISTRY }}
+      namespace: ${{ vars.OCI_NAMESPACE }}
+      repo_name: ${{ vars.OCI_REPO_NAME_DISPATCHER }}
+      dockerfile: docker/Dockerfile.dispatcher
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  bump-dispatcher:
+    name: Trigger docker-apps bump (dispatcher)
+    needs: push-dispatcher
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: discord-dispatcher
+      image: ${{ needs.push-dispatcher.outputs.image }}
+      image_tag: ${{ needs.push-dispatcher.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  push-commands:
+    name: Push commands image
+    needs: release
+    if: ${{ !cancelled() && contains(needs.release.outputs.images, '"commands"') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
+    with:
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+      registry: ${{ vars.OCI_REGISTRY }}
+      namespace: ${{ vars.OCI_NAMESPACE }}
+      repo_name: ${{ vars.OCI_REPO_NAME_COMMANDS }}
+      dockerfile: docker/Dockerfile.commands
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  bump-commands:
+    name: Trigger docker-apps bump (commands)
+    needs: push-commands
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: discord-commands
+      image: ${{ needs.push-commands.outputs.image }}
+      image_tag: ${{ needs.push-commands.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  push-broker:
+    name: Push broker image
+    needs: release
+    if: ${{ !cancelled() && contains(needs.release.outputs.images, '"broker"') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
+    with:
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+      registry: ${{ vars.OCI_REGISTRY }}
+      namespace: ${{ vars.OCI_NAMESPACE }}
+      repo_name: ${{ vars.OCI_REPO_NAME_BROKER }}
+      dockerfile: docker/Dockerfile.broker
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  bump-broker:
+    name: Trigger docker-apps bump (broker)
+    needs: push-broker
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: discord-broker
+      image: ${{ needs.push-broker.outputs.image }}
+      image_tag: ${{ needs.push-broker.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  push-downloader:
+    name: Push downloader image
+    needs: release
+    if: ${{ !cancelled() && contains(needs.release.outputs.images, '"downloader"') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
+    with:
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+      registry: ${{ vars.OCI_REGISTRY }}
+      namespace: ${{ vars.OCI_NAMESPACE }}
+      repo_name: ${{ vars.OCI_REPO_NAME_DOWNLOADER }}
+      dockerfile: docker/Dockerfile.downloader
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  bump-downloader:
+    name: Trigger docker-apps bump (downloader)
+    needs: push-downloader
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: discord-downloader
+      image: ${{ needs.push-downloader.outputs.image }}
+      image_tag: ${{ needs.push-downloader.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  push-search:
+    name: Push search image
+    needs: release
+    if: ${{ !cancelled() && contains(needs.release.outputs.images, '"search"') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
+    with:
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+      registry: ${{ vars.OCI_REGISTRY }}
+      namespace: ${{ vars.OCI_NAMESPACE }}
+      repo_name: ${{ vars.OCI_REPO_NAME_SEARCH }}
+      dockerfile: docker/Dockerfile.search
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  bump-search:
+    name: Trigger docker-apps bump (search)
+    needs: push-search
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: discord-search
+      image: ${{ needs.push-search.outputs.image }}
+      image_tag: ${{ needs.push-search.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  push-db:
+    name: Push db image
+    needs: release
+    if: ${{ !cancelled() && contains(needs.release.outputs.images, '"db"') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
+    with:
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+      registry: ${{ vars.OCI_REGISTRY }}
+      namespace: ${{ vars.OCI_NAMESPACE }}
+      repo_name: ${{ vars.OCI_REPO_NAME_DB }}
+      dockerfile: docker/Dockerfile.db
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  bump-db:
+    name: Trigger docker-apps bump (db)
+    needs: push-db
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: discord-db
+      image: ${{ needs.push-db.outputs.image }}
+      image_tag: ${{ needs.push-db.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  # Warm the tox cache that pull requests restore from. PRs never save it (see ci.yml), so this and scheduled.yml
+  # are the only places that do. Runs only when the dependency set changed.
+  tox-cache:
+    name: Tox cache warm-up
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.tox == 'true' }}
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
+    with:
+      warm_only: true
+      container_image: '${{ vars.OCI_REGISTRY }}/${{ vars.OCI_NAMESPACE }}/ci-base-images:{0}'
+
+  # Builds this repo's mkdocs.yml + docs/ with @techdocs/cli and publishes to the S3-compatible TechDocs bucket.
+  # The backstage backend runs with techdocs.builder: external, so CI builds and publishes and the backend only
+  # reads. Publishes with a short-lived OCI token from this job's GitHub OIDC identity (tnoff/terraform#217); OCI
+  # maps this repo's push to main to the user that may write only default/component/discord-gateway/ in the
+  # bucket (tnoff/terraform oci/techdocs-publishers.tf). The repo's docs ride on the discord-gateway Component.
+  techdocs:
+    name: Publish TechDocs
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.docs == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/techdocs-publish-oidc.yml@717d50d682ec44c1e8a7b73e18f12a90735cc4d8  # techdocs-publish-oidc-v1.1.2
+    with:
+      entity_ref: default/Component/discord-gateway
+      techdocs_bucket_name: backstage_techdocs
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}

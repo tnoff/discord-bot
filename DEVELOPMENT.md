@@ -52,13 +52,13 @@ Each of the eight packages has its own `VERSION` file
 (`discord_core/VERSION`, `discord_gateway/VERSION`, …) and its own
 `CHANGELOG.md`. There is no repo-wide `VERSION`, `vX.Y.Z` tag or release: a
 package is released by its own `<short>-vX.Y.Z` tag (`core-v…`, `gateway-v…`),
-cut by `release.yml`'s `package-tags` job. The root `CHANGELOG.md` is the
+cut by `cd.yml`'s `Release` job. The root `CHANGELOG.md` is the
 history through 3.0.0 and is no longer written to.
 
 A PR that touches a package bumps that package's own `VERSION`. A change confined to
 the package's own `tests/` directory does not count — test code ships in no image or
 distribution, so it would only cut an empty release — but source next to it does.
-`ci.yml`'s "Detect package version bumps" job
+`ci.yml`'s `checks` job
 (`ci/_package_versions.py`) fails a PR that changes a package without
 also changing that package's `VERSION`. Renovate's `dev-` PRs are bumped for
 you: the `bump-version` job runs the same module with `--list` to find the
@@ -66,10 +66,17 @@ touched packages, bumps each one's `VERSION` (patch) and adds a fragment under
 that package's `changelog.d/`. Anything else bumps by hand, and may add a
 fragment (`<package>/changelog.d/<name>.md`) to describe the change.
 
-On merge, `release.yml` folds every package's fragments into its
-`CHANGELOG.md` in a single commit (`docs: assemble changelog …`), then tags
-each package whose `VERSION` is new. Tagging waits for that fold, so a tag
-points at the commit that carries its own changelog section.
+On merge, `cd.yml` runs its release steps only when a package's `VERSION` changed: it
+folds every package's fragments into its `CHANGELOG.md` in a single commit (`docs:
+assemble changelog …`), then tags each package whose `VERSION` is new, in the same run.
+The tag lands on the fold commit, so it carries its own changelog section.
+
+An image is pushed, and its docker-apps pin bump triggered, only when **its own pod's
+`VERSION` changed and** `ci/_affected_images.py` says one of its inputs changed. A docs, CI or
+tests-only merge pushes nothing, and a `discord_core`-only change pushes no pod image (the pods
+pin a released core, so the change reaches an image through that pod's pin bump). A change to
+`docker/` or `alembic/` alone, which bumps no package, therefore ships with the next pod
+`VERSION` bump rather than on its own.
 
 There is no dependency-propagation rule — a `discord_core`-only change does not
 require bumping every pod's `VERSION` too. Every pod installs `discord_core`
@@ -209,15 +216,30 @@ pytest across py313–py315 (pytest narrowed to the packages a PR can affect —
 tox
 ```
 
+## Workflows
+
+Three workflows plus `notify-failure.yml`:
+
+- `ci.yml` (pull requests): `changes` decides what the diff can affect; `checks` runs the secret scan, the
+  workflow-contract check, the package version check and the `discord_core` pin check as steps of one job; `tox`
+  and the per-image `build` legs run when their inputs changed; `bump-version` handles Renovate's `dev-` PRs;
+  `CI result` is the one required context.
+- `cd.yml` (push to `main`): `Release` (scope of the push, changelog fold, package tags, GitLab mirror), a push
+  and a docker-apps bump job per image, the tox cache warm-up when a `pyproject.toml` or `tox.ini` changed, and
+  TechDocs when `docs/`, `mkdocs.yml`, `catalog-info.yaml` or the root docs changed. The docs publish on the
+  `discord-gateway` Component.
+- `scheduled.yml` (weekly, or by hand): Renovate, stale-branch cleanup and the tox cache warm-up. A manual run
+  does Renovate by default; branch cleanup is an opt-in checkbox and `tox` can be `off`, `cache` or `full`.
+
 ## What CI skips
 
-`ci.yml`'s `metadata` job runs `ci/_skippable_changes.py` over the PR's
+`ci.yml`'s `changes` job runs `ci/_skippable_changes.py` over the PR's
 diff and skips work a change cannot affect:
 
 | The PR changes only | Skipped |
 |---|---|
 | `renovate.json` | everything |
-| the above, root prose (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `DEVELOPMENT.md`, `CHANGELOG.md`, `LICENSE`) or `docs/` | the tox matrix |
+| the above, root prose (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `DEVELOPMENT.md`, `CHANGELOG.md`, `LICENSE`, `mkdocs.yml`) or `docs/` | the tox matrix |
 
 A docs-only PR still runs the secret scan, the version and pin checks and the
 workflow-contract check, which take seconds. The image build is separately
