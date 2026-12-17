@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.56.0] - 2026-12-17
+
+### Changed
+
+- Added `discord_core.utils.pod_lifecycle`: one process-wide lifecycle for a pod, `STARTING -> RUNNING -> DRAINING -> CLOSING -> STOPPED`, that only moves forward. A pod opts in with `POD_LIFECYCLE.begin(pod)`; the phase is exported as the `pod_lifecycle_phase` gauge (label `pod`) so a pod killed mid-drain leaves a last value below 4. The health server reads it: `/ready` is 503 unless the pod is `RUNNING`, and from `DRAINING` on no loop counts as stalled, so a long drain cannot fail the pod's own liveness probe (this replaces `LOOP_HEALTH.mark_stopped` as pods move onto it). A pod that never calls `begin` answers exactly as before. `worker_pod_main_loop` (downloader, search) is the first adopter and no longer marks its loop stopped by hand; pods pick this up when their pinned core tag is bumped. See #1349.
+
 ## [3.55.0] - 2026-12-17
 
 ### Changed
