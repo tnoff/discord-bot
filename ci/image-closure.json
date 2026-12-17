@@ -268,7 +268,9 @@
         "discord_core.utils.player_queue",
         "discord_core.utils.process_metrics",
         "discord_core.utils.retry",
-        "discord_core.utils.track_queuer"
+        "discord_core.utils.track_queuer",
+        "discord_core.workers",
+        "discord_core.workers.drain"
       ]
     },
     {
@@ -515,6 +517,7 @@
         "discord_core.utils.process_metrics",
         "discord_core.utils.retry",
         "discord_core.workers",
+        "discord_core.workers.drain",
         "discord_core.workers.queue_metrics",
         "discord_core.workers.redis_guild_queue",
         "discord_core.workers.wake_signal",
@@ -743,6 +746,7 @@
         "discord_core.utils.retry",
         "discord_core.utils.track_queuer",
         "discord_core.workers",
+        "discord_core.workers.drain",
         "discord_core.workers.queue_metrics",
         "discord_core.workers.redis_guild_queue",
         "discord_core.workers.wake_signal",

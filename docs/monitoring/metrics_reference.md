@@ -66,7 +66,7 @@ gap in the resolver: see `ci/_otel_resolve.py`.
 
 | Source | Why | Expression |
 |---|---|---|
-| `discord_core/cli/_lib/worker_pod.py:136` | description not statically determinable | `f'{pod_label} consumer loop heartbeat'` |
+| `discord_core/cli/_lib/worker_pod.py:137` | description not statically determinable | `f'{pod_label} consumer loop heartbeat'` |
 | `discord_db/workers/dispatch_loops.py:125` | description not statically determinable | `description` |
 | `discord_db/workers/dispatch_loops.py:127` | description not statically determinable | `f'{self.description} dispatch result queue depth'` |
 | `discord_gateway/cogs/music.py:250` | description not statically determinable | `description` |
