@@ -445,6 +445,8 @@ music:
 
 Parking shrinks the pool by about `failure rate x downloads per second x park seconds` exits at steady state, so keep it well under what the pool can spare.
 
+Measured on 2026-12-17 (pool of 176 exits, about 7 downloads a minute), time from a request's first attempt to its successful download went from a mean of 98 s (p90 308 s, 44% of requests needing a retry) in the 18 minutes before parking was live to a mean of 37 to 43 s (p90 46 to 123 s, 19 to 30% needing a retry) in the three windows after, with `youtube_failure_park_seconds: 1200`. It is a before/after comparison, not a controlled one, but it was the largest change seen of anything tried.
+
 ### Download Concurrency
 
 Downloads run in the standalone downloader pod, so concurrency is the pod's
@@ -466,6 +468,8 @@ music:
 #### Pausing between downloads
 
 `music.download.download_pause_seconds: [min, max]` makes a driver sit out a random number of seconds in that range after each download it attempts (success or failure), before it takes the next item. The default is no pause. `music.download.download_pause_drivers: N` limits the pause to the first `N` drivers, so one driver can be paced while another is not and the two compared in the same window. Every attempt logs `Download attempt finished :: driver=<n> outcome=<...> pause=<s>s`, which is what the comparison reads. The pause ends early at shutdown.
+
+Result of the 2026-12-17 comparison (246 attempts over three windows): the paused driver failed 35 of 92 attempts (38%) and the unpaused driver 53 of 154 (34%), so the pause did not help, and it adds idle time to every download on the driver that has it. It is left in the code for future comparisons; leave `download_pause_seconds` unset in normal use.
 
 ```
 music:
@@ -548,6 +552,36 @@ backoff everywhere else.
 This feature helps handle temporary network issues without requiring manual intervention, improving the reliability of playlist and album downloads.
 
 The bot also includes an **adaptive backoff system** that automatically increases wait times when failures occur frequently. See [Retry Backoff System](./music/retry_backoff.md) for detailed explanation of the simple counting-based algorithm and configuration options.
+
+### Download Tuning Reference
+
+Every `music.download` key that paces or spreads downloads, in one place. Defaults are the code's; the last column is what prod ran on 2026-12-17 and why (see the sections above for the detail).
+
+| Key | Default | What it does | Prod (2026-12-17) |
+| --- | --- | --- | --- |
+| `egress_mode` | `http-proxy` | How a download leaves the network: one shared proxy, or a different Mullvad exit per download (`mullvad-socks5`, `cluster-socks5`). | `cluster-socks5` |
+| `egress_exits` | none | The exit servers a pool mode rotates through. The pool is walked city by city in a shuffled order that is re-shuffled on every pass, so consecutive downloads do not follow a fixed order (not configurable). | 176 US exits |
+| `egress_proxy` | none | `cluster-socks5` only: the proxy `host` and an `exit_ports` map from each exit to its port. | `discord-vpn` |
+| `egress_probe` | off | Polls the live exit IP through the same proxy, for attribution and for the dead-exit signal. | `mullvad` |
+| `youtube_wait_period_minimum` | `30` | Seconds an exit is not leased again after a lease. A failure stamps it for `2**n` of this (n is the exit's failures in the last 10 minutes). A downloader restart also waits one window before its first YouTube download. | `300` |
+| `youtube_wait_period_max_variance` | `10` | Random 1 to N seconds added to every window, so the spacing is not uniform. | `15` |
+| `youtube_failure_park_seconds` | `0` | Floor on how long a failed exit sits out. The longer of this and the `2**n` backoff wins. | `1200`: the largest improvement measured |
+| `youtube_egress_key` | `default` | Bucket for the shared wait and failure keys in `http-proxy` mode. | unused |
+| `max_download_retries` | `3` | Retries before a request fails for good. Each retry leases a different exit. | `7` |
+| `retry_backoff_seconds_minimum` | `30` | Hold-off before the first retry, doubling per retry and capped at 300 s. `0` retries immediately. Direct (non-YouTube) requests never wait. | `5`: the old 30 s made retried requests take a median 82 s |
+| `worker_count` | `1` | Concurrent download drivers. In pool mode capped at the number of exits. | `2` |
+| `download_pause_seconds` | unset | `[min, max]` random seconds a driver sits out after each attempt. | unset: no benefit measured |
+| `download_pause_drivers` | all | Limits the pause to the first N drivers, for comparing paced against unpaced. | unset |
+| `egress_ejection.enforce` | `[]` (dry run) | Which exit ejections are real: `dead` (no successes and repeated unreachable or failed-probe signals) and `flagged` (a failure rate far above the pool's). An ejected exit sits out its next 100 downloads, then 300, then 1000 on repeats. | `[dead]`. `flagged` is left off because parking covers it per exit. City-level ejection was removed. |
+| `egress_ejection.*` thresholds | `exit_attempts` 10, `pool_attempts` 100, `dead_min_signals` 3, `flagged_min_attempts` 5, `flagged_min_rate` 0.8, `flagged_margin` 0.3, `pool_failing_rate` 0.5, `max_ejected_fraction` 0.25 | What the `--egress-sweep` job judges by. Nothing is ejected while the pool as a whole fails at `pool_failing_rate`, and at most `max_ejected_fraction` of the pool is out at once. | defaults |
+| `egress_report` | `failure_threshold` 0.2, `min_attempts` 50 | The daily per-exit and per-city report. | defaults |
+| `shutdown_drain_seconds` | `240` | How long a stopping downloader lets in-flight downloads finish. | default |
+
+What the 2026-12-17 tuning showed, to save repeating it:
+
+- Whether an exit is clean or flagged lasts for a stretch of minutes to an hour and is per exit, not per video: the same videos pass through one exit and are bot-checked through the next. Cities still differ (an atlanta exit was far more likely to be flagged than a san jose one), but exits within a city differ too, so judge exits one by one.
+- A per-attempt failure rate of about 30 to 40% is normal for this pool. Retries on a fresh exit turn it into about 1% of requests failing for good, so the number to watch is the time from a request's first attempt to its successful download, not the per-attempt rate.
+- Things that helped: shuffling the rotation (fewer long runs of failures), parking failed exits, taking dead relays out of the pool, and a short first retry. Things that did not: a PO-token provider (the bot check fires before any token is asked for), non-US exits (worse on videos the US exits serve), and pausing between downloads.
 
 ### Youtube Music Search
 
