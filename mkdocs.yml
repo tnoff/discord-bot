@@ -1,0 +1,40 @@
+site_name: 'discord-bot'
+site_description: 'A Discord bot framework run as seven cooperating pods: gateway, dispatcher, broker, downloader, search, database and commands'
+
+nav:
+  - Home: index.md
+  - Setup: setup.md
+  - Configuration: configuration.md
+  - Architecture: architecture.md
+  - CLI and lifecycle: cli.md
+  - Messaging:
+      - Messaging system: messaging.md
+      - Message dispatcher: message_dispatcher.md
+  - Cogs:
+      - General: general.md
+      - Music: music.md
+      - Markov: markov.md
+      - Role assignment: role.md
+      - Urban Dictionary: urban.md
+      - Delete messages: delete_messages.md
+  - Music internals:
+      - Background: music/background.md
+      - Terminology: music/terminology.md
+      - Flow: music/flow.md
+      - Media broker: music/media_broker.md
+      - Retry and backoff: music/retry_backoff.md
+  - Monitoring:
+      - Overview: monitoring/index.md
+      - OTLP configuration: monitoring/otlp_configuration.md
+      - Metrics reference: monitoring/metrics_reference.md
+      - Trace linking: monitoring/trace_linking.md
+      - Health server: monitoring/health_server.md
+      - Loop health: monitoring/loop_health.md
+      - Process metrics: monitoring/process_metrics.md
+      - Memory profiling: monitoring/memory_profiling.md
+  - Development: DEVELOPMENT.md
+  - Agents/Conventions: AGENTS.md
+  - Contributing: CONTRIBUTING.md
+
+plugins:
+  - techdocs-core

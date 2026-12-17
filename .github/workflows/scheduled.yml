@@ -3,15 +3,33 @@ name: Scheduled
 # Replaces the GitLab weekly pipeline schedule, deactivated in terraform!262.
 # Same cron terraform derived for it, so the cadence is unchanged.
 
+# The cron runs Renovate, stale-branch cleanup and the tox cache warm-up. A manual run does Renovate by default;
+# the other jobs are opt-ins, and `tox` picks off, cache (warm the cache PRs restore from, no tests) or full (the
+# whole suite on every interpreter, also saving the cache).
+
 on:
   schedule:
     - cron: '24 4 * * 1'
   workflow_dispatch:
     inputs:
-      run_tests:
-        description: 'Also run the full tox suite (on demand only; the weekly schedule does not)'
+      renovate:
+        description: 'Run Renovate'
+        type: boolean
+        default: true
+      branch_cleanup:
+        description: 'Prune stale automation branches'
         type: boolean
         default: false
+      tox:
+        description: >-
+          Tox on every interpreter: off, cache (build the environments and save the cache that pull requests
+          restore from, no tests), or full (run the whole suite; also saves the cache)
+        type: choice
+        options:
+          - 'off'
+          - cache
+          - full
+        default: 'off'
 
 permissions:
   contents: read
@@ -19,6 +37,7 @@ permissions:
 jobs:
   renovate:
     name: Renovate
+    if: github.event_name == 'schedule' || inputs.renovate
     uses: tnoff/github-workflows/.github/workflows/renovate.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # renovate-v1.1.11
     secrets:
       app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
@@ -26,6 +45,7 @@ jobs:
 
   branch-cleanup:
     name: Branch cleanup
+    if: github.event_name == 'schedule' || inputs.branch_cleanup
     permissions:
       contents: write
       pull-requests: read
@@ -34,36 +54,16 @@ jobs:
       age_days: 30
       dry_run: false
 
-  # The full test suite, on demand only (a manual run with `run_tests`).
-  #
-  # Pull requests run only the packages they can affect (tox.ini ->
-  # ci/_run_tests.py), and gate 100% coverage only on the packages whose
-  # SOURCE changed. This was also run every week, as a backstop for what that cannot
-  # see: a test-only edit that quietly lowers some other package's coverage, or a break
-  # only reachable through a path the import graph cannot see. It no longer is, so those wait
-  # for the next pull request that happens to run everything (the root pyproject.toml,
-  # tox.ini or an unclassified path does). Run this by hand when you want the answer sooner.
-  # No pull request is in play, so ci/_run_tests.py runs the whole suite and gates the combined total.
-  #
-  # Same pin and inputs as ci.yml's `tox` job; keep them in step.
   tox:
     name: Tox (full suite)
-    # A manual run is usually just to kick Renovate, so it skips this unless asked.
-    if: inputs.run_tests
+    if: github.event_name == 'workflow_dispatch' && inputs.tox == 'full'
     uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
     with:
       container_image: '${{ vars.OCI_REGISTRY }}/${{ vars.OCI_NAMESPACE }}/ci-base-images:{0}'
 
-  # The one place the .tox cache is saved (ci.yml's tox job restores only).
-  # Builds the three interpreter environments and runs no tests, so it needs no
-  # ffmpeg and costs a few minutes a week. A pull request restores the entry whose
-  # key matches exactly (tox.yml has no restore-keys), so this weekly run only keeps
-  # entries from being evicted; tox-cache.yml re-warms on a push to main that
-  # changes the key. No `if:`: it runs on the schedule and on a manual dispatch
-  # alike, which doubles as the way to refresh it by hand. Same pin as the job
-  # above; keep them in step.
   tox-cache:
     name: Tox cache warm-up
+    if: github.event_name == 'schedule' || inputs.tox == 'cache'
     uses: tnoff/github-workflows/.github/workflows/tox.yml@41ceafce4ffb44ac9d536e9fbfb581bb75fa18b4  # tox-v1.2.1
     with:
       warm_only: true

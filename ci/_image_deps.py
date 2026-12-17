@@ -113,7 +113,7 @@ IMAGE_NAMES = {
 # matrix because the matrix is now generated from this: ci.yml used to carry its
 # own copy of image -> dockerfile, which made it a second place the set of images
 # was written down. The 2026-09-04 finding is what that costs -- discord-db was
-# added to five of the six places and missed in release.yml, and built green
+# added to five of the six places and missed in cd.yml, and built green
 # while shipping nothing for four days.
 #
 # test_every_dockerfile_exists keeps these honest against the filesystem.

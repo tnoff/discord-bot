@@ -15,8 +15,8 @@
 # http://discord-db:8085 and only discord.db.conf carries a
 # sql_connection_statement, so the cutover has happened and the README is stale.
 #
-# No annotations, for the reasons the rest of the catalog gives: the slug is
-# derived, and techdocs / kubernetes / grafana each assert a target that does not
+# The only annotation is the techdocs-ref on discord-gateway, which carries the whole repo's
+# docs. The slug is derived, and kubernetes / grafana each assert a target that does not
 # exist yet. Worth recording for whoever installs the Kubernetes plugin: unlike
 # the two websites, which collide on `app=website` and need new labels, every
 # tier here already carries `app: discord` plus a unique `tier:`, so
@@ -36,6 +36,9 @@ metadata:
     cogs/music.py passes download.storage.bucket_name into the broker client and
     cogs/music_helpers/music_player.py calls get_file() with the bucket the checkout stamped
     on its result, so this tier holds S3 credentials and a bucket name of its own.
+  annotations:
+    # The repo's TechDocs (docs/ and mkdocs.yml at the root) publish on this Component, the repo's original one.
+    backstage.io/techdocs-ref: dir:.
   # Deployment label `tier: runner`
 spec:
   type: service
