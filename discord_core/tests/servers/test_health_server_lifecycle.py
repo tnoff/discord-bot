@@ -40,6 +40,7 @@ async def test_a_stalled_loop_still_fails_liveness_while_the_pod_is_running(mock
 
 @pytest.mark.asyncio
 async def test_a_long_drain_does_not_fail_liveness_however_stale_the_loops_get(mocker):
+    '''The loops read as stopped, not stalled, for as long as the pod drains.'''
     mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
     POD_LIFECYCLE.begin('downloader')
     POD_LIFECYCLE.advance(Phase.RUNNING)
@@ -47,7 +48,7 @@ async def test_a_long_drain_does_not_fail_liveness_however_stale_the_loops_get(m
     POD_LIFECYCLE.advance(Phase.DRAINING)
     status, payload = await _probe(_AlwaysOk(port=0, bind_address='127.0.0.1', pod='downloader'))
     assert status == 200
-    assert payload == {'status': 'ok', 'loops': {'consumer': 'stalled'}, 'phase': 'draining'}
+    assert payload == {'status': 'ok', 'loops': {'consumer': 'stopped'}, 'phase': 'draining'}
 
 
 @pytest.mark.asyncio

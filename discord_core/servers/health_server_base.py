@@ -102,11 +102,6 @@ class HealthServerBase:
         loops = LOOP_HEALTH.snapshot()
         if not loops:
             return ok, extra
-        if POD_LIFECYCLE.draining:
-            # A drain is deliberate: the loops stopped taking work on purpose, so none of them is a wedge
-            # however long the drain runs. Kubernetes' grace period bounds it, and a liveness probe that
-            # failed here would only kill the pod partway through finishing its work.
-            return ok, {**extra, 'loops': loops}
         stalled = LOOP_HEALTH.stalled_names()
         if stalled:
             logger.warning('Health probe failing: stalled background loops: %s', ', '.join(stalled))
