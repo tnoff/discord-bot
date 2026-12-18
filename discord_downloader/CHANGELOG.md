@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.16] - 2026-12-18
+
+### Changed
+
+- Remove `music.download.download_pause_seconds` and `download_pause_drivers`, and the "Download attempt finished :: driver=... outcome=... pause=..." log line that went with them. The 2026-12-17 comparison (246 attempts: 38% failed on the paused driver, 34% on the unpaused one) showed no benefit, and prod stopped setting them in docker-apps#2215. A config that still sets them has them ignored.
+
 ## [3.19.15] - 2026-12-18
 
 ### Changed
