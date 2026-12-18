@@ -73,9 +73,9 @@ each phase stays its own rule; this is where the phase is kept, so it can be rea
 
 A pod opts in with `POD_LIFECYCLE.begin(pod)`, using the same `pod` its health server files
 `pod_ready_check` under. Until it does, it is treated as ready, so a pod that has not adopted this behaves
-as before. While not ready the health payload carries `"phase"`. The downloader and search pods
-(`worker_pod_main_loop`), the broker, the commands pod and the db pod are on it; the others still mark their loops
-stopped by hand.
+as before. While not ready the health payload carries `"phase"`. Every pod is on it now: the downloader and
+search pods through `worker_pod_main_loop`, the dispatcher and gateway through `bot_lifecycle(pod=...)`, the
+others directly.
 
 The phase is exported as the `pod_lifecycle_phase` gauge (0 to 4, label `pod`). A pod that was killed
 mid-drain leaves a last value below 4 (stopped), where before it left only a WARNING log.

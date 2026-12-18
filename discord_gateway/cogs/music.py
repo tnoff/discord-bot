@@ -390,10 +390,6 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
                 await self.cleanup(guild, reason=CleanupReason.BOT_SHUTDOWN)
 
             self.logger.info('Cog unload: Cancelling main tasks')
-            # Cancelling a task never runs the loop runner's exit path, so mark
-            # these stopped here: a cancelled loop is a deliberate shutdown, not
-            # a wedge, and must not fail the liveness probe while the pod drains.
-            LOOP_HEALTH.mark_stopped(LOOP_CLEANUP_PLAYERS, LOOP_PROCESS_GATEWAY_INTENTS)
             if self._peers_ready_task:
                 self._peers_ready_task.cancel()
             if self._init_task:
