@@ -32,6 +32,7 @@ from discord_core.cli._lib.gateway import bot_lifecycle, build_bot
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_core.workers.redis_queues import RedisBundleStore, RedisWorkQueue
 
@@ -69,13 +70,18 @@ async def main_loop(bot: Bot, token: str, redis_manager: RedisManager, dispatche
             logger.info('Main :: Draining dispatch server...')
             await dispatch_http_server.drain_and_stop()
         await dispatcher.stop()
+        # Everything that used Redis has stopped; only its client is left to close.
+        POD_LIFECYCLE.advance(Phase.CLOSING)
         await redis_manager.close()
 
-    async with bot_lifecycle(bot, [], health_server=health_server, on_shutdown=_on_shutdown):
+    async with bot_lifecycle(bot, [], health_server=health_server, on_shutdown=_on_shutdown, pod='dispatcher'):
         if dispatch_http_server:
             asyncio.create_task(dispatch_http_server.serve())
         logger.info('Main :: Starting dispatcher for HA mode')
         await bot.login(token)
+        # No gateway connection here, so there is no on_ready: logged in, with the HTTP server and the
+        # dispatcher up, is as ready as this pod gets.
+        POD_LIFECYCLE.advance(Phase.RUNNING)
         while not bot.is_closed():
             await asyncio.sleep(1)
 

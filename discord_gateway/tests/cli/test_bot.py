@@ -10,7 +10,11 @@ import pytest
 from yaml import dump
 
 
-from discord_gateway.cli.bot import main, main_loop
+from discord_core.cli._lib.gateway import build_bot
+from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+
+from discord_gateway.cli.bot import main, main_loop, register_lifecycle_ready
 
 from testing.helpers import fake_bot_yielder, FakeGuild
 from testing.pod_cli_support import invoke_main_with_health_server, invoke_with_config
@@ -658,3 +662,56 @@ def test_bot_run_raises_when_commands_http_url_missing():
     result = invoke_with_config(main, {'general': {'discord_token': 'foo',
                                                    'dispatch_http_url': 'http://localhost:8082'}})
     assert 'commands_http_url required' in str(result.exception)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_gateway_is_not_ready_until_on_ready_and_never_flips_back_once_draining():
+    '''
+    /ready is the kubelet's readiness probe for this pod, so the pod must reach RUNNING on the gateway's
+    on_ready (a listener on a real Bot, under the event name discord.py fires) and stay out of RUNNING once
+    it drains, even though on_ready fires again on every reconnect.
+    '''
+    seen = {}
+
+    class _FakeBot:
+        def __init__(self):
+            self.real = build_bot(GeneralConfig())
+            register_lifecycle_ready(self.real)
+
+        async def fire_ready(self):
+            # Not dispatch(): a Bot that never logged in has no loop to schedule the listeners on
+            for listener in self.real.extra_events['on_ready']:
+                await listener()
+
+        async def start(self, _token):
+            seen['at start'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
+            await self.fire_ready()
+            seen['after ready'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
+            await self.fire_ready()  # a reconnect
+            POD_LIFECYCLE.advance(Phase.DRAINING)
+            await self.fire_ready()  # a reconnect during the drain
+            seen['draining'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
+            raise KeyboardInterrupt()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        async def add_cog(self, _cog):
+            pass
+
+        def is_closed(self):
+            return True
+
+        async def close(self):
+            pass
+
+    await main_loop(_FakeBot(), [], 'token')
+
+    assert seen == {'at start': (Phase.STARTING, False), 'after ready': (Phase.RUNNING, True),
+                    'draining': (Phase.DRAINING, False)}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    # Named for the health server's pod_ready_check, not 'gateway'
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['bot']

@@ -15,6 +15,7 @@ from discord_dispatcher.cli.dispatcher import run_bot as dispatcher_run_bot
 from discord_dispatcher.workers.delete_messages import RedisScanLock
 
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from testing.helpers import fake_bot_yielder
 from testing.pod_cli_support import invoke_main_with_health_server, invoke_with_config
@@ -244,3 +245,45 @@ def test_dispatcher_run_refuses_a_delete_messages_section_without_channels(mocke
     '''A section that does not validate stops the pod at startup rather than running with no channels.'''
     with pytest.raises(ValidationError):
         _run_with_delete_messages(mocker, {'loop_sleep_interval': 30})
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_dispatcher_main_loop_walks_the_pod_lifecycle():
+    '''RUNNING once logged in; DRAINING while the HTTP server drains and the workers stop; CLOSING for Redis.'''
+    seen = {}
+
+    class _FakeDispatcherPhases(_FakeDispatcher):
+        async def stop(self):
+            seen['dispatcher stop'] = POD_LIFECYCLE.phase
+
+    class _FakeBotPhases:
+        def is_closed(self):
+            # First poll after login: the pod is up. Then end it the way a KeyboardInterrupt would.
+            if 'polling' in seen:
+                return True  # the shutdown path asks again
+            seen['polling'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
+            raise KeyboardInterrupt()
+        async def login(self, _token):
+            seen['login'] = POD_LIFECYCLE.phase
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            pass
+        async def close(self):
+            pass
+
+    mock_dispatch_server = MagicMock()
+    mock_dispatch_server.serve = AsyncMock()
+    mock_dispatch_server.drain_and_stop = AsyncMock(
+        side_effect=lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase))
+    mock_manager = MagicMock()
+    mock_manager.start = AsyncMock()
+    mock_manager.close = AsyncMock(side_effect=lambda: seen.setdefault('redis close', POD_LIFECYCLE.phase))
+
+    await dispatcher_main_loop(_FakeBotPhases(), 'token', mock_manager, _FakeDispatcherPhases(),
+                               dispatch_http_server=mock_dispatch_server)
+
+    assert seen == {'login': Phase.STARTING, 'polling': (Phase.RUNNING, True), 'http drain': Phase.DRAINING,
+                    'dispatcher stop': Phase.DRAINING, 'redis close': Phase.CLOSING}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['dispatcher']

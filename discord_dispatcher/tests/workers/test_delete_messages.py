@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_dispatcher.workers.delete_messages import (
     LOOP_DELETE_MESSAGE_CHECK, SCAN_LOCK_KEY, DeleteMessagesConfig, DeleteMessagesLoop, RedisScanLock, ScanLock,
@@ -158,7 +159,9 @@ async def test_run_scans_each_interval_and_survives_an_error():
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    # A deliberate stop is not a wedge.
+    # Cancelling it does not mark it stopped; the pod's drain does, for the probe and the gauge alike.
+    assert LOOP_HEALTH.get(LOOP_DELETE_MESSAGE_CHECK).status == 'ok'
+    POD_LIFECYCLE.advance(Phase.DRAINING)
     assert LOOP_HEALTH.get(LOOP_DELETE_MESSAGE_CHECK).status == 'stopped'
 
 

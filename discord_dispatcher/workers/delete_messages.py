@@ -100,18 +100,14 @@ class DeleteMessagesLoop:
         create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
                                 partial(loop_heartbeat_observations, LOOP_DELETE_MESSAGE_CHECK),
                                 'Delete message loop heartbeat')
-        try:
-            while True:
-                await asyncio.sleep(self.config.loop_sleep_interval)
-                try:
-                    await self.scan()
-                    health.record_success()
-                except Exception:
-                    health.record_error()
-                    self.logger.exception('DeleteMessages :: error during scan')
-        finally:
-            # A deliberate stop is not a wedge: do not let a draining pod fail its own liveness probe.
-            LOOP_HEALTH.mark_stopped(LOOP_DELETE_MESSAGE_CHECK)
+        while True:
+            await asyncio.sleep(self.config.loop_sleep_interval)
+            try:
+                await self.scan()
+                health.record_success()
+            except Exception:
+                health.record_error()
+                self.logger.exception('DeleteMessages :: error during scan')
 
     async def scan(self) -> None:
         '''One iteration: take the scan lock, then check each channel.'''

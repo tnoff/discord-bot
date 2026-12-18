@@ -42,6 +42,7 @@ from discord_core.cli._lib.gateway import bot_lifecycle, build_bot, register_on_
 from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
 
@@ -49,6 +50,10 @@ from discord_gateway.cli._lib.cog_registry import POSSIBLE_COGS, load_cogs
 from discord_gateway.cli.health import setup_health_server
 from discord_gateway.cogs.error import CommandErrorHandler
 from discord_gateway.utils.dave_compat import apply as apply_dave_compat
+
+
+# The name the health server files pod_ready_check under, so pod_lifecycle_phase joins it. Not 'gateway'.
+POD_NAME = 'bot'
 
 
 @click.command()
@@ -62,7 +67,7 @@ def main(config_file):
 async def main_loop(bot: Bot, cog_list: list, token: str, health_server=None):
     '''Main loop for the bot process.'''
     logger = logging.getLogger('main')
-    async with bot_lifecycle(bot, cog_list, health_server=health_server):
+    async with bot_lifecycle(bot, cog_list, health_server=health_server, pod=POD_NAME):
         logger.info('Main :: Starting bot in HA mode')
         await bot.start(token)
 
@@ -104,6 +109,22 @@ def register_seam_checks(bot: Bot) -> None:
     bot.add_listener(_on_ready_seam_checks, 'on_ready')
 
 
+def register_lifecycle_ready(bot: Bot) -> None:
+    """Move the pod to RUNNING once the gateway is connected and ready.
+
+    This is what lets ``/ready`` go green: the kubelet's readiness probe for this pod is HTTP ``/ready``,
+    which is false until RUNNING. A listener rather than ``@bot.event`` for the same reason as
+    ``register_seam_checks``: the decorator would replace ``register_on_ready``'s handler.
+
+    Guarded on STARTING because ``on_ready`` fires again on every gateway reconnect, and advancing to
+    RUNNING from DRAINING would raise (and must not flip a draining pod back to ready).
+    """
+    async def _on_ready_lifecycle():
+        if POD_LIFECYCLE.phase == Phase.STARTING:
+            POD_LIFECYCLE.advance(Phase.RUNNING)
+    bot.add_listener(_on_ready_lifecycle, 'on_ready')
+
+
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the bot process.'''
     logger = setup_observability(general_config)
@@ -128,6 +149,7 @@ def run(settings: dict, general_config: GeneralConfig):
     # No client list: the dispatch client and the music cog's
     # four all enrolled themselves at construction. See SeamClientRegistry.
     register_seam_checks(bot)
+    register_lifecycle_ready(bot)
     run_bot(general_config, bot, cog_list,
             health_server=setup_health_server(bot, general_config))
 

@@ -403,9 +403,6 @@ class MessageDispatcher:
     async def stop(self):
         '''Gracefully drain in-flight work and shut down.'''
         self.logger.info('MessageDispatcher :: stop called, draining...')
-        # A deliberate drain is not a wedge — see Music.cog_unload.
-        if self._worker_health:
-            self._worker_health.mark_stopped()
         # Flush accepted-but-unqueued work FIRST. These sit behind a 202 the
         # caller has already seen, and Redis is still open at this point, so
         # landing them keeps the work recoverable by this pool or the next pod.
