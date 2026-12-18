@@ -11,6 +11,7 @@ from discord_core.types.guild_analytics import GuildAnalyticsEntry
 from discord_db.clients.guild_analytics_client import GuildAnalyticsClient
 from discord_db.database import Guild, GuildVideoAnalytics
 
+from testing.tracing_support import record_spans
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 from testing.db_helpers import async_mock_session
 
@@ -199,3 +200,14 @@ async def test_concurrent_plays_are_not_lost(fake_engine):  #pylint:disable=rede
     entry = await store.get_analytics(GUILD_ID)
     assert entry.total_plays == 8, 'an increment was lost; the row lock is not being taken'
     assert entry.total_duration_seconds == 480
+
+
+@pytest.mark.asyncio
+async def test_record_play_span_carries_cache_hit(fake_engine, mocker):  #pylint:disable=redefined-outer-name
+    '''cache_hit rides the span, which is what the cache hit rate panel splits plays by.'''
+    exporter = record_spans(mocker)
+    store = build_store(fake_engine)
+    await store.record_play(GUILD_ID, 30, True)
+    await store.record_play(GUILD_ID, 30, False)
+    plays = [s for s in exporter.get_finished_spans() if s.name.endswith('.record_play')]
+    assert [s.attributes['cache_hit'] for s in plays] == [True, False]

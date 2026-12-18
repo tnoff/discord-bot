@@ -91,7 +91,7 @@ This document defines all key components, types, and concepts used throughout th
 
 ### **`VideoCacheClient`**
 - DB catalog for the video cache; manages `VideoCache` records (metadata, play counts, eviction policy)
-- Implements LRU (Least Recently Used) eviction by count and optional size limit
+- Implements LRU (Least Recently Used) eviction by count and optional size limit, **per guild** (#1470): a `VideoCacheGuild` link records each guild's use of a shared `VideoCache` row, each guild's limits apply to its own links, and a row is flagged for deletion only once no guild links to it
 - Tracks `storage_type` (`'s3'` or `'local'`) per cache entry so stale entries are detected if the storage backend changes
 - On cache lookup: returns `None` and marks the entry for eviction if its `storage_type` doesn't match the current config
 - On cache write: updates `base_path` and `storage_type` in-place if an existing entry was from a different storage backend
