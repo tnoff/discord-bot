@@ -50,7 +50,7 @@ def _worker(manager=None, *, egress='default', wait_min=10, variance=2, park=0,
         failure_park_seconds=park,
         wait_period_minimum=wait_min,
         wait_period_max_variance=variance,
-        max_retries=2,
+        retry_cadence=[30],
         suppress_download_readiness_auto_instrumentation=(
             suppress_download_readiness_auto_instrumentation),
     )
@@ -65,7 +65,7 @@ def _pool_worker(manager=None, *, exits=('us-lax-wg-001', 'us-nyc-wg-301'), wait
     worker = RedisDownloadWorker(
         None, Path('/tmp'),
         redis_manager=manager or _manager(),
-        wait_period_minimum=wait_min, wait_period_max_variance=2, max_retries=2,
+        wait_period_minimum=wait_min, wait_period_max_variance=2, retry_cadence=[30],
         egress_mode='mullvad-socks5', egress_exits=list(exits),
     )
     worker._startup_wait_until = 0.0

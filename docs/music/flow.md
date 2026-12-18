@@ -760,7 +760,7 @@ yt-dlp raises RetryableException
     ↓
 retry_count is incremented (see retry_backoff.md for the budget math)
     ↓
-Check: retry_count < max_download_retries?
+Check: attempts left in retry_cadence?
     ↓
 YES: Re-queued for another attempt inside the downloader pod
     ↓

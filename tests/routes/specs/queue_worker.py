@@ -31,7 +31,7 @@ def _manager() -> RedisManager:
 def downloads_environment():
     '''A downloader pod's HTTP server over a download worker on fakeredis.'''
     worker = RedisDownloadWorker(None, None, redis_manager=_manager(), wait_period_minimum=10,
-                                 wait_period_max_variance=2, max_retries=2)
+                                 wait_period_max_variance=2, retry_cadence=[30])
     return serving(DownloadHttpServer(worker), worker=worker)
 
 

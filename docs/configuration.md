@@ -157,10 +157,11 @@ Configure with:
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
                                          youtube_wait_period_minimum, etc.)
-    music.download.retry_backoff_seconds_minimum
-                                       — hold-off before a failed YouTube download is
-                                         retried, doubling per attempt (default 30;
-                                         0 restores the immediate requeue)
+    music.download.retry_cadence       — seconds a failed YouTube download is held off
+                                         before each retry, as a list: [0, 0, 0, 2, 4, 8]
+                                         is three instant retries, then 2 s, 4 s, 8 s,
+                                         and 7 attempts in all (default [30, 60]; 0
+                                         requeues at once; [] means no retries)
     music.download.shutdown_drain_seconds
                                        — how long a download in flight at SIGTERM gets to
                                          finish (default 240). One still running after

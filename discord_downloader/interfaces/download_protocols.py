@@ -28,7 +28,7 @@ from pathlib import Path
 import random
 import shutil
 from time import time
-from typing import Callable, List
+from typing import Callable, List, Sequence
 
 from opentelemetry.instrumentation.utils import suppress_instrumentation
 from opentelemetry.trace.status import StatusCode
@@ -49,9 +49,8 @@ from discord_core.utils.otel import (
     AttributeNaming, capture_span_context,
     otel_span_wrapper, span_links_from_context,
 )
-from discord_core.interfaces.download_client_protocol import (
-    DownloadClient, RETRY_BACKOFF_SECONDS_MINIMUM,
-)
+from discord_core.exceptions import DiscordBotException
+from discord_core.interfaces.download_client_protocol import DownloadClient
 from discord_core.types.clear_guild_result import ClearGuildResult
 from discord_core.types.queue import PutsBlocked
 from discord_core.utils.failure_queue import FailureQueue, FailureStatus
@@ -73,12 +72,11 @@ from discord_downloader.utils.integrations.egress_probe import (
     cached_exit_attributes, cached_exit_hostname, PoolExitIpProbe, UNKNOWN_EXIT,
 )
 
-# DownloadClient and RETRY_BACKOFF_SECONDS_MINIMUM moved to
-# interfaces/download_client_protocol so that annotating a download handle does
-# not import this module's engine deps (yt_dlp).
+# DownloadClient moved to interfaces/download_client_protocol so that annotating a
+# download handle does not import this module's engine deps (yt_dlp).
 # Re-exported here so existing imports keep working —
 # same move, same reason, as BrokerClient before them.
-__all__ = ['DownloadClient', 'RETRY_BACKOFF_SECONDS_MINIMUM', 'ClearGuildResult']
+__all__ = ['DownloadClient', 'ClearGuildResult']
 
 
 class DirectItemAvailableException(Exception):
@@ -199,9 +197,20 @@ REPORT_RETRY_SECONDS = 15
 YTDLP_OUTPUT_TEMPLATE = '%(extractor)s.%(id)s.%(ext)s'
 # bandit B104: yt-dlp's source-address config, not a server bind; '0.0.0.0' lets the OS pick (avoids ipv6 issues)
 YTDLP_SOURCE_ADDRESS = '0.0.0.0'  # nosec B104
-# Ceiling on the doubling, so raising max_download_retries can't strand a request
-# for an hour. At the 30s default the sequence is 30/60/120/240/300…
-RETRY_BACKOFF_SECONDS_MAXIMUM = 300
+# Seconds a failed YouTube download is held off before each retry: the first entry
+# before retry 1, and so on. A request gets len(cadence) + 1 attempts in all, and an
+# empty cadence means no retries. This default is the old 3 attempts with a 30s
+# minimum (30, then 60).
+DEFAULT_RETRY_CADENCE = (30, 60)
+
+
+def parse_retry_cadence(value) -> tuple[int, ...]:
+    '''Validate music.download.retry_cadence: a list of non-negative whole seconds.'''
+    if not isinstance(value, (list, tuple)) or not all(
+            isinstance(item, int) and not isinstance(item, bool) and item >= 0 for item in value):
+        raise DiscordBotException(
+            f'music.download.retry_cadence must be a list of non-negative whole seconds, got {value!r}')
+    return tuple(value)
 # What follows "Sign in to confirm you" when YouTube has flagged the exit as a bot. yt-dlp
 # 2026.12.6 reworded it from "you're not a bot" to "you're human. This helps protect our
 # community from bots"; a message matching neither falls through to the unrecognised-error
@@ -260,8 +269,7 @@ class DownloadWorkerBase(ABC):
         cache_bucket_name: str | None = None,
         normalize_audio: bool = False,
         broker: BrokerClient | None = None,
-        max_retries: int = 3,
-        retry_backoff_seconds_minimum: int = RETRY_BACKOFF_SECONDS_MINIMUM,
+        retry_cadence: Sequence[int] = DEFAULT_RETRY_CADENCE,
         egress_mode: str = EGRESS_MODE_HTTP_PROXY,
         egress_exits: List[str] | None = None,
         egress_proxy: dict | None = None,
@@ -282,9 +290,9 @@ class DownloadWorkerBase(ABC):
                       the queue bucket and objects are keyed under queue/. This process never
                       touches the cache bucket: the broker moves a song there once it has played.
         broker : MediaBroker for lifecycle status updates; optional for backwards compatibility
-        max_retries : Maximum download retries before returning RETRY_LIMIT_EXCEEDED
-        retry_backoff_seconds_minimum : First retry's hold-off; doubles per attempt.
-                                        0 restores the pre-existing immediate requeue.
+        retry_cadence : Seconds to hold a failed request off before each retry, in order.
+                                        Its length plus one is the attempts a request gets before
+                                        RETRY_LIMIT_EXCEEDED; 0 requeues at once; empty = no retries.
         suppress_egress_probe_auto_instrumentation : passed to PoolExitIpProbe in pool
                                         modes; False re-emits its per-exit probe span.
         suppress_download_readiness_auto_instrumentation : False re-emits the readiness
@@ -349,8 +357,8 @@ class DownloadWorkerBase(ABC):
             )
         self._broker = broker
         self._download_dir = download_dir
-        self._max_retries = max_retries
-        self._retry_backoff_minimum = retry_backoff_seconds_minimum
+        self._retry_cadence = parse_retry_cadence(retry_cadence)
+        self._max_retries = len(self._retry_cadence) + 1
         self.failure_queue: FailureQueue | None = failure_queue
         self._wait_period_minimum = wait_period_minimum
         self._wait_period_max_variance = wait_period_max_variance
@@ -543,18 +551,15 @@ class DownloadWorkerBase(ABC):
         '''
 
     def _retry_delay_seconds(self, media_request: MediaRequest, retry_count: int) -> int:
-        '''Seconds to hold this retry off the queue, doubling per attempt.
+        '''Seconds to hold this retry off the queue: entry retry_count of the cadence.
 
         Returns 0 for DIRECT items (not YouTube-rate-limited, and they bypass
-        backoff everywhere else) and when the backoff is configured off, in which
-        case the retry is re-queued immediately as it was before.
+        backoff everywhere else), and for a 0 entry, which re-queues the retry
+        immediately. A count past the end of the cadence repeats its last entry.
         '''
-        if media_request.search_result.search_type == SearchType.DIRECT:
+        if media_request.search_result.search_type == SearchType.DIRECT or not self._retry_cadence:
             return 0
-        if self._retry_backoff_minimum <= 0:
-            return 0
-        delay = self._retry_backoff_minimum * (2 ** max(0, retry_count - 1))
-        return int(min(delay, RETRY_BACKOFF_SECONDS_MAXIMUM))
+        return self._retry_cadence[min(max(retry_count - 1, 0), len(self._retry_cadence) - 1)]
 
     async def _requeue_after_retry(self, media_request: MediaRequest, delay_seconds: int) -> None:
         '''Re-queue a retried request, deferring it when a hold-off applies.'''

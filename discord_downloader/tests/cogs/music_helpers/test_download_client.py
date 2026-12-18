@@ -1792,7 +1792,7 @@ async def test_run_retryable_requeues_and_increments_retry_count():
     fake_context = generate_fake_context()
     mock_broker = AsyncMock()
     client = make_download_client(yield_dlp_error('Read timed out.'), broker=mock_broker,
-                                  max_retries=5)
+                                  retry_cadence=[30, 60, 120, 240])
     mr = fake_source_dict(fake_context)
     assert mr.download_retry_information.retry_count == 0
     await client.submit(mr.guild_id, mr)
@@ -1827,7 +1827,7 @@ async def test_run_retry_is_quiet_only_for_understood_errors(error, quiet):
     since they may be a matcher gone stale against reworded upstream text.'''
     fake_context = generate_fake_context()
     mock_broker = AsyncMock()
-    client = make_download_client(yield_dlp_error(error), broker=mock_broker, max_retries=5)
+    client = make_download_client(yield_dlp_error(error), broker=mock_broker, retry_cadence=[30, 60, 120, 240])
     mr = fake_source_dict(fake_context)
     await client.submit(mr.guild_id, mr)
     await client.run(asyncio.Event())
@@ -2408,28 +2408,41 @@ async def test_create_source_stamps_unknown_exit_when_no_probe(mocker):
 # Retry hold-off
 # --------------------------------------------------------------------------- #
 
-def test_retry_delay_doubles_per_attempt_and_caps():
-    '''The hold-off doubles per attempt and stops at the ceiling.
+def test_retry_delay_follows_the_cadence():
+    '''Retry N waits cadence[N-1]; a count past the end repeats the last entry.
 
     Pool mode's per-exit backoff rotates exits but paces a single request not at
-    all, so retries burn one 90s exit lease each while every exit is failing.
+    all, so retries burn one exit lease each while every exit is failing.
     '''
-    client = make_download_client(retry_backoff_seconds_minimum=30)
+    client = make_download_client(retry_cadence=[0, 0, 2, 4, 8])
     mr = fake_source_dict(generate_fake_context())
-    assert [client._retry_delay_seconds(mr, n) for n in (1, 2, 3, 4)] == [30, 60, 120, 240]
-    # Raising max_download_retries can't strand a request for an hour.
-    assert client._retry_delay_seconds(mr, 10) == download_protocols.RETRY_BACKOFF_SECONDS_MAXIMUM
+    assert [client._retry_delay_seconds(mr, n) for n in (1, 2, 3, 4, 5)] == [0, 0, 2, 4, 8]
+    assert client._retry_delay_seconds(mr, 9) == 8
 
 
-def test_retry_delay_zero_for_direct_and_when_disabled():
+def test_retry_cadence_sets_the_attempt_count():
+    '''A cadence of N waits is N + 1 attempts; the default is the old 3 attempts.'''
+    assert make_download_client(retry_cadence=[0, 0, 0, 2, 4])._max_retries == 6
+    assert make_download_client(retry_cadence=[])._max_retries == 1
+    assert make_download_client()._max_retries == 3
+    assert make_download_client()._retry_cadence == download_protocols.DEFAULT_RETRY_CADENCE
+
+
+def test_retry_delay_zero_for_direct_and_an_empty_cadence():
     '''DIRECT items are exempt (not YouTube-rate-limited, and they bypass backoff
-    everywhere else), and 0 restores the immediate requeue.'''
+    everywhere else), and an empty cadence has no wait to give.'''
     fake_context = generate_fake_context()
-    client = make_download_client(retry_backoff_seconds_minimum=30)
+    client = make_download_client(retry_cadence=[30, 60])
     assert client._retry_delay_seconds(fake_source_dict(fake_context, is_direct_search=True), 1) == 0
 
-    disabled = make_download_client(retry_backoff_seconds_minimum=0)
-    assert disabled._retry_delay_seconds(fake_source_dict(fake_context), 1) == 0
+    assert make_download_client(retry_cadence=[])._retry_delay_seconds(fake_source_dict(fake_context), 1) == 0
+
+
+@pytest.mark.parametrize('bad', [30, 'x', [30, -1], [1.5], [True], None])
+def test_retry_cadence_must_be_a_list_of_whole_seconds(bad):
+    '''Anything but a list of non-negative ints fails at startup, not on the first retry.'''
+    with pytest.raises(DiscordBotException, match='retry_cadence'):
+        make_download_client(retry_cadence=bad)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -2444,7 +2457,7 @@ async def test_run_retryable_defers_instead_of_requeueing():
     fake_context = generate_fake_context()
     mock_broker = AsyncMock()
     client = make_download_client(yield_dlp_error('Read timed out.'), broker=mock_broker,
-                                  retry_backoff_seconds_minimum=30)
+                                  retry_cadence=[30, 60])
     mr = fake_source_dict(fake_context)
     await client.submit(mr.guild_id, mr)
     await client.run(asyncio.Event())
@@ -2460,10 +2473,10 @@ async def test_run_retryable_defers_instead_of_requeueing():
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_run_retryable_requeues_immediately_when_backoff_disabled():
-    '''retry_backoff_seconds_minimum=0 keeps the pre-existing instant requeue.'''
+    '''A 0 in the cadence is the instant requeue.'''
     fake_context = generate_fake_context()
     client = make_download_client(yield_dlp_error('Read timed out.'), broker=AsyncMock(),
-                                  retry_backoff_seconds_minimum=0)
+                                  retry_cadence=[0, 0])
     mr = fake_source_dict(fake_context)
     await client.submit(mr.guild_id, mr)
     await client.run(asyncio.Event())
@@ -2476,7 +2489,7 @@ async def test_run_retryable_requeues_immediately_when_backoff_disabled():
 async def test_promote_ready_retries_releases_only_elapsed_holds():
     '''run() promotes a retry once its hold-off has elapsed, and not before.'''
     fake_context = generate_fake_context()
-    client = make_download_client(retry_backoff_seconds_minimum=30)
+    client = make_download_client(retry_cadence=[30, 60])
     ready, waiting = fake_source_dict(fake_context), fake_source_dict(fake_context)
     now = datetime.now(timezone.utc).timestamp()
     await client._enqueue_deferred_request(ready.guild_id, ready, now - 1)

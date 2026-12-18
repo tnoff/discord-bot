@@ -821,3 +821,25 @@ def test_run_forwards_the_failure_park_floor(mocker):
     assert mocks['RedisDownloadWorker'].call_args.kwargs['failure_park_seconds'] == 0
     downloader_cli.run(_settings(extra_download={'youtube_failure_park_seconds': 1200}), GeneralConfig())
     assert mocks['RedisDownloadWorker'].call_args.kwargs['failure_park_seconds'] == 1200
+
+
+def test_run_forwards_the_retry_cadence(mocker):
+    """music.download.retry_cadence reaches the worker; unset means the default (30, 60)."""
+    mocks = _patch_collaborators(mocker)
+    downloader_cli.run(_settings(), GeneralConfig())
+    assert mocks['RedisDownloadWorker'].call_args.kwargs['retry_cadence'] == downloader_cli.DEFAULT_RETRY_CADENCE
+    downloader_cli.run(_settings(extra_download={'retry_cadence': [0, 0, 2, 4]}), GeneralConfig())
+    assert mocks['RedisDownloadWorker'].call_args.kwargs['retry_cadence'] == [0, 0, 2, 4]
+
+
+def test_run_warns_about_the_retry_keys_retry_cadence_replaced(mocker, caplog):
+    """A config still carrying max_download_retries / retry_backoff_seconds_minimum is told so."""
+    _patch_collaborators(mocker)
+    with caplog.at_level('WARNING'):
+        downloader_cli.run(_settings(extra_download={'max_download_retries': 7,
+                                                     'retry_backoff_seconds_minimum': 5}), GeneralConfig())
+    assert 'max_download_retries, retry_backoff_seconds_minimum no longer applies' in caplog.text
+    caplog.clear()
+    with caplog.at_level('WARNING'):
+        downloader_cli.run(_settings(), GeneralConfig())
+    assert 'no longer applies' not in caplog.text

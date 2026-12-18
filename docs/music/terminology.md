@@ -183,7 +183,7 @@ Tracks progress of each `MediaRequest` through the system:
 **`RETRY`**
 - Download encountered a retryable error
 - Request will be re-queued for another attempt
-- Retry count is incremented and checked against max_download_retries
+- Retry count is incremented and checked against the length of retry_cadence (attempts = entries + 1)
 - Examples: network timeouts, TLS handshake failures
 
 **`COMPLETED`**

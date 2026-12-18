@@ -39,10 +39,11 @@ Configure with:
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
                                          youtube_wait_period_minimum, etc.)
-    music.download.retry_backoff_seconds_minimum
-                                       — hold-off before a failed YouTube download is
-                                         retried, doubling per attempt (default 30;
-                                         0 restores the immediate requeue)
+    music.download.retry_cadence       — seconds a failed YouTube download is held off
+                                         before each retry, as a list: [0, 0, 0, 2, 4, 8]
+                                         is three instant retries, then 2 s, 4 s, 8 s,
+                                         and 7 attempts in all (default [30, 60]; 0
+                                         requeues at once; [] means no retries)
     music.download.shutdown_drain_seconds
                                        — how long a download in flight at SIGTERM gets to
                                          finish (default 240). One still running after
@@ -72,7 +73,7 @@ from discord_core.utils.loop_health import LoopHealth
 
 from discord_core.clients.http_broker_client import HttpBrokerClient
 
-from discord_downloader.interfaces.download_protocols import DRIVER_PACING, RETRY_BACKOFF_SECONDS_MINIMUM
+from discord_downloader.interfaces.download_protocols import DEFAULT_RETRY_CADENCE, DRIVER_PACING
 from discord_downloader.servers.download_server import DownloadHttpServer
 from discord_downloader.utils.egress_report import (
     DEFAULT_FAILURE_THRESHOLD, DEFAULT_MIN_ATTEMPTS, WEBHOOK_ENV, run_report,
@@ -95,6 +96,10 @@ logger = logging.getLogger(__name__)
 # driver sat in a slow download — and in pool mode a driver blocked on a flagged
 # exit is routine, so that would turn ordinary exit flakiness into a restart loop.
 LOOP_DOWNLOADER_WORKER = 'downloader_worker'
+
+# Keys that retry_cadence replaced. Ignored, so a config that still has them is warned
+# about at startup rather than silently getting the default cadence.
+REPLACED_RETRY_KEYS = ('max_download_retries', 'retry_backoff_seconds_minimum')
 
 # How long the drivers get after SIGTERM to finish the download each holds
 # (music.download.shutdown_drain_seconds). Long enough for a typical download, and
@@ -289,6 +294,11 @@ def run(settings: dict, general_config: GeneralConfig):
 
     music_settings = settings.get('music', {})
     download_cfg = music_settings.get('download', {})
+    stale_retry_keys = [key for key in REPLACED_RETRY_KEYS if key in download_cfg]
+    if stale_retry_keys:
+        logger.warning('music.download.%s no longer applies: the retries and their waits are now '
+                       'music.download.retry_cadence (default %s)',
+                       ', '.join(stale_retry_keys), list(DEFAULT_RETRY_CADENCE))
     storage_cfg = download_cfg.get('storage') or {}
     bucket_name = storage_cfg.get('bucket_name')
     broker_client = HttpBrokerClient(broker_url, bucket_name=bucket_name,
@@ -326,9 +336,7 @@ def run(settings: dict, general_config: GeneralConfig):
         cache_bucket_name=storage_cfg.get('cache_bucket_name'),
         normalize_audio=bool(download_cfg.get('normalize_audio', False)),
         broker=broker_client,
-        max_retries=int(download_cfg.get('max_download_retries', 3)),
-        retry_backoff_seconds_minimum=int(download_cfg.get(
-            'retry_backoff_seconds_minimum', RETRY_BACKOFF_SECONDS_MINIMUM)),
+        retry_cadence=download_cfg.get('retry_cadence', DEFAULT_RETRY_CADENCE),
         egress_mode=egress_mode,
         egress_exits=download_cfg.get('egress_exits'),
         egress_proxy=download_cfg.get('egress_proxy'),
