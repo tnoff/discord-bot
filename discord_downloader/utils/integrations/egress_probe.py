@@ -206,11 +206,20 @@ class PoolExitIpProbe:
         self._ip_field = ip_field
         self._suppress_auto_instrumentation = suppress_auto_instrumentation
         self._by_exit: dict = {}
-        self._failure_hook = None
+        self._result_hook = None
 
-    def set_failure_hook(self, hook) -> None:
-        '''Call ``hook(exit_name)`` whenever a probe through an exit fails.'''
-        self._failure_hook = hook
+    def set_result_hook(self, hook) -> None:
+        '''Await ``hook(exit_name, ok)`` after every probe through an exit; ``ok`` is False when it failed.'''
+        self._result_hook = hook
+
+    async def _report(self, exit_name: str, ok: bool) -> None:
+        '''Hand a probe result to the hook; a hook that raises never stops the walk over the other exits.'''
+        if self._result_hook is None:
+            return
+        try:
+            await self._result_hook(exit_name, ok)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            logger.warning('PoolExitIpProbe :: result hook failed for %s (%s)', exit_name, exc)
 
     def ip_for(self, exit_name: str) -> str | None:
         '''Cached IP for one exit, or None until it has been probed successfully.'''
@@ -260,11 +269,11 @@ class PoolExitIpProbe:
                 # a one-line summary instead of an ERROR + stacktrace every tick.
                 logger.warning('PoolExitIpProbe :: %s probe failed (%s); keeping last value',
                                exit_name, exc)
-                if self._failure_hook is not None:
-                    self._failure_hook(exit_name)
+                await self._report(exit_name, False)
                 continue
             if exit_ip:
                 self._by_exit[exit_name] = exit_ip
+            await self._report(exit_name, True)
 
     async def run(self, stop_event: asyncio.Event,
                   interval: float = DEFAULT_POLL_INTERVAL_SECONDS) -> None:

@@ -564,8 +564,7 @@ Every `music.download` key that paces or spreads downloads, in one place. Defaul
 | `worker_count` | `1` | Concurrent download drivers. In pool mode capped at the number of exits. | `2` |
 | `download_pause_seconds` | unset | `[min, max]` random seconds a driver sits out after each attempt. | unset: no benefit measured |
 | `download_pause_drivers` | all | Limits the pause to the first N drivers, for comparing paced against unpaced. | unset |
-| `egress_ejection.enforce` | `[]` (dry run) | Which exit ejections are real: `dead` (no successes and repeated unreachable or failed-probe signals) and `flagged` (a failure rate far above the pool's). An ejected exit sits out its next 100 downloads, then 300, then 1000 on repeats. | `[dead]`. `flagged` is left off because parking covers it per exit. City-level ejection was removed. |
-| `egress_ejection.*` thresholds | `exit_attempts` 10, `pool_attempts` 100, `dead_min_signals` 3, `flagged_min_attempts` 5, `flagged_min_rate` 0.8, `flagged_margin` 0.3, `pool_failing_rate` 0.5, `max_ejected_fraction` 0.25 | What the `--egress-sweep` job judges by. Nothing is ejected while the pool as a whole fails at `pool_failing_rate`, and at most `max_ejected_fraction` of the pool is out at once. | defaults |
+| `probe_failure_limit` | `3` | In pool mode the downloader fetches `am.i.mullvad.net` through every exit every 5 minutes. After this many failed probes **in a row** (counted in Redis, so pods share it) an exit is held out of rotation, through the same per-exit wait key a lease uses. Each further failed probe renews a 10 minute hold, and the first passing probe resets the count, so the exit is back within 10 minutes of recovering. `0` never holds one out. A relay that fails real downloads but passes its probe is not caught: the daily report shows it and the denylist removes it. | default |
 | `egress_report` | `failure_threshold` 0.2, `min_attempts` 50 | The daily per-exit and per-city report. | defaults |
 | `shutdown_drain_seconds` | `240` | How long a stopping downloader lets in-flight downloads finish. | default |
 
@@ -573,7 +572,7 @@ What the 2026-12-17 tuning showed, to save repeating it:
 
 - Whether an exit is clean or flagged lasts for a stretch of minutes to an hour and is per exit, not per video: the same videos pass through one exit and are bot-checked through the next. Cities still differ (an atlanta exit was far more likely to be flagged than a san jose one), but exits within a city differ too, so judge exits one by one.
 - A per-attempt failure rate of about 30 to 40% is normal for this pool. Retries on a fresh exit turn it into about 1% of requests failing for good, so the number to watch is the time from a request's first attempt to its successful download, not the per-attempt rate.
-- Things that helped: shuffling the rotation (fewer long runs of failures), parking failed exits, taking dead relays out of the pool, and a short first retry. Things that did not: a PO-token provider (the bot check fires before any token is asked for), non-US exits (worse on videos the US exits serve), and pausing between downloads.
+- Things that helped: shuffling the rotation (fewer long runs of failures), parking failed exits, taking dead relays out of the pool (by hand, through the denylist, or by the probe hold), and a short first retry. Things that did not: automatic ejection of exits by a sweep job (it was removed: with parking, a bad exit costs one cheap failed attempt, and its "dead" test turned out to fire mostly on exits YouTube had flagged), a PO-token provider (the bot check fires before any token is asked for), non-US exits (worse on videos the US exits serve), and pausing between downloads.
 
 ### Youtube Music Search
 

@@ -27,14 +27,9 @@ Configure with:
     music.download.egress_report       — optional; thresholds for `--egress-report` (failure_threshold
                                     default 0.2, min_attempts default 50). The webhook URL is read
                                     from EGRESS_REPORT_WEBHOOK_URL.
-    music.download.egress_ejection     — optional; thresholds for `--egress-sweep`
-                                    (exit_attempts, pool_attempts, dead_min_signals, flagged_min_attempts,
-                                    flagged_min_rate, flagged_margin, pool_failing_rate,
-                                    max_ejected_fraction)
-                                    and `enforce`, a list of what to really eject: any of
-                                    dead, flagged. Empty (the default) is a dry run;
-                                    enforcing needs general.redis_url. See
-                                    discord_downloader/utils/egress_ejection.py.
+    music.download.probe_failure_limit — optional; consecutive failed exit probes after which an
+                                    exit is held out of rotation until its probes pass again
+                                    (default 3; 0 never holds one out). Needs general.redis_url.
     music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
     music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
                                          max_video_length, banned_videos_list,
@@ -78,13 +73,11 @@ from discord_downloader.servers.download_server import DownloadHttpServer
 from discord_downloader.utils.egress_report import (
     DEFAULT_FAILURE_THRESHOLD, DEFAULT_MIN_ATTEMPTS, WEBHOOK_ENV, run_report,
 )
-from discord_downloader.utils.egress_recent import RecentOutcomes
 from discord_downloader.utils.egress_stats import EgressStatsTracker
-from discord_downloader.utils.egress_sweep import SweepConfig, run_sweep
 from discord_downloader.utils.integrations.egress_pool import EGRESS_MODE_HTTP_PROXY
 from discord_downloader.utils.integrations.egress_probe import build_exit_probe, ExitProbe
 from discord_downloader.workers.download_metrics import DownloadMetrics
-from discord_downloader.workers.redis_download_worker import RedisDownloadWorker
+from discord_downloader.workers.redis_download_worker import DEFAULT_PROBE_FAILURE_LIMIT, RedisDownloadWorker
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +93,8 @@ LOOP_DOWNLOADER_WORKER = 'downloader_worker'
 # Keys that retry_cadence replaced. Ignored, so a config that still has them is warned
 # about at startup rather than silently getting the default cadence.
 REPLACED_RETRY_KEYS = ('max_download_retries', 'retry_backoff_seconds_minimum')
+# Removed with automatic exit ejection (the sweep job): ignored, and warned about the same way.
+REMOVED_EJECTION_KEYS = ('egress_ejection',)
 
 # How long the drivers get after SIGTERM to finish the download each holds
 # (music.download.shutdown_drain_seconds). Long enough for a typical download, and
@@ -113,18 +108,12 @@ DEFAULT_SHUTDOWN_DRAIN_SECONDS = 240.0
 @click.option('--egress-report', is_flag=True,
               help='Instead of downloading, roll up the per-exit stats bucket, write the report '
                    'and post it to the egress-report webhook, then exit. Run daily as a CronJob.')
-@click.option('--egress-sweep', is_flag=True,
-              help='Instead of downloading, run one sweep: decide which exits to eject from the recent '
-                   'stats and record the verdict in the stats bucket. A dry run unless '
-                   'music.download.egress_ejection.enforce is set. Run every few minutes as a CronJob.')
-def main(config_file, egress_report, egress_sweep):
+def main(config_file, egress_report):
     '''Run the standalone downloader process (Redis download worker + HTTP server).'''
-    if egress_report and egress_sweep:
-        raise click.UsageError('--egress-report and --egress-sweep are separate jobs; pass one')
     settings, general_config = parse_and_validate_config(config_file)
-    if egress_report or egress_sweep:
+    if egress_report:
         logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-        asyncio.run(run_egress_report(settings) if egress_report else run_egress_sweep(settings, general_config))
+        asyncio.run(run_egress_report(settings))
         return
     run(settings, general_config)
 
@@ -150,32 +139,6 @@ async def run_egress_report(settings: dict) -> None:
         bucket, webhook_url,
         threshold=float(report_cfg.get('failure_threshold', DEFAULT_FAILURE_THRESHOLD)),
         min_attempts=int(report_cfg.get('min_attempts', DEFAULT_MIN_ATTEMPTS)))
-
-
-async def run_egress_sweep(settings: dict, general_config: GeneralConfig | None = None) -> None:
-    '''
-    `discord-downloader CONFIG --egress-sweep`: one ejection sweep (discord-bot#1038): reads the
-    recent outcomes the downloaders keep in Redis, so it always needs ``general.redis_url``; a dry run
-    (read-only) unless ``egress_ejection.enforce`` lists what to eject.
-
-    Needs ``music.download.storage.egress_stats_bucket_name`` (the verdict is written there); thresholds come from
-    ``music.download.egress_ejection`` and the pool from ``music.download.egress_exits``.
-    Any error propagates so the CronJob fails.
-    '''
-    download_cfg = settings.get('music', {}).get('download', {})
-    bucket = (download_cfg.get('storage') or {}).get('egress_stats_bucket_name')
-    if not bucket:
-        raise DiscordBotException('music.download.storage.egress_stats_bucket_name is required')
-    config = SweepConfig.from_dict(download_cfg.get('egress_ejection') or {})
-    pool_exits = list(download_cfg.get('egress_exits') or [])
-    redis_manager = require_redis_manager(general_config, 'egress sweep')
-    try:
-        # RedisManager.client raises until start(); the pod's main loop starts it, so
-        # this one-shot path has to as well.
-        await redis_manager.start()
-        await run_sweep(bucket, config, redis_manager.client, pool_exits=pool_exits)
-    finally:
-        await redis_manager.close()
 
 
 def parse_download_pause(raw) -> tuple | None:
@@ -260,8 +223,6 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
             tasks.append(worker.pool_exit_ip_probe.run(stop_event))
         if egress_stats is not None:
             tasks.append(egress_stats.run(stop_event))
-            if egress_stats.recent is not None:
-                tasks.append(egress_stats.recent.run(stop_event))
         return tasks
 
     await worker_pod_main_loop(download_http_server, health_server, redis_manager,
@@ -299,6 +260,10 @@ def run(settings: dict, general_config: GeneralConfig):
         logger.warning('music.download.%s no longer applies: the retries and their waits are now '
                        'music.download.retry_cadence (default %s)',
                        ', '.join(stale_retry_keys), list(DEFAULT_RETRY_CADENCE))
+    if any(key in download_cfg for key in REMOVED_EJECTION_KEYS):
+        logger.warning('music.download.egress_ejection no longer applies: exits are no longer ejected by a '
+                       'sweep. A failing exit is parked per exit, and one whose probes keep failing is held '
+                       'out (music.download.probe_failure_limit)')
     storage_cfg = download_cfg.get('storage') or {}
     bucket_name = storage_cfg.get('bucket_name')
     broker_client = HttpBrokerClient(broker_url, bucket_name=bucket_name,
@@ -332,6 +297,7 @@ def run(settings: dict, general_config: GeneralConfig):
         wait_period_minimum=int(download_cfg.get('youtube_wait_period_minimum', 30)),
         wait_period_max_variance=int(download_cfg.get('youtube_wait_period_max_variance', 10)),
         failure_park_seconds=int(download_cfg.get('youtube_failure_park_seconds', 0)),
+        probe_failure_limit=int(download_cfg.get('probe_failure_limit', DEFAULT_PROBE_FAILURE_LIMIT)),
         bucket_name=bucket_name,
         cache_bucket_name=storage_cfg.get('cache_bucket_name'),
         normalize_audio=bool(download_cfg.get('normalize_audio', False)),
@@ -379,9 +345,7 @@ def run(settings: dict, general_config: GeneralConfig):
     egress_stats = None
     egress_stats_bucket = storage_cfg.get('egress_stats_bucket_name')
     if egress_stats_bucket:
-        egress_stats = EgressStatsTracker(
-            egress_stats_bucket, logging_config=general_config.logging,
-            recent=RecentOutcomes(redis_manager, logging_config=general_config.logging))
+        egress_stats = EgressStatsTracker(egress_stats_bucket, logging_config=general_config.logging)
         worker.set_egress_stats(egress_stats)
 
     # Concurrency: pool mode fans out to worker_count drivers (each leases a distinct
