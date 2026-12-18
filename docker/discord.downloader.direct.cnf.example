@@ -30,10 +30,10 @@ music:
 
     youtube_wait_period_minimum: 30
     youtube_wait_period_max_variance: 10
-    # Hold-off before a failed YouTube download becomes eligible again, doubling
-    # per attempt (30/60/120/240…, capped at 300s), per REQUEST. Set 0 to restore
-    # the immediate requeue. DIRECT items are always exempt.
-    retry_backoff_seconds_minimum: 30
+    # Seconds a failed YouTube download is held off before each retry, per REQUEST;
+    # the list's length plus one is the attempts it gets. A 0 requeues at once.
+    # DIRECT items are always exempt. Default: [30, 60].
+    retry_cadence: [30, 60]
     # No storage.bucket_name -> finished files stay local, so the bot cannot read
     # them back and playback won't work. Enough to exercise the download path end
     # to end; add MinIO + a bucket here and on the broker/bot for real playback.

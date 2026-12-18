@@ -11,8 +11,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from discord_core.interfaces.download_client_protocol import RETRY_BACKOFF_SECONDS_MINIMUM
 from discord_core.types.video_cache import MusicCacheConfig
+from discord_downloader.interfaces.download_protocols import DEFAULT_RETRY_CADENCE
 from discord_gateway.cogs.music import MusicGeneralConfig, MusicPlayerConfig, MusicStorageConfig
 
 
@@ -40,8 +40,7 @@ class DownloadConfig(BaseModel):
     cache: MusicCacheConfig = Field(default_factory=MusicCacheConfig)
     storage: Optional[MusicStorageConfig] = None
     normalize_audio: bool = False
-    max_download_retries: int = Field(default=3, ge=1)
-    retry_backoff_seconds_minimum: int = Field(default=RETRY_BACKOFF_SECONDS_MINIMUM, ge=0)
+    retry_cadence: list[int] = Field(default_factory=lambda: list(DEFAULT_RETRY_CADENCE))
     max_youtube_music_search_retries: int = Field(default=3, ge=1)
     failure_tracking_max_size: int = Field(default=100, ge=1)
     failure_tracking_max_age_seconds: int = Field(default=600, ge=1)

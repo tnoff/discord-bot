@@ -482,15 +482,15 @@ music:
 
 The bot includes automatic retry logic for transient download failures. When certain temporary errors occur (such as network timeouts or TLS handshake failures), the bot will automatically retry the download up to a configurable number of times before marking it as failed.
 
-By default, the bot will retry failed downloads up to 3 times. You can configure this in the config:
+By default a download gets 3 attempts: the first, then two retries. Both the number of retries and the wait before each are set by one list, `retry_cadence`, the seconds to hold a failed request off before each retry:
 
 ```
 music:
   download:
-    max_download_retries: 3  # Default: 3
+    retry_cadence: [30, 60]  # Default: 2 retries, after 30 s and then 60 s
 ```
 
-In an HA split deployment this key belongs to the **downloader** pod's config, which
+In an HA split deployment `retry_cadence` belongs to the **downloader** pod's config, which
 owns the retry budget and enforces it. The equivalent for searches,
 `max_youtube_music_search_retries`, belongs to the search pod. The broker does not read either.
 
@@ -500,7 +500,7 @@ owns the retry budget and enforces it. The equivalent for searches,
 
 When a retryable error occurs:
 1. The retry count for the media request is incremented
-2. If retries remain (retry_count < max_download_retries), the request is re-queued
+2. If retries remain (the request has had fewer attempts than `retry_cadence` has entries plus one), the request is re-queued
 3. The channel's request table shows `Failed, will retry: "<track name>"`. The error itself is not
    posted while retries remain; it is on the span and in the downloader logs
    (`download.error_classified` says whether the downloader recognised it)
@@ -509,34 +509,27 @@ When a retryable error occurs:
    summary reports `Download failed after N attempts:` followed by the last error in a code
    block (so yt-dlp's help links do not unfurl), normalised and capped at 500 characters
 
-Step 2 holds the request off the queue before it becomes eligible again, doubling
-per attempt (30s, 60s, 120s, …, capped at 300s):
+Step 2 holds the request off the queue for the next entry of `retry_cadence` before it becomes eligible again. The list's length plus one is the number of attempts, so `[0, 0, 0, 2, 4, 8, 16, 32, 64, 128]` is three retries that go straight back on the queue, then waits that double, and 11 attempts in all, 254 seconds of waiting at most. A `0` requeues at once, and `[]` means no retries. Every entry must be a non-negative whole number of seconds, or the downloader refuses to start.
 
-```
-music:
-  download:
-    retry_backoff_seconds_minimum: 30  # Default: 30; 0 = retry immediately
-```
+| `retry_cadence` | Attempts | Waits before giving up (s) |
+|---|---|---|
+| `[30, 60]` (default) | 3 | 90 |
+| `[5, 10, 20, 40, 80, 160]` (prod 2026-12-17 to 18, as `retry_backoff_seconds_minimum: 5` and `max_download_retries: 7`) | 7 | 315 |
+| `[0, 0, 0, 2, 4, 8, 16, 32, 64, 128]` | 11 | 254 |
 
-The wait before retry N is `retry_backoff_seconds_minimum * 2**(N-1)`, capped at 300 seconds, so the
-first retry waits the minimum and the later ones double:
-
-| `retry_backoff_seconds_minimum` | `max_download_retries` | Waits (seconds) | Total |
-|---|---|---|---|
-| 30 (default) | 5 | 30, 60, 120, 240, 300 | 750 |
-| 5 | 5 | 5, 10, 20, 40, 80 | 155 |
-| 5 | 7 | 5, 10, 20, 40, 80, 160, 300 | 615 |
+The old keys `max_download_retries` and `retry_backoff_seconds_minimum` are gone: they are ignored, and the downloader logs a warning at startup if a config still has either. Note that `max_download_retries: N` was always N *attempts*, so it only ever used N-1 of its waits; the last step of the old doubling ladder never ran.
 
 Two things pull in opposite directions. In pool mode every retry leases a *different* exit, and a
 failed attempt returns in a couple of seconds, so a long first wait mostly delays a request that
 would likely succeed on the next exit; on 2026-12-17 a 30 second minimum made the 31% of requests
 that needed a retry take a median 82 seconds to finish (p90 123 seconds), against about 18 seconds
-for one that succeeded first time. A long total wait, on the other hand, is what lets a request
-outlast a bad YouTube stretch (10 to 25 minutes has been seen) instead of exhausting its retries
-inside it. A short minimum therefore goes with more retries, to keep the total near the old one:
-the third row above waits 615 seconds in all, where the default waits 750. The number to watch is
-the time from a request's first attempt to its successful download, and the share of requests that
-still end in `Download failed after N attempts`.
+for one that succeeded first time, and the chance that a retry succeeded was about 54% whether it had
+waited 30 seconds or 240. A long total wait, on the other hand, is what lets a request outlast a bad
+YouTube stretch instead of exhausting its retries inside it. In the worst stretch seen (73% of
+attempts failing, around 10 pm Pacific on 2026-12-17) a request needed 7 attempts, the last of its
+budget. A short or zero first few waits with a longer tail keeps the common case fast and still gives a
+bad stretch some room. The number to watch is the time from a request's first attempt to its successful
+download, and the share of requests that still end in `Download failed after N attempts`.
 
 This is a **per-request** wait, distinct from the per-exit windows that
 `youtube_wait_period_minimum` controls. In pool (`egress_mode`) deployments a
@@ -562,13 +555,12 @@ Every `music.download` key that paces or spreads downloads, in one place. Defaul
 | `egress_mode` | `http-proxy` | How a download leaves the network: one shared proxy, or a different Mullvad exit per download (`mullvad-socks5`, `cluster-socks5`). | `cluster-socks5` |
 | `egress_exits` | none | The exit servers a pool mode rotates through. The pool is walked city by city in a shuffled order that is re-shuffled on every pass, so consecutive downloads do not follow a fixed order (not configurable). | 176 US exits |
 | `egress_proxy` | none | `cluster-socks5` only: the proxy `host` and an `exit_ports` map from each exit to its port. | `discord-vpn` |
-| `egress_probe` | off | Polls the live exit IP through the same proxy, for exit attribution (see Egress Exit Attribution). | not set |
+| `egress_probe` | off | `http-proxy` mode only (ignored in the pool modes, which attribute from the leased exit): polls the live exit IP through the same proxy, for exit attribution (see Egress Exit Attribution). | not set |
 | `youtube_wait_period_minimum` | `30` | Seconds an exit is not leased again after a lease. A failure stamps it for `2**n` of this (n is the exit's failures in the last 10 minutes). A downloader restart also waits one window before its first YouTube download. | `300` |
 | `youtube_wait_period_max_variance` | `10` | Random 1 to N seconds added to every window, so the spacing is not uniform. | `15` |
 | `youtube_failure_park_seconds` | `0` | Floor on how long a failed exit sits out. The longer of this and the `2**n` backoff wins. | `1200`: the largest improvement measured |
 | `youtube_egress_key` | `default` | Bucket for the shared wait and failure keys in `http-proxy` mode. | unused |
-| `max_download_retries` | `3` | Retries before a request fails for good. Each retry leases a different exit. | `7` |
-| `retry_backoff_seconds_minimum` | `30` | Hold-off before the first retry, doubling per retry and capped at 300 s. `0` retries immediately. Direct (non-YouTube) requests never wait. | `5`: the old 30 s made retried requests take a median 82 s |
+| `retry_cadence` | `[30, 60]` | Seconds a failed request is held off before each retry; the length plus one is the attempts. `0` retries at once, `[]` never retries. Each retry leases a different exit. Direct (non-YouTube) requests never wait. Replaces `max_download_retries` and `retry_backoff_seconds_minimum`. | `[5, 10, 20, 40, 80, 160]` (7 attempts, set as the old keys): the old 30 s first wait made retried requests take a median 82 s |
 | `worker_count` | `1` | Concurrent download drivers. In pool mode capped at the number of exits. | `2` |
 | `download_pause_seconds` | unset | `[min, max]` random seconds a driver sits out after each attempt. | unset: no benefit measured |
 | `download_pause_drivers` | all | Limits the pause to the first N drivers, for comparing paced against unpaced. | unset |

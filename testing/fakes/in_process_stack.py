@@ -150,8 +150,7 @@ def attach_in_process_download(cog: Any, worker_cls: Optional[type] = None) -> A
         bucket_name=bucket_name,
         normalize_audio=config.download.normalize_audio,
         broker=cog.broker_client,
-        max_retries=config.download.max_download_retries,
-        retry_backoff_seconds_minimum=config.download.retry_backoff_seconds_minimum,
+        retry_cadence=config.download.retry_cadence,
     )
     cog.download_client = AsyncioDownloadClient(worker)
     return cog.download_client
