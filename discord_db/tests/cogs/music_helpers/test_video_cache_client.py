@@ -11,6 +11,7 @@ from discord_core.types.video_cache import VideoCacheEntry
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 from discord_db.database import VideoCache, VideoCacheGuild
 
+from testing.tracing_support import record_spans
 from testing.helpers import fake_source_dict, fake_media_download, generate_fake_context
 from testing.db_helpers import async_mock_session
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
@@ -344,3 +345,25 @@ async def test_remove_video_cache_drops_the_links(fake_engine):  #pylint:disable
                     row = (await session.execute(select(VideoCache))).scalars().first()
                     await x.remove_video_cache([row.id])
                     assert not (await session.execute(select(VideoCacheGuild))).scalars().all()
+
+
+@pytest.mark.asyncio
+async def test_ready_remove_span_says_what_the_pass_did(fake_engine, mocker):  #pylint:disable=redefined-outer-name
+    '''One guild over its limit shows as one guild over, with the links it dropped and the rows that freed.'''
+    exporter = record_spans(mocker)
+    with TemporaryDirectory() as tmp_dir:
+        x = VideoCacheClient(1, partial(async_mock_session, fake_engine))
+        context = generate_fake_context()
+        with fake_media_download(tmp_dir, fake_context=context) as quiet:
+            await x.iterate_file(_for_guild(quiet, 2))
+            for _ in range(3):
+                with fake_media_download(tmp_dir, fake_context=context) as busy:
+                    await x.iterate_file(_for_guild(busy, 1))
+            await x.ready_remove()
+    span = next(s for s in exporter.get_finished_spans() if s.name == 'db.video_cache.ready_remove')
+    assert span.attributes['db.video_cache.guilds'] == 2
+    assert span.attributes['db.video_cache.guilds_over_limit'] == 1
+    assert span.attributes['db.video_cache.links_dropped'] == 2
+    assert span.attributes['db.video_cache.rows_flagged'] == 2
+    assert span.attributes['db.video_cache.legacy_rows_flagged'] == 0
+    assert span.attributes['db.video_cache.evict_all'] is False

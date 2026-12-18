@@ -144,20 +144,33 @@ class VideoCacheClient():
         evict_all : Mark every entry instead, ignoring the count and size limits.
             Only marks: the broker still skips entries a queue or a player is using.
         '''
-        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.ready_remove', kind=SpanKind.INTERNAL):
+        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.ready_remove', kind=SpanKind.INTERNAL) as span:
+            span.set_attribute('db.video_cache.evict_all', evict_all)
             if evict_all:
                 async with self.session_generator() as db_session:
                     await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_all_deletion(db_session))
                 return True
             async with self.session_generator() as db_session:
-                await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_legacy_deletion(db_session, self.max_cache_files, self.max_cache_size_bytes))
+                legacy_flagged = await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_legacy_deletion(db_session, self.max_cache_files, self.max_cache_size_bytes))
                 guild_ids = await async_retry_database_commands(db_session, lambda: database_functions.list_video_cache_guild_ids(db_session))
-            dropped: set[int] = set()
+            dropped: list[int] = []
+            guilds_over_limit = 0
             for guild_id in guild_ids:
                 async with self.session_generator() as db_session:
-                    dropped.update(await async_retry_database_commands(db_session, lambda g=guild_id: database_functions.video_cache_evict_guild(db_session, g, self.max_cache_files, self.max_cache_size_bytes)))
+                    guild_dropped = await async_retry_database_commands(db_session, lambda g=guild_id: database_functions.video_cache_evict_guild(db_session, g, self.max_cache_files, self.max_cache_size_bytes))
+                guilds_over_limit += bool(guild_dropped)
+                dropped.extend(guild_dropped)
             async with self.session_generator() as db_session:
-                await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_unlinked(db_session, sorted(dropped)))
+                unlinked_flagged = await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_unlinked(db_session, sorted(set(dropped))))
+            # What one pass did, so a busy guild shows up as one guild dropping many links
+            # rather than as an undifferentiated total
+            span.set_attributes({
+                'db.video_cache.guilds': len(guild_ids),
+                'db.video_cache.guilds_over_limit': guilds_over_limit,
+                'db.video_cache.links_dropped': len(dropped),
+                'db.video_cache.rows_flagged': unlinked_flagged + legacy_flagged,
+                'db.video_cache.legacy_rows_flagged': legacy_flagged,
+            })
             return True
 
     async def get_deletable_entries(self) -> List[VideoCacheEntry]:

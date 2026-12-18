@@ -84,8 +84,8 @@ async def test_video_cache_mark_unlinked_flags_only_rows_nobody_links(fake_engin
         await _link(session, shared, 2)
         shared_id, solo_id = shared.id, solo.id
 
-        await video_cache_mark_unlinked(session, [shared_id, solo_id])
-        await video_cache_mark_unlinked(session, [])
+        assert await video_cache_mark_unlinked(session, [shared_id, solo_id]) == 1
+        assert await video_cache_mark_unlinked(session, []) == 0
 
         flagged = (await session.execute(select(VideoCache.id).where(VideoCache.ready_for_deletion.is_(True)))).scalars().all()
         assert flagged == [solo_id]
@@ -101,7 +101,7 @@ async def test_video_cache_mark_legacy_deletion_ignores_linked_rows(fake_engine)
         await _link(session, linked, 1)
         old_id = old.id
 
-        await video_cache_mark_legacy_deletion(session, 1, None)
+        assert await video_cache_mark_legacy_deletion(session, 1, None) == 1
         flagged = (await session.execute(select(VideoCache.id).where(VideoCache.ready_for_deletion.is_(True)))).scalars().all()
         assert flagged == [old_id]
 

@@ -120,7 +120,9 @@ class GuildAnalyticsClient(SessionStoreBase):
         duration_seconds : Length of the track that just played
         cache_hit : True when the download was served from cache
         '''
-        attributes = {DiscordContextNaming.GUILD.value: guild_id}
+        # cache_hit is a span-metrics dimension (docker-apps collector config), which is what the
+        # cache hit rate panel reads: plays served from cache over all plays.
+        attributes = {DiscordContextNaming.GUILD.value: guild_id, 'cache_hit': cache_hit}
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.record_play',
                                            kind=SpanKind.INTERNAL, attributes=attributes):
             async with self.session_generator() as db_session:

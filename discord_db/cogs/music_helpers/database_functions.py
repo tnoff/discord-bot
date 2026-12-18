@@ -109,16 +109,17 @@ async def video_cache_evict_guild(db_session: AsyncSession, guild_id: int, max_f
 
 
 async def video_cache_mark_unlinked(db_session: AsyncSession, video_cache_ids: list[int]):
-    """Flag, from the given rows, the ones no guild links to any more"""
+    """Flag, from the given rows, the ones no guild links to any more. Returns how many were flagged."""
     if not video_cache_ids:
-        return
-    await db_session.execute(
+        return 0
+    result = await db_session.execute(
         update(VideoCache)
         .where(VideoCache.id.in_(video_cache_ids),
                ~exists().where(VideoCacheGuild.video_cache_id == VideoCache.id))
         .values(ready_for_deletion=True)
     )
     await db_session.commit()
+    return result.rowcount
 
 
 async def video_cache_mark_legacy_deletion(db_session: AsyncSession, max_files: int, max_size_bytes: int | None):
@@ -126,7 +127,7 @@ async def video_cache_mark_legacy_deletion(db_session: AsyncSession, max_files: 
 
     Those are rows cataloged before per-guild links existed. A guild adopts one by using it (its link
     is made on the next use), and the rest age out here, oldest first, rather than the whole cache
-    being flagged the moment the links arrive.
+    being flagged the moment the links arrive. Returns how many were flagged.
     '''
     rows = (await db_session.execute(
         select(VideoCache)
@@ -136,13 +137,16 @@ async def video_cache_mark_legacy_deletion(db_session: AsyncSession, max_files: 
     )).scalars().all()
     total_bytes = sum(row.file_size_bytes or 0 for row in rows)
     remaining = len(rows)
+    flagged = 0
     for row in rows:
         if remaining <= max_files and (max_size_bytes is None or total_bytes <= max_size_bytes):
             break
         row.ready_for_deletion = True
+        flagged += 1
         remaining -= 1
         total_bytes -= row.file_size_bytes or 0
     await db_session.commit()
+    return flagged
 
 
 async def video_cache_mark_all_deletion(db_session: AsyncSession):
