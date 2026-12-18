@@ -21,7 +21,6 @@ import asyncio
 from abc import ABC, abstractmethod
 from asyncio import QueueEmpty, sleep
 from contextlib import nullcontext
-from contextvars import ContextVar
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -56,11 +55,6 @@ from discord_core.types.queue import PutsBlocked
 from discord_core.utils.failure_queue import FailureQueue, FailureStatus
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
-
-# Per-driver pacing, set once by each driver task at start (an asyncio task has its own context):
-# ``(driver number, (min, max) pause in seconds or None)``.  Read by ``_finish_attempt``, so the
-# pause after a download is chosen per driver, not for the pod.
-DRIVER_PACING: ContextVar[tuple] = ContextVar('driver_pacing', default=(0, None))
 
 from discord_downloader.utils.audio import edit_audio_file, AudioProcessingError
 from discord_downloader.utils.fragments import FragmentSkipLogger
@@ -744,7 +738,6 @@ class DownloadWorkerBase(ABC):
                     notify=not result.status.understood,
                 ))
             await self._requeue_after_retry(media_request, retry_delay)
-            await self._finish_attempt(result, shutdown_event)
             return
 
         # Report the finished result to the broker, which persists a successful
@@ -752,27 +745,6 @@ class DownloadWorkerBase(ABC):
         # worker to hand on (#1396). The 202 means the result is durably queued.
         if self._broker is not None:
             await self._report_result(media_request, result)
-        await self._finish_attempt(result, shutdown_event)
-
-    async def _finish_attempt(self, result: DownloadResult, shutdown_event: asyncio.Event) -> None:
-        '''
-        Log which driver finished an attempt and how, then pause this driver for its configured random
-        time before it takes the next item.  The log line is what makes a paused driver comparable with
-        an unpaused one in the same window; the pause is skipped at shutdown.
-        '''
-        driver, pause = DRIVER_PACING.get()
-        delay = 0.0
-        if pause:
-            random.seed(time())
-            delay = random.uniform(*pause)  # nosec B311 -- pacing jitter, not security-sensitive
-        error_type = result.status.error_type
-        outcome = 'success' if result.status.success else (error_type.name.lower() if error_type else 'failed')
-        self.logger.info('Download attempt finished :: driver=%d outcome=%s pause=%.1fs', driver, outcome, delay)
-        if delay:
-            try:
-                await asyncio.wait_for(shutdown_event.wait(), timeout=delay)
-            except asyncio.TimeoutError:
-                pass
 
     async def _report_result(self, media_request: MediaRequest, result: DownloadResult) -> None:
         '''
