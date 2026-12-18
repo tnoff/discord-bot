@@ -386,6 +386,12 @@ class DownloadWorkerBase(ABC):
                 self._egress.exit_names,
                 self._egress.client_for_exit,
                 suppress_auto_instrumentation=suppress_egress_probe_auto_instrumentation)
+            self._pool_exit_ip_probe.set_result_hook(self._on_probe_result)
+
+    async def _on_probe_result(self, exit_name: str, ok: bool) -> None:
+        '''A background probe through ``exit_name`` finished; a failed one is counted in the exit stats.'''
+        if not ok and self._egress_stats is not None:
+            self._egress_stats.record_probe_failure(exit_name)
 
     @property
     def pool_exit_ip_probe(self):
@@ -395,8 +401,6 @@ class DownloadWorkerBase(ABC):
     def set_egress_stats(self, tracker) -> None:
         '''Attach an EgressStatsTracker; every attempt on a leased exit is counted into it.'''
         self._egress_stats = tracker
-        if self._pool_exit_ip_probe is not None:
-            self._pool_exit_ip_probe.set_failure_hook(tracker.record_probe_failure)
 
     def set_exit_probe(self, exit_probe) -> None:
         '''Attach an ExitProbe whose cached exit the download path attributes to.'''
