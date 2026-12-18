@@ -1,7 +1,6 @@
 '''Tests for the standalone downloader CLI entrypoint.'''
 import asyncio
 import signal
-from types import SimpleNamespace
 
 import pytest
 
