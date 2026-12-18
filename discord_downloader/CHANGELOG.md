@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.19.16] - 2026-12-18
+
+### Changed
+
+- Remove `music.download.download_pause_seconds` and `download_pause_drivers`, and the "Download attempt finished :: driver=... outcome=... pause=..." log line that went with them. The 2026-12-17 comparison (246 attempts: 38% failed on the paused driver, 34% on the unpaused one) showed no benefit, and prod stopped setting them in docker-apps#2215. A config that still sets them has them ignored.
+
+## [3.19.15] - 2026-12-18
+
+### Changed
+
+- Remove automatic exit ejection: the `--egress-sweep` job, the `music.download.egress_ejection` config and the Redis lists and counters behind them. Its "dead" test counted old failed probes without regard to when they happened, so it mostly fired on exits YouTube had flagged, and parking (`youtube_failure_park_seconds`) already rests a failing exit. In its place, an exit whose background probes fail `music.download.probe_failure_limit` times in a row (default 3, counted in Redis) is held out of rotation until a probe passes again; `0` turns that off. A config that still has `egress_ejection` is warned about at startup. The daily egress report and its per-exit counts are unchanged.
+
 ## [3.19.14] - 2026-12-18
 
 ### Changed

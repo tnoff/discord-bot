@@ -29,8 +29,8 @@ from discord_core.types.queue import PutsBlocked
 from discord_downloader.workers.redis_download_worker import (
     RedisDownloadWorker, DirectItemAvailableException,
     DEFERRED_RETRIES_KEY, FAILURES_DIRECT_KEY, GUILDS_DIRECT_KEY, GUILDS_YOUTUBE_KEY,
-    IDLE_WAIT_MINIMUM_SECONDS, IDLE_WAIT_SECONDS, WAKE_DIRECT_KEY, WAKE_KEY,
-    youtube_failures_key, youtube_wait_until_key,
+    IDLE_WAIT_MINIMUM_SECONDS, IDLE_WAIT_SECONDS, PROBE_DOWN_HOLD_SECONDS, WAKE_DIRECT_KEY, WAKE_KEY,
+    probe_failures_key, youtube_failures_key, youtube_wait_until_key,
 )
 
 from testing.fakes.worker_requests import queue_request
@@ -41,13 +41,14 @@ def _manager() -> RedisManager:
     return RedisManager.from_client(fakeredis.aioredis.FakeRedis(decode_responses=True))
 
 
-def _worker(manager=None, *, egress='default', wait_min=10, variance=2, park=0,
+def _worker(manager=None, *, egress='default', wait_min=10, variance=2, park=0, probe_limit=3,
             suppress_download_readiness_auto_instrumentation=True):
     worker = RedisDownloadWorker(
         None, Path('/tmp'),
         redis_manager=manager or _manager(),
         youtube_egress_key=egress,
         failure_park_seconds=park,
+        probe_failure_limit=probe_limit,
         wait_period_minimum=wait_min,
         wait_period_max_variance=variance,
         retry_cadence=[30],
@@ -1205,3 +1206,81 @@ async def test_run_on_an_empty_queue_blocks_until_a_submit_wakes_it():
     await w.submit(7, queue_request(guild_id=7))
     await asyncio.wait_for(idle, 1.0)
     assert await w.queue_size(7) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Exits whose probes keep failing
+# --------------------------------------------------------------------------- #
+
+async def _hold_remaining(worker, exit_name):
+    raw = await worker._manager.client.get(youtube_wait_until_key(exit_name))
+    return None if raw is None else float(raw) - worker._now_seconds()
+
+
+@pytest.mark.asyncio
+async def test_failed_probes_below_the_limit_leave_the_exit_in_rotation():
+    """Two failed probes in a row are a blip: the exit is still leasable."""
+    w = _worker(probe_limit=3)
+    for _ in range(2):
+        await w._on_probe_result('us-lax-wg-001', False)
+    assert await _hold_remaining(w, 'us-lax-wg-001') is None
+    assert await w._manager.client.get(probe_failures_key('us-lax-wg-001')) == '2'
+
+
+@pytest.mark.asyncio
+async def test_an_exit_whose_probes_keep_failing_is_held_out():
+    """The limit-th failed probe in a row writes the exit's wait key, which leasing already honours."""
+    w = _worker(probe_limit=3)
+    for _ in range(3):
+        await w._on_probe_result('us-lax-wg-001', False)
+    assert await _hold_remaining(w, 'us-lax-wg-001') >= PROBE_DOWN_HOLD_SECONDS - 1
+    assert await w._reserve_youtube_exit('us-lax-wg-001') is False
+    assert await w._reserve_youtube_exit('us-nyc-wg-301') is True
+
+
+@pytest.mark.asyncio
+async def test_a_passing_probe_resets_the_count():
+    """Failures have to be consecutive: a pass in between starts the count again."""
+    w = _worker(probe_limit=3)
+    await w._on_probe_result('us-lax-wg-001', False)
+    await w._on_probe_result('us-lax-wg-001', False)
+    await w._on_probe_result('us-lax-wg-001', True)
+    await w._on_probe_result('us-lax-wg-001', False)
+    assert await _hold_remaining(w, 'us-lax-wg-001') is None
+    assert await w._manager.client.get(probe_failures_key('us-lax-wg-001')) == '1'
+
+
+@pytest.mark.asyncio
+async def test_each_further_failed_probe_renews_the_hold_and_a_pass_lets_it_lapse():
+    """A failing exit stays held while it keeps failing; after a pass the hold just runs out."""
+    w = _worker(probe_limit=2)
+    w._now_seconds = lambda: 1000.0
+    for _ in range(2):
+        await w._on_probe_result('us-lax-wg-001', False)
+    first = float(await w._manager.client.get(youtube_wait_until_key('us-lax-wg-001')))
+    w._now_seconds = lambda: 1300.0
+    await w._on_probe_result('us-lax-wg-001', False)
+    assert float(await w._manager.client.get(youtube_wait_until_key('us-lax-wg-001'))) > first
+    await w._on_probe_result('us-lax-wg-001', True)
+    assert await w._manager.client.get(probe_failures_key('us-lax-wg-001')) is None
+    assert await _hold_remaining(w, 'us-lax-wg-001') > 0
+
+
+@pytest.mark.asyncio
+async def test_probe_failures_are_shared_between_pods():
+    """The count lives in Redis, so a second pod's failed probe adds to the first one's."""
+    manager = _manager()
+    first, second = _worker(manager, probe_limit=2), _worker(manager, probe_limit=2)
+    await first._on_probe_result('us-lax-wg-001', False)
+    await second._on_probe_result('us-lax-wg-001', False)
+    assert await _hold_remaining(second, 'us-lax-wg-001') > 0
+
+
+@pytest.mark.asyncio
+async def test_a_probe_limit_of_zero_never_holds_an_exit_out():
+    """0 turns the feature off: nothing is counted and nothing is held."""
+    w = _worker(probe_limit=0)
+    for _ in range(5):
+        await w._on_probe_result('us-lax-wg-001', False)
+    assert await _hold_remaining(w, 'us-lax-wg-001') is None
+    assert await w._manager.client.get(probe_failures_key('us-lax-wg-001')) is None

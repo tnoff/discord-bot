@@ -63,6 +63,16 @@ GUILDS_DIRECT_KEY = 'discord_bot:download:guilds:direct'
 # YouTube backoff + failure state; the ':default' suffix is the single-bucket schema.
 YOUTUBE_WAIT_UNTIL_KEY_PREFIX = 'discord_bot:download:youtube_wait_until'
 FAILURES_YOUTUBE_KEY_PREFIX = 'discord_bot:download:failures:youtube'
+# Consecutive failed background probes per exit.  An exit that reaches the limit is held out of
+# rotation by writing its per-exit wait key, so leasing skips it with no new logic; a passing probe
+# resets the count, and the hold lapses by itself after PROBE_DOWN_HOLD_SECONDS.
+PROBE_FAILURES_KEY_PREFIX = 'discord_bot:download:probe_failures'
+DEFAULT_PROBE_FAILURE_LIMIT = 3
+# The count forgets itself after this long without a failed probe (probes run every 5 minutes).
+PROBE_FAILURES_TTL_SECONDS = 1800
+# Two probe intervals: a failing exit's hold is renewed every tick, so it never lapses while the
+# probes keep failing, and ends within this long of the first passing probe.
+PROBE_DOWN_HOLD_SECONDS = 600
 FAILURES_DIRECT_KEY = 'discord_bot:download:failures:direct'
 
 DEFAULT_YOUTUBE_EGRESS_KEY = 'default'
@@ -100,6 +110,11 @@ def youtube_wait_until_key(egress_key: str) -> str:
     return f'{YOUTUBE_WAIT_UNTIL_KEY_PREFIX}:{egress_key}'
 
 
+def probe_failures_key(exit_name: str) -> str:
+    '''Redis counter of an exit's consecutive failed probes.'''
+    return f'{PROBE_FAILURES_KEY_PREFIX}:{exit_name}'
+
+
 def youtube_failures_key(egress_key: str) -> str:
     '''Per-egress YouTube failure-ZSET Redis key.'''
     return f'{FAILURES_YOUTUBE_KEY_PREFIX}:{egress_key}'
@@ -128,7 +143,8 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
     GUILD_KEY_PREFIX = GUILD_QUEUE_PREFIX
     def __init__(self, *args, redis_manager: RedisManager,
                  youtube_egress_key: str = DEFAULT_YOUTUBE_EGRESS_KEY,
-                 failure_park_seconds: int = 0, **kwargs):
+                 failure_park_seconds: int = 0,
+                 probe_failure_limit: int = DEFAULT_PROBE_FAILURE_LIMIT, **kwargs):
         '''
         Forward all yt-dlp / backoff / broker kwargs to DownloadWorkerBase, then
         wire the Redis client + per-egress keys.
@@ -139,9 +155,13 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
             usually clean or flagged for a stretch (it fails every video, then passes every video), so
             the exponential per-exit backoff alone brings a flagged exit back too soon.  0 keeps only
             the exponential backoff.
+        probe_failure_limit : consecutive failed background probes after which an exit is held out of
+            rotation until its probes pass again; 0 never holds one out.  A failing probe means the
+            relay or its tunnel is down, which no amount of YouTube parking tells apart.
         '''
         super().__init__(*args, **kwargs)
         self._failure_park_seconds = failure_park_seconds
+        self._probe_failure_limit = probe_failure_limit
         self._manager = redis_manager
         self._wake = WakeSignal(redis_manager, WAKE_KEY)
         self._wake_direct = WakeSignal(redis_manager, WAKE_DIRECT_KEY)
@@ -624,6 +644,29 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
         if new_ts <= current:
             return
         await client.set(wait_key, str(new_ts), ex=max(1, int(new_ts - now) + 1))
+
+    async def _on_probe_result(self, exit_name: str, ok: bool) -> None:
+        '''
+        Count consecutive failed probes per exit in Redis, shared across pods.  A passing probe resets
+        the count; reaching ``probe_failure_limit`` holds the exit out for PROBE_DOWN_HOLD_SECONDS, and
+        every further failed probe renews the hold.
+        '''
+        await super()._on_probe_result(exit_name, ok)
+        if self._probe_failure_limit <= 0:
+            return
+        client = self._manager.client
+        key = probe_failures_key(exit_name)
+        if ok:
+            await client.delete(key)
+            return
+        failures = await client.incr(key)
+        await client.expire(key, PROBE_FAILURES_TTL_SECONDS)
+        if failures < self._probe_failure_limit:
+            return
+        if failures == self._probe_failure_limit:
+            self.logger.warning('Exit %s failed %d probes in a row; holding it out of rotation until they pass',
+                                exit_name, failures)
+        await self._extend_wait_until(multiplier=0, exit_name=exit_name, floor_seconds=PROBE_DOWN_HOLD_SECONDS)
 
     async def _update_youtube_tracking(self, result: DownloadResult, exit_name: str | None = None) -> None:
         '''Advance the per-exit YouTube failure ZSET + backoff window from a result.

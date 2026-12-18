@@ -21,7 +21,6 @@ import asyncio
 from abc import ABC, abstractmethod
 from asyncio import QueueEmpty, sleep
 from contextlib import nullcontext
-from contextvars import ContextVar
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -56,11 +55,6 @@ from discord_core.types.queue import PutsBlocked
 from discord_core.utils.failure_queue import FailureQueue, FailureStatus
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
-
-# Per-driver pacing, set once by each driver task at start (an asyncio task has its own context):
-# ``(driver number, (min, max) pause in seconds or None)``.  Read by ``_finish_attempt``, so the
-# pause after a download is chosen per driver, not for the pod.
-DRIVER_PACING: ContextVar[tuple] = ContextVar('driver_pacing', default=(0, None))
 
 from discord_downloader.utils.audio import edit_audio_file, AudioProcessingError
 from discord_downloader.utils.fragments import FragmentSkipLogger
@@ -386,6 +380,12 @@ class DownloadWorkerBase(ABC):
                 self._egress.exit_names,
                 self._egress.client_for_exit,
                 suppress_auto_instrumentation=suppress_egress_probe_auto_instrumentation)
+            self._pool_exit_ip_probe.set_result_hook(self._on_probe_result)
+
+    async def _on_probe_result(self, exit_name: str, ok: bool) -> None:
+        '''A background probe through ``exit_name`` finished; a failed one is counted in the exit stats.'''
+        if not ok and self._egress_stats is not None:
+            self._egress_stats.record_probe_failure(exit_name)
 
     @property
     def pool_exit_ip_probe(self):
@@ -395,8 +395,6 @@ class DownloadWorkerBase(ABC):
     def set_egress_stats(self, tracker) -> None:
         '''Attach an EgressStatsTracker; every attempt on a leased exit is counted into it.'''
         self._egress_stats = tracker
-        if self._pool_exit_ip_probe is not None:
-            self._pool_exit_ip_probe.set_failure_hook(tracker.record_probe_failure)
 
     def set_exit_probe(self, exit_probe) -> None:
         '''Attach an ExitProbe whose cached exit the download path attributes to.'''
@@ -740,7 +738,6 @@ class DownloadWorkerBase(ABC):
                     notify=not result.status.understood,
                 ))
             await self._requeue_after_retry(media_request, retry_delay)
-            await self._finish_attempt(result, shutdown_event)
             return
 
         # Report the finished result to the broker, which persists a successful
@@ -748,27 +745,6 @@ class DownloadWorkerBase(ABC):
         # worker to hand on (#1396). The 202 means the result is durably queued.
         if self._broker is not None:
             await self._report_result(media_request, result)
-        await self._finish_attempt(result, shutdown_event)
-
-    async def _finish_attempt(self, result: DownloadResult, shutdown_event: asyncio.Event) -> None:
-        '''
-        Log which driver finished an attempt and how, then pause this driver for its configured random
-        time before it takes the next item.  The log line is what makes a paused driver comparable with
-        an unpaused one in the same window; the pause is skipped at shutdown.
-        '''
-        driver, pause = DRIVER_PACING.get()
-        delay = 0.0
-        if pause:
-            random.seed(time())
-            delay = random.uniform(*pause)  # nosec B311 -- pacing jitter, not security-sensitive
-        error_type = result.status.error_type
-        outcome = 'success' if result.status.success else (error_type.name.lower() if error_type else 'failed')
-        self.logger.info('Download attempt finished :: driver=%d outcome=%s pause=%.1fs', driver, outcome, delay)
-        if delay:
-            try:
-                await asyncio.wait_for(shutdown_event.wait(), timeout=delay)
-            except asyncio.TimeoutError:
-                pass
 
     async def _report_result(self, media_request: MediaRequest, result: DownloadResult) -> None:
         '''

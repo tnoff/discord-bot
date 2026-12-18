@@ -289,16 +289,33 @@ async def test_pool_probe_one_bad_exit_does_not_block_the_others():
 
 
 @pytest.mark.asyncio
-async def test_pool_probe_reports_a_failed_exit_to_the_failure_hook():
-    '''Only the exit whose probe failed is reported; a good exit is not.'''
+async def test_pool_probe_reports_every_exit_to_the_result_hook():
+    '''Each exit's probe reports whether it passed, so a failure is told from a recovery.'''
     probe, _ = _pool_probe({'us-dal-wg-001': '{"ip": "1.2.3.4"}', 'us-sea-wg-001': '{"ip": "5.6.7.8"}'},
                            raise_for={'us-dal-wg-001'})
-    failed = []
-    probe.set_failure_hook(failed.append)
+    seen = []
+
+    async def hook(exit_name, ok):
+        seen.append((exit_name, ok))
+    probe.set_result_hook(hook)
 
     await probe.refresh()
 
-    assert failed == ['us-dal-wg-001']
+    assert seen == [('us-dal-wg-001', False), ('us-sea-wg-001', True)]
+
+
+@pytest.mark.asyncio
+async def test_pool_probe_a_raising_hook_does_not_stop_the_walk():
+    '''A hook that fails (Redis down) is logged; the other exits are still probed.'''
+    probe, _ = _pool_probe({'us-dal-wg-001': '{"ip": "1.2.3.4"}', 'us-sea-wg-001': '{"ip": "5.6.7.8"}'})
+
+    async def hook(_exit_name, _ok):
+        raise RuntimeError('redis is down')
+    probe.set_result_hook(hook)
+
+    await probe.refresh()
+
+    assert probe.ip_for('us-sea-wg-001') == '5.6.7.8'
 
 
 @pytest.mark.asyncio
