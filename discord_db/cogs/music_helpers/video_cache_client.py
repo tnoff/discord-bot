@@ -47,6 +47,7 @@ class VideoCacheClient():
             now = datetime.now(timezone.utc)
             async with self.session_generator() as db_session:
                 video_cache = await async_retry_database_commands(db_session, lambda: database_functions.get_video_cache_by_url(db_session, media_download.webpage_url))
+                guild_id = media_download.media_request.guild_id
                 if video_cache:
                     if video_cache.storage_type != self.storage_type:
                         # Storage type changed (or entry pre-dates this column): update
@@ -56,6 +57,7 @@ class VideoCacheClient():
                     video_cache.count += 1
                     video_cache.last_iterated_at = now
                     video_cache.ready_for_deletion = False
+                    await async_retry_database_commands(db_session, lambda: database_functions.touch_video_cache_guild(db_session, video_cache.id, guild_id, now))
                     await async_retry_database_commands(db_session, db_session.commit)
                     return True
                 cache_item = VideoCache(
@@ -74,6 +76,9 @@ class VideoCacheClient():
                     file_size_bytes=media_download.file_size_bytes,
                 )
                 db_session.add(cache_item)
+                # The row and the guild's link commit together, so a sweep never sees the row unlinked
+                await async_retry_database_commands(db_session, db_session.flush)
+                await async_retry_database_commands(db_session, lambda: database_functions.touch_video_cache_guild(db_session, cache_item.id, guild_id, now))
                 await async_retry_database_commands(db_session, db_session.commit)
                 return True
 
@@ -129,7 +134,12 @@ class VideoCacheClient():
 
     async def ready_remove(self, evict_all: bool = False) -> bool:
         '''
-        Mark the oldest excess cache entries ready_for_deletion.
+        Apply the eviction policy, flagging rows ready_for_deletion.
+
+        The limits are per guild: each guild keeps its own most recently used max_cache_files
+        entries (and max_cache_size_bytes of them), so a guild that plays a lot only pushes out
+        its own. The objects themselves are shared, so a row is flagged only once no guild links
+        to it any more.
 
         evict_all : Mark every entry instead, ignoring the count and size limits.
             Only marks: the broker still skips entries a queue or a player is using.
@@ -140,13 +150,14 @@ class VideoCacheClient():
                     await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_all_deletion(db_session))
                 return True
             async with self.session_generator() as db_session:
-                cache_count = await async_retry_database_commands(db_session, lambda: database_functions.count_video_cache(db_session))
-                num_to_remove = cache_count - self.max_cache_files
-                if num_to_remove >= 1:
-                    await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_deletion(db_session, num_to_remove))
-            if self.max_cache_size_bytes is not None:
+                await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_legacy_deletion(db_session, self.max_cache_files, self.max_cache_size_bytes))
+                guild_ids = await async_retry_database_commands(db_session, lambda: database_functions.list_video_cache_guild_ids(db_session))
+            dropped: set[int] = set()
+            for guild_id in guild_ids:
                 async with self.session_generator() as db_session:
-                    await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_deletion_for_size(db_session, self.max_cache_size_bytes))
+                    dropped.update(await async_retry_database_commands(db_session, lambda g=guild_id: database_functions.video_cache_evict_guild(db_session, g, self.max_cache_files, self.max_cache_size_bytes)))
+            async with self.session_generator() as db_session:
+                await async_retry_database_commands(db_session, lambda: database_functions.video_cache_mark_unlinked(db_session, sorted(dropped)))
             return True
 
     async def get_deletable_entries(self) -> List[VideoCacheEntry]:

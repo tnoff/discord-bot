@@ -9,7 +9,7 @@ from discord_core.interfaces.database_protocols import VideoCacheStore
 from discord_core.types.video_cache import VideoCacheEntry
 
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
-from discord_db.database import VideoCache
+from discord_db.database import VideoCache, VideoCacheGuild
 
 from testing.helpers import fake_source_dict, fake_media_download, generate_fake_context
 from testing.db_helpers import async_mock_session
@@ -271,3 +271,76 @@ def test_video_cache_client_satisfies_the_store_protocol():
     implementation drift while the HTTP sibling does not exist yet to notice.
     '''
     assert isinstance(VideoCacheClient(10, partial(async_mock_session, None)), VideoCacheStore)
+
+
+def _for_guild(download, guild_id):
+    '''The same download, requested from another guild.'''
+    download.media_request = download.media_request.model_copy(update={'guild_id': guild_id})
+    return download
+
+
+@pytest.mark.asyncio
+async def test_iterate_file_links_each_guild_to_one_shared_row(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Two guilds playing the same video share the row and each get their own link.'''
+    with TemporaryDirectory() as tmp_dir:
+        x = VideoCacheClient(10, partial(async_mock_session, fake_engine))
+        with fake_media_download(tmp_dir, fake_context=generate_fake_context(), is_direct_search=True) as s:
+            await x.iterate_file(_for_guild(s, 1))
+            await x.iterate_file(_for_guild(s, 2))
+            await x.iterate_file(_for_guild(s, 2))
+            async with async_mock_session(fake_engine) as session:
+                assert (await session.execute(select(sql_count()).select_from(VideoCache))).scalar() == 1
+                links = (await session.execute(select(VideoCacheGuild).order_by(VideoCacheGuild.guild_id))).scalars().all()
+                assert [(link.guild_id, link.count) for link in links] == [(1, 1), (2, 2)]
+
+
+@pytest.mark.asyncio
+async def test_ready_remove_busy_guild_does_not_evict_another_guilds_entries(fake_engine):  #pylint:disable=redefined-outer-name
+    '''The point of per-guild limits: a guild playing past the limit only pushes out its own entries.'''
+    with TemporaryDirectory() as tmp_dir:
+        x = VideoCacheClient(2, partial(async_mock_session, fake_engine))
+        context = generate_fake_context()
+        with fake_media_download(tmp_dir, fake_context=context) as quiet:
+            await x.iterate_file(_for_guild(quiet, 2))
+            for _ in range(4):
+                with fake_media_download(tmp_dir, fake_context=context) as busy:
+                    await x.iterate_file(_for_guild(busy, 1))
+            await x.ready_remove()
+            flagged = {entry.video_url for entry in await x.get_deletable_entries()}
+            assert len(flagged) == 2
+            assert quiet.webpage_url not in flagged
+
+
+@pytest.mark.asyncio
+async def test_ready_remove_keeps_a_row_another_guild_still_uses(fake_engine):  #pylint:disable=redefined-outer-name
+    '''A guild evicting a shared video drops its link, not the object the other guild still has.'''
+    with TemporaryDirectory() as tmp_dir:
+        x = VideoCacheClient(1, partial(async_mock_session, fake_engine))
+        context = generate_fake_context()
+        with fake_media_download(tmp_dir, fake_context=context) as shared:
+            with fake_media_download(tmp_dir, fake_context=context) as newer:
+                await x.iterate_file(_for_guild(shared, 1))
+                await x.iterate_file(_for_guild(shared, 2))
+                await x.iterate_file(_for_guild(newer, 1))
+                await x.ready_remove()
+                assert await x.get_deletable_entries() == []
+                async with async_mock_session(fake_engine) as session:
+                    guilds = (await session.execute(select(VideoCacheGuild.guild_id))).scalars().all()
+                    assert sorted(guilds) == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_remove_video_cache_drops_the_links(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Removing rows by id or by object key leaves no orphaned links behind.'''
+    with TemporaryDirectory() as tmp_dir:
+        x = VideoCacheClient(10, partial(async_mock_session, fake_engine))
+        context = generate_fake_context()
+        with fake_media_download(tmp_dir, fake_context=context) as a:
+            with fake_media_download(tmp_dir, fake_context=context) as b:
+                await x.iterate_file(a)
+                await x.iterate_file(b)
+                await x.remove_video_cache([], base_paths=[str(a.file_path)])
+                async with async_mock_session(fake_engine) as session:
+                    row = (await session.execute(select(VideoCache))).scalars().first()
+                    await x.remove_video_cache([row.id])
+                    assert not (await session.execute(select(VideoCacheGuild))).scalars().all()

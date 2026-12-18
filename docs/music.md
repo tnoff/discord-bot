@@ -252,6 +252,8 @@ The videos downloaded will be stored in a `VideoCache` table within the database
 
 You can configure how many cached videos are stored on disk, with the video last used (sometimes called "iterated") being deleted first.
 
+Both limits below apply **per guild** (#1470). A video is stored once however many guilds play it, but each guild is charged for the videos it has used, so a guild that plays a lot only pushes out its own entries, never another guild's. A stored video is deleted once no guild has it within its limits. This means the cache as a whole can hold up to the limit times the number of guilds (less, where guilds share videos). Entries cataloged before this change belong to no guild: a guild adopts one the next time it plays it, and the rest age out under the limits applied across all of them.
+
 ```
 music:
   download:
@@ -259,7 +261,7 @@ music:
       max_cache_files: 2048
 ```
 
-You can also set a total disk size budget (in megabytes). When the cache exceeds this size, the oldest entries are evicted first until the total is within budget.
+You can also set a total disk size budget (in megabytes). When a guild's entries exceed this size, its oldest are evicted first until it is within budget. A video shared with another guild counts toward each guild's budget.
 
 ```
 music:

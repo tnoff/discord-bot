@@ -12,11 +12,11 @@ checkout registry and the S3 object in one loop, so the orchestration cannot
 follow the rows across without dragging the broker's Redis registry into the
 persistence tier. See interfaces/database_protocols.VideoCacheStore.
 """
-from sqlalchemy import select, asc, update
+from sqlalchemy import select, asc, update, delete, exists
 from sqlalchemy.sql.functions import count as sql_count
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from discord_db.database import VideoCache
+from discord_db.database import VideoCache, VideoCacheGuild
 
 async def list_video_cache_where_delete_ready(db_session: AsyncSession):
     """List cache files ready for processing"""
@@ -35,6 +35,8 @@ async def delete_video_cache(db_session: AsyncSession, video_cache_id: int):
     item = await db_session.get(VideoCache, video_cache_id)
     if not item:
         return False
+    # SQLite does not enforce ON DELETE CASCADE, so the links go explicitly
+    await db_session.execute(delete(VideoCacheGuild).where(VideoCacheGuild.video_cache_id == video_cache_id))
     await db_session.delete(item)
     await db_session.commit()
     return True
@@ -44,6 +46,7 @@ async def delete_video_cache_by_path(db_session: AsyncSession, base_path: str):
     """Remove the video cache rows whose object key is base_path. Returns how many."""
     items = (await db_session.execute(select(VideoCache).where(VideoCache.base_path == base_path))).scalars().all()
     for item in items:
+        await db_session.execute(delete(VideoCacheGuild).where(VideoCacheGuild.video_cache_id == item.id))
         await db_session.delete(item)
     await db_session.commit()
     return len(items)
@@ -56,34 +59,93 @@ async def count_video_cache(db_session: AsyncSession):
     )).scalar()
 
 
-async def video_cache_mark_deletion(db_session: AsyncSession, num_to_remove: int):
-    """Mark items for deletion based on last iterated timestamp"""
-    items = (await db_session.execute(
-        select(VideoCache).order_by(asc(VideoCache.last_iterated_at)).limit(num_to_remove)
+async def touch_video_cache_guild(db_session: AsyncSession, video_cache_id: int, guild_id: int, now):
+    """Record that a guild used a cached video: create its link, or bump the existing one. Does not commit."""
+    link = (await db_session.execute(
+        select(VideoCacheGuild).where(VideoCacheGuild.video_cache_id == video_cache_id,
+                                      VideoCacheGuild.guild_id == guild_id)
+    )).scalars().first()
+    if link:
+        link.count = (link.count or 0) + 1
+        link.last_iterated_at = now
+        return
+    db_session.add(VideoCacheGuild(video_cache_id=video_cache_id, guild_id=guild_id, count=1,
+                                   created_at=now, last_iterated_at=now))
+
+
+async def list_video_cache_guild_ids(db_session: AsyncSession):
+    """Every guild that holds at least one link"""
+    return list((await db_session.execute(select(VideoCacheGuild.guild_id).distinct())).scalars().all())
+
+
+async def video_cache_evict_guild(db_session: AsyncSession, guild_id: int, max_files: int, max_size_bytes: int | None):
+    '''Drop one guild's oldest links until it is within max_files and, if set, max_size_bytes.
+
+    Only this guild's links are looked at, so another guild's usage cannot push this one's entries out
+    and the reverse. Rows already flagged for deletion do not count: they are on their way out for
+    everyone. Returns the ids of the video_cache rows whose link was dropped; the caller flags those
+    left with no link at all.
+    '''
+    rows = (await db_session.execute(
+        select(VideoCacheGuild, VideoCache.file_size_bytes)
+        .join(VideoCache, VideoCache.id == VideoCacheGuild.video_cache_id)
+        .where(VideoCacheGuild.guild_id == guild_id, VideoCache.ready_for_deletion == False)  # noqa: E712
+        .order_by(asc(VideoCacheGuild.last_iterated_at), asc(VideoCacheGuild.id))
+    )).all()
+    total_bytes = sum(size or 0 for _, size in rows)
+    remaining = len(rows)
+    dropped = []
+    for link, size in rows:
+        over_count = remaining > max_files
+        over_size = max_size_bytes is not None and total_bytes > max_size_bytes
+        if not over_count and not over_size:
+            break
+        dropped.append(link.video_cache_id)
+        await db_session.delete(link)
+        remaining -= 1
+        total_bytes -= size or 0
+    await db_session.commit()
+    return dropped
+
+
+async def video_cache_mark_unlinked(db_session: AsyncSession, video_cache_ids: list[int]):
+    """Flag, from the given rows, the ones no guild links to any more"""
+    if not video_cache_ids:
+        return
+    await db_session.execute(
+        update(VideoCache)
+        .where(VideoCache.id.in_(video_cache_ids),
+               ~exists().where(VideoCacheGuild.video_cache_id == VideoCache.id))
+        .values(ready_for_deletion=True)
+    )
+    await db_session.commit()
+
+
+async def video_cache_mark_legacy_deletion(db_session: AsyncSession, max_files: int, max_size_bytes: int | None):
+    '''Apply the old global limits to rows no guild has a link to.
+
+    Those are rows cataloged before per-guild links existed. A guild adopts one by using it (its link
+    is made on the next use), and the rest age out here, oldest first, rather than the whole cache
+    being flagged the moment the links arrive.
+    '''
+    rows = (await db_session.execute(
+        select(VideoCache)
+        .where(VideoCache.ready_for_deletion == False,  # noqa: E712
+               ~exists().where(VideoCacheGuild.video_cache_id == VideoCache.id))
+        .order_by(asc(VideoCache.last_iterated_at))
     )).scalars().all()
-    for video_cache in items:
-        video_cache.ready_for_deletion = True
+    total_bytes = sum(row.file_size_bytes or 0 for row in rows)
+    remaining = len(rows)
+    for row in rows:
+        if remaining <= max_files and (max_size_bytes is None or total_bytes <= max_size_bytes):
+            break
+        row.ready_for_deletion = True
+        remaining -= 1
+        total_bytes -= row.file_size_bytes or 0
     await db_session.commit()
 
 
 async def video_cache_mark_all_deletion(db_session: AsyncSession):
     """Mark every item for deletion, regardless of the count or size limits"""
     await db_session.execute(update(VideoCache).values(ready_for_deletion=True))
-    await db_session.commit()
-
-
-async def video_cache_mark_deletion_for_size(db_session: AsyncSession, max_size_bytes: int):
-    '''Mark oldest non-flagged entries for deletion until total size <= max_size_bytes.
-    Already-flagged entries are excluded from the total so count and size eviction compose correctly.'''
-    entries = (await db_session.execute(
-        select(VideoCache)
-        .where(VideoCache.ready_for_deletion == False)  # noqa: E712
-        .order_by(asc(VideoCache.last_iterated_at))
-    )).scalars().all()
-    total = sum(e.file_size_bytes or 0 for e in entries)
-    for entry in entries:
-        if total <= max_size_bytes:
-            break
-        entry.ready_for_deletion = True
-        total -= (entry.file_size_bytes or 0)
     await db_session.commit()

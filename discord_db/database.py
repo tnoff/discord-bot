@@ -138,6 +138,25 @@ class VideoCache(BASE):
     storage_type = Column(String(16), nullable=True)  # 's3' or 'local'
 
 
+class VideoCacheGuild(BASE):
+    '''
+    One guild's use of a cached video.
+
+    The object and its `video_cache` row are shared: a video is stored once, whoever asked for it.
+    This link is what each guild is charged for. Eviction runs per guild over its own links, so a
+    busy guild only pushes out its own entries; the shared row is flagged for deletion once the
+    last guild's link to it is gone.
+    '''
+    __tablename__ = 'video_cache_guild'
+    __table_args__ = (UniqueConstraint('video_cache_id', 'guild_id', name='uq_video_cache_guild'),)
+    id = Column(Integer, primary_key=True)
+    video_cache_id = Column(Integer, ForeignKey('video_cache.id', ondelete='CASCADE'), nullable=False, index=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    count = Column(Integer, default=0)
+    created_at = Column(UTCDateTime())
+    last_iterated_at = Column(UTCDateTime())
+
+
 class Guild(BASE):
     '''
     Discord Guild
