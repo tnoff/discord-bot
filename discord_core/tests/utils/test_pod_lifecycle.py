@@ -85,14 +85,14 @@ def test_a_pod_that_began_is_ready_only_while_running():
     assert seen == [False, True, False, False, False]
 
 
-def test_begin_exports_the_phase_under_the_pod_name_and_registers_the_gauge_once(mocker):
+def test_begin_exports_the_phase_under_the_pod_name_and_registers_the_gauges_once(mocker):
     register = mocker.patch.object(pod_lifecycle, 'create_observable_gauge')
     lifecycle = PodLifecycle()
     lifecycle.begin('search')
     lifecycle.begin('search')
-    register.assert_called_once()
-    assert register.call_args.args[1] == MetricNaming.POD_LIFECYCLE_PHASE.value
-    assert register.call_args.args[2].__self__ is lifecycle  # the gauge reads this lifecycle
+    assert [call.args[1] for call in register.call_args_list] == [
+        MetricNaming.POD_LIFECYCLE_PHASE.value, MetricNaming.POD_LIFECYCLE_DRAIN_SECONDS.value]
+    assert [call.args[2].__self__ for call in register.call_args_list] == [lifecycle, lifecycle]
 
     lifecycle.advance(Phase.DRAINING)
     [observation] = lifecycle.observations()
@@ -140,3 +140,44 @@ def test_reaching_draining_makes_every_loop_read_as_stopped_and_reset_undoes_it(
 def test_skipping_straight_to_closing_also_drains_the_loops():
     PodLifecycle().advance(Phase.CLOSING)
     assert LOOP_HEALTH.draining
+
+
+def test_drain_seconds_run_from_draining_until_stopped_and_then_hold(mocker):
+    mocker.patch.object(pod_lifecycle, 'create_observable_gauge')
+    clock = mocker.patch.object(pod_lifecycle.time, 'monotonic', side_effect=[100.0, 130.0, 140.0, 190.0])
+    lifecycle = PodLifecycle()
+    lifecycle.begin('downloader')
+    lifecycle.advance(Phase.RUNNING)
+    assert not lifecycle.drain_observations()  # nothing before DRAINING
+
+    lifecycle.advance(Phase.DRAINING)  # 100.0
+    [so_far] = lifecycle.drain_observations()  # 130.0
+    assert so_far.value == 30.0
+    assert so_far.attributes == {AttributeNaming.POD.value: 'downloader'}
+
+    lifecycle.advance(Phase.CLOSING)  # a later phase does not restart the clock
+    lifecycle.advance(Phase.STOPPED)  # 140.0
+    [whole] = lifecycle.drain_observations()
+    assert whole.value == 40.0
+    assert lifecycle.drain_observations()[0].value == 40.0  # held: the last export is the whole drain
+    assert clock.call_count == 3
+
+
+def test_skipping_straight_to_stopped_still_times_the_drain(mocker):
+    mocker.patch.object(pod_lifecycle.time, 'monotonic', side_effect=[5.0, 5.0])
+    lifecycle = PodLifecycle()
+    lifecycle._pod = 'db'  # pylint: disable=protected-access
+    lifecycle.advance(Phase.STOPPED)
+    assert lifecycle.drain_observations()[0].value == 0.0
+
+
+def test_drain_seconds_are_not_exported_for_an_unnamed_pod_and_reset_clears_them(mocker):
+    mocker.patch.object(pod_lifecycle, 'create_observable_gauge')
+    lifecycle = PodLifecycle()
+    lifecycle.advance(Phase.DRAINING)
+    assert not lifecycle.drain_observations()  # never begun: no name to file it under
+    lifecycle.begin('db')
+    assert lifecycle.drain_observations()
+    lifecycle.reset()
+    lifecycle.begin('db')
+    assert not lifecycle.drain_observations()
