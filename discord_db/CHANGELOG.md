@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.23] - 2026-12-18
+
+### Changed
+
+- Pin discord-core to core-v3.59.0 (the pod exports `pod_lifecycle_drain_seconds`). No behaviour change here. See #1349.
+
 ## [3.4.22] - 2026-12-18
 
 ### Changed
