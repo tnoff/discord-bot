@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.12] - 2026-12-18
+
+### Changed
+
+- Pin discord-core to core-v3.58.0 (`bot_lifecycle` can drive the pod lifecycle). No behaviour change here. See #1349.
+
 ## [3.19.11] - 2026-12-17
 
 ### Changed

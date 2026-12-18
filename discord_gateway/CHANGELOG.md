@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.55] - 2026-12-18
+
+### Changed
+
+- Put the gateway pod on the pod lifecycle (pins core-v3.58.0), under the name `bot` that its health server already uses for `pod_ready_check`: `STARTING` until the gateway's first `on_ready`, then `RUNNING` (which is what lets `/ready`, the kubelet's readiness probe, go green), `DRAINING` from the moment SIGTERM lands, and `STOPPED` at the end. `on_ready` fires again on every reconnect and never moves a draining pod back. The music cog no longer marks its loops stopped on unload; the pod's drain does. The phase is exported as `pod_lifecycle_phase{pod="bot"}`. See #1349.
+
 ## [3.17.54] - 2026-12-17
 
 ### Changed
