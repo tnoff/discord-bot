@@ -221,7 +221,8 @@ async def test_cache_cleanup_s3_mode(mocker, fake_engine):  #pylint:disable=rede
     vc = VideoCacheClient(1, partial(async_mock_session, fake_engine))
     broker = AsyncioBroker(video_cache=vc, bucket_name='my-bucket')
     md1 = _make_s3_media_download(fake_context)
-    md2 = _make_s3_media_download(generate_fake_context())
+    # The limit is per guild, so the two have to be in the same one to push each other out
+    md2 = _make_s3_media_download(fake_context)
     # Simulate post-upload state: both already in S3, iterate_file creates DB records
     await vc.iterate_file(md1)
     await vc.iterate_file(md2)
