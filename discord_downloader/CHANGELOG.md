@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.19.14] - 2026-12-18
+
+### Changed
+
+- Replace `music.download.max_download_retries` and `retry_backoff_seconds_minimum` with `music.download.retry_cadence`, a list of the seconds to wait before each retry: `[0, 0, 0, 2, 4, 8, 16, 32, 64, 128]` is three instant retries, then waits that double, and 11 attempts in all (the list's length plus one). A 0 requeues at once, `[]` means no retries, and the default `[30, 60]` is the old 3 attempts with a 30 s minimum. The two old keys are ignored, and a config that still sets either is warned about at startup. Note that `max_download_retries: N` was always N attempts, not N retries, so the old key's last wait never ran.
+
 ## [3.19.13] - 2026-12-18
 
 ### Changed
