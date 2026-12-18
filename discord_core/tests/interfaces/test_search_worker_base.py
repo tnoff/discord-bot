@@ -100,8 +100,10 @@ async def test_resolve_reraises_a_429_and_arms_the_backoff_window():
     with pytest.raises(YoutubeMusicRetryException):
         await worker.resolve(make_request())
     assert failures.size == 1
-    # one failure doubles the 10 second minimum, plus 1-2 seconds of jitter
-    assert 20 < worker.backoff_seconds_remaining <= 23
+    # One failure doubles the 10 second minimum, plus 1-2 seconds of jitter: a window of 21 to 22 seconds.
+    # backoff_seconds_remaining truncates to whole seconds and a little time has passed, so a draw near the
+    # bottom of the jitter range reads 20; the lower bound is inclusive for that reason.
+    assert 20 <= worker.backoff_seconds_remaining <= 22
 
 
 @pytest.mark.asyncio

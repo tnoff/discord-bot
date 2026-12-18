@@ -9,6 +9,7 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth
+from discord_core.utils.otel import MetricNaming
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 
@@ -354,4 +355,7 @@ async def test_main_loop_walks_the_lifecycle_in_order(captured_signals, no_lifec
     # Named after the pod, in the form its health server files pod_ready_check under, and left at 4 (stopped)
     [observation] = POD_LIFECYCLE.observations()
     assert (observation.value, observation.attributes) == (4, {'pod': 'search'})
-    no_lifecycle_gauge.assert_called_once()
+    # Both lifecycle gauges, and the drain was timed
+    assert [call.args[1] for call in no_lifecycle_gauge.call_args_list] == [
+        MetricNaming.POD_LIFECYCLE_PHASE.value, MetricNaming.POD_LIFECYCLE_DRAIN_SECONDS.value]
+    assert POD_LIFECYCLE.drain_observations()
