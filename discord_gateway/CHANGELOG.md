@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.61] - 2026-12-19
+
+### Changed
+
+- Test and document the cache filesystem gauges in telemetry.yaml; no runtime change
+
 ## [3.17.60] - 2026-12-19
 
 ### Changed
