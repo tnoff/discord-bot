@@ -1,0 +1,63 @@
+{
+  "playlistItems.list": {
+    "httpMethod": "GET",
+    "parameters": {
+      "maxResults": {
+        "default": "5",
+        "format": "uint32",
+        "location": "query",
+        "maximum": "50",
+        "minimum": "0",
+        "type": "integer"
+      },
+      "pageToken": {
+        "location": "query",
+        "type": "string"
+      },
+      "part": {
+        "location": "query",
+        "repeated": true,
+        "required": true,
+        "type": "string"
+      },
+      "playlistId": {
+        "location": "query",
+        "type": "string"
+      }
+    },
+    "path": "youtube/v3/playlistItems",
+    "response": {
+      "items[].snippet.resourceId.videoId": {
+        "type": "string"
+      },
+      "items[].snippet.title": {
+        "type": "string"
+      },
+      "nextPageToken": {
+        "type": "string"
+      }
+    }
+  },
+  "playlists.list": {
+    "httpMethod": "GET",
+    "parameters": {
+      "id": {
+        "location": "query",
+        "repeated": true,
+        "type": "string"
+      },
+      "part": {
+        "location": "query",
+        "repeated": true,
+        "required": true,
+        "type": "string"
+      }
+    },
+    "path": "youtube/v3/playlists",
+    "response": {
+      "items[].snippet.title": {
+        "type": "string"
+      }
+    }
+  }
+}

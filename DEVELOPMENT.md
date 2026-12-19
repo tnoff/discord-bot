@@ -223,7 +223,11 @@ Three workflows plus `notify-failure.yml`:
 - `ci.yml` (pull requests): `changes` decides what the diff can affect; `checks` runs the secret scan, the
   workflow-contract check, the package version check and the `discord_core` pin check as steps of one job; `tox`
   and the per-image `build` legs run when their inputs changed; `bump-version` handles Renovate's `dev-` PRs;
-  `CI result` is the one required context.
+  on Renovate's YouTube Data API revision-date PR, `youtube-contract` compares Google's discovery document with the
+  slice we use (`ci/youtube-api-contract.json`, `ci/_youtube_api_contract.py`): green means nothing we depend on
+  moved, red prints the diff, and `python3 -m ci._youtube_api_contract --update` refreshes the slice. `revision-notes`
+  also comments Google's changelog prose on that PR (`ci/_youtube_revision_notes.py`; advisory, for what the contract
+  cannot see). `CI result` is the one required context.
 - `cd.yml` (push to `main`): `Release` (scope of the push, changelog fold, package tags, GitLab mirror), a push
   and a docker-apps bump job per image, the tox cache warm-up when a `pyproject.toml` or `tox.ini` changed, and
   TechDocs when `docs/`, `mkdocs.yml`, `catalog-info.yaml` or the root docs changed. The docs publish on the
