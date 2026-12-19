@@ -15,9 +15,9 @@ manifests.
 | gateway | [Gateway telemetry](telemetry/gateway.md) |
 | search | [Search telemetry](telemetry/search.md) |
 
-This sits beside the static census in [Trace linking](trace_linking.md) and the
-[Metrics reference](metrics_reference.md). Those list what the code can emit; the manifests list what the tests
-saw it emit, with each span's kind, what every attribute and label may hold, and a reason for any that is open ended.
+The manifests list what the tests saw each pod emit, with each span's kind, what every attribute and label may hold,
+and a reason for any that is open ended. [Trace linking](trace_linking.md) still has a generated list of the span
+call sites named at run time, which a manifest cannot express.
 
 Every pod is enrolled except `discord_core`, which is not a pod: its own tests run against the checkout in a second
 pass and it has no manifest of its own yet.
@@ -27,11 +27,11 @@ happens to produce one: the gateway's per-command spans (named after the Discord
 (`SPAN_PREFIX.<route>`); `trace_linking.md` lists those under its exempt call sites. A span in production that no test
 produces is therefore not in a manifest until a test covers it.
 
-Metrics have one more gap. An observable gauge is read once, when the pytest session ends, so one whose state is gone
-by then is never seen: a loop's `heartbeat` (it reads whether the loop is still registered), `pod_lifecycle_*` and
-`seam_contract_breach`. Those are listed by the static census in [Metrics reference](metrics_reference.md), which finds
-them in the code instead. Do not add them to a manifest by hand: `--telemetry-update` drops anything the run did not
-observe.
+Metrics have one more gap. Observable gauges are read after every test body (the plugin's
+`--telemetry-collect-each-test`, which `ci/_run_tests.py` passes), so a loop's `heartbeat` and a pod's
+`pod_lifecycle_*` are seen if a test creates them for real. One is not: `seam_contract_breach` has no pod test that
+creates it, so it is described by hand in the [Metrics reference](metrics_reference.md#seam_contract_breach). Do not
+add an entry to a manifest by hand: `--telemetry-update` drops anything the run did not observe.
 
 ## How a pod is checked
 

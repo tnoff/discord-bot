@@ -1,8 +1,8 @@
 '''
-Shared static-resolution engine for the span/metric census generators.
+Static-resolution engine for the span census generator (`ci/_span_census.py`). It was shared with a
+metric census until the telemetry manifests replaced that.
 
-`ci/_span_census.py` and `ci/_metric_census.py` both need the
-same thing: given the AST expression passed as an argument to a call site
+The census needs one thing: given the AST expression passed as an argument to a call site
 (`otel_span_wrapper(NAME, ...)`, `create_observable_gauge(_, NAME, _, DESC,
 unit=UNIT)`), resolve it to a literal string if the source makes that
 possible without running the process, and say exactly which construct

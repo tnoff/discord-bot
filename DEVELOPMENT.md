@@ -248,11 +248,11 @@ A docs-only PR still runs the secret scan, the version and pin checks and the
 workflow-contract check, which take seconds. The image build is separately
 conditional on the images a change reaches.
 
-It is an allow-list: a path not named in the module runs everything. Four docs
+It is an allow-list: a path not named in the module runs everything. Three docs
 and `docs/openapi/` are deliberately **not** on it, because tests compare them
 against the code (`docs/architecture.md`, `docs/configuration.md`,
-`docs/monitoring/metrics_reference.md`, `docs/monitoring/trace_linking.md`); editing
-one by hand can fail a test. The exception is an edit to one of those four that
+`docs/monitoring/trace_linking.md`); editing
+one by hand can fail a test. The exception is an edit to one of those three that
 leaves every `<!-- BEGIN GENERATED(...) -->` block byte-identical: the test splices a
 regenerated body into those blocks and compares, so prose around them cannot change
 the result, and that edit skips tox. A new or deleted doc, or any change inside a
