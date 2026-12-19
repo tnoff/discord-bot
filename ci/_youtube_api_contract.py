@@ -18,8 +18,8 @@ and the response fields we read are recorded, with their type, format, location,
 Descriptions are left out on purpose: Google rewords them without changing behavior.
 
 WHAT IT CANNOT SEE. The discovery document is the contract, not the announcements. A deprecation notice, a quota
-change or a behavior change that is only in Google's prose is invisible here; ci/_youtube_revision_notes.py posts
-that text on the PR for the same reason.
+change or a behavior change that is only in Google's prose is invisible here: skim the revision history entries
+between the two dates (https://developers.google.com/youtube/data/revision_history) when reviewing a bump.
 
 USED below is the hand-kept list of what the client uses. tests/checks/test_youtube_api_contract.py fails if the
 client sends a parameter, or reads a field, that is not listed.
