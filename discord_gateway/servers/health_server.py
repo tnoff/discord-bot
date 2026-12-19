@@ -5,6 +5,7 @@ Runs as an asyncio task inside the bot's event loop.
 from typing import ClassVar
 
 from discord_core.servers.health_server_base import HealthServerBase
+from discord_core.utils.pod_lifecycle import PodName
 
 
 class HealthServer(HealthServerBase):
@@ -24,7 +25,7 @@ class HealthServer(HealthServerBase):
     the clients' circuit breakers and "unavailable" replies, and the seam checks.
     """
 
-    POD_NAME: ClassVar[str] = 'bot'
+    POD_NAME: ClassVar[str] = PodName.GATEWAY.value
 
     # bandit B104: '0.0.0.0' default is intentional — health endpoint must be reachable from outside the container; override via MonitoringHealthServerConfig.bind_address
     def __init__(self, bot, port=8080, bind_address='0.0.0.0'):  # nosec B104

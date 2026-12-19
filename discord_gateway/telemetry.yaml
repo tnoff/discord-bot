@@ -91,7 +91,7 @@ metrics:
     labels:
       pod:
         values:
-        - bot
+        - gateway
     type: gauge
     unit: s
   pod_lifecycle_phase:
@@ -100,7 +100,7 @@ metrics:
     labels:
       pod:
         values:
-        - bot
+        - gateway
     type: gauge
     unit: '1'
   pod_ready_check:

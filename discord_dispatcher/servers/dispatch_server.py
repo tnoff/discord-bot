@@ -46,6 +46,9 @@ class DispatchHttpServer(GuildRolesHandlersMixin, AiohttpServerBase):
     poll endpoint reads them back so any pod can serve the response.
     '''
 
+    # The server-up gauge's name, which core's AiohttpServerBase publishes: ``heartbeat{background_job="dispatcher_server"}``.
+    SERVER_NAME = 'dispatcher_server'
+
     # bandit B104: '0.0.0.0' default is intentional — bot pods reach the dispatcher across the docker/k8s network; callers override host via constructor arg
     def __init__(self, dispatcher, redis_queue: WorkQueue,
                  host: str = '0.0.0.0', port: int = 8082):  # nosec B104
