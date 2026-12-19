@@ -1,0 +1,154 @@
+doc: ../docs/monitoring/telemetry/gateway.md
+ignore:
+  loggers:
+  - test
+  - peer-probe-test
+  scopes:
+  - opentelemetry.instrumentation.
+  - s3_client
+  - test
+  spans:
+  - testcog.
+  - unamed_command_wrapper
+logs:
+  coghelperbase:
+    fields: {}
+    levels:
+    - INFO
+    - WARNING
+  discord_core.clients.http_client_base:
+    fields: {}
+    levels:
+    - ERROR
+  discord_core.servers.health_server_base:
+    fields: {}
+    levels:
+    - WARNING
+  discord_core.utils.circuit_breaker:
+    fields: {}
+    levels:
+    - WARNING
+  discord_gateway.cogs.music_helpers.music_player:
+    fields: {}
+    levels:
+    - DEBUG
+    - INFO
+    - WARNING
+  music:
+    fields: {}
+    levels:
+    - DEBUG
+    - INFO
+    - WARNING
+  youtube_music_search:
+    fields: {}
+    levels:
+    - INFO
+metrics:
+  api_requests:
+    description: Pod-to-pod HTTP requests, by route, API version and which end counted
+      them
+    labels:
+      api_side:
+        values:
+        - called
+      api_version:
+        values:
+        - v1
+      path:
+        values:
+        - /v1/commands/{command}
+        - /v1/guilds/{guild_id}/teardown
+    type: counter
+    unit: '1'
+  event_loop_lag_seconds:
+    description: Max event-loop wake-up lag since the last export
+    labels: {}
+    type: gauge
+    unit: s
+  pod_ready_check:
+    description: Pod readiness probe outcomes, by pod
+    labels:
+      outcome:
+        values:
+        - ok
+        - unavailable
+      pod:
+        bounded_by: the peer pods and seams the gateway calls, fixed in code
+        max_values: 20
+    type: counter
+    unit: '1'
+  seam_response_invalid:
+    description: Responses from a peer that this build could not parse
+    labels:
+      seam:
+        bounded_by: the peer pods and seams the gateway calls, fixed in code
+        max_values: 20
+      seam_prefix:
+        bounded_by: the peer pods and seams the gateway calls, fixed in code
+        max_values: 20
+      seam_response_model:
+        bounded_by: the peer pods and seams the gateway calls, fixed in code
+        max_values: 20
+    type: counter
+    unit: '1'
+  voice_sessions:
+    description: Voice sessions, by what counted them
+    labels:
+      tracked_by:
+        values:
+        - player
+        - voice_client
+    type: gauge
+    unit: '1'
+spans:
+  music.cleanup:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Tear down one guild: stop its player, drop its queue and leave the
+      voice channel'
+    kind: consumer
+  music.cog_unload:
+    attributes: {}
+    description: 'Shut the music cog down: clean up every guild and stop the background
+      tasks'
+    kind: internal
+  music.gateway_intent:
+    attributes:
+      music.guild_id:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.intent.kind:
+        values:
+        - join
+        - move_messages
+        - stop
+        - wake
+    description: Carry out one gateway intent claimed from the broker (music.intent.kind
+      says which)
+    kind: internal
+  music.get_player:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: Find or create the player for one guild
+    kind: internal
+  music.join_voice:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: Join a guild voice channel
+    kind: client
+  music.play_track:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.media_download.video_url:
+        unbounded: the media URL being fetched; span attribute only, never a metric
+          label
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+    description: Play one track in a guild
+    kind: internal

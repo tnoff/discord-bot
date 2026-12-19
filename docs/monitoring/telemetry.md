@@ -7,13 +7,25 @@ manifests.
 
 | pod | page |
 |---|---|
+| broker | [Broker telemetry](telemetry/broker.md) |
+| commands | [Commands telemetry](telemetry/commands.md) |
+| db | [Db telemetry](telemetry/db.md) |
 | dispatcher | [Dispatcher telemetry](telemetry/dispatcher.md) |
 | downloader | [Downloader telemetry](telemetry/downloader.md) |
+| gateway | [Gateway telemetry](telemetry/gateway.md) |
 | search | [Search telemetry](telemetry/search.md) |
 
 This sits beside the static census in [Trace linking](trace_linking.md) and the
 [Metrics reference](metrics_reference.md). Those list what the code can emit; the manifests list what the tests
 saw it emit, with each span's kind, what every attribute and label may hold, and a reason for any that is open ended.
+
+Every pod is enrolled except `discord_core`, which is not a pod: its own tests run against the checkout in a second
+pass and it has no manifest of its own yet.
+
+The manifests describe what the tests emit. Two kinds of span are named at run time and so are only listed when a test
+happens to produce one: the gateway's per-command spans (named after the Discord command) and the HTTP route spans
+(`SPAN_PREFIX.<route>`); `trace_linking.md` lists those under its exempt call sites. A span in production that no test
+produces is therefore not in a manifest until a test covers it.
 
 ## How a pod is checked
 

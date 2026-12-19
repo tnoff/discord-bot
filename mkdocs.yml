@@ -30,8 +30,12 @@ nav:
       - Trace linking: monitoring/trace_linking.md
       - Telemetry contract:
           - Overview: monitoring/telemetry.md
+          - Broker: monitoring/telemetry/broker.md
+          - Commands: monitoring/telemetry/commands.md
+          - Db: monitoring/telemetry/db.md
           - Dispatcher: monitoring/telemetry/dispatcher.md
           - Downloader: monitoring/telemetry/downloader.md
+          - Gateway: monitoring/telemetry/gateway.md
           - Search: monitoring/telemetry/search.md
       - Health server: monitoring/health_server.md
       - Loop health: monitoring/loop_health.md
