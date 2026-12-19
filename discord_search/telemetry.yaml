@@ -1,0 +1,259 @@
+doc: ../docs/monitoring/telemetry/search.md
+ignore:
+  scopes:
+  - opentelemetry.instrumentation.
+  - s3_client
+  - test
+logs:
+  aiohttp.server:
+    fields: {}
+    levels:
+    - ERROR
+  discord_core.cli._lib.worker_pod:
+    fields: {}
+    levels:
+    - WARNING
+  discord_core.workers.queue_metrics:
+    fields: {}
+    levels:
+    - ERROR
+  discord_core.workers.wake_signal:
+    fields: {}
+    levels:
+    - WARNING
+  discord_search.cli.search:
+    fields: {}
+    levels:
+    - WARNING
+  discord_search.workers.expansion_metrics:
+    fields: {}
+    levels:
+    - ERROR
+  youtube_music_search:
+    fields: {}
+    levels:
+    - INFO
+metrics:
+  api_requests:
+    description: Pod-to-pod HTTP requests, by route, API version and which end counted
+      them
+    labels:
+      api_side:
+        values:
+        - served
+      api_version:
+        values:
+        - v2
+      path:
+        values:
+        - /v2/search/spotify
+        - /v2/search/youtube
+        - /v2/search/ytmusic
+        - /v2/search/ytmusic/block
+        - /v2/search/ytmusic/clear
+    type: counter
+    unit: '1'
+  heartbeat:
+    description: Youtube music search HTTP server heartbeat
+    labels:
+      background_job:
+        values:
+        - youtube_music_search_server
+    type: gauge
+    unit: '1'
+  queue_worker_backoff_seconds:
+    description: Seconds remaining on the shared search backoff window
+    labels:
+      background_job:
+        values:
+        - youtube_music_search
+    type: gauge
+    unit: s
+  queue_worker_depth:
+    description: Pending searches across all guild queues
+    labels:
+      background_job:
+        values:
+        - youtube_music_search
+    type: gauge
+    unit: '1'
+  queue_worker_failures:
+    description: Failures in the shared search failure queue
+    labels:
+      background_job:
+        values:
+        - youtube_music_search
+    type: gauge
+    unit: '1'
+  search_expansion_oldest_waiting_seconds:
+    description: Seconds the longest-waiting !play input or track has waited
+    labels:
+      background_job:
+        values:
+        - search_expansion
+      queue:
+        values:
+        - input
+        - track
+    type: gauge
+    unit: s
+  search_expansion_queue_depth:
+    description: '!play inputs and tracks waiting or held by a worker'
+    labels:
+      background_job:
+        values:
+        - search_expansion
+      queue:
+        values:
+        - input
+        - track
+      state:
+        values:
+        - leased
+        - waiting
+    type: gauge
+    unit: '1'
+spans:
+  media_search.spotify:
+    attributes:
+      api_version:
+        values:
+        - v2
+      media_search.provider:
+        values:
+        - spotify
+        - youtube
+      media_search.reason:
+        values:
+        - api_error
+        - auth_error
+        - missing_credentials
+        - not_found
+    description: Serve a Spotify lookup (track, album or playlist) for the gateway;
+      media_search.reason says why it failed
+    kind: server
+  media_search.youtube:
+    attributes:
+      api_version:
+        values:
+        - v2
+      media_search.provider:
+        values:
+        - spotify
+        - youtube
+      media_search.reason:
+        values:
+        - api_error
+        - auth_error
+        - missing_credentials
+        - not_found
+    description: Serve a YouTube lookup (video or playlist) for the gateway; media_search.reason
+      says why it failed
+    kind: server
+  music.search_youtube_music:
+    attributes:
+      music.media_request.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.media_request.requester:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      music.media_request.search_string:
+        unbounded: what the user typed after !play; span attribute only, never a metric
+          label
+      music.media_request.search_type:
+        values:
+        - direct
+        - search
+        - youtube
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: One YouTube Music search request, from the music cog's search loop
+      to the search pod
+    kind: client
+  search.check_source.check_source:
+    attributes:
+      music.media_request.search_string:
+        unbounded: what the user typed after !play; span attribute only, never a metric
+          label
+    description: Ask the search pod to resolve one !play input to tracks
+    kind: client
+  search.enqueue_media_request:
+    attributes:
+      music.media_request.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.media_request.requester:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      music.media_request.search_string:
+        unbounded: what the user typed after !play; span attribute only, never a metric
+          label
+      music.media_request.search_type:
+        values:
+        - direct
+        - search
+        - youtube
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Queue one !play input for expansion into tracks
+    kind: internal
+  spotify.album_get:
+    attributes:
+      spotify.album.id:
+        unbounded: a Spotify album id; span attribute only, never a metric label
+    description: Fetch one album from the Spotify API
+    kind: client
+  spotify.playlist_get:
+    attributes:
+      spotify.playlist.id:
+        unbounded: a Spotify playlist id; span attribute only, never a metric label
+    description: Fetch one playlist from the Spotify API
+    kind: client
+  spotify.track_get:
+    attributes:
+      spotify.track.id:
+        unbounded: a Spotify track id; span attribute only, never a metric label
+    description: Fetch one track from the Spotify API
+    kind: client
+  youtube.playlist_get:
+    attributes:
+      youtube.playlist.id:
+        unbounded: a YouTube playlist id; span attribute only, never a metric label
+    description: Fetch one playlist from the YouTube Data API
+    kind: client
+  youtube_music.search:
+    attributes:
+      youtube_music.search_string:
+        unbounded: what the user searched for; span attribute only, never a metric
+          label
+    description: Run one search against YouTube Music
+    kind: client
+  youtube_music_search.block:
+    attributes:
+      api_version:
+        values:
+        - v2
+    description: Serve a request to block the YouTube Music search queue
+    kind: server
+  youtube_music_search.clear:
+    attributes:
+      api_version:
+        values:
+        - v2
+    description: Serve a request to clear the YouTube Music search queue
+    kind: server
+  youtube_music_search.submit:
+    attributes:
+      api_version:
+        values:
+        - v2
+      queue.submit_rejection:
+        values:
+        - PutsBlocked
+        - QueueFull
+    description: Serve a submission of one search to the YouTube Music search queue;
+      queue.submit_rejection says why it was refused
+    kind: server

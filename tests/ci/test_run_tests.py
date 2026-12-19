@@ -10,14 +10,16 @@ is the whole reason no shared-workflow change is needed, and a mock cannot prove
 '''
 import json
 import subprocess
+import tomllib
 
 import pytest
+import yaml
 
 import ci._git_diff as git_diff
 import ci._run_tests as run_tests
 from ci._affected_tests import Selection
-from ci._run_tests import (changed_files, compat_plan, core_is_pinned, decide, ensure_pinned_core, full_plan, installed_core,
-                                  main, narrowed_plan, plan)
+from ci._run_tests import (changed_files, compat_plan, core_is_pinned, decide, enrolled_pods, ensure_pinned_core, full_plan,
+                                  installed_core, main, narrowed_plan, plan, telemetry_args)
 from ci._scratch_repo import commit, git, init_scratch_repo
 
 PY = 'python'
@@ -156,6 +158,99 @@ def test_test_only_selection_is_not_gated():
     assert not any('report' in command for command in commands)
 
 
+# --- telemetry: one pytest run per enrolled pod ----------------------------------------------------
+
+def _pyproject_with(root, addopts):
+    '''A repo root whose pyproject.toml carries the given pytest addopts.'''
+    options = ', '.join(f'"{option}"' for option in addopts)
+    _write(root, 'pyproject.toml', f'[tool.pytest.ini_options]\naddopts = [{options}]\n')
+
+
+def test_a_pod_is_enrolled_by_having_a_manifest(tmp_path):
+    '''Nothing to register anywhere: the file is the enrollment.'''
+    _write(tmp_path, 'discord_search/telemetry.yaml', 'spans: {}\n')
+    _write(tmp_path, 'discord_db/pyproject.toml', '')
+    assert enrolled_pods(tmp_path) == ('discord_search',)
+
+
+def test_telemetry_args_restate_addopts_without_the_line_that_switches_the_plugin_off(tmp_path):
+    '''`-o addopts=` replaces the ini value, so the rest must survive and only the disabling pair may go.'''
+    _pyproject_with(tmp_path, ['--import-mode=append', '-p', 'no:otel_contract', '-q'])
+    assert telemetry_args('discord_search', tmp_path) == ['-o', 'addopts=--import-mode=append -q',
+                                                         '--telemetry-manifest=discord_search/telemetry.yaml']
+
+
+def test_telemetry_args_with_no_addopts_at_all(tmp_path):
+    '''A pyproject that sets none is still a valid root.'''
+    _write(tmp_path, 'pyproject.toml', '[tool.pytest.ini_options]\n')
+    assert telemetry_args('discord_search', tmp_path)[:2] == ['-o', 'addopts=']
+
+
+def test_the_real_pyproject_switches_the_plugin_off_and_the_args_switch_it_back_on():
+    '''The pair this whole design rests on, read from the file CI reads.'''
+    with open(run_tests.REPO_ROOT / 'pyproject.toml', 'rb') as handle:
+        addopts = tomllib.load(handle)['tool']['pytest']['ini_options']['addopts']
+    assert addopts[addopts.index('-p') + 1] == 'no:otel_contract'
+    assert 'no:otel_contract' not in telemetry_args('discord_search')[1]
+    assert '--import-mode=append' in telemetry_args('discord_search')[1]
+
+
+def test_every_manifest_names_a_page_that_exists_beside_the_others():
+    '''The page is what readers see; a `doc:` that points nowhere writes it into the wrong place.'''
+    for pod in enrolled_pods():
+        document = yaml.safe_load((run_tests.REPO_ROOT / pod / 'telemetry.yaml').read_text(encoding='utf-8'))['doc']
+        assert (run_tests.REPO_ROOT / pod / document).resolve().is_file(), (pod, document)
+
+
+def test_full_plan_runs_each_enrolled_pod_on_its_own_and_leaves_it_out_of_the_shared_run():
+    '''The shared run ignores the pod's tests; the pod's own run follows, appending to the coverage data.'''
+    plan_ = full_plan(PY, ('discord_db', 'discord_search'))
+    assert plan_[0] == ['python', '-P', '-m', 'pytest', '--ignore=discord_core/tests', '--ignore=discord_db/tests',
+                        '--ignore=discord_search/tests', '--cov', '--cov-report=']
+    for command, pod in zip(plan_[1:3], ('discord_db', 'discord_search')):
+        assert command[:6] == ['python', '-P', '-m', 'pytest', f'{pod}/tests', '--cov']
+        assert command[6:8] == ['--cov-append', '--cov-report=']
+        assert command[-1] == f'--telemetry-manifest={pod}/telemetry.yaml'
+    assert plan_[3] == ['python', '-m', 'pip', 'install', *CORE_DEPS]
+
+
+def test_full_plan_without_enrolled_pods_is_unchanged():
+    '''The default, and what every test above this section asserts.'''
+    assert full_plan(PY, ()) == full_plan(PY)
+
+
+def test_narrowed_plan_runs_a_selected_enrolled_pod_on_its_own():
+    '''A pod with a manifest is never in the shared paths; unenrolled pods still are.'''
+    selection = Selection(False, ('discord_db', 'discord_search'), ('discord_search',), 'why', ('tests/cli/test_a.py',))
+    commands = narrowed_plan(selection, PY, ('discord_search',))
+    assert commands[0] == ['python', '-P', '-m', 'pytest', 'tests/cli/test_a.py', 'discord_db/tests', '--cov', '--cov-report=']
+    assert commands[1][4:6] == ['discord_search/tests', '--cov']
+    assert '--cov-append' in commands[1]
+    assert ['python', '-m', 'coverage', 'xml'] in commands
+
+
+def test_narrowed_plan_with_only_an_enrolled_pod_starts_the_coverage_data_itself():
+    '''Nothing ran before it, so there is nothing to append to.'''
+    selection = Selection(False, ('discord_search',), (), 'why')
+    commands = narrowed_plan(selection, PY, ('discord_search',))
+    assert commands[0][4:6] == ['discord_search/tests', '--cov']
+    assert '--cov-append' not in commands[0]
+
+
+def test_narrowed_plan_appends_core_after_an_enrolled_pod():
+    '''Core's run must append when a pod's own run came first, even with no shared paths.'''
+    selection = Selection(False, ('discord_core', 'discord_search'), (), 'why')
+    commands = narrowed_plan(selection, PY, ('discord_search',))
+    assert '--cov-append' in commands[-1] or '--cov-append' in commands[-2]
+
+
+def test_plan_passes_the_enrolled_pods_through():
+    '''`plan` is what main calls; the argument has to reach both builders.'''
+    assert plan(None, PY, ('discord_search',)) == full_plan(PY, ('discord_search',))
+    selection = Selection(False, ('discord_search',), (), 'why')
+    assert plan(selection, PY, ('discord_search',)) == narrowed_plan(selection, PY, ('discord_search',))
+
+
 # --- which core the tests import -----------------------------------------------------------------
 
 
@@ -269,7 +364,7 @@ def test_pytest_is_configured_to_append_the_repo_root():
     '''The setting that stops the checkout's core shadowing the pinned one. If this goes, every test
     quietly imports the checkout again and pass 1 is no longer what it says.'''
     text = (run_tests.REPO_ROOT / 'pyproject.toml').read_text(encoding='utf-8')
-    assert 'addopts = ["--import-mode=append"]' in text
+    assert '"--import-mode=append"' in text
 
 
 # --- reading the diff ---------------------------------------------------------------------------
@@ -420,6 +515,7 @@ def test_main_stops_at_the_first_failing_command(monkeypatch):
 def test_main_returns_zero_when_every_command_passes(monkeypatch):
     '''And runs all of them, in order, from the repo root.'''
     monkeypatch.setattr(run_tests, 'ensure_pinned_core', lambda python, repair=True: True)
+    monkeypatch.setattr(run_tests, 'enrolled_pods', lambda root=None: ())
     ran = []
 
     def fake_run(command, **kwargs):

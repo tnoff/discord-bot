@@ -73,11 +73,22 @@ package is in the run, so the number is what a full run would report for it. A
 test-only edit is not gated, for the reason in `Selection`. The pylint and bandit
 steps in tox.ini are static and are not narrowed.
 
+TELEMETRY: ONE PYTEST RUN PER ENROLLED POD
+------------------------------------------
+The otel-contract plugin checks what a test run emitted against ONE manifest, so a pod with a `telemetry.yaml`
+(see docs/monitoring/telemetry.md) is run on its own, with `--telemetry-manifest=<pod>/telemetry.yaml`, and
+pytest's `addopts` re-stated without the line that switches the plugin off (pyproject.toml turns it off for
+every other run: a bare `pytest` mixes pods, and one manifest cannot describe several of them). Enrolling a
+pod is therefore just committing its `telemetry.yaml`; the central tests and the pods without one keep
+running together with the plugin off. A pod's own run appends to the same coverage data, so the 100% gates
+are unchanged.
+
 Shared tox.yml discovers environments by `tox -l`, matching `py\\d+`, and runs exactly
 `tox -e pyXY` -- so none of this can be a second tox environment; it is inside each.
 '''
 import json
 import os
+import shlex
 import subprocess  # nosec B404 - fixed argv, no shell
 import sys
 import tomllib
@@ -93,6 +104,11 @@ from ci._roots import SERVICE_ROOTS
 PASS_1 = ['-P', '-m', 'pytest']
 #: Pass 2: working directory first and prepend mode, so the checkout's core wins, as core's own tests want.
 PASS_2 = ['-m', 'pytest', '--import-mode=prepend']
+
+#: The pytest plugin that checks a run's telemetry against a manifest; pyproject.toml's addopts switch it off.
+TELEMETRY_PLUGIN = 'no:otel_contract'
+#: Where a pod's manifest lives. Its presence is what enrolls the pod.
+TELEMETRY_MANIFEST = 'telemetry.yaml'
 
 # What the installed discord-core is and where `import discord_core` finds it, as JSON.
 _CORE_PROBE = '''
@@ -184,6 +200,40 @@ def changed_files(base: Optional[str] = None, environ=None, head: str = 'HEAD') 
         return None
 
 
+def enrolled_pods(root: Path = REPO_ROOT) -> tuple:
+    '''The pods with a telemetry manifest, in a stable order; each is tested in a pytest run of its own.'''
+    return tuple(pod for pod in sorted(SERVICE_ROOTS.values()) if (root / pod / TELEMETRY_MANIFEST).is_file())
+
+
+def telemetry_args(pod: str, root: Path = REPO_ROOT) -> list:
+    '''The options that turn the plugin on for one pod: its manifest, and addopts without the line that disables it.
+
+    `-o addopts=` replaces the ini value outright (pytest has no way to remove one entry), so the rest of it is
+    re-stated from pyproject.toml rather than copied here, and `--import-mode=append` and friends cannot drift.
+    '''
+    with open(root / 'pyproject.toml', 'rb') as handle:
+        addopts = tomllib.load(handle)['tool']['pytest']['ini_options'].get('addopts', [])
+    kept = []
+    skip = False
+    for option in addopts:
+        if skip:
+            skip = False
+        elif option == '-p':
+            skip = True
+        elif option != f'-p{TELEMETRY_PLUGIN}':
+            kept.append(option)
+    return ['-o', f'addopts={shlex.join(kept)}', f'--telemetry-manifest={pod}/{TELEMETRY_MANIFEST}']
+
+
+def _pod_runs(python: str, pods: tuple, appending: bool) -> list:
+    '''One pass-1 pytest run per enrolled pod, each appending to the coverage data the runs before it wrote.'''
+    commands = []
+    for pod in pods:
+        append = ['--cov-append'] if appending or commands else []
+        commands.append([python, *PASS_1, f'{pod}/tests', '--cov', *append, '--cov-report=', *telemetry_args(pod)])
+    return commands
+
+
 def _core_install(python: str) -> list:
     '''Install core's declared dependencies, never core itself (see the module doc). Empty if it has none.'''
     deps = core_dependencies()
@@ -202,17 +252,22 @@ def _gate(python: str, gated: Optional[tuple]) -> list:
     return [[python, '-m', 'coverage', 'report', f'--include={include}', '--skip-covered', '--fail-under=100']]
 
 
-def full_plan(python: str) -> list:
-    '''The whole suite: pass 1 against the pinned core, pass 2 against the checkout, then the 100% gate.'''
+def full_plan(python: str, enrolled: tuple = ()) -> list:
+    '''The whole suite: pass 1 against the pinned core, pass 2 against the checkout, then the 100% gate.
+
+    Each enrolled pod is left out of the first run and gets a run of its own after it (see TELEMETRY above).
+    '''
     return [
-        [python, *PASS_1, f'--ignore={CORE_ROOT}/tests', '--cov', '--cov-report='],
+        [python, *PASS_1, f'--ignore={CORE_ROOT}/tests', *(f'--ignore={pod}/tests' for pod in enrolled),
+         '--cov', '--cov-report='],
+        *_pod_runs(python, enrolled, appending=True),
         *_core_install(python),
         [python, *PASS_2, f'{CORE_ROOT}/tests', '--cov', '--cov-append', '--cov-report=xml'],
         *_gate(python, None),
     ]
 
 
-def narrowed_plan(selection: Selection, python: str) -> list:
+def narrowed_plan(selection: Selection, python: str, enrolled: tuple = ()) -> list:
     '''Commands for only the selected packages and central test files.
 
     The central files are passed one by one (an explicit file is collected whatever
@@ -220,16 +275,18 @@ def narrowed_plan(selection: Selection, python: str) -> list:
     whole repo and read as "narrowed" in the log, so that case is the full plan instead.
     '''
     pods = [package for package in selection.packages if package != CORE_ROOT]
-    paths = [*selection.central, *(f'{pod}/tests' for pod in pods)]
+    own_runs = tuple(pod for pod in pods if pod in enrolled)
+    paths = [*selection.central, *(f'{pod}/tests' for pod in pods if pod not in enrolled)]
     core_selected = CORE_ROOT in selection.packages
-    if not paths and not core_selected:
-        return full_plan(python)
+    if not paths and not own_runs and not core_selected:
+        return full_plan(python, enrolled)
     commands = []
     if paths:
         commands.append([python, *PASS_1, *paths, '--cov', '--cov-report='])
+    commands.extend(_pod_runs(python, own_runs, appending=bool(paths)))
     if core_selected:
         commands.extend(_core_install(python))
-        commands.append([python, *PASS_2, f'{CORE_ROOT}/tests', '--cov', *(['--cov-append'] if paths else []),
+        commands.append([python, *PASS_2, f'{CORE_ROOT}/tests', '--cov', *(['--cov-append'] if paths or own_runs else []),
                          '--cov-report='])
     # The workflow uploads coverage.xml for diff-cover, so it must exist either way.
     commands.append([python, '-m', 'coverage', 'xml'])
@@ -238,11 +295,11 @@ def narrowed_plan(selection: Selection, python: str) -> list:
     return commands
 
 
-def plan(selection: Optional[Selection], python: str = sys.executable) -> list:
+def plan(selection: Optional[Selection], python: str = sys.executable, enrolled: tuple = ()) -> list:
     '''The commands for a selection; None (or "everything") is the full plan.'''
     if selection is None or selection.everything:
-        return full_plan(python)
-    return narrowed_plan(selection, python)
+        return full_plan(python, enrolled)
+    return narrowed_plan(selection, python, enrolled)
 
 
 def decide(base: Optional[str] = None, environ=None, head: str = 'HEAD', isolated: bool = True) -> Optional[Selection]:
@@ -294,7 +351,8 @@ def main(argv=None) -> int:
     parser.add_argument('--dry-run', action='store_true', help='print the commands instead of running them')
     args = parser.parse_args(argv)
     isolated = ensure_pinned_core(sys.executable, repair=not args.dry_run)
-    commands = [*plan(decide(args.base, head=args.head, isolated=isolated)), *compat_plan(sys.executable, args.base)]
+    commands = [*plan(decide(args.base, head=args.head, isolated=isolated), enrolled=enrolled_pods()),
+                *compat_plan(sys.executable, args.base)]
     for command in commands:
         print('+', ' '.join(command), file=sys.stderr)
         if args.dry_run:

@@ -28,6 +28,11 @@ nav:
       - OTLP configuration: monitoring/otlp_configuration.md
       - Metrics reference: monitoring/metrics_reference.md
       - Trace linking: monitoring/trace_linking.md
+      - Telemetry contract:
+          - Overview: monitoring/telemetry.md
+          - Dispatcher: monitoring/telemetry/dispatcher.md
+          - Downloader: monitoring/telemetry/downloader.md
+          - Search: monitoring/telemetry/search.md
       - Health server: monitoring/health_server.md
       - Loop health: monitoring/loop_health.md
       - Process metrics: monitoring/process_metrics.md
