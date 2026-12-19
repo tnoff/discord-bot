@@ -45,6 +45,18 @@ from discord_core.utils.loop_lag import EventLoopLagMonitor
 from discord_core.utils.memory_profiler import MemoryProfiler
 from discord_core.utils.process_metrics import ProcessMetricsProfiler
 
+# Loggers that belong to the OTLP export path itself. Shipping their records over OTLP feeds the
+# exporter its own log lines (urllib3 logs every POST), so the queue never drains and
+# force_flush()/shutdown() can hang.
+EXPORTER_LOGGERS = ('urllib3', 'opentelemetry')
+
+
+class ExcludeExporterLogs(logging.Filter):
+    '''Drop records emitted by the OTLP export path from the root OTLP log handler.'''
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not record.name.startswith(EXPORTER_LOGGERS)
+
 
 def read_config(config_file: str) -> dict:
     '''
@@ -95,6 +107,7 @@ def setup_otlp(general_config: GeneralConfig):
     log_exporter = OTLPLogExporter()
     logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
     handler = LoggingHandler(level=logging.NOTSET, logger_provider=logger_provider)
+    handler.addFilter(ExcludeExporterLogs())
     logging.getLogger().addHandler(handler)
     return logger_provider
 
