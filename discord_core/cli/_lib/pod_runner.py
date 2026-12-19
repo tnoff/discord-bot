@@ -54,18 +54,30 @@ class Worker:
     One background job of a pod: what it runs, and how it is watched.
 
     ``start`` is called once with the pod's stop event and the LoopHealth entry registered for ``name``, and
-    returns the coroutines to schedule. Several may share one entry (a pool of interchangeable drivers: the pod is
+    returns the coroutines to schedule (``health`` is None for an unwatched worker, and a worker that owns its own
+    tasks returns nothing). Several may share one entry (a pool of interchangeable drivers: the pod is
     healthy while any one of them is making progress). Each must stop taking work once the stop event is set and
     return only when the run it is on has finished.
 
     ``interval_seconds`` is for a job that wakes on a slow cadence: it gets three missed runs, not the default
     staleness window. ``description`` is the heartbeat gauge's description.
+
+    Two more shapes exist because not every job is a loop the runner can watch:
+
+    - ``watched=False`` for a job that registers its own loop health and gauge, or has none worth gating a probe
+      on: a gauge poller, or a loop whose pod must stay up when its dependency is down. The runner still starts
+      it, hands it the stop event and drains it; it just registers nothing.
+    - ``stop`` for a job that owns its own tasks (``start`` returns nothing and the object runs them): awaited at
+      the drain, beside the HTTP servers and the other workers, with the same ``drain_seconds`` as the budget (past it the pod moves on, logged). It
+      must stop taking work and return when the run it was on has finished.
     '''
     name: str
-    start: Callable[[asyncio.Event, LoopHealth], Iterable[Awaitable]]
+    start: Callable[[asyncio.Event, LoopHealth | None], Iterable[Awaitable] | None]
     interval_seconds: float | None = None
     drain_seconds: float = DEFAULT_WORKER_DRAIN_SECONDS
     description: str | None = None
+    watched: bool = True
+    stop: Callable[[], Awaitable] | None = None
 
 
 @dataclass
@@ -108,12 +120,14 @@ def publish_worker_heartbeat(name: str, description: str | None = None) -> None:
 
 def _start_worker(worker: Worker, stop_event: asyncio.Event) -> list[asyncio.Task]:
     '''Register the worker's health and gauge, then schedule what it runs.'''
-    if worker.interval_seconds is not None:
-        health = LOOP_HEALTH.register_for_interval(worker.name, worker.interval_seconds)
-    else:
-        health = LOOP_HEALTH.register(worker.name)
-    publish_worker_heartbeat(worker.name, worker.description)
-    return [asyncio.create_task(coro) for coro in worker.start(stop_event, health)]
+    health = None
+    if worker.watched:
+        if worker.interval_seconds is not None:
+            health = LOOP_HEALTH.register_for_interval(worker.name, worker.interval_seconds)
+        else:
+            health = LOOP_HEALTH.register(worker.name)
+        publish_worker_heartbeat(worker.name, worker.description)
+    return [asyncio.create_task(coro) for coro in worker.start(stop_event, health) or []]
 
 
 async def _drain_servers(spec: PodSpec) -> None:
@@ -125,9 +139,24 @@ async def _drain_servers(spec: PodSpec) -> None:
 
 async def _drain_workers(spec: PodSpec, tasks: dict[str, list[asyncio.Task]]) -> None:
     '''Wait for every worker to finish its run, each within its own budget.'''
-    await asyncio.gather(*(
-        drain_tasks(tasks[worker.name], worker.drain_seconds, logger, f'Main :: {spec.name} {worker.name}')
-        for worker in spec.workers))
+    await asyncio.gather(*(_drain_worker(spec, worker, tasks[worker.name]) for worker in spec.workers))
+
+
+async def _drain_worker(spec: PodSpec, worker: Worker, worker_tasks: list[asyncio.Task]) -> None:
+    '''One worker: its tasks within its budget, and its own ``stop`` if it has one.'''
+    label = f'Main :: {spec.name} {worker.name}'
+    steps = [drain_tasks(worker_tasks, worker.drain_seconds, logger, label)]
+    if worker.stop is not None:
+        steps.append(_stop_within(worker, label))
+    await asyncio.gather(*steps)
+
+
+async def _stop_within(worker: Worker, label: str) -> None:
+    '''Await the worker's own ``stop``, and give up on it, logged, once its drain budget is spent.'''
+    try:
+        await asyncio.wait_for(worker.stop(), worker.drain_seconds)
+    except asyncio.TimeoutError:
+        logger.warning('%s :: stop did not finish within %.0fs, moving on', label, worker.drain_seconds)
 
 
 async def run_pod(spec: PodSpec) -> None:
