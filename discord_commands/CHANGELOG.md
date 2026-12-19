@@ -1,4 +1,10 @@
 # Changelog
+## [0.22.12] - 2026-12-19
+
+### Changed
+
+- Moved the discord-core pin to core-v3.59.2 (opentelemetry-sdk 1.46.2)
+
 ## [0.22.11] - 2026-12-19
 
 ### Changed

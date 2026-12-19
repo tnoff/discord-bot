@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.17.59] - 2026-12-19
+
+### Changed
+
+- Installed s3-client with its otel extra (s3_client.<call> CLIENT spans) and moved the discord-core pin to core-v3.59.2, which pins the opentelemetry-sdk 1.46.2 the extra needs
+
+## [3.17.58] - 2026-12-19
+
+### Changed
+
+- Bumped tnoff/s3-client to v0.6.0
+
 ## [3.17.57] - 2026-12-19
 
 ### Changed
