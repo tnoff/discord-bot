@@ -16,20 +16,14 @@ belongs in one place.
 '''
 import asyncio
 import logging
-from functools import partial
 from typing import Awaitable, Callable, Iterable
 
-from discord_core.cli._lib.common import shutdown_event_signals
-from discord_core.clients.http_client_base import start_seam_checks
+from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.servers.redis_health_server import RedisPingHealthServer
 from discord_core.utils.common import GeneralConfig
-from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth
-from discord_core.utils.otel import (METER_PROVIDER, MetricNaming, create_observable_gauge,
-                                    loop_heartbeat_observations)
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
-from discord_core.workers.drain import drain_tasks
+from discord_core.utils.loop_health import LoopHealth
 
 logger = logging.getLogger(__name__)
 
@@ -118,28 +112,6 @@ async def drive_loop(run_iteration: Callable[[asyncio.Event], Awaitable],
             await asyncio.sleep(1)
 
 
-def _publish_loop_heartbeat(loop_name: str, pod_label: str) -> None:
-    '''
-    Publish the ``heartbeat`` observable gauge for this pod's consumer loop.
-
-    The cogs and the dispatcher have always done this for their loops; the worker
-    pods never did, and the gap was invisible because each pod DOES publish a
-    same-named gauge from its HTTP server (``QueueWorkerHttpServer``) — which
-    reports ``is_serving``, i.e. the TCP site is up, not that the loop is turning.
-    So a wedged consumer loop read green in Mimir until the liveness probe
-    restarted the pod, and a loop moved off the bot at a cutover lost its series
-    entirely instead of reappearing under the pod's job label.
-
-    Registered here rather than in each entrypoint so both pods get it from the
-    one place that already owns the LoopHealth entry, and the next pod gets it for
-    free.  ``loop_heartbeat_observations`` emits nothing when the loop is not
-    registered in this process, so this can never produce a permanent 0.
-    '''
-    create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                            partial(loop_heartbeat_observations, loop_name),
-                            f'{pod_label} consumer loop heartbeat')
-
-
 async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisManager,
                                loop_name: str, pod_label: str,
                                task_factory: Callable[[asyncio.Event, LoopHealth],
@@ -180,8 +152,7 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
     outbound broker client and Redis stay open until the tasks are done, since a
     finishing item reports its result through them.
     '''
-    await redis_manager.start()
-    if worker is not None:
+    async def sweep_stale_blocks():
         # Startup-only, and self-limiting: every block this build writes carries a
         # TTL, so once the leftovers are gone the sweep finds nothing on later
         # starts.  Cheap enough to leave in permanently, which is the point -- a
@@ -190,41 +161,17 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
         if removed:
             logger.warning('Main :: %s cleared %s stale guild block(s) with no expiry',
                            pod_label, removed)
-    # Started here rather than at construction: run() is synchronous, so there
-    # is no loop yet when the clients are built. Takes no argument -- the broker
-    # client, and anything else this pod builds with a seam contract config,
-    # enrolled itself. A no-op for a pod given no config, and it cannot fail the
-    # startup path.
-    start_seam_checks()
-    tasks: list[asyncio.Task] = []
-    with shutdown_event_signals() as stop_event:
-        try:
-            if health_server:
-                asyncio.create_task(health_server.serve())
-            asyncio.create_task(http_server.serve())
-            POD_LIFECYCLE.begin(pod_label.lower())
-            loop_health = LOOP_HEALTH.register(loop_name)
-            _publish_loop_heartbeat(loop_name, pod_label)
-            for coro in task_factory(stop_event, loop_health):
-                tasks.append(asyncio.create_task(coro))
-            POD_LIFECYCLE.advance(Phase.RUNNING)
-            logger.info('Main :: %s running', pod_label)
-            await stop_event.wait()
-        finally:
-            # DRAINING is what keeps a draining pod from failing its own liveness probe while the drivers
-            # wind down (the health server reads it), and what makes /ready false.
-            POD_LIFECYCLE.advance(Phase.DRAINING)
-            logger.info('Main :: Draining %s server...', pod_label)
-            # Together: the HTTP drain refuses new submits while in-flight tasks
-            # finish, and neither waits on the other.
-            await asyncio.gather(http_server.drain_and_stop(),
-                                 drain_tasks(tasks, task_drain_seconds, logger, f'Main :: {pod_label}'))
-            # Outbound first, then redis: the drivers have stopped, so the broker
-            # session has no in-flight work, and closing it before redis keeps the
-            # teardown order the mirror of startup.
-            POD_LIFECYCLE.advance(Phase.CLOSING)
-            if broker_client is not None:
-                await broker_client.close()
-            await redis_manager.close()
-            POD_LIFECYCLE.advance(Phase.STOPPED)
-            logger.info('Main :: Shutdown complete')
+
+    await run_pod(PodSpec(
+        name=pod_label.lower(),
+        redis_manager=redis_manager,
+        health_server=health_server,
+        servers=[http_server],
+        workers=[Worker(loop_name, task_factory, drain_seconds=task_drain_seconds,
+                        description=f'{pod_label} consumer loop heartbeat')],
+        on_start=[sweep_stale_blocks] if worker is not None else [],
+        # Outbound first, then redis (run_pod closes it last): the drivers have stopped, so the broker
+        # session has no in-flight work, and closing it before redis keeps the teardown order the mirror
+        # of startup.
+        closers=[broker_client.close] if broker_client is not None else [],
+    ))

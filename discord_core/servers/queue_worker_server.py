@@ -24,8 +24,7 @@ from opentelemetry.trace import SpanKind
 from pydantic import ValidationError
 
 from discord_core.servers.base import AiohttpServerBase
-from discord_core.utils.otel import (otel_span_wrapper, create_observable_gauge, METER_PROVIDER,
-                                     MetricNaming, AttributeNaming)
+from discord_core.utils.otel import otel_span_wrapper, AttributeNaming
 
 from discord_core.routes.queue_worker import QueueWorkerRoutes
 from discord_core.types import queue_worker_responses as qw_responses
@@ -69,13 +68,6 @@ class QueueWorkerHttpServer(AiohttpServerBase):
         self._worker = worker
         self._host = host
         self._port = port if port is not None else self.DEFAULT_PORT
-        # Heartbeat so the worker pod has a first-class liveness series like the
-        # broker pod and the bot cogs — a worker pod that is down (or not yet
-        # accepting connections at startup) otherwise only surfaces indirectly as
-        # a climbing queue depth.
-        create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                self.heartbeat_observations,
-                                self.HEARTBEAT_DESCRIPTION)
 
     def __init_subclass__(cls, **kwargs):
         """Derive ROUTE_PREFIX from ROUTES on every subclass.
@@ -91,10 +83,15 @@ class QueueWorkerHttpServer(AiohttpServerBase):
         if routes is not None:
             cls.ROUTE_PREFIX = routes.prefix
 
-    def heartbeat_observations(self, _options=None):
-        '''OTEL observable-gauge callback: 1 while the HTTP server is up and
-        accepting requests, else 0. Public so it can be exercised directly.'''
-        return self._serving_heartbeat_observations(self.HEARTBEAT_JOB)
+    @property
+    def server_name(self) -> str:
+        '''The server-up gauge's name: this pod's ``HEARTBEAT_JOB``.'''
+        return self.HEARTBEAT_JOB
+
+    @property
+    def server_description(self) -> str:
+        '''The server-up gauge's description: this pod's ``HEARTBEAT_DESCRIPTION``.'''
+        return self.HEARTBEAT_DESCRIPTION
 
     def build_app(self) -> web.Application:
         '''Build and return the aiohttp Application. Exposed for testing.'''
