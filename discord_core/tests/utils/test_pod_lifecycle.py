@@ -5,7 +5,7 @@ import pytest
 from discord_core.utils import pod_lifecycle
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import AttributeNaming, MetricNaming
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodLifecycle
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodLifecycle, PodName
 
 
 def test_phases_are_numbered_in_the_order_a_pod_passes_through_them():
@@ -181,3 +181,11 @@ def test_drain_seconds_are_not_exported_for_an_unnamed_pod_and_reset_clears_them
     lifecycle.reset()
     lifecycle.begin('db')
     assert not lifecycle.drain_observations()
+
+
+def test_a_pods_name_is_its_service_name_without_the_prefix():
+    '''The ``pod`` label and the ``job`` label spell a pod the same way, so no query translates between them.'''
+    assert {pod.value: pod.service_name for pod in PodName} == {
+        'gateway': 'discord-gateway', 'commands': 'discord-commands', 'broker': 'discord-broker',
+        'dispatcher': 'discord-dispatcher', 'downloader': 'discord-downloader', 'search': 'discord-search',
+        'db': 'discord-db'}

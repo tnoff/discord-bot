@@ -1,0 +1,321 @@
+'''
+The pod skeleton's contract: what starting, draining and closing mean, the same for every pod.
+
+The draining tests are the point of the file. DRAINING stops every worker taking new work and does not end until
+every worker has finished the run it was on.
+'''
+import asyncio
+import signal
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from discord_core.cli._lib import pod_runner
+from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
+from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+
+
+@pytest.fixture(autouse=True, name='no_gauges')
+def _no_gauges():
+    '''Keep the real meter out: the lifecycle and the worker heartbeat both register gauges.'''
+    with patch('discord_core.utils.pod_lifecycle.create_observable_gauge'), \
+            patch.object(pod_runner, 'create_observable_gauge') as gauge, \
+            patch.object(pod_runner, 'start_seam_checks') as seam:
+        gauge.seam = seam
+        yield gauge
+
+
+@pytest.fixture(autouse=True)
+def clean_registry():
+    '''Keep the process-wide registries clean around each test.'''
+    LOOP_HEALTH.reset()
+    POD_LIFECYCLE.reset()
+    yield
+    LOOP_HEALTH.reset()
+    POD_LIFECYCLE.reset()
+
+
+def _server(events=None, name='server'):
+    '''A fake HTTP server that notes in ``events`` when it starts serving and when it has drained.'''
+    server = MagicMock()
+    server.serve = AsyncMock(side_effect=lambda: events.append(f'{name} serving') if events is not None else None)
+    server.drain_and_stop = AsyncMock(side_effect=lambda: events.append(f'{name} drained') if events is not None else None)
+    return server
+
+
+def _redis(events=None):
+    '''A RedisManager stand-in that notes when it starts and closes.'''
+    manager = MagicMock()
+    manager.start = AsyncMock(side_effect=lambda: events.append('redis started') if events is not None else None)
+    manager.close = AsyncMock(side_effect=lambda: events.append('redis closed') if events is not None else None)
+    return manager
+
+
+def _terminate_after(signals, delay=0.0):
+    '''A coroutine that delivers SIGTERM to the pod, as Kubernetes does.'''
+    async def trigger():
+        await asyncio.sleep(delay)
+        signals[signal.SIGTERM](signal.SIGTERM, None)
+    return trigger()
+
+
+@pytest.mark.asyncio
+async def test_startup_runs_in_order_and_the_pod_walks_the_lifecycle(captured_signals):
+    '''Redis, the start steps, the seam probes, then the servers and workers; RUNNING only once they are up.'''
+    events = []
+    phases = {}
+    redis = _redis(events)
+    http = _server(events)
+    health = _server(events, 'health')
+
+    async def sweep():
+        events.append('sweep')
+        phases['on_start'] = POD_LIFECYCLE.phase
+
+    def start(_stop, _health):
+        phases['worker start'] = POD_LIFECYCLE.phase
+        events.append('worker started')
+        return [_terminate_after(captured_signals)]
+
+    http.drain_and_stop = AsyncMock(side_effect=lambda: phases.setdefault('drain', POD_LIFECYCLE.phase))
+    closer = AsyncMock(side_effect=lambda: phases.setdefault('close', POD_LIFECYCLE.phase))
+    redis.close = AsyncMock(side_effect=lambda: phases.setdefault('redis close', POD_LIFECYCLE.phase))
+
+    await asyncio.wait_for(run_pod(PodSpec(
+        'search', redis_manager=redis, health_server=health, servers=[http], workers=[Worker('loop', start)],
+        on_start=[sweep], closers=[closer])), timeout=5)
+
+    assert events[:2] == ['redis started', 'sweep']
+    assert phases == {'on_start': Phase.STARTING, 'worker start': Phase.STARTING, 'drain': Phase.DRAINING,
+                      'close': Phase.CLOSING, 'redis close': Phase.CLOSING}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    [observation] = POD_LIFECYCLE.observations()
+    assert observation.attributes == {'pod': 'search'}
+    health.serve.assert_awaited_once()
+    http.serve.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_pod_with_nothing_but_a_name_still_runs_and_stops(captured_signals):
+    '''No redis, health server, servers or workers: the skeleton alone starts and drains.'''
+    async def trigger_soon():
+        await asyncio.sleep(0)
+        captured_signals[signal.SIGINT](signal.SIGINT, None)
+
+    task = asyncio.create_task(trigger_soon())
+    await asyncio.wait_for(run_pod(PodSpec('bare')), timeout=5)
+    await task
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio
+async def test_workers_are_told_to_stop_before_the_pod_is_draining(captured_signals):
+    '''The stop event is set by the time the pod reads DRAINING, so no worker claims another item after it.'''
+    seen = {}
+
+    def start(stop, _health):
+        async def worker():
+            await stop.wait()
+            seen['phase when told to stop'] = POD_LIFECYCLE.phase
+        return [worker(), _terminate_after(captured_signals)]
+
+    await asyncio.wait_for(run_pod(PodSpec('p', workers=[Worker('loop', start)])), timeout=5)
+    # The signal handler sets the event, then run_pod advances: a worker waking on it sees RUNNING or DRAINING,
+    # never STARTING, and the event is set in both.
+    assert seen['phase when told to stop'] in (Phase.RUNNING, Phase.DRAINING)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('captured_signals')
+async def test_a_startup_failure_still_stops_workers_and_drains():
+    '''If a step fails before RUNNING the stop event is set anyway, so nothing already started keeps taking work.'''
+    http = _server()
+    stop_seen = []
+
+    def start(stop, _health):
+        async def worker():
+            await stop.wait()
+            stop_seen.append(stop.is_set())
+        return [worker()]
+
+    async def broken():
+        raise RuntimeError('boom')
+
+    spec = PodSpec('p', servers=[http], workers=[Worker('loop', start)], on_start=[broken])
+    with pytest.raises(RuntimeError, match='boom'):
+        await run_pod(spec)
+    # The worker was never started (on_start failed first), and the pod still drained and stopped.
+    assert not stop_seen
+    http.drain_and_stop.assert_awaited_once()
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('captured_signals')
+async def test_a_failure_while_starting_workers_stops_the_ones_already_started():
+    '''A later worker failing to start sets the stop event for an earlier one, which then finishes and is awaited.'''
+    finished = []
+
+    def first(stop, _health):
+        async def worker():
+            await stop.wait()
+            finished.append('first')
+        return [worker()]
+
+    def second(_stop, _health):
+        raise RuntimeError('second broke')
+
+    spec = PodSpec('p', workers=[Worker('first', first), Worker('second', second)])
+    with pytest.raises(RuntimeError, match='second broke'):
+        await run_pod(spec)
+    assert finished == ['first']
+
+
+@pytest.mark.asyncio
+async def test_a_queue_worker_takes_nothing_new_once_draining_and_the_pod_waits_for_its_item(captured_signals):
+    '''
+    The rule, end to end. A worker is holding item 1 when SIGTERM lands and item 2 is waiting. Item 1 finishes,
+    item 2 is never claimed, and nothing closes until item 1 is done.
+    '''
+    events = []
+    queue = ['item 2']
+    release = asyncio.Event()
+    redis = _redis(events)
+
+    def start(stop, _health):
+        async def worker():
+            events.append('claimed item 1')
+            await release.wait()
+            events.append('finished item 1')
+            while not stop.is_set():
+                if queue:
+                    events.append(f'claimed {queue.pop()}')
+                await asyncio.sleep(0)
+        return [worker(), _terminate_after(captured_signals), _release_soon(release)]
+
+    async def _release_soon(gate):
+        await asyncio.sleep(0.05)
+        gate.set()
+
+    await asyncio.wait_for(run_pod(PodSpec(
+        'p', redis_manager=redis, workers=[Worker('loop', start)], closers=[AsyncMock(
+            side_effect=lambda: events.append('client closed'))])), timeout=5)
+
+    assert events == ['redis started', 'claimed item 1', 'finished item 1', 'client closed', 'redis closed']
+    assert queue == ['item 2']
+
+
+@pytest.mark.asyncio
+async def test_requests_are_refused_before_the_workers_are_told_to_stop(captured_signals):
+    '''
+    No request is accepted after a worker has stopped taking work. The workers' event is the pod's own, set only
+    once every server is refusing, even though SIGTERM has already landed by then.
+    '''
+    events = []
+    server = _server()
+    server.start_draining = MagicMock(side_effect=lambda: events.append('server refusing'))
+
+    def start(stop, _health):
+        async def worker():
+            await stop.wait()
+            events.append('worker told to stop')
+        return [worker(), _terminate_after(captured_signals)]
+
+    await asyncio.wait_for(run_pod(PodSpec('p', servers=[server], workers=[Worker('loop', start)])), timeout=5)
+    assert events == ['server refusing', 'worker told to stop']
+
+
+@pytest.mark.asyncio
+async def test_together_drains_the_server_and_the_workers_side_by_side(captured_signals):
+    '''Neither waits for the other: both are under way before either finishes.'''
+    events = []
+    server = _server()
+
+    async def slow_server():
+        events.append('server draining')
+        await asyncio.sleep(0.02)
+        events.append('server drained')
+    server.drain_and_stop = slow_server
+
+    def start(stop, _health):
+        async def worker():
+            await stop.wait()
+            events.append('worker draining')
+            await asyncio.sleep(0.02)
+            events.append('worker finished')
+        return [worker(), _terminate_after(captured_signals)]
+
+    await asyncio.wait_for(run_pod(PodSpec('p', servers=[server], workers=[Worker('loop', start)])), timeout=5)
+    assert set(events[:2]) == {'server draining', 'worker draining'}
+    assert set(events[2:]) == {'server drained', 'worker finished'}
+
+
+@pytest.mark.asyncio
+async def test_a_worker_past_its_budget_is_cancelled_and_the_pod_still_stops(captured_signals):
+    '''The budget is per worker: a stuck worker is cancelled (and logged) while a quick one is left to finish.'''
+    cancelled = []
+
+    def stuck(_stop, _health):
+        async def worker():
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                cancelled.append('stuck')
+                raise
+        return [worker(), _terminate_after(captured_signals)]
+
+    def quick(stop, _health):
+        async def worker():
+            await stop.wait()
+            await asyncio.sleep(0.02)
+            cancelled.append('quick finished')
+        return [worker()]
+
+    with patch.object(pod_runner, 'logger'):
+        await asyncio.wait_for(run_pod(PodSpec('p', workers=[
+            Worker('stuck', stuck, drain_seconds=0.05), Worker('quick', quick, drain_seconds=5)])), timeout=5)
+    assert sorted(cancelled) == ['quick finished', 'stuck']
+
+
+@pytest.mark.asyncio
+async def test_after_drain_runs_once_drained_and_before_the_clients_close(captured_signals):
+    '''Clean-up that needs the clients open runs after the drain and before CLOSING.'''
+    events = []
+    server = _server()
+    server.drain_and_stop = AsyncMock(side_effect=lambda: events.append('drained'))
+
+    def start(_stop, _health):
+        return [_terminate_after(captured_signals)]
+
+    await asyncio.wait_for(run_pod(PodSpec(
+        'p', servers=[server], workers=[Worker('loop', start)],
+        after_drain=[AsyncMock(side_effect=lambda: events.append(f'after drain in {POD_LIFECYCLE.phase.name}'))],
+        closers=[AsyncMock(side_effect=lambda: events.append(f'closed in {POD_LIFECYCLE.phase.name}'))])), timeout=5)
+    assert events == ['drained', 'after drain in DRAINING', 'closed in CLOSING']
+
+
+@pytest.mark.asyncio
+async def test_each_worker_is_registered_for_health_with_its_own_gauge(captured_signals, no_gauges):
+    '''A worker gets a LoopHealth entry and a heartbeat gauge under its name, so none can run unwatched.'''
+    health_seen = {}
+
+    def start(_stop, health):
+        health_seen['plain'] = health
+        return [_terminate_after(captured_signals)]
+
+    def start_slow(_stop, health):
+        health_seen['slow'] = health
+        return []
+
+    await asyncio.wait_for(run_pod(PodSpec('p', workers=[
+        Worker('plain', start, description='Plain worker heartbeat'),
+        Worker('slow', start_slow, interval_seconds=600)])), timeout=5)
+
+    assert health_seen['plain'] is LOOP_HEALTH.get('plain')
+    assert health_seen['slow'] is LOOP_HEALTH.get('slow')
+    # A slow worker gets three missed runs, not the default window.
+    assert health_seen['slow'].stale_after_seconds == 1800
+    gauges = {call.args[2].args[0]: call.args[3] for call in no_gauges.call_args_list}
+    assert gauges == {'plain': 'Plain worker heartbeat', 'slow': 'slow worker heartbeat'}
+    no_gauges.seam.assert_called_once_with()

@@ -77,6 +77,15 @@ as before. While not ready the health payload carries `"phase"`. Every pod is on
 search pods through `worker_pod_main_loop`, the dispatcher and gateway through `bot_lifecycle(pod=...)`, the
 others directly.
 
+`discord_core/cli/_lib/pod_runner.py` is how a pod walks these phases: it hands `run_pod` a `PodSpec` (its Redis manager,
+health server, HTTP servers, `Worker`s, start steps and closers) and the same code starts, drains and closes every pod
+that uses it. DRAINING means one thing there. In a single step every HTTP server refuses new requests and every
+worker is told to stop taking items from its queue (the workers' event is the pod's own and is set only after the
+servers are refusing, on every exit path, a failed startup included). The pod then waits for every worker to finish the
+run it was on, each within its own `drain_seconds`; only what is still running after that is cancelled and logged,
+since the termination grace period ends in a SIGKILL anyway. Clients and Redis close afterwards, in CLOSING. A `Worker`
+is registered with loop health and given its `heartbeat` gauge by the runner, so a worker cannot be added unwatched.
+
 The phase is exported as the `pod_lifecycle_phase` gauge (0 to 4, label `pod`). A pod that was killed
 mid-drain leaves a last value below 4 (stopped), where before it left only a WARNING log.
 

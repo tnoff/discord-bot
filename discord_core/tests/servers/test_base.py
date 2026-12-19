@@ -313,3 +313,39 @@ class TestDrainWithInflight:
                     pass
         finally:
             await cancel_task(serve_task)
+
+
+# ---------------------------------------------------------------------------
+# Server-up gauge
+# ---------------------------------------------------------------------------
+
+def test_a_server_that_names_itself_publishes_the_server_up_gauge(monkeypatch):
+    '''SERVER_NAME gives every HTTP server the same gauge: 1 while accepting requests, 0 before and once draining.'''
+    gauges = []
+    monkeypatch.setattr('discord_core.servers.base.create_observable_gauge',
+                        lambda *args, **kwargs: gauges.append(args))
+
+    class NamedServer(SimpleServer):
+        '''A server with a name, so it publishes.'''
+        SERVER_NAME = 'named_server'
+
+    server = NamedServer()
+    assert len(gauges) == 1
+    _, metric, callback, description = gauges[0]
+    assert (metric, description) == ('heartbeat', 'named_server HTTP server accepting requests')
+    assert (callback.__self__, callback.__name__) == (server, 'heartbeat_observations')
+    [observation] = server.heartbeat_observations()
+    assert (observation.value, observation.attributes) == (0, {'background_job': 'named_server'})
+    server.set_serving(True)
+    assert server.heartbeat_observations()[0].value == 1
+    server.start_draining()
+    assert server.heartbeat_observations()[0].value == 0
+
+
+def test_a_server_with_no_name_publishes_nothing(monkeypatch):
+    '''A child of a composite leaves SERVER_NAME unset: its parent publishes, so there is no second series.'''
+    gauges = []
+    monkeypatch.setattr('discord_core.servers.base.create_observable_gauge',
+                        lambda *args, **kwargs: gauges.append(args))
+    SimpleServer()
+    assert not gauges

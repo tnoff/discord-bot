@@ -10,9 +10,10 @@ holds is the one thing they share, the order, so it can be read, exported and en
 - ``STARTING``: bringing up what the pod needs (Redis, the startup sweeps, the seam checks) before it
   serves. A pod stuck here shows in the gauge instead of reading the same as a healthy one.
 - ``RUNNING``: serving, taking work. This is the only phase a pod is ready in.
-- ``DRAINING``: told to stop. No new work is accepted (the HTTP drain) and in-flight jobs finish within
-  their budget (``discord_core.workers.drain.drain_tasks``). Clients and Redis are still open, because a
-  finishing item reports through them and a cancelled one puts itself back through them.
+- ``DRAINING``: told to stop. No new work is accepted: every HTTP server refuses requests and every worker stops
+  taking items from its queue, in one step. The pod then waits for every worker to finish the run it was on, within
+  its budget (``discord_core.workers.drain.drain_tasks``). Clients and Redis are still open, because a finishing item
+  reports through them and a cancelled one puts itself back through them. ``cli/_lib/pod_runner.py`` does all of this.
 - ``CLOSING``: every job has stopped. Outbound clients close, then Redis.
 - ``STOPPED``: nothing is left to close.
 
@@ -38,7 +39,7 @@ One process is one pod, so this is process-wide state like ``LOOP_HEALTH``.
 '''
 import logging
 import time
-from enum import IntEnum
+from enum import Enum, IntEnum
 
 from opentelemetry.metrics import Observation
 
@@ -47,6 +48,28 @@ from discord_core.utils.otel import (METER_PROVIDER, AttributeNaming, MetricNami
                                     create_observable_gauge)
 
 logger = logging.getLogger(__name__)
+
+
+class PodName(Enum):
+    '''
+    The name each pod goes by on ``pod_lifecycle_phase`` and ``pod_ready_check``.
+
+    It is the pod's OTLP service name without the ``discord-`` prefix, so the ``pod`` label and the ``job`` label
+    (``discord-<pod>``) spell the pod the same way and a dashboard never has to translate between them. Two pods
+    used to differ (the gateway was ``bot``, the db pod ``database``).
+    '''
+    GATEWAY = 'gateway'
+    COMMANDS = 'commands'
+    BROKER = 'broker'
+    DISPATCHER = 'dispatcher'
+    DOWNLOADER = 'downloader'
+    SEARCH = 'search'
+    DB = 'db'
+
+    @property
+    def service_name(self) -> str:
+        '''The OTLP ``service.name`` (the ``job`` label) this pod runs under.'''
+        return f'discord-{self.value}'
 
 
 class Phase(IntEnum):

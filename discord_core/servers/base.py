@@ -2,6 +2,7 @@
 import asyncio
 import functools
 import logging
+from typing import ClassVar
 
 from aiohttp import web
 from opentelemetry.metrics import Observation
@@ -10,7 +11,8 @@ from opentelemetry.propagate import extract
 from discord_core.routes import contract, versions
 from discord_core.routes.route import template_version
 from discord_core.utils.api_requests import SERVED, count_api_request
-from discord_core.utils.otel import AttributeNaming, SERVED_API_VERSION
+from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, SERVED_API_VERSION,
+                                    create_observable_gauge)
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +21,10 @@ class AiohttpServerBase:
     '''Base class for aiohttp HTTP servers with a standard serve() lifecycle.'''
     _host: str
     _port: int
+    # What this server is called on its server-up gauge (the ``heartbeat`` series' ``background_job``). Every
+    # server a pod runs sets one, so "is its HTTP server accepting requests" is visible for every pod the same
+    # way. A subclass that leaves it unset publishes nothing (a child of a composite, whose parent publishes).
+    SERVER_NAME: ClassVar[str | None] = None
 
     def __init__(self):
         self._draining: bool = False
@@ -28,6 +34,23 @@ class AiohttpServerBase:
         # can surface this as a liveness/heartbeat signal; it flips False as soon
         # as draining starts and once serve() tears the site down.
         self._serving: bool = False
+        if self.server_name is not None:
+            create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value, self.heartbeat_observations,
+                                    self.server_description)
+
+    @property
+    def server_name(self) -> str | None:
+        '''The name this server publishes its server-up gauge under, or None for no gauge.'''
+        return self.SERVER_NAME
+
+    @property
+    def server_description(self) -> str:
+        '''The server-up gauge's description.'''
+        return f'{self.server_name} HTTP server accepting requests'
+
+    def heartbeat_observations(self, _options=None):
+        '''Server-up gauge callback: 1 while the HTTP server is accepting requests, else 0.'''
+        return self._serving_heartbeat_observations(self.server_name)
 
     @staticmethod
     async def _read_body(request: web.Request) -> tuple:

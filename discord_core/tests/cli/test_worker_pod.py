@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from discord_core.cli._lib import worker_pod
+from discord_core.cli._lib import pod_runner, worker_pod
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.utils.common import GeneralConfig
@@ -177,8 +177,8 @@ async def test_main_loop_runs_until_signal_then_drains(captured_signals):
             captured_signals[signal.SIGTERM](signal.SIGTERM, None)
         return [extra()]
 
-    with patch.object(worker_pod, 'start_seam_checks') as seam, \
-            patch.object(worker_pod, 'create_observable_gauge') as gauge:
+    with patch.object(pod_runner, 'start_seam_checks') as seam, \
+            patch.object(pod_runner, 'create_observable_gauge') as gauge:
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, health_server, redis_manager, 'search_loop', 'Search', task_factory,
             broker_client=broker, worker=worker), timeout=5)
@@ -211,8 +211,8 @@ async def test_main_loop_minimal_pod_without_optionals(captured_signals):
             captured_signals[signal.SIGINT](signal.SIGINT, None)
         return [trigger()]
 
-    with patch.object(worker_pod, 'start_seam_checks'), \
-            patch.object(worker_pod, 'create_observable_gauge'):
+    with patch.object(pod_runner, 'start_seam_checks'), \
+            patch.object(pod_runner, 'create_observable_gauge'):
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, None, redis_manager, 'dl_loop', 'Downloader', task_factory), timeout=5)
 
@@ -232,8 +232,8 @@ async def test_main_loop_sweep_finding_nothing_is_quiet(captured_signals):
             captured_signals[signal.SIGTERM](signal.SIGTERM, None)
         return [trigger()]
 
-    with patch.object(worker_pod, 'start_seam_checks'), \
-            patch.object(worker_pod, 'create_observable_gauge'), \
+    with patch.object(pod_runner, 'start_seam_checks'), \
+            patch.object(pod_runner, 'create_observable_gauge'), \
             patch.object(worker_pod, 'logger') as log:
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, None, _redis_manager(), 'quiet_loop', 'Search', task_factory, worker=worker), timeout=5)
@@ -249,8 +249,8 @@ async def test_main_loop_drains_even_when_task_factory_fails(captured_signals):
     def task_factory(_stop_event, _loop_health):
         raise RuntimeError('factory broke')
 
-    with patch.object(worker_pod, 'start_seam_checks'), \
-            patch.object(worker_pod, 'create_observable_gauge'):
+    with patch.object(pod_runner, 'start_seam_checks'), \
+            patch.object(pod_runner, 'create_observable_gauge'):
         with pytest.raises(RuntimeError, match='factory broke'):
             await worker_pod.worker_pod_main_loop(
                 http_server, None, redis_manager, 'broken_loop', 'Search', task_factory)
@@ -283,8 +283,8 @@ async def test_main_loop_waits_for_tasks_before_closing_clients(captured_signals
             events.append('item finished')
         return [trigger(), in_flight()]
 
-    with patch.object(worker_pod, 'start_seam_checks'), \
-            patch.object(worker_pod, 'create_observable_gauge'):
+    with patch.object(pod_runner, 'start_seam_checks'), \
+            patch.object(pod_runner, 'create_observable_gauge'):
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, None, redis_manager, 'drain_loop', 'Downloader', task_factory,
             broker_client=broker, task_drain_seconds=5), timeout=5)
@@ -311,9 +311,9 @@ async def test_main_loop_cancels_tasks_past_the_drain_budget(captured_signals):
                 raise
         return [trigger(), stuck()]
 
-    with patch.object(worker_pod, 'start_seam_checks'), \
-            patch.object(worker_pod, 'create_observable_gauge'), \
-            patch.object(worker_pod, 'logger') as log:
+    with patch.object(pod_runner, 'start_seam_checks'), \
+            patch.object(pod_runner, 'create_observable_gauge'), \
+            patch.object(pod_runner, 'logger') as log:
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, None, redis_manager, 'stuck_loop', 'Downloader', task_factory,
             task_drain_seconds=0.05), timeout=5)
@@ -343,8 +343,8 @@ async def test_main_loop_walks_the_lifecycle_in_order(captured_signals, no_lifec
             captured_signals[signal.SIGTERM](signal.SIGTERM, None)
         return [trigger()]
 
-    with patch.object(worker_pod, 'start_seam_checks'), \
-            patch.object(worker_pod, 'create_observable_gauge'):
+    with patch.object(pod_runner, 'start_seam_checks'), \
+            patch.object(pod_runner, 'create_observable_gauge'):
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, health_server, redis_manager, 'search_loop', 'Search', task_factory,
             broker_client=broker), timeout=5)
