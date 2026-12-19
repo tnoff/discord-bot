@@ -1,4 +1,10 @@
 # Changelog
+## [0.22.13] - 2026-12-19
+
+### Changed
+
+- Added telemetry.yaml, the manifest the pod's tests are checked against (otel-contract); no runtime change
+
 ## [0.22.12] - 2026-12-19
 
 ### Changed

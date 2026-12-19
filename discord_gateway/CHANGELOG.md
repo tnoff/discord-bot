@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.60] - 2026-12-19
+
+### Changed
+
+- Added telemetry.yaml, the manifest the pod's tests are checked against (otel-contract), and made the cog_load tests close the coroutines their stand-in create_task is given, which the plugin showed were left never awaited; no runtime change
+
 ## [3.17.59] - 2026-12-19
 
 ### Changed
