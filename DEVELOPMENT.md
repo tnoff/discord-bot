@@ -218,7 +218,7 @@ tox
 
 ## Workflows
 
-Three workflows plus `notify-failure.yml`:
+Three workflows plus `notify-failure.yml` and `youtube-revision-notes.yml`:
 
 - `ci.yml` (pull requests): `changes` decides what the diff can affect; `checks` runs the secret scan, the
   workflow-contract check, the package version check and the `discord_core` pin check as steps of one job; `tox`
@@ -228,6 +228,9 @@ Three workflows plus `notify-failure.yml`:
   and a docker-apps bump job per image, the tox cache warm-up when a `pyproject.toml` or `tox.ini` changed, and
   TechDocs when `docs/`, `mkdocs.yml`, `catalog-info.yaml` or the root docs changed. The docs publish on the
   `discord-gateway` Component.
+- `youtube-revision-notes.yml` (pull requests touching `.github/youtube-api-revision.txt`): Renovate's PR for a new
+  YouTube Data API revision date carries no changelog, so this posts Google's entries between the old and new date
+  as a comment (`ci/_youtube_revision_notes.py`), updated in place on a rebase. It gates nothing.
 - `scheduled.yml` (weekly, or by hand): Renovate, stale-branch cleanup and the tox cache warm-up. A manual run
   does Renovate by default; branch cleanup is an opt-in checkbox and `tox` can be `off`, `cache` or `full`.
 
