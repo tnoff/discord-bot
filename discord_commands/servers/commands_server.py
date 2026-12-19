@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 class CommandsHttpServer(GuildTeardownHandlersMixin, AiohttpServerBase):
     '''aiohttp server in front of a CommandExecutor and a GuildTeardown.'''
 
+    # The server-up gauge's name, which core's AiohttpServerBase publishes: ``heartbeat{background_job="commands_server"}``.
+    SERVER_NAME = 'commands_server'
+
     # bandit B104: '0.0.0.0' default is intentional — the gateway reaches this pod across the docker/k8s network; callers override host via constructor arg
     def __init__(self, executor: CommandExecutor, teardown: GuildTeardown, host: str = '0.0.0.0', port: int = 8086):  # nosec B104
         super().__init__()

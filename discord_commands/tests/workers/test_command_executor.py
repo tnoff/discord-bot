@@ -1,11 +1,13 @@
 import asyncio
 import json
 from logging import getLogger
+from unittest.mock import AsyncMock
 
 import pytest
 
 from discord_core.types.command_args import NoArgs
 from discord_core.types.command_envelope import CommandEnvelope
+from discord_core.utils.loop_health import LoopHealth
 
 from discord_commands.workers import command_claims, command_executor
 from discord_commands.workers.command_executor import MAX_CLAIMS, encode
@@ -171,8 +173,11 @@ async def test_a_command_that_cannot_be_stored_is_not_acknowledged():
 
 
 @pytest.mark.asyncio
-async def test_close_lets_accepted_commands_finish_within_the_budget():
-    '''A command answered 202 is run on shutdown if there is time, not dropped at SIGTERM.'''
+async def test_close_lets_the_command_in_hand_finish_and_claims_no_more():
+    '''
+    A command already running at SIGTERM is finished if there is time. Nothing more is claimed from the list:
+    a draining pod takes no new work, and the next pod picks up what is still queued.
+    '''
     recorder = Recorder()
     recorder.release['clear'] = asyncio.Event()
     executor = make_executor({'clear': recorder.handler('clear'), 'skip': recorder.handler('skip')}, drain_seconds=5)
@@ -184,8 +189,11 @@ async def test_close_lets_accepted_commands_finish_within_the_budget():
     assert not closing.done()
     recorder.release['clear'].set()
     await closing
-    assert [name for name, _, _ in recorder.ran] == ['clear', 'skip']
+    assert [name for name, _, _ in recorder.ran] == ['clear']
     assert not executor._workers  # pylint: disable=protected-access
+    # The second command was accepted and is still on the list, for the next pod, and the guild is still tracked.
+    assert await executor._claims.counts() == (1, 0)  # pylint: disable=protected-access
+    assert await executor._claims.guilds() == [1]  # pylint: disable=protected-access
 
 
 @pytest.mark.asyncio
@@ -262,10 +270,10 @@ async def test_a_dead_workers_commands_are_picked_up_once_its_lease_lapses():
     recorder = Recorder()
     new = make_executor({'hello': recorder.handler('hello')}, make_claims(manager, 'new'))
     await new.start()
-    await new.close()
     # The dead worker's lease was never written, so it counts as lapsed.
     await until(lambda: recorder.ran or not new._workers)  # pylint: disable=protected-access
     await settle(new)
+    await new.close()
     assert [name for name, _, _ in recorder.ran] == ['hello']
 
 
@@ -506,3 +514,30 @@ async def test_commands_put_back_from_a_dead_worker_are_counted(recorded):
     await settle(executor)
     await executor.close()
     assert ('reaped', 1) in recorded
+
+
+@pytest.mark.asyncio
+async def test_a_draining_executor_starts_no_worker_for_a_command_submitted_late():
+    '''A submit that slips in after close() is accepted onto the list but gets no worker: the next pod runs it.'''
+    recorder = Recorder()
+    executor = make_executor({'hello': recorder.handler('hello')})
+    await executor.close()
+    await executor.submit('hello', envelope(), NoArgs(), 'r-1')
+    assert not executor._workers  # pylint: disable=protected-access
+    assert not recorder.ran
+    assert await executor._claims.counts() == (1, 0)  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_the_maintenance_task_reports_into_the_health_it_is_given():
+    '''A pass that completes is a success and one that raises is an error, and neither stops the loop.'''
+    health = LoopHealth('command_executor')
+    executor = make_executor({'hello': Recorder().handler('hello')}, maintenance_seconds=0.01)
+    executor.watch(health)
+    await executor.start()
+    await asyncio.sleep(0.05)
+    assert health.consecutive_errors == 0
+    assert health.seconds_since_success < 0.05
+    executor._claims.refresh_lease = AsyncMock(side_effect=RuntimeError('redis blip'))  # pylint: disable=protected-access
+    await until(lambda: health.consecutive_errors > 0)
+    await executor.close()

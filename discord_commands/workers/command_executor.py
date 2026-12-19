@@ -37,6 +37,7 @@ from pydantic import BaseModel
 
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import parse_args
+from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_context
 from discord_core.workers.drain import drain_tasks
 
@@ -86,6 +87,19 @@ class CommandExecutor:
         self._maintenance_seconds = maintenance_seconds
         self._workers: dict[int, Task] = {}
         self._maintenance: Task | None = None
+        # Set when the pod starts draining: no guild worker claims another command after it.
+        self._closing = False
+        self._health: LoopHealth | None = None
+
+    def watch(self, health: LoopHealth) -> None:
+        '''
+        Report the maintenance task into ``health``, the pod's loop-health entry for this executor.
+
+        The maintenance task is what finds guilds with commands and no worker, and keeps the lease that stops
+        another pod reaping this one's commands, so a pass that stops completing is the executor wedged. A pass
+        that raises is logged and retried, and counts as an error, not a success.
+        '''
+        self._health = health
 
     def serves(self, command: str) -> bool:
         '''Whether this build has a handler for the command.'''
@@ -112,10 +126,12 @@ class CommandExecutor:
 
     async def close(self):
         '''
-        Stop looking for work, then let the guild workers run what they hold for ``drain_seconds``
-        before cancelling them. Call it once nothing more can be submitted. A command cut off is put
-        back on its list for the next pod.
+        Stop looking for work, then let each guild worker finish the command it is on, for ``drain_seconds``
+        before cancelling them. A worker claims nothing more once this is called: what is still queued stays
+        on its list for the next pod, which picks the guild up at startup. A command cut off is put back on
+        its list the same way.
         '''
+        self._closing = True
         if self._maintenance is not None:
             self._maintenance.cancel()
             await asyncio.gather(self._maintenance, return_exceptions=True)
@@ -123,7 +139,7 @@ class CommandExecutor:
         await drain_tasks(list(self._workers.values()), self.drain_seconds, self.logger, 'CommandExecutor')
 
     def _ensure_worker(self, guild_id: int) -> None:
-        if guild_id not in self._workers:
+        if not self._closing and guild_id not in self._workers:
             self._workers[guild_id] = create_task(self._drain(guild_id))
 
     async def _maintain(self) -> None:
@@ -135,7 +151,11 @@ class CommandExecutor:
             try:
                 await self._claims.refresh_lease()
                 await self._sweep(reap=ticks % REAP_EVERY == 0)
+                if self._health is not None:
+                    self._health.record_success()
             except Exception:
+                if self._health is not None:
+                    self._health.record_error()
                 self.logger.exception('CommandExecutor :: maintenance failed, trying again')
 
     async def _sweep(self, reap: bool) -> None:
@@ -150,7 +170,7 @@ class CommandExecutor:
     async def _drain(self, guild_id: int):
         '''Run one guild's commands, oldest first, until it has none left.'''
         try:
-            while True:
+            while not self._closing:
                 raw = await self._claims.claim(guild_id)
                 if raw is None:
                     if await self._claims.finish_guild(guild_id):

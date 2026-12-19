@@ -7,7 +7,9 @@ import pytest
 from click.testing import CliRunner
 from pydantic import ValidationError
 
+from discord_core.cli._lib import pod_runner
 from discord_core.exceptions import DiscordBotException
+from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_commands.cli import commands as commands_cli
@@ -36,6 +38,16 @@ def general_config(health=False, redis_url='redis://redis:6379/0'):
                            seam_contract=None, redis_url=redis_url, redis_sentinel=None)
 
 
+@pytest.fixture(autouse=True)
+def quiet_runner():
+    '''run_pod registers loop health, which is process-wide: keep it out of other tests.'''
+    POD_LIFECYCLE.reset()
+    LOOP_HEALTH.reset()
+    yield
+    POD_LIFECYCLE.reset()
+    LOOP_HEALTH.reset()
+
+
 @pytest.fixture(name='run_loop')
 def fixture_run_loop(mocker):
     '''run() hands main_loop's coroutine to run_loop; capture its arguments instead of running it.'''
@@ -54,8 +66,9 @@ def test_run_builds_the_server_on_the_configured_port(run_loop):
     assert http_server._teardown is teardown  # pylint: disable=protected-access
     assert kwargs['health_server'] is None
     assert kwargs['dispatcher']._base_url == DISPATCH_URL  # pylint: disable=protected-access
-    assert len(kwargs['closers']) == 8
-    assert kwargs['closers'][-1] == redis_manager.close
+    assert len(kwargs['closers']) == 7
+    # run_pod closes Redis itself, after every closer
+    assert redis_manager.close not in kwargs['closers']
     assert teardown.download_client._base_url == 'http://downloader:8083'  # pylint: disable=protected-access
     assert 'result_loops' not in kwargs
     assert 'dispatch_loops' not in kwargs
@@ -196,17 +209,17 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     def fake_signals():
         yield stop_event
 
-    mocker.patch.object(commands_cli, 'shutdown_event_signals', fake_signals)
-    mocker.patch.object(commands_cli, 'start_seam_checks', side_effect=lambda: order.append('seams'))
+    mocker.patch.object(pod_runner, 'shutdown_event_signals', fake_signals)
+    mocker.patch.object(pod_runner, 'start_seam_checks', side_effect=lambda: order.append('seams'))
     http_server = MagicMock()
     http_server.serve = AsyncMock(side_effect=lambda: order.append('serve'))
     http_server.drain_and_stop = AsyncMock(side_effect=lambda: order.append('drain'))
-    redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: order.append('redis')))
+    redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: order.append('redis')), close=AsyncMock())
     metrics = MagicMock(run=AsyncMock(side_effect=lambda _stop: order.append('metrics')))
-    executor = MagicMock()
+    executor = MagicMock(drain_seconds=1.0)
     executor.start = AsyncMock(side_effect=lambda: order.append('executor-start'))
     executor.close = AsyncMock(side_effect=lambda: order.append('close'))
-    teardown = MagicMock()
+    teardown = MagicMock(grace=1.0)
     teardown.start = AsyncMock(side_effect=lambda: order.append('teardown-start'))
     teardown.close = AsyncMock(side_effect=lambda: order.append('teardown'))
     health_server = MagicMock()
@@ -227,7 +240,9 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     assert not loop_task.done()
     stop_event.set()
     await loop_task
-    assert order[-6:] == ['drain', 'close', 'teardown', 'dispatcher', 'store', 'playlist']
+    # The server refuses requests and the executor and teardown stop in the same step; the clients close after.
+    assert sorted(order[-6:-3]) == ['close', 'drain', 'teardown']
+    assert order[-3:] == ['dispatcher', 'store', 'playlist']
     assert {'serve', 'health', 'seams'} <= set(order)
     # What a previous pod left is picked up before anything is served.
     assert order.index('redis') < order.index('executor-start') < order.index('teardown-start') < order.index('serve')
@@ -244,22 +259,19 @@ async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker):
     def fake_signals():
         yield stop_event
 
-    mocker.patch.object(commands_cli, 'shutdown_event_signals', fake_signals)
-    mocker.patch.object(commands_cli, 'start_seam_checks')
+    mocker.patch.object(pod_runner, 'shutdown_event_signals', fake_signals)
+    mocker.patch.object(pod_runner, 'start_seam_checks')
     http_server = MagicMock(serve=AsyncMock())
     http_server.drain_and_stop = AsyncMock(side_effect=lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase))
-    redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: seen.setdefault('redis start', POD_LIFECYCLE.phase)))
-    executor = MagicMock(start=AsyncMock())
+    redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: seen.setdefault('redis start', POD_LIFECYCLE.phase)),
+                              close=AsyncMock(side_effect=lambda: seen.setdefault('redis close', POD_LIFECYCLE.phase)))
+    executor = MagicMock(start=AsyncMock(), drain_seconds=1.0)
     executor.close = AsyncMock(side_effect=lambda: seen.setdefault('executor close', POD_LIFECYCLE.phase))
-    teardown = MagicMock(start=AsyncMock(), close=AsyncMock())
+    teardown = MagicMock(start=AsyncMock(), close=AsyncMock(), grace=1.0)
     metrics = MagicMock(run=AsyncMock())
     dispatcher = MagicMock(close=AsyncMock(side_effect=lambda: seen.setdefault('dispatcher close', POD_LIFECYCLE.phase)))
 
-    async def close_redis():
-        seen['redis close'] = POD_LIFECYCLE.phase
-
-    await commands_cli.main_loop(http_server, executor, teardown, redis_manager, metrics,
-                                 dispatcher=dispatcher, closers=[close_redis])
+    await commands_cli.main_loop(http_server, executor, teardown, redis_manager, metrics, dispatcher=dispatcher)
 
     assert seen == {'redis start': Phase.STARTING, 'running': Phase.RUNNING, 'http drain': Phase.DRAINING,
                     'executor close': Phase.DRAINING, 'dispatcher close': Phase.CLOSING,
@@ -278,14 +290,14 @@ async def test_main_loop_runs_without_a_health_server(mocker):
     def fake_signals():
         yield stop_event
 
-    mocker.patch.object(commands_cli, 'shutdown_event_signals', fake_signals)
-    mocker.patch.object(commands_cli, 'start_seam_checks')
+    mocker.patch.object(pod_runner, 'shutdown_event_signals', fake_signals)
+    mocker.patch.object(pod_runner, 'start_seam_checks')
     http_server = MagicMock()
     http_server.serve = AsyncMock()
     http_server.drain_and_stop = AsyncMock()
-    redis_manager = MagicMock(start=AsyncMock())
-    executor = MagicMock(start=AsyncMock(), close=AsyncMock())
-    teardown = MagicMock(start=AsyncMock(), close=AsyncMock())
+    redis_manager = MagicMock(start=AsyncMock(), close=AsyncMock())
+    executor = MagicMock(start=AsyncMock(), close=AsyncMock(), drain_seconds=1.0)
+    teardown = MagicMock(start=AsyncMock(), close=AsyncMock(), grace=1.0)
     metrics = MagicMock(run=AsyncMock())
     await commands_cli.main_loop(http_server, executor, teardown, redis_manager, metrics)
     metrics.run.assert_awaited_once()
@@ -304,3 +316,27 @@ def test_main_reads_the_config_file_and_runs(mocker):
     assert result.exit_code == 0
     parse.assert_called_once_with('/tmp/discord.cnf')
     run.assert_called_once_with({'general': {}}, 'cfg')
+
+
+@pytest.mark.asyncio
+async def test_main_loop_watches_only_the_executor_and_hands_it_its_health(mocker):
+    '''The executor's maintenance task is the one worker-health signal; teardown and metrics are not gated on.'''
+    run = mocker.patch.object(commands_cli, 'run_pod', new=AsyncMock())
+    executor = MagicMock(drain_seconds=10.0, close=AsyncMock())
+    teardown = MagicMock(grace=10.0, close=AsyncMock())
+    metrics = MagicMock()
+    await commands_cli.main_loop(MagicMock(), executor, teardown, MagicMock(), metrics)
+
+    spec = run.call_args.args[0]
+    assert spec.name == 'commands'
+    assert [(worker.name, worker.watched) for worker in spec.workers] == [
+        ('command_executor', True), ('guild_teardown', False), ('command_metrics', False)]
+    health = MagicMock()
+    spec.workers[0].start(asyncio.Event(), health)
+    executor.watch.assert_called_once_with(health)
+    # The executor's own budget governs; the pod's bound sits just outside it.
+    assert spec.workers[0].drain_seconds > executor.drain_seconds
+    await spec.workers[0].stop()
+    executor.close.assert_awaited_once()
+    assert spec.workers[1].stop is teardown.close
+    assert spec.on_start == [executor.start, teardown.start]
