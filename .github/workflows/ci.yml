@@ -8,7 +8,6 @@ name: CI
 #   build          one build-and-scan leg per image this PR can change
 #   bump-version   Renovate's dev- PRs only
 #   youtube-contract  the YouTube API revision bump only: do the endpoints and fields we use still match?
-#   revision-notes    the same PR: comments Google's changelog entries (advisory)
 #   result         the one aggregate context the branch ruleset requires
 #
 # The `changes` logic lives in ci/ (standard library only, with tests) rather than in shell here: it has edge
@@ -206,57 +205,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m ci._youtube_api_contract | tee -a "${GITHUB_STEP_SUMMARY}"
-
-  # Renovate's PR for a new YouTube Data API revision date only says "old date -> new date", because a custom
-  # datasource cannot carry release notes. This posts Google's entries in between (ci/_youtube_revision_notes.py) as
-  # one comment, found by its marker and updated in place, because Renovate rewrites the PR body whenever it rebases.
-  # The contract job above sees the shape; this is for what only Google's prose says (deprecations, quotas, behavior).
-  #
-  # ADVISORY: deliberately NOT in `result`'s needs, so a flaky fetch from developers.google.com cannot block a merge.
-  # A fork's GITHUB_TOKEN cannot comment, hence the repository check.
-  revision-notes:
-    name: YouTube revision notes
-    needs: changes
-    if: needs.changes.outputs.youtube_revision == 'true' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Build the notes
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --quiet origin "${BASE_REF}"
-          python3 -m ci._youtube_revision_notes --base "origin/${BASE_REF}" > "${RUNNER_TEMP}/notes.md"
-          cat "${RUNNER_TEMP}/notes.md" >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Post or update the comment
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          if [ ! -s "${RUNNER_TEMP}/notes.md" ]; then
-            echo "no notes to post"
-            exit 0
-          fi
-          marker='<!-- youtube-revision-notes -->'
-          id="$(gh api --paginate "repos/${REPO}/issues/${PR}/comments" \
-            --jq ".[] | select(.body | startswith(\"${marker}\")) | .id" | sed -n 1p)"
-          if [ -n "${id}" ]; then
-            gh api --method PATCH "repos/${REPO}/issues/comments/${id}" -F "body=@${RUNNER_TEMP}/notes.md" > /dev/null
-          else
-            gh api --method POST "repos/${REPO}/issues/${PR}/comments" -F "body=@${RUNNER_TEMP}/notes.md" > /dev/null
-          fi
 
   result:
     name: CI result
