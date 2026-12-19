@@ -4,7 +4,7 @@ Say what Google changed in the YouTube Data API between two revision dates.
 `.github/youtube-api-revision.txt` holds the date of the newest entry in Google's revision history, and
 Renovate raises a PR when that date moves (see the youtube-api-revisions datasource in renovate.json). The
 datasource cannot carry release notes, so the PR says only "2026-11-16 -> 2026-12-15". This prints the entries
-in between as Markdown, for the `youtube-revision-notes` workflow to post as a PR comment.
+in between as Markdown, for ci.yml's `revision-notes` job to post as a PR comment.
 
     python3 -m ci._youtube_revision_notes --base origin/main
 
