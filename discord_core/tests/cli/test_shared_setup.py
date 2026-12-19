@@ -71,6 +71,8 @@ def test_setup_otlp_enabled_wires_traces_metrics_logs():
             mock.stop()
     assert result is started['LoggerProvider'].return_value
     assert added == [started['LoggingHandler'].return_value]
+    (log_filter,), _ = started['LoggingHandler'].return_value.addFilter.call_args
+    assert isinstance(log_filter, common.ExcludeExporterLogs)
     started['trace'].set_tracer_provider.assert_called_once_with(started['TracerProvider'].return_value)
     started['RequestsInstrumentor'].return_value.instrument.assert_called_once_with(
         tracer_provider=started['TracerProvider'].return_value)
@@ -85,6 +87,19 @@ def test_setup_otlp_enabled_wires_traces_metrics_logs():
     started['set_logger_provider'].assert_called_once_with(started['LoggerProvider'].return_value)
     started['LoggerProvider'].return_value.add_log_record_processor.assert_called_once_with(
         started['BatchLogRecordProcessor'].return_value)
+
+
+def test_exclude_exporter_logs_filter():
+    '''Export-path records (urllib3, opentelemetry.*) are dropped from OTLP; app records are kept.'''
+    log_filter = common.ExcludeExporterLogs()
+
+    def record(name):
+        return logging.LogRecord(name, logging.INFO, __file__, 1, 'msg', None, None)
+
+    assert not log_filter.filter(record('urllib3.connectionpool'))
+    assert not log_filter.filter(record('opentelemetry.exporter.otlp.proto.grpc.exporter'))
+    assert log_filter.filter(record('discord_core.utils.common'))
+    assert log_filter.filter(record('root'))
 
 
 def test_setup_profiling_starts_memory_and_process_profilers():
