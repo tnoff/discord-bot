@@ -34,7 +34,7 @@ dependencies = [
     # s3-client, pinned to a released tag the same way as dappertable: the SQLite backup worker (#1321)
     # uploads through it, signing with the pod's OCI resource principal (the oci extra). It pins urllib3
     # and aiohttp exactly, so a bump of either is an s3-client release rather than a Renovate PR here.
-    "s3-client[async,oci] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.1.tar.gz",
+    "s3-client[async,oci] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.6.0.tar.gz",
 ]
 
 [project.scripts]
