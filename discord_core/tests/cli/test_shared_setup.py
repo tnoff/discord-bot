@@ -98,7 +98,7 @@ def test_exclude_exporter_logs_filter():
 
     assert not log_filter.filter(record('urllib3.connectionpool'))
     assert not log_filter.filter(record('opentelemetry.exporter.otlp.proto.grpc.exporter'))
-    assert log_filter.filter(record('discord_gateway.cogs.music'))
+    assert log_filter.filter(record('discord_core.utils.common'))
     assert log_filter.filter(record('root'))
 
 
