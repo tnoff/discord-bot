@@ -19,7 +19,6 @@ import asyncio
 import logging
 from contextlib import suppress
 from enum import Enum
-from functools import partial
 
 from opentelemetry.metrics import Observation
 from opentelemetry.trace import SpanKind
@@ -31,10 +30,9 @@ from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import media_request_attributes
 from discord_core.types.playlist import PlaylistItemAddStatus, PlaylistItemWrite
 from discord_core.types.playlist_add_request import PlaylistAddRequest
-from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, async_otel_span_wrapper,
-                                     create_observable_gauge, loop_heartbeat_observations,
-                                     span_links_from_context)
+from discord_core.utils.loop_health import LoopHealth
+from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, async_otel_span_wrapper,
+                                     create_observable_gauge, span_links_from_context)
 
 from discord_broker.workers.broker_metrics import BrokerMetricNaming
 from discord_broker.workers.download_result_claims import DownloadResultClaims
@@ -97,9 +95,6 @@ class DownloadResultWorker:
         self._reap_interval = reap_interval
         self._max_attempts = max_attempts
         self._processing = 0
-        create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                partial(loop_heartbeat_observations, LOOP_DOWNLOAD_RESULT_WORKER),
-                                'Broker download-result worker heartbeat')
         create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.DOWNLOAD_RESULTS_PROCESSING.value,
                                 self.processing_observations,
                                 'Download results this broker pod holds mid hand-off')
@@ -306,9 +301,12 @@ class DownloadResultWorker:
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(stop_event.wait(), timeout=self._error_backoff)
 
-    async def run(self, stop_event: asyncio.Event) -> None:
-        '''Drain until stop_event is set; busy while there are results, waiting for a wake token when idle.'''
-        health = LOOP_HEALTH.register(LOOP_DOWNLOAD_RESULT_WORKER)
+    async def run(self, stop_event: asyncio.Event, health: LoopHealth) -> None:
+        '''
+        Drain until stop_event is set; busy while there are results, waiting for a wake token when idle.
+
+        ``health`` is the worker's loop-health entry, registered (and its heartbeat gauge published) by the pod.
+        '''
         reap_at = 0.0
         loop = asyncio.get_running_loop()
         while not stop_event.is_set():

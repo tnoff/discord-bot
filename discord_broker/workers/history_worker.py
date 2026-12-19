@@ -20,16 +20,14 @@ MAX_ATTEMPTS, and anything else is logged and dropped.
 import asyncio
 import logging
 from enum import Enum
-from functools import partial
 
 import aiohttp
 from opentelemetry.metrics import Observation
 
 from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.playlist import PlaylistItemWrite
-from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming,
-                                     create_observable_gauge, loop_heartbeat_observations)
+from discord_core.utils.loop_health import LoopHealth
+from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, create_observable_gauge
 
 from discord_broker.workers.broker_metrics import BrokerMetricNaming
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
@@ -75,9 +73,6 @@ class HistoryWorker:
         self._max_attempts = max_attempts
         self._history_playlist_ids: dict[int, int] = {}
         self._depth = 0
-        create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                partial(loop_heartbeat_observations, LOOP_HISTORY_WORKER),
-                                'Broker history worker heartbeat')
         create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.HISTORY_EVENT_QUEUE_DEPTH.value,
                                 self.depth_observations,
                                 'Play records waiting for the broker history worker')
@@ -149,9 +144,12 @@ class HistoryWorker:
             return Outcome.DONE
         return Outcome.DONE
 
-    async def run(self, stop_event: asyncio.Event) -> None:
-        '''Drain until stop_event is set; busy while there are records, waiting for a wake token when idle.'''
-        health = LOOP_HEALTH.register(LOOP_HISTORY_WORKER)
+    async def run(self, stop_event: asyncio.Event, health: LoopHealth) -> None:
+        '''
+        Drain until stop_event is set; busy while there are records, waiting for a wake token when idle.
+
+        ``health`` is the worker's loop-health entry, registered (and its heartbeat gauge published) by the pod.
+        '''
         while not stop_event.is_set():
             try:
                 outcome = await self.process_one()

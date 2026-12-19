@@ -261,7 +261,7 @@ async def test_run_drains_the_backlog_then_stops_when_told(env):
     '''Records are written as they arrive, and a stop is picked up without waiting out an interval.'''
     await env.push(*[_event(title=f't{i}') for i in range(3)])
     stop = asyncio.Event()
-    task = asyncio.create_task(env.worker.run(stop))
+    task = asyncio.create_task(env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
     for _ in range(100):
         if len(env.playlists.written) == 3:
             break
@@ -285,7 +285,7 @@ async def test_run_registers_a_heartbeat_that_reads_stopped_once_the_pod_drains(
     out (a worker that died for any other reason should go stalled, not hide): the pod's drain does that.
     '''
     stop = asyncio.Event()
-    task = asyncio.create_task(env.worker.run(stop))
+    task = asyncio.create_task(env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
     await asyncio.sleep(0.05)
     assert LOOP_HEALTH.get(history_worker.LOOP_HISTORY_WORKER).status == LoopStatus.OK
     stop.set()
@@ -311,7 +311,7 @@ async def test_run_survives_an_unexpected_error_and_keeps_going(env, caplog):
     await env.push(_event())
     stop = asyncio.Event()
     with caplog.at_level(logging.ERROR):
-        task = asyncio.create_task(env.worker.run(stop))
+        task = asyncio.create_task(env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
         for _ in range(100):
             if env.playlists.written:
                 break
@@ -330,7 +330,7 @@ async def test_the_backlog_gauge_follows_the_record_list():
     await env.push(_event(), _event(title='b'))
     env.analytics.errors = [DatabaseUnavailable('down')] * 5000
     stop = asyncio.Event()
-    task = asyncio.create_task(env.worker.run(stop))
+    task = asyncio.create_task(env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
     await asyncio.sleep(0.1)
     stop.set()
     await asyncio.wait_for(task, timeout=1)
@@ -389,7 +389,7 @@ async def test_an_idle_loop_is_woken_by_a_record_rather_than_waiting_out_the_int
     '''With a 30s idle interval a record put back is still recorded at once: the put leaves a wake token.'''
     idle_env = Env(idle_interval=30.0, error_backoff=0.01)
     stop = asyncio.Event()
-    task = asyncio.create_task(idle_env.worker.run(stop))
+    task = asyncio.create_task(idle_env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
     await asyncio.sleep(0.1)
     await idle_env.queues.requeue_history_event(_event(title='Woken'))
     for _ in range(100):
@@ -406,7 +406,7 @@ async def test_a_wait_that_fails_is_logged_and_the_loop_keeps_draining(env, mock
     '''The idle wait sits outside the pass guard; a failure there must back off, not end the worker.'''
     mocker.patch.object(env.queues, 'wait_for_history_event', side_effect=RuntimeError('wait broke'))
     stop = asyncio.Event()
-    task = asyncio.create_task(env.worker.run(stop))
+    task = asyncio.create_task(env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
     await asyncio.sleep(0.1)
     assert not task.done()
     await env.push(_event(title='After'))

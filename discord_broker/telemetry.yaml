@@ -46,6 +46,10 @@ logs:
     fields: {}
     levels:
     - WARNING
+  discord_core.cli._lib.pod_runner:
+    fields: {}
+    levels:
+    - WARNING
   discord_core.clients.http_broker_client:
     fields: {}
     levels:

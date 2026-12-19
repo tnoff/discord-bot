@@ -15,7 +15,7 @@ from discord_core.servers.base import AiohttpServerBase
 from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.playlist_add_request import parse_media_request
-from discord_core.utils.otel import otel_span_wrapper, create_observable_gauge, METER_PROVIDER, MetricNaming
+from discord_core.utils.otel import otel_span_wrapper
 
 from discord_core.routes import broker as broker_routes
 from discord_core.routes.cache_corrupt import REPORT_CORRUPT_CACHE_OBJECT
@@ -63,6 +63,10 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
     yields an empty answer.
     '''
 
+    # The server-up gauge's name, which core's AiohttpServerBase publishes: the broker pod's HTTP server was
+    # invisible on the dashboard until it had one, and its outage only surfaced as the loops that call it dying.
+    SERVER_NAME = 'broker'
+
     # bandit B104: '0.0.0.0' default is intentional — worker/bot pods reach the broker across the docker/k8s network; callers override host via constructor arg
     def __init__(self, broker: MediaBrokerBase, host: str = '0.0.0.0', port: int = 8081,  # nosec B104
                  *, result_queue: DownloadResultQueue,
@@ -79,20 +83,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         # The broker pod passes a Redis-backed queue so multiple broker pods
         # push onto one download-result list, which its download-result worker claims from.
         self._result_queue: DownloadResultQueue = result_queue
-        # Heartbeat so the broker pod has a first-class liveness series like the
-        # bot cogs and the dispatcher. The broker previously emitted no heartbeat
-        # at all, so a broker that was down (or not yet accepting connections at
-        # startup) was invisible on the dashboard — its outage only surfaced
-        # indirectly as the bot's process_download_results loop dying. Emitted
-        # under job="discord-broker".
-        create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                self.heartbeat_observations,
-                                'Broker HTTP server heartbeat')
-
-    def heartbeat_observations(self, _options=None):
-        '''OTEL observable-gauge callback: 1 while the HTTP server is up and
-        accepting requests, else 0. Public so it can be exercised directly.'''
-        return self._serving_heartbeat_observations('broker')
 
     def route_handlers(self) -> dict[Route, object]:
         '''Map every route on the broker seam to the handler that serves it.
