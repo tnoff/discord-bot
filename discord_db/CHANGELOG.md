@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.27] - 2026-12-19
+
+### Changed
+
+- Bumped tnoff/s3-client to v0.6.0
+
 ## [3.4.26] - 2026-12-19
 
 ### Changed
