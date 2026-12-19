@@ -15,6 +15,10 @@
 # http://discord-db:8085 and only discord.db.conf carries a
 # sql_connection_statement, so the cutover has happened and the README is stale.
 #
+# The otel-contract edge on every tier is the exception: it comes from each pod's own
+# telemetry.yaml, which the otel-contract pytest plugin checks in the test run (a test-time
+# dependency, not a runtime one).
+#
 # The only annotation is the techdocs-ref on discord-gateway, which carries the whole repo's
 # docs. The slug is derived, and kubernetes / grafana each assert a target that does not
 # exist yet. Worth recording for whoever installs the Kubernetes plugin: unlike
@@ -49,6 +53,7 @@ spec:
     - component:default/discord-broker
     - component:default/discord-commands
     - component:default/discord-dispatcher
+    - component:default/otel-contract
     - resource:default/discord-data-cache-bucket
   consumesApis:
     - api:default/broker
@@ -73,6 +78,7 @@ spec:
   lifecycle: production
   system: discord
   dependsOn:
+    - component:default/otel-contract
     - resource:default/redis
   providesApis:
     - api:default/dispatch
@@ -94,6 +100,7 @@ spec:
   dependsOn:
     - component:default/discord-db
     - component:default/discord-dispatcher
+    - component:default/otel-contract
     - resource:default/discord-data-cache-bucket
     - resource:default/redis
   providesApis:
@@ -119,6 +126,7 @@ spec:
   system: discord
   dependsOn:
     - component:default/discord-broker
+    - component:default/otel-contract
     - resource:default/discord-data-cache-bucket
     - resource:default/redis
   providesApis:
@@ -143,6 +151,7 @@ spec:
   dependsOn:
     - component:default/discord-broker
     - component:default/discord-downloader
+    - component:default/otel-contract
     - resource:default/redis
   providesApis:
     - api:default/media-search
@@ -172,6 +181,7 @@ spec:
   system: discord
   dependsOn:
     - component:default/discord-dispatcher
+    - component:default/otel-contract
     - resource:default/discord-sqlite
   providesApis:
     - api:default/database
@@ -204,6 +214,7 @@ spec:
     - component:default/discord-dispatcher
     - component:default/discord-downloader
     - component:default/discord-search
+    - component:default/otel-contract
     - resource:default/redis
   providesApis:
     - api:default/commands
