@@ -113,7 +113,7 @@ jobs:
       - name: Mint tnoff-ci token
         id: app-token
         if: steps.scope.outputs.release == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
         with:
           client-id: ${{ secrets.CI_APP_CLIENT_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
@@ -397,7 +397,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/techdocs-publish-oidc.yml@717d50d682ec44c1e8a7b73e18f12a90735cc4d8  # techdocs-publish-oidc-v1.1.2
+    uses: tnoff/github-workflows/.github/workflows/techdocs-publish-oidc.yml@057fc60270d3857b4b14de0361b7e9b6ee2889a1  # techdocs-publish-oidc-v1.1.4
     with:
       entity_ref: default/Component/discord-gateway
       techdocs_bucket_name: backstage_techdocs
