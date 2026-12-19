@@ -7,6 +7,7 @@ name: CI
 #   tox            the test matrix (container image with ffmpeg, git and tox)
 #   build          one build-and-scan leg per image this PR can change
 #   bump-version   Renovate's dev- PRs only
+#   youtube-contract  the YouTube API revision bump only: do the endpoints and fields we use still match?
 #   result         the one aggregate context the branch ruleset requires
 #
 # The `changes` logic lives in ci/ (standard library only, with tests) rather than in shell here: it has edge
@@ -36,6 +37,7 @@ jobs:
       only: ${{ steps.meta.outputs.only }}
       tests_skippable: ${{ steps.meta.outputs.tests_skippable }}
       workflows: ${{ steps.flags.outputs.workflows }}
+      youtube_revision: ${{ steps.flags.outputs.youtube_revision }}
       matrix: ${{ steps.images.outputs.matrix }}
       any: ${{ steps.images.outputs.any }}
     steps:
@@ -70,6 +72,11 @@ jobs:
             echo "workflows=true" >> "$GITHUB_OUTPUT"
           else
             echo "workflows=false" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "${files}" | grep -qx '\.github/youtube-api-revision\.txt'; then
+            echo "youtube_revision=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "youtube_revision=false" >> "$GITHUB_OUTPUT"
           fi
 
       # Which images this PR can actually change, from ci/_affected_images.py against the MEASURED closure in
@@ -177,6 +184,28 @@ jobs:
       app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
       app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
+  # Renovate's PR for a new YouTube Data API revision date says nothing about what changed. This compares Google's
+  # discovery document with ci/youtube-api-contract.json, the slice we use (the two methods, their parameters and the
+  # response fields we read): green means nothing we depend on moved, so the PR can merge; red prints the diff.
+  # Gated on the revision file so an unrelated PR cannot fail because Google changed something since the last bump.
+  # IN `result`'s needs, so a real change blocks the merge until someone has read it (and a failed fetch blocks it
+  # until a rerun, which is acceptable on a PR that appears a few times a month).
+  youtube-contract:
+    name: YouTube API contract
+    needs: changes
+    if: needs.changes.outputs.youtube_revision == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare with the committed contract
+        run: |
+          set -euo pipefail
+          python3 -m ci._youtube_api_contract | tee -a "${GITHUB_STEP_SUMMARY}"
+
   result:
     name: CI result
     # The stable name for the branch ruleset to require. Requiring individual jobs by name does not gate anything:
@@ -185,7 +214,7 @@ jobs:
     # one context and the jobs underneath stay free to change. `skipped` passes: the build is skipped on a PR that
     # touches no image input, and a fork PR skips the shared workflows.
     if: always()
-    needs: [changes, checks, tox, build]
+    needs: [changes, checks, tox, build, youtube-contract]
     runs-on: ubuntu-26.04
     steps:
       - name: Summarise
@@ -194,13 +223,15 @@ jobs:
           echo "checks:       ${{ needs.checks.result }}"
           echo "tox:          ${{ needs.tox.result }}"
           echo "build:        ${{ needs.build.result }}"
+          echo "youtube:      ${{ needs.youtube-contract.result }}"
 
       - name: Fail if any job failed
         if: >-
           needs.changes.result == 'failure' || needs.changes.result == 'cancelled' ||
           needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||
           needs.tox.result == 'failure' || needs.tox.result == 'cancelled' ||
-          needs.build.result == 'failure' || needs.build.result == 'cancelled'
+          needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
+          needs.youtube-contract.result == 'failure' || needs.youtube-contract.result == 'cancelled'
         run: |
           echo "::error::One or more CI jobs did not pass."
           exit 1
