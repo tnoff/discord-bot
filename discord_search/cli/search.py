@@ -62,6 +62,7 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.servers.base import AiohttpServerBase
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LoopHealth
+from discord_core.utils.pod_lifecycle import PodName
 
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.clients.http_download_client import HttpDownloadClient
@@ -304,7 +305,7 @@ def run(settings: dict, general_config: GeneralConfig):
         port=port,
     )
 
-    health_server = build_redis_health_server(general_config, redis_manager, 'search')
+    health_server = build_redis_health_server(general_config, redis_manager, PodName.SEARCH.value)
 
     search_metrics = SearchMetrics(worker)
 

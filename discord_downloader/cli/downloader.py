@@ -65,6 +65,7 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, resolve_tracing_config
 from discord_core.utils.loop_health import LoopHealth
+from discord_core.utils.pod_lifecycle import PodName
 
 from discord_core.clients.http_broker_client import HttpBrokerClient
 
@@ -298,7 +299,7 @@ def run(settings: dict, general_config: GeneralConfig):
         port=int(server_cfg.get('port', 8083)),
     )
 
-    health_server = build_redis_health_server(general_config, redis_manager, 'downloader')
+    health_server = build_redis_health_server(general_config, redis_manager, PodName.DOWNLOADER.value)
 
     download_metrics = DownloadMetrics(worker)
 
