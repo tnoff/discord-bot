@@ -1,6 +1,6 @@
 '''
 Tests for the span census (`ci/_span_census.py`): that the generated
-blocks in docs/monitoring/trace_linking.md match a live measurement, and a
+block in docs/monitoring/trace_linking.md matches a live measurement, and a
 few resolver spot-checks against known, hand-verified call sites so a future
 change to the resolution engine can't silently start producing wrong answers
 that still happen to round-trip.
@@ -14,15 +14,14 @@ from ci._span_census import (
 
 
 def test_trace_linking_doc_is_current():
-    '''docs/monitoring/trace_linking.md's generated blocks match a live measurement.
+    '''docs/monitoring/trace_linking.md's generated block matches a live measurement.
 
-    This is the test that would have caught both staleness incidents this
-    session found by hand: the leftover `_redis`-suffixed span names, and the
-    four real spans the hand-written table never listed.
+    The block lists the call sites whose span name is only known at run time, so a new one (or one that became
+    a literal) fails here until the doc is regenerated.
     '''
-    resolved, exempt = measure()
+    _resolved, exempt = measure()
     original = TRACE_LINKING_DOC.read_text(encoding='utf-8')
-    rendered = render_trace_linking_doc(original, resolved, exempt)
+    rendered = render_trace_linking_doc(original, exempt)
     if os.environ.get('UPDATE_SPAN_CENSUS'):
         TRACE_LINKING_DOC.write_text(rendered, encoding='utf-8')
         original = rendered
@@ -30,28 +29,6 @@ def test_trace_linking_doc_is_current():
         'docs/monitoring/trace_linking.md is out of date. Regenerate with:\n'
         '    UPDATE_SPAN_CENSUS=1 pytest tests/checks/test_span_census.py'
     )
-
-
-def test_every_dispatcher_span_from_the_hand_written_table_is_still_measured():
-    '''All sixteen spans the hand-written table used to list are still found
-    by measurement, under their REAL (non-`_redis`-suffixed) names -- so a
-    regression in the resolver that silently dropped dispatcher spans would
-    fail here even if it happened to also update the doc to match.
-    '''
-    resolved, _exempt = measure()
-    names = {e.name for e in resolved}
-    expected = {
-        'dispatch.send', 'dispatch.delete', 'dispatch.update_mutable',
-        'dispatch.remove_mutable', 'dispatch.update_mutable_channel',
-        'dispatch.fetch_history', 'dispatch.fetch_emojis',
-        'dispatch_client.fetch_history', 'dispatch_client.fetch_emojis',
-        'message_dispatcher.process_mutable', 'message_dispatcher.remove_mutable',
-        'message_dispatcher.send', 'message_dispatcher.delete',
-        'message_dispatcher.update_mutable_channel',
-        'message_dispatcher.fetch_history', 'message_dispatcher.fetch_emojis',
-    }
-    missing = expected - names
-    assert not missing, f'Dispatcher spans no longer measured: {missing}'
 
 
 def test_subclass_fanout_resolves_the_queue_worker_span_prefix():

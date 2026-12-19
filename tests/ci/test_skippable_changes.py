@@ -236,8 +236,8 @@ def _render_metrics(text):
 
 
 def _render_spans(text):
-    resolved, exempt = span_census.measure()
-    return span_census.render_trace_linking_doc(text, resolved, exempt)
+    _resolved, exempt = span_census.measure()
+    return span_census.render_trace_linking_doc(text, exempt)
 
 
 _RENDERERS = {

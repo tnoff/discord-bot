@@ -9,13 +9,11 @@ The bot exports metrics in OpenTelemetry format when OTLP is enabled. All metric
 ## Measured Metric Census
 
 Every `create_observable_gauge(...)` call site in the tree, resolved
-statically rather than re-typed by hand — this is what re-verifies claims
-like `message_dispatcher_queue_depth` being unemitted and which pods emit
+statically rather than re-typed by hand — this is what shows which pods emit
 `heartbeat`, by measurement instead of a one-off grep. See
-`ci/_metric_census.py`. The per-metric sections below this one are
-still hand-written for the narrative (`Usage`, historical notes); this table
-is the cross-check that they haven't drifted on the facts a measurement can
-see — name, description, unit, and which pod.
+`ci/_metric_census.py`. This table is the static
+cross-check: it also lists gauges no test exercises, which the per-pod
+[telemetry pages](telemetry.md) cannot yet.
 
 <!-- BEGIN GENERATED(metric-census) by tests/checks/test_metric_census.py. Do not edit this block by hand.
      Regenerate with: UPDATE_METRIC_CENSUS=1 pytest tests/checks/test_metric_census.py -->
@@ -75,100 +73,16 @@ gap in the resolver: see `ci/_otel_resolve.py`.
 
 <!-- END GENERATED(metric-exempt-appendix) -->
 
-## Music Player Metrics
+## Broker result queue
 
-> **Status note.** The census above caught these sections describing
-> **pre-rename** metric names and shapes — `MetricNaming`'s docstring dates
-> the real rename 2026-09-17 and these were never updated to match. The real
-> names today: `music.active_players` is `voice_sessions` (one gauge, a
-> `tracked_by` label of `player`/`voice_client` distinguishes the two
-> counting methods described below, not a per-guild `guild_id` label alone);
-> `music.multirequest_bundles` is `broker_bundles`, now emitted by the
-> **broker** pod, not the bot; `music.cache_filesystem_max`/`_used` are
-> `cache_filesystem_max_bytes`/`cache_filesystem_used_bytes`;
-> `music.download_result_queue_depth` is `result_queue_depth` with
-> `result_type="download"` (the search-result series is gone). The **mechanism** described in each section below (why the zero
-> matters, the `tracked_by` disagreement signal, the scoping caveats) is
-> still accurate — only the names and the one-name-per-concept shape are
-> stale. Not reconciled in this pass; flagged rather than rewritten so the
-> mechanism notes don't get silently altered along with the names.
+`result_queue_depth{result_type="download"}` is the number of completed download results sitting on the broker's
+result list, waiting for its own download-result worker. A sustained non-zero value means that worker
+(`download_result_worker`) is falling behind or has stalled; under normal load it drains to zero after each download.
 
-These metrics are exported by the Music cog when enabled.
-
-### `music.active_players`
-
-**Type**: Observable Gauge
-**Unit**: players
-**Description**: Number of active music players (one per guild)
-**Labels**:
-- `guild_id` (string) - Discord guild ID
-
-**Usage**: Monitor active voice connections and player usage across guilds.
-
-### `music.multirequest_bundles`
-
-**Type**: Observable Gauge
-**Unit**: bundles
-**Description**: Number of active multi-request bundles (batch playlist/album downloads)
-**Labels**:
-- `guild_id` (string) - Discord guild ID
-
-**Usage**: Track ongoing batch operations for playlists/albums.
-
-### `music.cache_filesystem_max`
-
-**Type**: Observable Gauge
-**Unit**: bytes
-**Description**: Total size of the cache filesystem
-**Labels**: None
-
-**Usage**: Monitor available storage for cache.
-
-### `music.cache_filesystem_used`
-
-**Type**: Observable Gauge
-**Unit**: bytes
-**Description**: Used size of the cache filesystem
-**Labels**: None
-
-**Usage**: Monitor cache disk usage.
-
-### `music.download_result_queue_depth`
-
-**Type**: Observable Gauge
-**Unit**: dimensionless (1)
-**Description**: Completed download results sitting on the broker's result list,
-waiting for the broker's own download-result worker to claim them (`result_queue_depth{result_type="download"}`)
-**Emitted by**: the broker pod (`cli/broker.py` → `BrokerMetrics`), from a
-background poller — the queue lives in Redis and an observable-gauge callback is
-synchronous, so it reads a cached value refreshed every 15s
-**Labels**:
-- `background_job` = `broker`
-
-**Usage**: A sustained non-zero value means the broker's download-result worker
-(`download_result_worker`) is falling behind or has stalled. Under normal load this drains
-to zero quickly after each download completes. The `result_type="search"` series is gone: the search
-pod routes its own resolved searches, and the search-result queue left with API v1 (#1396).
-
-The bot pod used to publish this same metric with
-`background_job="process_download_results"`, reading a queue that only ever
-existed in single-process mode — under HA that series was a permanent, confident
-`0` sitting next to the broker's real one. It was removed with the broker
-dual-path collapse (projects/discord-bot-ha-only); **scope any query for this
-metric to `job="discord-broker"` or to `background_job="broker"`**, not to the
-bare metric name.
-
-## MessageDispatcher Metrics
-
-### `message_dispatcher_queue_depth`
-
-**Status**: Planned — **not currently emitted**. The work queue is a single
-priority queue (a Redis sorted set), not a set
-of per-guild queues, so there is no per-guild breakdown to label, and an
-observable-gauge callback (synchronous) cannot read the Redis depth without an
-async poller. Tracked for a follow-up that adds a `depth()` to the `WorkQueue`
-interface plus a background poller; until then, dispatcher backlog is inferred
-from the worker `heartbeat` signal.
+The bot pod used to publish this same metric with `background_job="process_download_results"`, reading a queue that
+only ever existed in single-process mode, so under HA that series was a permanent, confident `0` next to the broker's
+real one. It was removed with the broker dual-path collapse. **Scope any query for this metric to
+`job="discord-broker"` or to `background_job="broker"`**, not to the bare metric name.
 
 ## Heartbeat Metrics
 
@@ -220,52 +134,18 @@ than a permanent `0`. Absence of a series means "not running here" (e.g.
 wedged". Write alerts against the series that exist rather than asserting a
 label set.
 
-## Configuration-Dependent Metrics
+## Per-pod reference
 
-Some metrics are only exported when certain features are enabled:
-
-| Metric | Required Config | Required Feature |
-|--------|----------------|------------------|
-| `music.*` | `include.music: true` | Music cog enabled |
-| `heartbeat` | N/A | Cog-specific (varies) |
-| `music.cache_filesystem_*` | Music cog + filesystem cache | Download directory configured |
-
-## Metric Cardinality
-
-Be aware of metrics with potentially high cardinality:
-
-| Metric | Label | Cardinality | Notes |
-|--------|-------|-------------|-------|
-| `music.active_players` | `guild_id` | # of guilds bot is in | Can be 100s-1000s |
-| `music.multirequest_bundles` | `guild_id` | # of guilds bot is in | Can be 100s-1000s |
-
-High cardinality can impact metrics backend performance. Consider:
-
-- Aggregating `guild_id` metrics in queries rather than storing all values
-- Using recording rules in Prometheus to pre-aggregate high-cardinality metrics
-- Filtering to specific guilds of interest
+Each pod's metrics (type, unit, labels and what a label may hold) and spans (kind, attributes) are on the generated
+pages under [Telemetry contract](telemetry.md), checked against that pod's tests. A metric no test exercises is not
+there yet; the census above still lists it.
 
 ## Traces
 
-The bot also exports distributed traces for:
-
-- **Discord Commands** - Command execution with duration and status
-- **Database Queries** - SQLAlchemy queries with SQL comments
-- **HTTP Requests** - Outbound requests (YouTube, Spotify APIs, etc.)
-- **Background Jobs** - Async task execution
-
 Traces use the service name configured in `OTEL_SERVICE_NAME`. Each pod sets its own; the gateway pod uses `discord-gateway`.
-
-### Trace Attributes
-
-Common trace attributes:
-
-- `retry_count` - Number of retries for the operation
-- `background_job` - Boolean indicating if operation is a background task
-- `guild_id` - Discord guild context
-- `user_id` - Discord user context
-- `channel_id` - Discord channel context
-- `egress.hostname` / `egress.ip` - Live VPN/proxy exit a download left from, on `downloader.create_source` spans (or `unknown`); requires `music.download.egress_probe` (see [music docs](../music.md#egress-exit-attribution))
+Redis and `requests` calls are traced automatically by the instrumentors, and everything the bot code starts is on the
+per-pod pages above. `egress.hostname` / `egress.ip` on `downloader.create_source` need `music.download.egress_probe`
+(see the [music docs](../music.md#egress-exit-attribution)).
 
 ## Logs
 

@@ -252,40 +252,11 @@ handler.
 
 ### Span reference
 
-Measured from the real `otel_span_wrapper`/`async_otel_span_wrapper` call
-sites, not hand-transcribed — this table went stale twice in one session
-before it was generated (a leftover `_redis` suffix on three names, then
-four real spans missing outright). See `ci/_span_census.py`. **Pod**
-is which package the span-creating code is *defined* in, not which pod
-necessarily emits it at runtime — `dispatch_client.*` lives in
-`discord_core` (`DispatchClientBase`) and is reachable from any pod that
-constructs an `HttpDispatchClient`; in practice only the bot pod's cogs
-call the history/emoji fetch path today (the commands pod only sends).
-
-<!-- BEGIN GENERATED(dispatcher-span-table) by tests/checks/test_span_census.py. Do not edit this block by hand.
-     Regenerate with: UPDATE_SPAN_CENSUS=1 pytest tests/checks/test_span_census.py -->
-
-| Span name | Kind | Pod | Source |
-|---|---|---|---|
-| `dispatch.delete` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:116` |
-| `dispatch.fetch_emojis` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:176` |
-| `dispatch.fetch_history` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:163` |
-| `dispatch.remove_mutable` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:132` |
-| `dispatch.send` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:107` |
-| `dispatch.update_mutable` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:124` |
-| `dispatch.update_mutable_channel` | SERVER | dispatcher | `discord_dispatcher/servers/dispatch_server.py:139` |
-| `dispatch_client.fetch_emojis` | CLIENT | core (shared) | `discord_core/clients/dispatch_client_base.py:169` |
-| `dispatch_client.fetch_history` | CLIENT | core (shared) | `discord_core/clients/dispatch_client_base.py:141` |
-| `message_dispatcher.delete` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:768` |
-| `message_dispatcher.fetch_emojis` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:816` |
-| `message_dispatcher.fetch_history` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:798` |
-| `message_dispatcher.guild_roles` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:833` |
-| `message_dispatcher.process_mutable` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:638` |
-| `message_dispatcher.remove_mutable` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:726` |
-| `message_dispatcher.send` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:754` |
-| `message_dispatcher.update_mutable_channel` | INTERNAL | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:783` |
-
-<!-- END GENERATED(dispatcher-span-table) -->
+Every dispatcher span, with its kind, attributes and what it covers, is on the generated
+[Dispatcher telemetry](telemetry/dispatcher.md) page, checked against the pod's tests (see
+[Telemetry contract](telemetry.md)). `dispatch_client.*` lives in `discord_core` (`DispatchClientBase`) and is
+reachable from any pod that constructs an `HttpDispatchClient`; in practice only the bot pod's cogs call the
+history/emoji fetch path today (the commands pod only sends).
 
 Redis commands issued by the dispatcher (and by the broker, downloader, and
 search pods) are traced automatically by `RedisInstrumentor`, one CLIENT
