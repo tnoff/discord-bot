@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.13.15] - 2026-12-19
+
+### Changed
+
+- Documented the heartbeat and pod lifecycle gauges in telemetry.yaml now that the plugin reads gauges after every test; no runtime change
+
 ## [3.13.14] - 2026-12-19
 
 ### Changed
