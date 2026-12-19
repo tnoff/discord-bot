@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Generator, Optional
 from collections.abc import Callable
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from discord import ChannelType
 from discord.errors import NotFound
 import pytest
@@ -713,3 +713,24 @@ class FakeContext():
     async def send(self, message: str) -> str:
         self.messages_sent.append(message)
         return message
+
+
+def create_task_that_closes_coroutines() -> MagicMock:
+    '''A stand-in for `loop.create_task` that never runs what it is given.
+
+    A bare Mock drops the coroutine it receives, so Python reports "coroutine ... was never awaited" whenever
+    the garbage collector happens to reach it -- inside whichever test is running by then, and at a different
+    moment whenever anything else changes how much a run allocates (it surfaced when the telemetry plugin was
+    switched on for the gateway). Closing the coroutine here says it was deliberately not run.
+
+    Every call returns the same `.task`, so a test can assert the cog kept it.
+    '''
+    task = MagicMock()
+
+    def create_task(coro, *_args, **_kwargs):
+        coro.close()
+        return task
+
+    stand_in = MagicMock(side_effect=create_task)
+    stand_in.task = task
+    return stand_in

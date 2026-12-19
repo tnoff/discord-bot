@@ -1,0 +1,269 @@
+doc: ../docs/monitoring/telemetry/db.md
+ignore:
+  loggers:
+  - test
+  - asyncio
+  scopes:
+  - opentelemetry.instrumentation.
+  - s3_client
+  - test
+logs:
+  alembic.runtime.migration:
+    fields: {}
+    levels:
+    - INFO
+metrics:
+  api_requests:
+    description: Pod-to-pod HTTP requests, by route, API version and which end counted
+      them
+    labels:
+      api_side:
+        values:
+        - served
+      api_version:
+        values:
+        - v2
+      path:
+        values:
+        - /v2/database/playlist/create_playlist
+        - /v2/database/playlist/list_playlists
+    type: counter
+    unit: '1'
+  result_queue_depth:
+    description: Cog dispatch result queue depth
+    labels:
+      background_job:
+        values:
+        - cog_result
+      result_type:
+        values:
+        - dispatch
+    type: gauge
+    unit: '1'
+spans:
+  database.playlist.create_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+    description: Serve a request to create a playlist
+    kind: server
+  database.playlist.list_playlists:
+    attributes:
+      api_version:
+        values:
+        - v2
+    description: Serve a request to list a guild's playlists
+    kind: server
+  db.backup.run:
+    attributes: {}
+    description: 'One SQLite backup run: copy the database and upload it to the object
+      store'
+    kind: internal
+  db.guild_analytics_store.get_analytics:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: guild analytics store, get analytics'
+    kind: internal
+  db.guild_analytics_store.record_play:
+    attributes:
+      cache_hit:
+        values:
+        - 'False'
+        - 'True'
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: guild analytics store, record play'
+    kind: internal
+  db.loop_lease.acquire:
+    attributes: {}
+    description: Try to take the lease that lets one replica run a background loop
+    kind: internal
+  db.markov_store.add_channel:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: markov store, add channel'
+    kind: internal
+  db.markov_store.generate_words:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: markov store, generate words'
+    kind: internal
+  db.markov_store.get_channel:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: markov store, get channel'
+    kind: internal
+  db.markov_store.list_channels:
+    attributes: {}
+    description: 'Database call: markov store, list channels'
+    kind: internal
+  db.markov_store.list_guild_channel_ids:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: markov store, list guild channel ids'
+    kind: internal
+  db.markov_store.prune_relations_before:
+    attributes: {}
+    description: 'Database call: markov store, prune relations before'
+    kind: internal
+  db.markov_store.remove_channel:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: markov store, remove channel'
+    kind: internal
+  db.markov_store.reset_channel:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: markov store, reset channel'
+    kind: internal
+  db.markov_store.save_messages:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: markov store, save messages'
+    kind: internal
+  db.playlist_store.add_items:
+    attributes: {}
+    description: 'Database call: playlist store, add items'
+    kind: internal
+  db.playlist_store.create_playlist:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: playlist store, create playlist'
+    kind: internal
+  db.playlist_store.delete_item_by_index:
+    attributes: {}
+    description: 'Database call: playlist store, delete item by index'
+    kind: internal
+  db.playlist_store.delete_playlist:
+    attributes: {}
+    description: 'Database call: playlist store, delete playlist'
+    kind: internal
+  db.playlist_store.ensure_history_playlist:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: playlist store, ensure history playlist'
+    kind: internal
+  db.playlist_store.list_items:
+    attributes: {}
+    description: 'Database call: playlist store, list items'
+    kind: internal
+  db.playlist_store.list_playlists:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: 'Database call: playlist store, list playlists'
+    kind: internal
+  db.playlist_store.record_history_item:
+    attributes: {}
+    description: 'Database call: playlist store, record history item'
+    kind: internal
+  db.video_cache.get_webpage_url:
+    attributes:
+      music.media_request.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.media_request.requester:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      music.media_request.search_string:
+        unbounded: what the user typed after !play; span attribute only, never a metric
+          label
+      music.media_request.search_type:
+        values:
+        - direct
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Look up the page URL a cached download came from
+    kind: internal
+  db.video_cache.iterate_file:
+    attributes:
+      music.media_download.video_url:
+        unbounded: the media URL being fetched; span attribute only, never a metric
+          label
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+    description: Look up the cache rows for one file
+    kind: internal
+  db.video_cache.ready_remove:
+    attributes:
+      db.video_cache.evict_all:
+        values:
+        - 'False'
+        - 'True'
+      db.video_cache.guilds:
+        unbounded: a count per sweep; span attribute only, never a metric label
+      db.video_cache.guilds_over_limit:
+        unbounded: a count per sweep; span attribute only, never a metric label
+      db.video_cache.legacy_rows_flagged:
+        unbounded: a count per sweep; span attribute only, never a metric label
+      db.video_cache.links_dropped:
+        unbounded: a count per sweep; span attribute only, never a metric label
+      db.video_cache.rows_flagged:
+        unbounded: a count per sweep; span attribute only, never a metric label
+    description: One sweep that flags video cache rows for removal when a guild is
+      over its limit
+    kind: internal
+  db.video_cache.remove_video:
+    attributes: {}
+    description: 'Database call: video cache, remove video'
+    kind: internal
+  markov.channel_check:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: Decide whether one channel is one the markov loop may read
+    kind: internal
+  markov.emojis_result:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: Handle the emojis result the dispatcher returned for the markov loop
+    kind: consumer
+  markov.history_result:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: Handle the channel history the dispatcher returned for the markov
+      loop
+    kind: consumer
+  markov.message_delete:
+    attributes: {}
+    description: Handle a message the markov loop must forget
+    kind: internal
+  sql_retry.retry_db_command:
+    attributes:
+      retry_count:
+        values:
+        - '0'
+        - '1'
+        - '2'
+        - '3'
+    description: Run one database command, retrying; retry_count is how many retries
+      it took
+    kind: client

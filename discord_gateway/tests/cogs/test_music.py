@@ -21,7 +21,7 @@ from discord_gateway.types.cleanup_reason import CleanupReason
 from discord_gateway.utils.bot_metrics import BotMetricNaming
 
 from testing.helpers import fake_context  #pylint:disable=unused-import
-from testing.helpers import FakeChannel
+from testing.helpers import FakeChannel, create_task_that_closes_coroutines
 from testing.gateway_music_config import BASE_MUSIC_CONFIG, LEGACY_CLIENT_BLOCKS, music_config, music_download_config
 from testing.gateway_music_config import fixture_teardown_guild  #pylint:disable=unused-import
 from testing.fakes.stub_cog_clients import attach_stub_broker
@@ -843,7 +843,7 @@ async def test_cog_load_loops_tolerate_peer_outage(fake_context, mocker):  #pyli
     """A broker outage must not fail liveness: every runner-driven loop opts in."""
     runner = mocker.patch('discord_gateway.cogs.music.return_loop_runner')
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    cog.bot.loop = Mock()
+    cog.bot.loop = Mock(create_task=create_task_that_closes_coroutines())
     cog.dispatcher = Mock()
     await cog.cog_load()
     assert runner.call_count == 2
@@ -935,10 +935,10 @@ def test_music_requires_the_commands_url(fake_context):  #pylint:disable=redefin
 async def test_cog_load_waits_only_on_the_broker_url(fake_context, mocker):  #pylint:disable=redefined-outer-name
     """The startup gate probes the one peer the gateway's loops call. It reaches neither the downloader
     nor the search pod, even when its config still names them."""
-    waited = mocker.patch('discord_gateway.cogs.music.wait_for_peers', new=Mock(return_value=None))
+    waited = mocker.patch('discord_gateway.cogs.music.wait_for_peers', new=AsyncMock(return_value=None))
     config = music_config(LEGACY_CLIENT_BLOCKS, {'music': {'broker_client': {'url': 'http://broker:8084'}}})
     cog = Music(fake_context['bot'], config, fake_context['dispatcher'])
-    cog.bot.loop = Mock(create_task=Mock(return_value=Mock()))
+    cog.bot.loop = Mock(create_task=create_task_that_closes_coroutines())
     await cog.cog_load()
     assert waited.call_args.args[0] == {'broker': 'http://broker:8084'}
     # peer wait + cleanup + init + intents: no pollers, and the result loops run in the commands pod.

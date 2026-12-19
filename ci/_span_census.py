@@ -1,23 +1,21 @@
 '''
 Measures every `otel_span_wrapper(...)` / `async_otel_span_wrapper(...)` call
 site in the tree via static AST resolution (`_otel_resolve.py`), and renders
-the measured span content that replaces hand-maintained copies in
+the call sites whose name is only known at run time into
 docs/monitoring/trace_linking.md.
 
-**Why this exists.** The dispatcher's "Spans emitted" table in
-trace_linking.md went stale twice in one session: first three span names
-carried a leftover `_redis` suffix that no longer exists in the code, then a
-second pass found four more real spans the table never listed at all. Both
-were hand-transcription errors a measurement cannot make -- it reads the
-actual `async_otel_span_wrapper(...)` call, not a memory of what the call
-used to look like.
+**What it no longer does.** It used to render the dispatcher's span table too.
+Each pod's spans, with kind and attributes, now come from the otel-contract
+manifests (`<pod>/telemetry.yaml`, docs/monitoring/telemetry.md), which are
+checked against what the pod's tests emit. What a manifest cannot say is which
+call sites are named at run time, so those stay here.
 
 **What "exempt" means here.** A handful of span names are built from a
 runtime value this repo has no way to know without executing the function --
 a route name passed as a parameter, a Discord command's own qualified name
 resolved from `ctx` inside `@command_wrapper`. These are reported, not
 dropped: `measure()` always returns the exempt list alongside the resolved
-one, and `render_trace_linking_doc()` renders both into the doc.
+one, and `render_trace_linking_doc()` renders the exempt list into the doc.
 '''
 import ast
 from dataclasses import dataclass
@@ -36,15 +34,6 @@ _DEFAULT_KIND = 'INTERNAL'  # the wrapper functions' own default
 #: Package root -> the short pod label the hand-written docs already use.
 _POD_LABELS = {root: name for name, root in SERVICE_ROOTS.items()}
 _POD_LABELS[CORE_ROOT] = 'core (shared)'
-
-_DISPATCHER_PREFIXES = ('dispatch.', 'dispatch_client.', 'message_dispatcher.')
-
-_BEGIN_DISPATCHER = (
-    '<!-- BEGIN GENERATED(dispatcher-span-table) by tests/checks/test_span_census.py. '
-    'Do not edit this block by hand.\n     '
-    'Regenerate with: UPDATE_SPAN_CENSUS=1 pytest tests/checks/test_span_census.py -->'
-)
-_END_DISPATCHER = '<!-- END GENERATED(dispatcher-span-table) -->'
 
 _BEGIN_EXEMPT = (
     '<!-- BEGIN GENERATED(exempt-span-appendix) by tests/checks/test_span_census.py. '
@@ -141,17 +130,6 @@ def measure(corpus: Corpus | None = None) -> tuple[list, list]:
     return resolved, exempt
 
 
-def _dispatcher_table(resolved: list) -> str:
-    rows = sorted(
-        {(e.name, e.kind, e.pod, e.source) for e in resolved
-         if e.name.startswith(_DISPATCHER_PREFIXES)}
-    )
-    lines = ['| Span name | Kind | Pod | Source |', '|---|---|---|---|']
-    for name, kind, pod, source in rows:
-        lines.append(f'| `{name}` | {kind} | {pod} | `{source}` |')
-    return '\n'.join(lines)
-
-
 def _exempt_appendix(exempt: list) -> str:
     rows = sorted({(e.source, e.reason, e.expression) for e in exempt})
     lines = [
@@ -167,13 +145,9 @@ def _exempt_appendix(exempt: list) -> str:
     return '\n'.join(lines)
 
 
-def render_trace_linking_doc(original: str, resolved: list, exempt: list) -> str:
-    '''Replace the two generated blocks in `original`, leaving everything
+def render_trace_linking_doc(original: str, exempt: list) -> str:
+    '''Replace the generated block in `original`, leaving everything
     else -- the hand-written narrative -- untouched.
     '''
-
-    text = replace_block(original, _BEGIN_DISPATCHER, _END_DISPATCHER,
-                         _dispatcher_table(resolved), 'trace_linking.md')
-    text = replace_block(text, _BEGIN_EXEMPT, _END_EXEMPT, _exempt_appendix(exempt),
+    return replace_block(original, _BEGIN_EXEMPT, _END_EXEMPT, _exempt_appendix(exempt),
                          'trace_linking.md')
-    return text

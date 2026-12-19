@@ -1,0 +1,197 @@
+doc: ../docs/monitoring/telemetry/downloader.md
+ignore:
+  loggers:
+  - test
+  scopes:
+  - opentelemetry.instrumentation.
+  - s3_client
+  - test
+logs:
+  aiohttp.server:
+    fields: {}
+    levels:
+    - ERROR
+  audio_editing:
+    fields: {}
+    levels:
+    - ERROR
+  discord_core.cli._lib.worker_pod:
+    fields: {}
+    levels:
+    - WARNING
+  discord_core.workers.queue_metrics:
+    fields: {}
+    levels:
+    - ERROR
+  discord_core.workers.wake_signal:
+    fields: {}
+    levels:
+    - WARNING
+  discord_downloader.cli.downloader:
+    fields: {}
+    levels:
+    - WARNING
+  discord_downloader.utils.egress_report:
+    fields: {}
+    levels:
+    - WARNING
+  discord_downloader.utils.integrations.egress_probe:
+    fields: {}
+    levels:
+    - WARNING
+  download_client:
+    fields: {}
+    levels:
+    - ERROR
+    - INFO
+    - WARNING
+  egress_stats:
+    fields: {}
+    levels:
+    - INFO
+    - WARNING
+  ytdlp:
+    fields: {}
+    levels:
+    - DEBUG
+    - ERROR
+metrics:
+  api_requests:
+    description: Pod-to-pod HTTP requests, by route, API version and which end counted
+      them
+    labels:
+      api_side:
+        values:
+        - served
+      api_version:
+        values:
+        - v2
+      path:
+        values:
+        - /v2/downloads
+        - /v2/downloads/block
+        - /v2/downloads/clear
+    type: counter
+    unit: '1'
+  heartbeat:
+    description: Download HTTP server heartbeat
+    labels:
+      background_job:
+        values:
+        - downloader_server
+    type: gauge
+    unit: '1'
+  queue_worker_backoff_seconds:
+    description: Seconds remaining on the shared YouTube backoff window
+    labels:
+      background_job:
+        values:
+        - downloader
+    type: gauge
+    unit: s
+  queue_worker_depth:
+    description: Pending downloads across all guild queues
+    labels:
+      background_job:
+        values:
+        - downloader
+    type: gauge
+    unit: '1'
+  queue_worker_failures:
+    description: Failures in the shared YouTube failure queue
+    labels:
+      background_job:
+        values:
+        - downloader
+    type: gauge
+    unit: '1'
+spans:
+  audio.edit_file:
+    attributes:
+      file_path:
+        unbounded: a path in the downloader scratch directory, one per file; span
+          attribute only, never a metric label
+    description: Trim or normalise one downloaded audio file
+    kind: internal
+  downloader.block:
+    attributes:
+      api_version:
+        values:
+        - v2
+    description: Serve a request to stop accepting downloads
+    kind: server
+  downloader.clear:
+    attributes:
+      api_version:
+        values:
+        - v2
+    description: Serve a request to drop the queued downloads
+    kind: server
+  downloader.create_source:
+    attributes:
+      download.error_classified:
+        values:
+        - 'False'
+        - 'True'
+      download.format.abr:
+        unbounded: audio bitrate of the chosen format; span attribute only, never
+          a metric label
+      download.format.acodec:
+        bounded_by: the format fields yt-dlp reports for the stream it chose; "unknown"
+          when none was chosen
+        max_values: 50
+      download.format.ext:
+        bounded_by: the format fields yt-dlp reports for the stream it chose; "unknown"
+          when none was chosen
+        max_values: 50
+      download.format.format_id:
+        bounded_by: the format fields yt-dlp reports for the stream it chose; "unknown"
+          when none was chosen
+        max_values: 50
+      download.format.protocol:
+        bounded_by: the format fields yt-dlp reports for the stream it chose; "unknown"
+          when none was chosen
+        max_values: 50
+      egress.hostname:
+        unbounded: the VPN exit server that carried the download; span attribute only,
+          never a metric label
+      egress.ip:
+        unbounded: the VPN exit IP that carried the download; span attribute only,
+          never a metric label
+      music.media_request.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.media_request.requester:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      music.media_request.search_string:
+        unbounded: what the user typed after !play; span attribute only, never a metric
+          label
+      music.media_request.search_type:
+        values:
+        - direct
+        - search
+        - youtube
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+        - '2'
+    description: Run yt-dlp for one request; the download.* and egress.* attributes
+      describe the format chosen and the VPN exit that carried it
+    kind: client
+  downloader.submit:
+    attributes:
+      api_version:
+        values:
+        - v2
+      queue.submit_rejection:
+        values:
+        - PutsBlocked
+        - QueueFull
+    description: Serve a submission of one download to the queue; queue.submit_rejection
+      says why it was refused
+    kind: server
+  downloader.upload_s3:
+    attributes: {}
+    description: Upload one finished download to the object store cache
+    kind: client
