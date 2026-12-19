@@ -596,10 +596,11 @@ pod's own worker, not one of `POSSIBLE_COGS`.
 Trace propagation, the dispatcher's span reference, and its metrics all live
 in the dedicated monitoring docs now: see [Dispatcher trace
 propagation](monitoring/trace_linking.md#dispatcher-trace-propagation) for
-how context crosses the HTTP+Redis hop and the full span table, and
-[Metrics Reference](monitoring/metrics_reference.md#messagedispatcher-metrics)
-for `message_dispatcher_queue_depth` (**planned, not currently emitted** — do
-not treat it as a real series), and the
+how context crosses the HTTP+Redis hop, the [dispatcher telemetry](monitoring/telemetry/dispatcher.md)
+page for its spans, and
+[Metrics Reference](monitoring/metrics_reference.md#heartbeat-metrics)
+for the `heartbeat` series that stands in for dispatcher backlog (there is no
+`message_dispatcher_queue_depth`), and the
 `heartbeat{background_job="message_dispatcher"}` loop-health gauge.
 
 ---

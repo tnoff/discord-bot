@@ -6,72 +6,23 @@ Complete reference for all OpenTelemetry metrics exported by the Discord bot.
 
 The bot exports metrics in OpenTelemetry format when OTLP is enabled. All metrics are observable gauges unless otherwise noted.
 
-## Measured Metric Census
+## Per-pod metrics
 
-Every `create_observable_gauge(...)` call site in the tree, resolved
-statically rather than re-typed by hand — this is what shows which pods emit
-`heartbeat`, by measurement instead of a one-off grep. See
-`ci/_metric_census.py`. This table is the static
-cross-check: it also lists gauges no test exercises, which the per-pod
-[telemetry pages](telemetry.md) cannot yet.
+Every metric a pod emits (type, unit, labels and what each label may hold) is on that pod's generated page under
+[Telemetry contract](telemetry.md): [broker](telemetry/broker.md), [commands](telemetry/commands.md),
+[db](telemetry/db.md), [dispatcher](telemetry/dispatcher.md), [downloader](telemetry/downloader.md),
+[gateway](telemetry/gateway.md) and [search](telemetry/search.md). They are checked against what each pod's tests
+emit, so a new or changed metric fails the build until its `telemetry.yaml` says so. This page keeps what a table
+cannot: how to read the metrics.
 
-<!-- BEGIN GENERATED(metric-census) by tests/checks/test_metric_census.py. Do not edit this block by hand.
-     Regenerate with: UPDATE_METRIC_CENSUS=1 pytest tests/checks/test_metric_census.py -->
+### `seam_contract_breach`
 
-| Name | Description | Unit | Pod | Source |
-|---|---|---|---|---|
-| `broker_bundles` | Active multi-request bundles tracked by the broker | `1` | broker | `discord_broker/workers/broker_metrics.py:76` |
-| `broker_entries` | Broker registry entries by zone | `1` | broker | `discord_broker/workers/broker_metrics.py:73` |
-| `cache_filesystem_max_bytes` | Max size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:238` |
-| `cache_filesystem_used_bytes` | Used size of cache filesystem | `bytes` | gateway | `discord_gateway/cogs/music.py:239` |
-| `command_queue_depth` | Commands accepted and not yet claimed, over every guild | `1` | commands | `discord_commands/workers/command_metrics.py:86` |
-| `command_queue_held` | Commands this pod has claimed and not yet acked | `1` | commands | `discord_commands/workers/command_metrics.py:88` |
-| `download_results_processing` | Download results this broker pod holds mid hand-off | `1` | broker | `discord_broker/workers/download_result_worker.py:103` |
-| `event_loop_lag_seconds` | Max event-loop wake-up lag since the last export | `s` | core (shared) | `discord_core/utils/loop_lag.py:49` |
-| `heartbeat` | Broker HTTP server heartbeat | `1` | broker | `discord_broker/servers/broker_server.py:88` |
-| `heartbeat` | Broker download-result worker heartbeat | `1` | broker | `discord_broker/workers/download_result_worker.py:100` |
-| `heartbeat` | Broker history worker heartbeat | `1` | broker | `discord_broker/workers/history_worker.py:78` |
-| `heartbeat` | Database backup loop heartbeat | `1` | db | `discord_db/workers/backup_loop.py:75` |
-| `heartbeat` | Delete message loop heartbeat | `1` | dispatcher | `discord_dispatcher/workers/delete_messages.py:100` |
-| `heartbeat` | Download HTTP server heartbeat | `1` | downloader | `discord_core/servers/queue_worker_server.py:76` |
-| `heartbeat` | Message dispatcher worker pool heartbeat | `1` | dispatcher | `discord_dispatcher/workers/message_dispatcher.py:347` |
-| `heartbeat` | Youtube music search HTTP server heartbeat | `1` | search | `discord_core/servers/queue_worker_server.py:76` |
-| `history_event_queue_depth` | Play records waiting for the broker history worker | `1` | broker | `discord_broker/workers/history_worker.py:81` |
-| `pod_lifecycle_drain_seconds` | Seconds spent draining, until stopped | `s` | core (shared) | `discord_core/utils/pod_lifecycle.py:112` |
-| `pod_lifecycle_phase` | Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4 stopped | `1` | core (shared) | `discord_core/utils/pod_lifecycle.py:110` |
-| `queue_worker_backoff_seconds` | Seconds remaining on the shared YouTube backoff window | `s` | downloader | `discord_core/workers/queue_metrics.py:52` |
-| `queue_worker_backoff_seconds` | Seconds remaining on the shared search backoff window | `s` | search | `discord_core/workers/queue_metrics.py:52` |
-| `queue_worker_depth` | Pending downloads across all guild queues | `1` | downloader | `discord_core/workers/queue_metrics.py:49` |
-| `queue_worker_depth` | Pending searches across all guild queues | `1` | search | `discord_core/workers/queue_metrics.py:49` |
-| `queue_worker_failures` | Failures in the shared YouTube failure queue | `1` | downloader | `discord_core/workers/queue_metrics.py:55` |
-| `queue_worker_failures` | Failures in the shared search failure queue | `1` | search | `discord_core/workers/queue_metrics.py:55` |
-| `result_queue_depth` | Pending results on the broker result queue, by result type | `1` | broker | `discord_broker/workers/broker_metrics.py:70` |
-| `seam_contract_breach` | 1 when a peer has been missing a called route longer than the grace window | `1` | core (shared) | `discord_core/clients/seam_contract.py:307` |
-| `search_expansion_oldest_waiting_seconds` | Seconds the longest-waiting !play input or track has waited | `s` | search | `discord_search/workers/expansion_metrics.py:45` |
-| `search_expansion_queue_depth` | !play inputs and tracks waiting or held by a worker | `1` | search | `discord_search/workers/expansion_metrics.py:43` |
-| `voice_sessions` | Voice sessions, by what counted them | `1` | gateway | `discord_gateway/cogs/music.py:234` |
-
-<!-- END GENERATED(metric-census) -->
-
-### Not statically determinable
-
-<!-- BEGIN GENERATED(metric-exempt-appendix) by tests/checks/test_metric_census.py. Do not edit this block by hand.
-     Regenerate with: UPDATE_METRIC_CENSUS=1 pytest tests/checks/test_metric_census.py -->
-
-Every `create_observable_gauge(...)` call site this census can't
-reduce every argument of to a literal, repo-wide. Each one is a
-genuine runtime value (a pod label interpolated into a description,
-a for-loop binding `description` across four literal strings), not a
-gap in the resolver: see `ci/_otel_resolve.py`.
-
-| Source | Why | Expression |
-|---|---|---|
-| `discord_core/cli/_lib/worker_pod.py:138` | description not statically determinable | `f'{pod_label} consumer loop heartbeat'` |
-| `discord_db/workers/dispatch_loops.py:125` | description not statically determinable | `description` |
-| `discord_db/workers/dispatch_loops.py:127` | description not statically determinable | `f'{self.description} dispatch result queue depth'` |
-| `discord_gateway/cogs/music.py:250` | description not statically determinable | `description` |
-
-<!-- END GENERATED(metric-exempt-appendix) -->
+Emitted by the pods that call a peer through a seam contract (broker, commands, gateway) and not covered by a pod
+test, so it is described here rather than in a manifest. An observable gauge, `1` when a peer has been missing a route
+this pod calls for longer than the grace window, `0` while the peer answers correctly. Labels: `seam` and
+`seam_prefix` (which peer and route prefix), and `seam_contract_reason` (`ok`, `routes_missing` or
+`no_contract_endpoint`). It emits nothing before the first definite answer, and nothing while the peer is unreachable,
+so a missing series means "not known", never "healthy".
 
 ## Broker result queue
 
@@ -133,12 +84,6 @@ than a permanent `0`. Absence of a series means "not running here" (e.g.
 `download_files` on an HA bot pod); a `0` always means "running here, and
 wedged". Write alerts against the series that exist rather than asserting a
 label set.
-
-## Per-pod reference
-
-Each pod's metrics (type, unit, labels and what a label may hold) and spans (kind, attributes) are on the generated
-pages under [Telemetry contract](telemetry.md), checked against that pod's tests. A metric no test exercises is not
-there yet; the census above still lists it.
 
 ## Traces
 

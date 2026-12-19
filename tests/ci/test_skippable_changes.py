@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-import ci._metric_census as metric_census
 import ci._git_diff as git_diff
 import ci._span_census as span_census
 from ci._config_reference import render_configuration_doc
@@ -39,11 +38,12 @@ from ci._skippable_changes import (DOC_DIRS_READ_BY_TESTS, DOCS_READ_BY_TESTS, M
     (['docs/music/media_broker.md', 'docs/monitoring/loop_health.md'], Skippable(everything=False, tests=True)),
     (['README.md', 'AGENTS.md', 'LICENSE'], Skippable(everything=False, tests=True)),
     (['docs/guide.md', 'renovate.json'], Skippable(everything=False, tests=True)),
+    # No generated block any more, so it is prose like the rest.
+    (['docs/monitoring/metrics_reference.md'], Skippable(everything=False, tests=True)),
     (['docs/guide.md', 'catalog-info.yaml'], Skippable(everything=False, tests=False)),
     # Docs a test compares against the code are inputs, not prose.
     (['docs/architecture.md'], Skippable(everything=False, tests=False)),
     (['docs/configuration.md'], Skippable(everything=False, tests=False)),
-    (['docs/monitoring/metrics_reference.md'], Skippable(everything=False, tests=False)),
     (['docs/monitoring/trace_linking.md'], Skippable(everything=False, tests=False)),
     (['docs/openapi/broker.yaml'], Skippable(everything=False, tests=False)),
     # One real change in the set is enough to run everything.
@@ -230,11 +230,6 @@ def test_main_runs_everything_when_nothing_changed(repo, capsys):
 # The premise of edits_outside_generated_blocks, checked against the real docs
 # ---------------------------------------------------------------------------
 
-def _render_metrics(text):
-    resolved, exempt = metric_census.measure()
-    return metric_census.render_metrics_reference_doc(text, resolved, exempt)
-
-
 def _render_spans(text):
     _resolved, exempt = span_census.measure()
     return span_census.render_trace_linking_doc(text, exempt)
@@ -243,13 +238,12 @@ def _render_spans(text):
 _RENDERERS = {
     'docs/architecture.md': render_architecture_doc,
     'docs/configuration.md': render_configuration_doc,
-    'docs/monitoring/metrics_reference.md': _render_metrics,
     'docs/monitoring/trace_linking.md': _render_spans,
 }
 
 
 def test_every_compared_doc_has_a_renderer_here():
-    '''A fifth compared doc must come with a check of the premise, not just a list entry.'''
+    '''A further compared doc must come with a check of the premise, not just a list entry.'''
     assert set(_RENDERERS) == set(DOCS_READ_BY_TESTS)
 
 
