@@ -55,7 +55,7 @@
       "extractVersionTemplate": "^core-v(?<version>.+)$"
     },
     {
-      "description": "Track the newest entry in Google's YouTube Data API v3 revision history. We call two endpoints (playlists.list, playlistItems.list) and Google publishes no feed, so a PR bumping the date in .github/youtube-api-revision.txt is the prompt to read the changelog and check those endpoints; .github/workflows/ci.yml's revision-notes job posts the entries between the two dates on that PR. The datasource scrapes the page's Markdown rendering and turns each '### Month D, YYYY' heading into an ISO date.",
+      "description": "Track the newest entry in Google's YouTube Data API v3 revision history. We call two endpoints (playlists.list, playlistItems.list) and Google publishes no feed, so a PR bumping the date in .github/youtube-api-revision.txt is the prompt to read the changelog and check those endpoints; .github/workflows/ci.yml's youtube-contract job checks the slice we use against Google's discovery document on that PR, and its revision-notes job posts the entries between the two dates. The datasource scrapes the page's Markdown rendering and turns each '### Month D, YYYY' heading into an ISO date.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^\\.github/youtube-api-revision\\.txt$/"
