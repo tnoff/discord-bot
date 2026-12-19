@@ -61,6 +61,16 @@ metrics:
         - /v1/guilds/{guild_id}/teardown
     type: counter
     unit: '1'
+  cache_filesystem_max_bytes:
+    description: Max size of cache filesystem
+    labels: {}
+    type: gauge
+    unit: bytes
+  cache_filesystem_used_bytes:
+    description: Used size of cache filesystem
+    labels: {}
+    type: gauge
+    unit: bytes
   event_loop_lag_seconds:
     description: Max event-loop wake-up lag since the last export
     labels: {}

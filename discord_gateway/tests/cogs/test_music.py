@@ -194,6 +194,19 @@ def test_music_cache_filestats_callbacks(fake_context, mocker):  #pylint:disable
     assert len(result) == 1
     assert result[0].value == 1024*1024*1000  # 1GB in bytes
 
+def test_music_cache_filestats_gauges_report_the_download_dirs_filesystem(fake_context, mocker, tmp_path):  #pylint:disable=redefined-outer-name
+    """On a local mount the two gauges are real instruments on the real meter and report that filesystem's sizes.
+
+    Nothing is patched but `is_mount`, so the gauges are the ones the telemetry plugin reads when the run ends.
+    """
+    mocker.patch.object(Path, 'is_mount', return_value=True)
+    config = music_config({'music': {'download': {'download_dir_path': str(tmp_path)}}})
+    cog = Music(fake_context['bot'], config, fake_context['dispatcher'])
+    [total] = getattr(cog, '_Music__cache_filestats_callback_total')(None)
+    [used] = getattr(cog, '_Music__cache_filestats_callback_used')(None)
+    assert 0 < used.value <= total.value
+
+
 def test_music_cache_filestats_gauges_registered_only_on_a_local_mount(fake_context, mocker, tmp_path):  #pylint:disable=redefined-outer-name
     """The cache filesystem gauges exist only when the cache really is a filesystem.
 

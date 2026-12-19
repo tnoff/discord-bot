@@ -27,6 +27,12 @@ happens to produce one: the gateway's per-command spans (named after the Discord
 (`SPAN_PREFIX.<route>`); `trace_linking.md` lists those under its exempt call sites. A span in production that no test
 produces is therefore not in a manifest until a test covers it.
 
+Metrics have one more gap. An observable gauge is read once, when the pytest session ends, so one whose state is gone
+by then is never seen: a loop's `heartbeat` (it reads whether the loop is still registered), `pod_lifecycle_*` and
+`seam_contract_breach`. Those are listed by the static census in [Metrics reference](metrics_reference.md), which finds
+them in the code instead. Do not add them to a manifest by hand: `--telemetry-update` drops anything the run did not
+observe.
+
 ## How a pod is checked
 
 The plugin checks one manifest per pytest run, so a pod with a manifest is run on its own, and a bare `pytest`
