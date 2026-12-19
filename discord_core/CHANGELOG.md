@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.59.1] - 2026-12-19
+
+### Changed
+
+- Excluded the OTLP exporter's own `urllib3` and `opentelemetry` log records from the root OTLP log handler, so export logging cannot feed back into the export queue and stall flush or shutdown. (#1466)
+
 ## [3.59.0] - 2026-12-18
 
 ### Changed
