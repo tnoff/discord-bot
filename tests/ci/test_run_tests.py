@@ -177,7 +177,8 @@ def test_telemetry_args_restate_addopts_without_the_line_that_switches_the_plugi
     '''`-o addopts=` replaces the ini value, so the rest must survive and only the disabling pair may go.'''
     _pyproject_with(tmp_path, ['--import-mode=append', '-p', 'no:otel_contract', '-q'])
     assert telemetry_args('discord_search', tmp_path) == ['-o', 'addopts=--import-mode=append -q',
-                                                         '--telemetry-manifest=discord_search/telemetry.yaml']
+                                                         '--telemetry-manifest=discord_search/telemetry.yaml',
+                                                         '--telemetry-collect-each-test']
 
 
 def test_telemetry_args_with_no_addopts_at_all(tmp_path):
@@ -210,7 +211,7 @@ def test_full_plan_runs_each_enrolled_pod_on_its_own_and_leaves_it_out_of_the_sh
     for command, pod in zip(plan_[1:3], ('discord_db', 'discord_search')):
         assert command[:6] == ['python', '-P', '-m', 'pytest', f'{pod}/tests', '--cov']
         assert command[6:8] == ['--cov-append', '--cov-report=']
-        assert command[-1] == f'--telemetry-manifest={pod}/telemetry.yaml'
+        assert command[-2:] == [f'--telemetry-manifest={pod}/telemetry.yaml', '--telemetry-collect-each-test']
     assert plan_[3] == ['python', '-m', 'pip', 'install', *CORE_DEPS]
 
 

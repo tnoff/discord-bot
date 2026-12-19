@@ -154,8 +154,8 @@ checked-out copy gets pulled out from under a consumer. Full design in
 Every cog with a background loop registers an observable gauge keyed on
 `AttributeNaming.BACKGROUND_JOB.value`. The callback returns `1` when the
 task is live and `0` when it's done. New metric names go into
-`MetricNaming` in `discord_core/utils/otel.py` before first use. See
-`docs/monitoring/metrics_reference.md` for the full list.
+`MetricNaming` in `discord_core/utils/otel.py` before first use. A new span, metric or
+logger also goes in the pod's `telemetry.yaml`; see `docs/monitoring/telemetry.md`.
 
 ## Project layout
 

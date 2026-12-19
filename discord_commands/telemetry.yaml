@@ -122,6 +122,23 @@ metrics:
         - /v1/dispatch/results
     type: counter
     unit: '1'
+  pod_lifecycle_drain_seconds:
+    description: Seconds spent draining, until stopped
+    labels:
+      pod:
+        values:
+        - commands
+    type: gauge
+    unit: s
+  pod_lifecycle_phase:
+    description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
+      stopped'
+    labels:
+      pod:
+        values:
+        - commands
+    type: gauge
+    unit: '1'
 spans:
   commands.run:
     attributes:

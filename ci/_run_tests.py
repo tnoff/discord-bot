@@ -210,6 +210,8 @@ def telemetry_args(pod: str, root: Path = REPO_ROOT) -> list:
 
     `-o addopts=` replaces the ini value outright (pytest has no way to remove one entry), so the rest of it is
     re-stated from pyproject.toml rather than copied here, and `--import-mode=append` and friends cannot drift.
+    Gauges are also read after every test body: a loop's heartbeat and a pod's lifecycle phase read state the
+    test tears down, so reading them once when the session ends would never see them.
     '''
     with open(root / 'pyproject.toml', 'rb') as handle:
         addopts = tomllib.load(handle)['tool']['pytest']['ini_options'].get('addopts', [])
@@ -222,7 +224,8 @@ def telemetry_args(pod: str, root: Path = REPO_ROOT) -> list:
             skip = True
         elif option != f'-p{TELEMETRY_PLUGIN}':
             kept.append(option)
-    return ['-o', f'addopts={shlex.join(kept)}', f'--telemetry-manifest={pod}/{TELEMETRY_MANIFEST}']
+    return ['-o', f'addopts={shlex.join(kept)}', f'--telemetry-manifest={pod}/{TELEMETRY_MANIFEST}',
+            '--telemetry-collect-each-test']
 
 
 def _pod_runs(python: str, pods: tuple, appending: bool) -> list:

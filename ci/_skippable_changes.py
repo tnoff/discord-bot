@@ -12,7 +12,7 @@ It prints two GITHUB_OUTPUT lines on stdout (diagnostics go to stderr):
     only=true             every changed file is in METADATA_ONLY: nothing any job
                           inspects changed, so every job skips.
     tests_skippable=true  every changed file is METADATA_ONLY, documentation no test
-                          reads, or a hand edit to one of the four docs a test
+                          reads, or a hand edit to one of the three docs a test
                           compares that leaves every GENERATED block untouched:
                           tox skips. It is a superset of `only`.
 
@@ -28,12 +28,12 @@ nobody has classified yet, runs the whole suite. Documentation is not safe to
 skip wholesale because several docs are test inputs: each holds a block that is
 regenerated from the code and compared byte for byte, so editing one by hand can
 fail a test (docs/monitoring/metrics_reference.md failed that way on #1151 when a
-code change shifted its line numbers). test_skippable_changes.py scans the test
+code change shifted its line numbers; it holds no generated block now, but trace_linking.md does). test_skippable_changes.py scans the test
 sources for such reads, so a new one fails there instead of being skipped here.
 
 HAND EDITS TO A COMPARED DOC
 ----------------------------
-The four docs in DOCS_READ_BY_TESTS are not prose a test ignores; each has one test
+The docs in DOCS_READ_BY_TESTS are not prose a test ignores; each has one test
 that splices a regenerated body between paired `<!-- BEGIN GENERATED(...) -->` and
 `<!-- END GENERATED(...) -->` markers and fails if the file differs. The result
 therefore depends only on the text inside those markers, so a change that leaves every
@@ -68,7 +68,6 @@ METADATA_ONLY = frozenset({'renovate.json'})
 DOCS_READ_BY_TESTS = frozenset({
     'docs/architecture.md',                    # ci/_seam_topology.py
     'docs/configuration.md',                   # ci/_config_reference.py
-    'docs/monitoring/metrics_reference.md',    # ci/_metric_census.py
     'docs/monitoring/trace_linking.md',        # ci/_span_census.py
 })
 # Whole directories a test reads: docs/openapi/*.yaml is generated and compared.
