@@ -39,6 +39,7 @@
         "discord_core.cli",
         "discord_core.cli._lib",
         "discord_core.cli._lib.common",
+        "discord_core.cli._lib.pod_runner",
         "discord_core.clients",
         "discord_core.clients.dispatch_client_base",
         "discord_core.clients.http_client_base",

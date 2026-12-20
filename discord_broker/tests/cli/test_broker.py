@@ -1,5 +1,6 @@
 '''Tests for the standalone broker CLI entrypoint.'''
 import asyncio
+import signal
 
 import click
 import pytest
@@ -7,10 +8,13 @@ from click.testing import CliRunner
 
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import SeamContractConfig
+from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_broker.cli import broker as broker_cli
 from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
+from discord_broker.workers.download_result_worker import LOOP_DOWNLOAD_RESULT_WORKER
+from discord_broker.workers.history_worker import LOOP_HISTORY_WORKER
 
 
 def _settings(*, dispatch_http_url=None, bucket='media-bucket', music_general=None,
@@ -170,8 +174,49 @@ def test_build_video_cache_warns_when_enabled_but_unreachable(url, bucket, missi
     assert missing in caplog.text
 
 
+@pytest.fixture(name='sigterm')
+def _sigterm(mocker):
+    '''Capture the shutdown signal handlers instead of installing them, and return a function that delivers SIGTERM.'''
+    handlers = {}
+    mocker.patch('discord_core.cli._lib.common.signal.signal', side_effect=handlers.__setitem__)
+    return lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)
+
+
+def _server(mocker):
+    '''A fake HTTP server: serve and drain_and_stop are coroutines, start_draining is not.'''
+    server = mocker.MagicMock()
+    server.serve = mocker.AsyncMock()
+    server.drain_and_stop = mocker.AsyncMock()
+    return server
+
+
+def _poller_that_shuts_down(mocker, sigterm, then=None):
+    '''A broker_metrics whose poller delivers SIGTERM as soon as the pod is running, and then does ``then``.'''
+    broker_metrics = mocker.MagicMock()
+
+    async def run(_stop_event):
+        sigterm()
+        if then is not None:
+            await then()
+    broker_metrics.run = run
+    return broker_metrics
+
+
+@pytest.fixture(autouse=True, name='quiet_lifecycle')
+def _quiet_lifecycle(mocker):
+    '''The pod names itself on the lifecycle, which registers a gauge: keep the real meter out of these tests.'''
+    mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
+    mocker.patch('discord_core.cli._lib.pod_runner.create_observable_gauge')
+    mocker.patch('discord_core.cli._lib.pod_runner.start_seam_checks')
+    POD_LIFECYCLE.reset()
+    LOOP_HEALTH.reset()
+    yield
+    POD_LIFECYCLE.reset()
+    LOOP_HEALTH.reset()
+
+
 @pytest.mark.asyncio
-async def test_main_loop_closes_the_catalog_client(mocker):
+async def test_main_loop_closes_the_catalog_client(mocker, sigterm):
     '''
     The catalog owns an aiohttp session now, so shutdown has to close it.
 
@@ -179,115 +224,113 @@ async def test_main_loop_closes_the_catalog_client(mocker):
     "Unclosed client session" on every roll -- the same class of shutdown noise
     the pooled engine produced before dispose(close=False).
     '''
-    broker_server = mocker.AsyncMock()
-    redis_manager = mocker.AsyncMock()
-    broker_metrics = mocker.MagicMock()
-    broker_metrics.run = mocker.AsyncMock()
     video_cache = mocker.AsyncMock()
-    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=mocker.AsyncMock(wait=mocker.AsyncMock()))
-    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
-    await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics,
+    await broker_cli.main_loop(_server(mocker), None, mocker.AsyncMock(), _poller_that_shuts_down(mocker, sigterm),
                                video_cache=video_cache)
 
     video_cache.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_main_loop_waits_for_queue_bucket_cleanups_before_closing_redis(mocker):
+async def test_main_loop_waits_for_queue_bucket_cleanups_before_closing_redis(mocker, sigterm):
     '''A promotion in flight at shutdown finishes while Redis and the catalog client are still open.'''
     order = []
-    broker_server = mocker.AsyncMock()
     redis_manager = mocker.AsyncMock()
     redis_manager.close.side_effect = lambda: order.append('redis closed')
-    broker_metrics = mocker.MagicMock()
-    broker_metrics.run = mocker.AsyncMock()
     guild_queue = mocker.AsyncMock()
     guild_queue.wait_for_retired.side_effect = lambda: order.append('cleanups done')
-    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=mocker.AsyncMock(wait=mocker.AsyncMock()))
-    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
-    await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics, guild_queue=guild_queue)
+    await broker_cli.main_loop(_server(mocker), None, redis_manager, _poller_that_shuts_down(mocker, sigterm),
+                               guild_queue=guild_queue)
 
     assert order == ['cleanups done', 'redis closed']
 
 
 @pytest.mark.asyncio
-async def test_main_loop_gives_up_on_cleanups_that_outlast_the_drain_window(mocker, caplog):
+async def test_main_loop_gives_up_on_cleanups_that_outlast_the_drain_window(mocker, sigterm, caplog):
     '''Shutdown is not held past the grace period by a clean-up that hangs.'''
-    broker_server = mocker.AsyncMock()
     redis_manager = mocker.AsyncMock()
-    broker_metrics = mocker.MagicMock()
-    broker_metrics.run = mocker.AsyncMock()
     guild_queue = mocker.AsyncMock()
     guild_queue.wait_for_retired.side_effect = asyncio.TimeoutError
-    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=mocker.AsyncMock(wait=mocker.AsyncMock()))
-    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
     with caplog.at_level('WARNING'):
-        await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics, guild_queue=guild_queue)
+        await broker_cli.main_loop(_server(mocker), None, redis_manager, _poller_that_shuts_down(mocker, sigterm),
+                                   guild_queue=guild_queue)
 
     assert 'still running' in caplog.text
     redis_manager.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_main_loop_lets_the_history_worker_finish_before_closing_redis(mocker):
+async def test_main_loop_lets_the_history_worker_finish_before_closing_redis(mocker, sigterm):
     '''A play record popped at SIGTERM is written while Redis and the db clients are still open, and Redis closes last.'''
     order = []
-    stop_event = asyncio.Event()
-    stop_event.set()
-    broker_server = mocker.AsyncMock()
     redis_manager = mocker.AsyncMock()
     redis_manager.close.side_effect = lambda: order.append('redis closed')
-    broker_metrics = mocker.MagicMock()
-    broker_metrics.run = mocker.AsyncMock()
+    seen = {}
 
-    async def finish_record(_stop_event):
+    async def finish_record(stop_event, health):
+        seen['health'] = health
+        await stop_event.wait()
         await asyncio.sleep(0.01)
         order.append('record written')
     history_worker = mocker.MagicMock()
     history_worker.run = finish_record
     history_worker.close = mocker.AsyncMock(side_effect=lambda: order.append('db clients closed'))
-    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=stop_event)
-    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
-    await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics, history_worker=history_worker)
+    await broker_cli.main_loop(_server(mocker), None, redis_manager, _poller_that_shuts_down(mocker, sigterm),
+                               history_worker=history_worker)
 
     # The db clients close before Redis, the reverse of startup
     assert order == ['record written', 'db clients closed', 'redis closed']
+    # The pod registered the worker's health, which the worker no longer does itself
+    assert seen['health'] is LOOP_HEALTH.get(LOOP_HISTORY_WORKER)
 
 
 @pytest.mark.asyncio
-async def test_main_loop_cancels_a_background_job_that_outlasts_the_budget(mocker, caplog):
-    '''Shutdown is not held past the grace period by a job that hangs.'''
-    stop_event = asyncio.Event()
-    stop_event.set()
-    broker_server = mocker.AsyncMock()
-    redis_manager = mocker.AsyncMock()
-    broker_metrics = mocker.MagicMock()
+async def test_main_loop_registers_the_download_result_worker_and_closes_it(mocker, sigterm):
+    '''The result worker is given its loop-health entry by the pod, and its clients close after it has stopped.'''
+    order = []
+    seen = {}
 
-    async def hang(_stop_event):
+    async def hand_off(stop_event, health):
+        seen['health'] = health
+        await stop_event.wait()
+        order.append('result handed on')
+    result_worker = mocker.MagicMock()
+    result_worker.run = hand_off
+    result_worker.close = mocker.AsyncMock(side_effect=lambda: order.append('result worker closed'))
+
+    await broker_cli.main_loop(_server(mocker), None, mocker.AsyncMock(), _poller_that_shuts_down(mocker, sigterm),
+                               result_worker=result_worker)
+
+    assert order == ['result handed on', 'result worker closed']
+    assert seen['health'] is LOOP_HEALTH.get(LOOP_DOWNLOAD_RESULT_WORKER)
+
+
+@pytest.mark.asyncio
+async def test_main_loop_cancels_a_background_job_that_outlasts_the_budget(mocker, sigterm, caplog):
+    '''Shutdown is not held past the grace period by a job that hangs.'''
+    redis_manager = mocker.AsyncMock()
+
+    async def hang():
         await asyncio.sleep(60)
-    broker_metrics.run = hang
-    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=stop_event)
-    mocker.patch('discord_core.cli._lib.common.signal.signal')
     mocker.patch.object(broker_cli, 'TASK_DRAIN_SECONDS', 0.01)
 
     with caplog.at_level('WARNING'):
-        await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics)
+        await broker_cli.main_loop(_server(mocker), None, redis_manager,
+                                   _poller_that_shuts_down(mocker, sigterm, then=hang))
 
     assert 'cancelling 1 task(s) mid-work' in caplog.text
     redis_manager.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker):
+async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker, sigterm):
     '''Starting while Redis comes up, draining while jobs finish, closing while the clients and Redis go.'''
     seen = {}
-    # The pod is waiting for its stop signal when it is running, so that is where its phase is read
-    stop_event = mocker.AsyncMock(wait=mocker.AsyncMock(side_effect=lambda: seen.setdefault('running', POD_LIFECYCLE.phase)))
-    broker_server = mocker.AsyncMock()
+    broker_server = _server(mocker)
     broker_server.drain_and_stop.side_effect = lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase)
     redis_manager = mocker.AsyncMock()
     redis_manager.start.side_effect = lambda: seen.setdefault('redis start', POD_LIFECYCLE.phase)
@@ -297,9 +340,11 @@ async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker):
     guild_queue = mocker.AsyncMock()
     guild_queue.wait_for_retired.side_effect = lambda: seen.setdefault('cleanups', POD_LIFECYCLE.phase)
     broker_metrics = mocker.MagicMock()
-    broker_metrics.run = mocker.AsyncMock()
-    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=stop_event)
-    mocker.patch('discord_core.cli._lib.common.signal.signal')
+
+    async def run(_stop_event):
+        seen['running'] = POD_LIFECYCLE.phase
+        sigterm()
+    broker_metrics.run = run
 
     await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics,
                                video_cache=video_cache, guild_queue=guild_queue)
@@ -312,16 +357,11 @@ async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker):
 
 
 @pytest.mark.asyncio
-async def test_main_loop_survives_a_catalog_without_close(mocker):
+async def test_main_loop_survives_a_catalog_without_close(mocker, sigterm):
     '''A stub catalog with no close() must not take the shutdown path down.'''
-    broker_server = mocker.AsyncMock()
     redis_manager = mocker.AsyncMock()
-    broker_metrics = mocker.MagicMock()
-    broker_metrics.run = mocker.AsyncMock()
-    mocker.patch.object(broker_cli.asyncio, 'Event', return_value=mocker.AsyncMock(wait=mocker.AsyncMock()))
-    mocker.patch('discord_core.cli._lib.common.signal.signal')
 
-    await broker_cli.main_loop(broker_server, None, redis_manager, broker_metrics,
+    await broker_cli.main_loop(_server(mocker), None, redis_manager, _poller_that_shuts_down(mocker, sigterm),
                                video_cache=object())
 
     redis_manager.close.assert_awaited_once()

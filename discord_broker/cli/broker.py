@@ -51,15 +51,13 @@ from uuid import uuid4
 
 import click
 
-from discord_core.cli._lib.common import (parse_and_validate_config, run_loop, setup_observability,
-                                          shutdown_event_signals)
-from discord_core.clients.http_client_base import start_seam_checks
+from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
+from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+from discord_core.utils.pod_lifecycle import PodName
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
-from discord_core.workers.drain import drain_tasks
 from discord_core.workers.redis_queues import RedisDownloadResultQueue
 from discord_core.workers.wake_signal import WakeSignal
 
@@ -73,11 +71,11 @@ from discord_broker.servers.broker_server import BrokerHttpServer
 from discord_broker.workers.broker_metrics import BrokerMetrics
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
 from discord_broker.workers.download_result_claims import RESULT_WAKE_KEY, DownloadResultClaims
-from discord_broker.workers.download_result_worker import DownloadResultWorker
+from discord_broker.workers.download_result_worker import LOOP_DOWNLOAD_RESULT_WORKER, DownloadResultWorker
 from discord_broker.workers.gateway_intents import GatewayIntentRegistry
 from discord_broker.workers.guild_queue import GuildQueueBroker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
-from discord_broker.workers.history_worker import HistoryWorker
+from discord_broker.workers.history_worker import LOOP_HISTORY_WORKER, HistoryWorker
 from discord_broker.workers.redis_broker import RedisBroker
 from discord_broker.workers.waking_result_queue import WakingResultQueue
 
@@ -200,62 +198,51 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
     '''Run the broker until SIGTERM/SIGINT, then drain the HTTP server, Redis and the db client.
 
     The route checks for this pod's outbound clients -- its dispatch client and
-    its video-cache store -- start here rather than at construction because
+    its video-cache store -- start in ``run_pod`` rather than at construction because
     run() is synchronous, so there is no loop yet when they are built. They are
     not named: each enrolled itself when it was given a seam contract config.
+
+    A finishing play record or download result reports through Redis and the clients, so they stay open
+    until the workers have stopped; ``run_pod`` closes them after the drain, and Redis last.
     '''
-    # Kept, not fire-and-forget: the history worker pops a play record from Redis before writing
-    # it, so one killed mid-write by the process exiting is a record lost.
-    tasks: list[asyncio.Task] = []
-    POD_LIFECYCLE.begin('broker')
-    await redis_manager.start()
-    start_seam_checks()
-    with shutdown_event_signals() as stop_event:
+    workers = [Worker('broker_metrics', lambda stop, _health: [broker_metrics.run(stop)],
+                      watched=False, drain_seconds=TASK_DRAIN_SECONDS)]
+    if history_worker is not None:
+        workers.append(Worker(LOOP_HISTORY_WORKER, lambda stop, health: [history_worker.run(stop, health)],
+                              drain_seconds=TASK_DRAIN_SECONDS, description='Broker history worker heartbeat'))
+    if result_worker is not None:
+        workers.append(Worker(LOOP_DOWNLOAD_RESULT_WORKER, lambda stop, health: [result_worker.run(stop, health)],
+                              drain_seconds=TASK_DRAIN_SECONDS, description='Broker download-result worker heartbeat'))
+
+    async def wait_for_queue_cleanups():
+        # Queue-bucket clean-ups (a played song's copy into the cache) outlive the request that
+        # started them. The server is drained, so none can start now, and they need Redis and the
+        # catalog client below. Bounded, because the pod's termination grace period is: what is
+        # left is removed by the queue bucket's expiry.
         try:
-            if health_server:
-                asyncio.create_task(health_server.serve())
-            asyncio.create_task(broker_server.serve())
-            # Both background jobs stop taking work once stop_event is set.
-            tasks.append(asyncio.create_task(broker_metrics.run(stop_event)))
-            if history_worker is not None:
-                tasks.append(asyncio.create_task(history_worker.run(stop_event)))
-            if result_worker is not None:
-                tasks.append(asyncio.create_task(result_worker.run(stop_event)))
-            POD_LIFECYCLE.advance(Phase.RUNNING)
-            logger.info('Main :: Broker running')
-            await stop_event.wait()
-        finally:
-            # Not ready from here, and the health server stops counting a loop as stalled while the jobs
-            # below finish. Redis and the clients stay open until CLOSING: a finishing item reports through them.
-            POD_LIFECYCLE.advance(Phase.DRAINING)
-            logger.info('Main :: Draining broker server...')
-            await asyncio.gather(broker_server.drain_and_stop(),
-                                 drain_tasks(tasks, TASK_DRAIN_SECONDS, logger, 'Main :: Broker'))
-            # Queue-bucket clean-ups (a played song's copy into the cache) outlive the request that
-            # started them. The server is drained, so none can start now, and they need Redis and the
-            # catalog client below. Bounded, because the pod's termination grace period is: what is
-            # left is removed by the queue bucket's expiry.
-            if guild_queue is not None:
-                try:
-                    await asyncio.wait_for(guild_queue.wait_for_retired(), RETIRE_DRAIN_SECONDS)
-                except asyncio.TimeoutError:
-                    logger.warning('Main :: Queue-bucket clean-ups still running after %ss, leaving them', RETIRE_DRAIN_SECONDS)
-            POD_LIFECYCLE.advance(Phase.CLOSING)
-            # Outbound clients first, then Redis: the jobs that used them have stopped, and closing in
-            # the reverse of startup keeps Redis open for anything still finishing above. The catalog is
-            # an HTTP client, so it owns an aiohttp session that aiohttp complains about ("Unclosed
-            # client session") if the process exits holding it. Guarded on the attribute rather than
-            # on None: tests pass a stub, and a stub without close() should not take the shutdown
-            # path down with it.
-            if video_cache is not None and hasattr(video_cache, 'close'):
-                await video_cache.close()
-            if history_worker is not None:
-                await history_worker.close()
-            if result_worker is not None:
-                await result_worker.close()
-            await redis_manager.close()
-            POD_LIFECYCLE.advance(Phase.STOPPED)
-            logger.info('Main :: Shutdown complete')
+            await asyncio.wait_for(guild_queue.wait_for_retired(), RETIRE_DRAIN_SECONDS)
+        except asyncio.TimeoutError:
+            logger.warning('Main :: Queue-bucket clean-ups still running after %ss, leaving them', RETIRE_DRAIN_SECONDS)
+
+    closers = []
+    # The catalog is an HTTP client, so it owns an aiohttp session that aiohttp complains about ("Unclosed
+    # client session") if the process exits holding it. Guarded on the attribute rather than on None: tests
+    # pass a stub, and a stub without close() should not take the shutdown path down with it.
+    if video_cache is not None and hasattr(video_cache, 'close'):
+        closers.append(video_cache.close)
+    if history_worker is not None:
+        closers.append(history_worker.close)
+    if result_worker is not None:
+        closers.append(result_worker.close)
+    await run_pod(PodSpec(
+        PodName.BROKER.value,
+        redis_manager=redis_manager,
+        health_server=health_server,
+        servers=[broker_server],
+        workers=workers,
+        after_drain=[wait_for_queue_cleanups] if guild_queue is not None else [],
+        closers=closers,
+    ))
 
 
 def run_broker(broker_server: BrokerHttpServer, health_server, redis_manager: RedisManager,

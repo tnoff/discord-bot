@@ -475,7 +475,7 @@ def test_processing_observation_reports_what_is_held():
 
 async def _run_until(rig: Rig, done) -> None:
     stop = asyncio.Event()
-    task = asyncio.create_task(rig.worker.run(stop))
+    task = asyncio.create_task(rig.worker.run(stop, LOOP_HEALTH.register('download_result_worker')))
     for _ in range(200):
         if await done():
             break
@@ -542,7 +542,7 @@ async def test_an_idle_loop_is_woken_by_a_result_rather_than_waiting_out_the_int
     rig = Rig(idle_interval=30.0)
     await _open_guild(rig)
     stop = asyncio.Event()
-    task = asyncio.create_task(rig.worker.run(stop))
+    task = asyncio.create_task(rig.worker.run(stop, LOOP_HEALTH.register('download_result_worker')))
     await asyncio.sleep(0.1)
     request_uuid = await rig.push(_success())
     await WakeSignal(RedisManager.from_client(rig.client), RESULT_WAKE_KEY).notify()
@@ -562,7 +562,7 @@ async def test_a_failing_idle_wait_is_logged_and_does_not_end_the_worker(mocker,
     await _open_guild(rig)
     mocker.patch.object(rig.claims, 'wait_for_result', side_effect=RuntimeError('wait broke'))
     stop = asyncio.Event()
-    task = asyncio.create_task(rig.worker.run(stop))
+    task = asyncio.create_task(rig.worker.run(stop, LOOP_HEALTH.register('download_result_worker')))
     await asyncio.sleep(0.1)
     assert not task.done()
     request_uuid = await rig.push(_success())

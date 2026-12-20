@@ -18,6 +18,7 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.search import SearchResult
+from discord_core.utils.loop_health import LOOP_HEALTH
 
 from discord_broker.clients.http_history_stores import HttpHistoryPlaylistStore, HttpPlayAnalyticsStore
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
@@ -145,7 +146,7 @@ async def test_the_loop_drains_to_the_database_and_stops(fake_engine):  # pylint
     try:
         await stack.play('one')
         stop = asyncio.Event()
-        task = asyncio.create_task(stack.worker.run(stop))
+        task = asyncio.create_task(stack.worker.run(stop, LOOP_HEALTH.register('history_worker')))
         for _ in range(100):
             if (await stack.analytics_db.get_analytics(GUILD)).total_plays == 1:
                 break
