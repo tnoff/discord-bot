@@ -22,6 +22,7 @@ from opentelemetry.metrics import Observation
 
 from discord_core.utils.otel import (create_observable_gauge, METER_PROVIDER,
                                      AttributeNaming)
+from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ class QueueMetricsBase:
     FAILURE_COUNT_METRIC: ClassVar[str]
     FAILURE_COUNT_DESCRIPTION: ClassVar[str]
     JOB_LABEL: ClassVar[str]
+    # The ``queue`` this pod's depth is reported under on queue_depth. Unset reports only the legacy gauge.
+    QUEUE_NAME: ClassVar[str | None] = None
 
     def __init__(self, worker):
         self._worker = worker
@@ -55,6 +58,8 @@ class QueueMetricsBase:
         create_observable_gauge(METER_PROVIDER, self.FAILURE_COUNT_METRIC,
                                 self.failure_count_observations,
                                 self.FAILURE_COUNT_DESCRIPTION)
+        if self.QUEUE_NAME is not None:
+            publish_queue_depth(self.QUEUE_NAME, lambda: {WAITING: self._queue_depth})
 
     # OTEL observable-gauge callbacks — public so they can be exercised directly.
     def queue_depth_observations(self, _options=None):

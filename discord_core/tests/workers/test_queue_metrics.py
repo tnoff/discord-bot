@@ -140,3 +140,21 @@ async def test_run_keeps_last_values_on_failure(caplog):
 def test_default_interval_is_positive():
     '''The default polling interval is a sane positive number of seconds.'''
     assert DEFAULT_POLL_INTERVAL_SECONDS > 0
+
+
+def test_a_poller_with_a_queue_name_reports_its_depth_on_the_shared_gauge(monkeypatch):
+    '''QUEUE_NAME is what puts a pod's depth on queue_depth{queue, state=waiting}; without it only the legacy gauge.'''
+    published = {}
+    monkeypatch.setattr('discord_core.workers.queue_metrics.publish_queue_depth',
+                        published.setdefault)
+
+    class Named(_Metrics):
+        '''A poller that names its queue.'''
+        QUEUE_NAME = 'qm-test-queue'
+
+    metrics = Named(_Worker(_snapshot({1: 2, 2: 3}, 0, 0)))
+    asyncio.run(metrics.refresh())
+    assert published['qm-test-queue']() == {'waiting': 5}
+    published.clear()
+    _Metrics(_Worker(_snapshot({}, 0, 0)))
+    assert not published

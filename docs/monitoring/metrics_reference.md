@@ -24,6 +24,20 @@ this pod calls for longer than the grace window, `0` while the peer answers corr
 `no_contract_endpoint`). It emits nothing before the first definite answer, and nothing while the peer is unreachable,
 so a missing series means "not known", never "healthy".
 
+## Queue depth
+
+`queue_depth{queue, state}` is the count of items in a queue, for every queue a pod holds work in. `state` is `waiting`
+(stored, nothing has taken it) or `held` (taken, not finished); a queue reports the states it has. A sustained climb in
+`waiting` means whatever consumes the queue has stopped, and the queue name says which. `queue_oldest_wait_seconds{queue}`
+is the age of the longest-waiting item, for the queues that can say, and is the sharper signal when the depth is small
+but nothing is moving.
+
+Both are single instruments per process whose callbacks walk the queues registered through
+`discord_core.utils.queue_depth.publish_queue_depth`; a queue that is not registered in a process leaves no series, so
+absence means "not held here". The per-queue gauges that predate them (`queue_worker_depth`, `result_queue_depth`,
+`history_event_queue_depth`, `command_queue_depth`, `command_queue_held`, `search_expansion_queue_depth`) are emitted
+beside them until their consumers have moved.
+
 ## Broker result queue
 
 `result_queue_depth{result_type="download"}` is the number of completed download results sitting on the broker's

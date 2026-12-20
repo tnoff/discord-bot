@@ -94,6 +94,12 @@ class MetricNaming(Enum):
     # measured the same thing under two names and could not be summed or compared.
     RESULT_QUEUE_DEPTH = 'result_queue_depth'
 
+    # One family for every queue a pod holds work in, whatever holds it (Redis, an asyncio.Queue):
+    # `queue` says which, `state` says what the count is of (waiting: stored and untaken; held: taken and
+    # not yet finished). It replaces the per-queue names below and the ones in the pod metrics modules
+    # (tnoff/discord-bot#1254); they are emitted beside it until the dashboards and alerts have moved.
+    QUEUE_DEPTH = 'queue_depth'
+
     # Queue workers. One set of names for the downloader and the search pod,
     # which emit the same three measurements from different processes -- already
     # separated by `job`, and by the `background_job` attribute the base class
@@ -147,6 +153,8 @@ class AttributeNaming(Enum):
     RETRY_COUNT = 'retry_count'
     BACKGROUND_JOB = 'background_job'
     WORKER = 'worker'
+    QUEUE = 'queue'
+    STATE = 'state'
     SERVER = 'server'
     OUTCOME = 'outcome'
     # The route TEMPLATE a client called ('/dispatch/send'), never a filled-in
