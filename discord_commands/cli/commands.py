@@ -20,23 +20,19 @@ Configure with:
     general.redis_url / general.redis_sentinel — Redis connection: accepted commands wait there until run (required)
     general.monitoring        — optional OTLP / health-server config
 '''
-import asyncio
-import logging
 from uuid import uuid4
 from typing import Awaitable, Callable
 
 import click
 
-from discord_core.cli._lib.common import (
-    parse_and_validate_config, run_loop, setup_observability, shutdown_event_signals,
-)
+from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
+from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.cli._lib.worker_pod import require_redis_manager
-from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.clients.redis_client import RedisManager
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+from discord_core.utils.pod_lifecycle import PodName
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 from discord_core.clients.http_download_client import HttpDownloadClient
@@ -63,6 +59,14 @@ from discord_commands.workers.command_metrics import CommandMetrics
 from discord_commands.workers.guild_teardown import GuildTeardown
 
 
+# The executor's heartbeat gauge and loop-health entry: its maintenance task, which finds guilds with commands and no
+# worker and keeps the lease that stops another pod reaping this one's commands.
+LOOP_COMMAND_EXECUTOR = 'command_executor'
+# How much longer than a worker's own budget the pod waits for its ``stop``, so the worker's own cancel-and-log
+# runs first and the pod's bound is only the last resort.
+STOP_MARGIN_SECONDS = 5.0
+
+
 @click.command()
 @click.argument('config_file', type=click.Path(dir_okay=False))
 def main(config_file):
@@ -79,48 +83,42 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
     Serve until SIGTERM/SIGINT, then drain the HTTP server, stop the executor and close the clients.
 
     metrics : polls the queue depth into its gauges until shutdown.
-    redis_manager : started before anything is served, and closed with ``closers``, which run after the
-        executor and teardown have stopped.
-    teardown : stopped after the HTTP server has drained, so no teardown is accepted after it stops,
-        and before the clients it uses close.
-    closers : each client's close (or stop), awaited in order after the executor.
+    redis_manager : started before anything is served, and closed by ``run_pod`` after ``closers`` and the
+        dispatcher, once the executor and teardown have stopped.
+    teardown : stopped with the HTTP server, which refuses new requests in the same step, so no teardown is
+        accepted after it stops.
+    closers : each client's close (or stop), awaited in order after the executor and the dispatcher.
+
+    On SIGTERM the HTTP server refuses requests and the executor stops claiming commands in one step. The
+    executor then finishes the command each guild is on, within its drain budget, and what is still queued
+    stays on its list for the next pod. Redis and the clients stay open until then: a command still running
+    needs the dispatcher to reply.
     '''
-    logger = logging.getLogger('main')
-    POD_LIFECYCLE.begin('commands')
-    with shutdown_event_signals() as stop_event:
-        if health_server:
-            asyncio.create_task(health_server.serve())
-        # Redis first: what a previous pod left on the lists is picked up before this one serves.
-        await redis_manager.start()
-        await executor.start()
-        await teardown.start()
-        metrics_task = asyncio.create_task(metrics.run(stop_event))
-        asyncio.create_task(http_server.serve())
-        # Clients enrol themselves when built, in the synchronous run(); the probes start here, in
-        # the first async context, like the gateway does on_ready.
-        start_seam_checks()
-        POD_LIFECYCLE.advance(Phase.RUNNING)
-        logger.info('Main :: commands running')
-        await stop_event.wait()
-        # Not ready from here, and no loop counts as stalled while the jobs below finish. Redis and the
-        # clients stay open until CLOSING: a command still running needs them to reply.
-        POD_LIFECYCLE.advance(Phase.DRAINING)
-        # Every job gets to finish what it holds (core's workers/drain.py), each within its own budget. The
-        # executor and teardown drain side by side, so the shutdown is a few budgets long rather
-        # than the sum of them all.
-        # Drain the HTTP server first so nothing is accepted after the executor stops, which would
-        # be a 202 for a command that is never run.
-        logger.info('Main :: Draining commands server...')
-        await http_server.drain_and_stop()
-        await asyncio.gather(executor.close(), teardown.close(), metrics_task)
-        # After the executor: a command still running needs the dispatcher to send its reply.
-        POD_LIFECYCLE.advance(Phase.CLOSING)
-        if dispatcher:
-            await dispatcher.close()
-        for close in closers or []:
-            await close()
-        POD_LIFECYCLE.advance(Phase.STOPPED)
-        logger.info('Main :: Shutdown complete')
+    def watch_executor(_stop_event, health):
+        executor.watch(health)
+
+    async def stop_executor():
+        await executor.close()
+
+    workers = [
+        Worker(LOOP_COMMAND_EXECUTOR, watch_executor, stop=stop_executor,
+               # The executor's own budget governs: its close() cancels what outlives it and logs it.
+               drain_seconds=executor.drain_seconds + STOP_MARGIN_SECONDS,
+               description='Command executor maintenance loop heartbeat'),
+        Worker('guild_teardown', lambda _stop, _health: None, watched=False, stop=teardown.close,
+               drain_seconds=teardown.grace + STOP_MARGIN_SECONDS),
+        Worker('command_metrics', lambda stop, _health: [metrics.run(stop)], watched=False),
+    ]
+    # Redis first (run_pod): what a previous pod left on the lists is picked up before this one serves.
+    await run_pod(PodSpec(
+        PodName.COMMANDS.value,
+        redis_manager=redis_manager,
+        health_server=health_server,
+        servers=[http_server],
+        workers=workers,
+        on_start=[executor.start, teardown.start],
+        closers=([dispatcher.close] if dispatcher else []) + list(closers or []),
+    ))
 
 
 def _music_url(music: dict, client: str) -> str:
@@ -199,8 +197,7 @@ def run(settings: dict, general_config: GeneralConfig):
         )
 
     closers = [markov_store.close, playlist_store.close, analytics_store.close, broker_client.close,
-               download_client.close, youtube_music_search_client.close, media_search_client.close,
-               redis_manager.close]
+               download_client.close, youtube_music_search_client.close, media_search_client.close]
     run_loop(main_loop(http_server, executor, teardown, redis_manager, metrics, health_server=health_server,
                        dispatcher=dispatcher, closers=closers))
 
