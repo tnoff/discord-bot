@@ -8,7 +8,7 @@ import pytest
 # scaffolding now (cli/_lib/worker_pod.py), so that is where they are patched.
 from discord_core.cli._lib import worker_pod
 from discord_core.cli._lib import common as cli_common
-from discord_core.exceptions import DiscordBotException, ExitEarlyException
+from discord_core.exceptions import ExitEarlyException
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth, LoopStatus
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -137,24 +137,8 @@ def test_run_wires_collaborators(mocker):
     # broker_client is forwarded so the drain path can close its session.
     mocks['run_downloader'].assert_called_once_with(
         worker, server, None, redis_manager, download_metrics, exit_probe, driver_count=1,
-        broker_client=broker_client, egress_stats=None,
+        broker_client=broker_client,
         shutdown_drain_seconds=downloader_cli.DEFAULT_SHUTDOWN_DRAIN_SECONDS)
-
-
-def test_run_wires_egress_stats_when_a_bucket_is_configured(mocker):
-    '''storage.egress_stats_bucket_name builds a tracker, attaches it to the worker, and forwards it.'''
-    mocks = _patch_collaborators(mocker)
-    tracker_cls = mocker.patch.object(downloader_cli, 'EgressStatsTracker')
-    settings = _settings()
-    settings['music']['download']['storage']['egress_stats_bucket_name'] = 'stats-bucket'
-
-    general_config = GeneralConfig()
-    downloader_cli.run(settings, general_config)
-
-    tracker_cls.assert_called_once_with('stats-bucket', logging_config=general_config.logging)
-    mocks['RedisDownloadWorker'].return_value.set_egress_stats.assert_called_once_with(
-        tracker_cls.return_value)
-    assert mocks['run_downloader'].call_args.kwargs['egress_stats'] is tracker_cls.return_value
 
 
 def test_run_builds_exit_probe_from_config(mocker):
@@ -178,7 +162,6 @@ def test_run_skips_probe_in_pool_mode(mocker):
     downloader_cli.run(settings, GeneralConfig())
     mocks['build_exit_probe'].assert_not_called()
     mocks['RedisDownloadWorker'].return_value.set_exit_probe.assert_not_called()
-    mocks['RedisDownloadWorker'].return_value.set_egress_stats.assert_not_called()
     assert mocks['run_downloader'].call_args[0][5] is None  # exit_probe positional
 
 
@@ -546,7 +529,6 @@ def test_run_downloader_delegates_to_run_loop(mocker):
     downloader_cli.run_downloader(worker, server, health, redis_manager, metrics, exit_probe)
     main_loop.assert_called_once_with(worker, server, health, redis_manager, metrics,
                                       exit_probe, driver_count=1, broker_client=None,
-                                      egress_stats=None,
                                       shutdown_drain_seconds=downloader_cli.DEFAULT_SHUTDOWN_DRAIN_SECONDS)
     run_loop.assert_called_once_with(sentinel)
 
@@ -556,81 +538,9 @@ def test_main_parses_config_and_runs(mocker):
     parse = mocker.patch.object(downloader_cli, 'parse_and_validate_config',
                                 return_value=({'k': 'v'}, 'general'))
     run = mocker.patch.object(downloader_cli, 'run')
-    downloader_cli.main.callback('cfg.yml', False)
+    downloader_cli.main.callback('cfg.yml')
     parse.assert_called_once_with('cfg.yml')
     run.assert_called_once_with({'k': 'v'}, 'general')
-
-
-def test_main_egress_report_runs_the_report_instead(mocker):
-    '''--egress-report runs the report job and never starts the downloader.'''
-    mocker.patch.object(downloader_cli, 'parse_and_validate_config', return_value=({'k': 'v'}, 'general'))
-    run = mocker.patch.object(downloader_cli, 'run')
-    report = mocker.patch.object(downloader_cli, 'run_egress_report', mocker.MagicMock())
-    asyncio_run = mocker.patch.object(downloader_cli.asyncio, 'run')
-    downloader_cli.main.callback('cfg.yml', True)
-    report.assert_called_once_with({'k': 'v'})
-    asyncio_run.assert_called_once_with(report.return_value)
-    run.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_run_egress_report_passes_config(mocker, monkeypatch):
-    '''The bucket and thresholds come from config, the webhook URL from the environment.'''
-    report = mocker.patch.object(downloader_cli, 'run_report', mocker.AsyncMock())
-    monkeypatch.setenv('EGRESS_REPORT_WEBHOOK_URL', 'https://hook')
-    settings = {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'},
-                                       'egress_report': {'failure_threshold': 0.3, 'min_attempts': 10}}}}
-    await downloader_cli.run_egress_report(settings)
-    report.assert_awaited_once_with('stats', 'https://hook', threshold=0.3, min_attempts=10)
-
-
-@pytest.mark.asyncio
-async def test_run_egress_report_defaults(mocker, monkeypatch):
-    '''Without an egress_report block the defaults apply.'''
-    report = mocker.patch.object(downloader_cli, 'run_report', mocker.AsyncMock())
-    monkeypatch.setenv('EGRESS_REPORT_WEBHOOK_URL', 'https://hook')
-    await downloader_cli.run_egress_report(
-        {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'}}}})
-    report.assert_awaited_once_with('stats', 'https://hook', threshold=0.2, min_attempts=50)
-
-
-@pytest.mark.asyncio
-async def test_run_egress_report_requires_bucket_and_webhook(monkeypatch):
-    '''Missing config fails the job rather than quietly doing nothing.'''
-    monkeypatch.delenv('EGRESS_REPORT_WEBHOOK_URL', raising=False)
-    with pytest.raises(DiscordBotException, match='egress_stats_bucket_name'):
-        await downloader_cli.run_egress_report({})
-    with pytest.raises(DiscordBotException, match='EGRESS_REPORT_WEBHOOK_URL'):
-        await downloader_cli.run_egress_report(
-            {'music': {'download': {'storage': {'egress_stats_bucket_name': 'stats'}}}})
-
-
-@pytest.mark.asyncio
-async def test_main_loop_runs_the_egress_stats_tracker(mocker):
-    '''A configured tracker is scheduled alongside the drivers and given the stop event.'''
-    redis_manager, server, metrics = shutdown_mocks(mocker)
-    worker = _pod_worker(mocker)
-    seen = []
-
-    async def _run(evt):
-        await evt.wait()
-    worker.run = _run
-
-    async def _tracker_run(evt):
-        seen.append(evt)
-        await evt.wait()
-    tracker = mocker.Mock()
-    tracker.run = _tracker_run
-
-    captured = capture_signals(mocker)
-    await asyncio.gather(
-        downloader_cli.main_loop(worker, server, None, redis_manager, metrics, None,
-                                 egress_stats=tracker),
-        fire_sigterm(captured),
-    )
-
-    assert len(seen) == 1
-    assert seen[0].is_set()
 
 
 def test_run_forwards_the_failure_park_floor(mocker):
@@ -679,3 +589,14 @@ def test_run_warns_that_egress_ejection_no_longer_applies(mocker, caplog):
     with caplog.at_level('WARNING'):
         downloader_cli.run(_settings(extra_download={'egress_ejection': {'enforce': ['dead']}}), GeneralConfig())
     assert 'egress_ejection no longer applies' in caplog.text
+
+
+def test_run_warns_that_the_egress_report_keys_no_longer_apply(mocker, caplog):
+    """A config that still names the removed report block or stats bucket is told they do nothing."""
+    _patch_collaborators(mocker)
+    settings = _settings(extra_download={'egress_report': {'min_attempts': 10}})
+    settings['music']['download']['storage']['egress_stats_bucket_name'] = 'stats'
+    with caplog.at_level('WARNING'):
+        downloader_cli.run(settings, GeneralConfig())
+    assert ('music.download.egress_report, music.download.storage.egress_stats_bucket_name '
+            'no longer applies') in caplog.text
