@@ -9,11 +9,12 @@ from pydantic import ValidationError
 
 from discord_core.cli._lib import pod_runner
 from discord_core.exceptions import DiscordBotException
-from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_commands.cli import commands as commands_cli
 from discord_commands.clients.http_guild_roles_client import HttpGuildRolesClient
+
+from testing.pod_state_support import clean_pod_state  # pylint: disable=unused-import
 
 
 DISPATCH_URL = 'http://dispatcher:8082'
@@ -36,16 +37,6 @@ def general_config(health=False, redis_url='redis://redis:6379/0'):
     health_server = SimpleNamespace(enabled=True, port=18080, bind_address='127.0.0.1') if health else None
     return SimpleNamespace(monitoring=SimpleNamespace(health_server=health_server) if health else None,
                            seam_contract=None, redis_url=redis_url, redis_sentinel=None)
-
-
-@pytest.fixture(autouse=True)
-def quiet_runner():
-    '''run_pod registers loop health, which is process-wide: keep it out of other tests.'''
-    POD_LIFECYCLE.reset()
-    LOOP_HEALTH.reset()
-    yield
-    POD_LIFECYCLE.reset()
-    LOOP_HEALTH.reset()
 
 
 @pytest.fixture(name='run_loop')

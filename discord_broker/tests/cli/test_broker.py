@@ -16,6 +16,8 @@ from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
 from discord_broker.workers.download_result_worker import LOOP_DOWNLOAD_RESULT_WORKER
 from discord_broker.workers.history_worker import LOOP_HISTORY_WORKER
 
+from testing.pod_state_support import clean_pod_state  # pylint: disable=unused-import
+
 
 def _settings(*, dispatch_http_url=None, bucket='media-bucket', music_general=None,
               database_http_url=None, cache_bucket=None):
@@ -208,11 +210,6 @@ def _quiet_lifecycle(mocker):
     mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
     mocker.patch('discord_core.cli._lib.pod_runner.create_observable_gauge')
     mocker.patch('discord_core.cli._lib.pod_runner.start_seam_checks')
-    POD_LIFECYCLE.reset()
-    LOOP_HEALTH.reset()
-    yield
-    POD_LIFECYCLE.reset()
-    LOOP_HEALTH.reset()
 
 
 @pytest.mark.asyncio
