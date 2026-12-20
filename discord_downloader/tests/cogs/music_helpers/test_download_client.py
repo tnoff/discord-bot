@@ -1071,60 +1071,6 @@ async def test_proxy_unreachable_requeues_without_penalising_the_exit(mocker):
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_attempts_are_counted_against_the_leased_exit(mocker):
-    '''With a stats tracker attached, each attempt is recorded under the exit it leased.'''
-    x = _cluster_worker(ValueError('boom'))
-    tracker = mocker.Mock()
-    x.set_egress_stats(tracker)
-    mocker.patch.object(x, 'update_tracking')
-
-    result = await x.create_source(fake_source_dict(generate_fake_context()), 3)
-
-    tracker.record_result.assert_called_once_with(result, 'us-lax-wg-001')
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_unattempted_requests_are_not_counted(mocker):
-    '''A request that never reached an exit (proxy down) is not an outcome for it.'''
-    mocker.patch('discord_downloader.interfaces.download_protocols.sleep')
-    x = _cluster_worker(ConnectionRefusedError(111, 'Connection refused'))
-    tracker = mocker.Mock()
-    x.set_egress_stats(tracker)
-
-    await x.create_source(fake_source_dict(generate_fake_context()), 3)
-
-    tracker.record_result.assert_not_called()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_failed_probes_are_counted_in_the_stats_and_passing_ones_are_not(mocker):
-    '''The pool probe's result hook counts a failed probe for the report; a passing one adds nothing.'''
-    x = _cluster_worker(ValueError('boom'))
-    tracker = mocker.Mock()
-    x.set_egress_stats(tracker)
-
-    await x.pool_exit_ip_probe._result_hook('us-lax-wg-001', True)  # pylint: disable=protected-access
-    tracker.record_probe_failure.assert_not_called()
-    await x.pool_exit_ip_probe._result_hook('us-lax-wg-001', False)  # pylint: disable=protected-access
-    tracker.record_probe_failure.assert_called_once_with('us-lax-wg-001')
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_probe_results_without_a_stats_tracker_are_ignored():
-    '''No tracker attached: a failed probe is not an error.'''
-    x = _cluster_worker(ValueError('boom'))
-    await x.pool_exit_ip_probe._result_hook('us-lax-wg-001', False)  # pylint: disable=protected-access
-
-
-def test_set_egress_stats_without_a_pool_probe(mocker):
-    '''The fixed proxy has no per-exit probe to hook; attaching a tracker still works.'''
-    x = make_download_client()
-    tracker = mocker.Mock()
-    x.set_egress_stats(tracker)
-    assert x._egress_stats is tracker  # pylint: disable=protected-access
-
-
-@pytest.mark.asyncio(loop_scope="session")
 async def test_cluster_mode_other_errors_still_retry_and_track(mocker):
     '''Only an unreachable proxy gets the no-penalty path; other failures are RETRYABLE
     and still feed the exit's backoff.'''

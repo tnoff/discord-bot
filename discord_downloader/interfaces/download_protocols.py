@@ -365,9 +365,6 @@ class DownloadWorkerBase(ABC):
         # Optional ExitProbe, wired by the downloader entrypoint; None when no
         # probe is configured, in which case exit attribution reads 'unknown'.
         self._exit_probe = None
-        # Optional EgressStatsTracker (long-term per-exit outcome counts), wired by the
-        # entrypoint; None when no stats bucket is configured.
-        self._egress_stats = None
         # Pool modes lease a different exit per download, so a single-exit probe
         # cannot answer "which IP did THIS download leave from".  Build a per-exit
         # probe instead; the entrypoint schedules its refresh loop.  Until an exit
@@ -383,18 +380,12 @@ class DownloadWorkerBase(ABC):
             self._pool_exit_ip_probe.set_result_hook(self._on_probe_result)
 
     async def _on_probe_result(self, exit_name: str, ok: bool) -> None:
-        '''A background probe through ``exit_name`` finished; a failed one is counted in the exit stats.'''
-        if not ok and self._egress_stats is not None:
-            self._egress_stats.record_probe_failure(exit_name)
+        '''A background probe through ``exit_name`` finished. Nothing to do here; subclasses hook it.'''
 
     @property
     def pool_exit_ip_probe(self):
         '''Per-exit IP probe for pool modes, or None for the fixed proxy.'''
         return self._pool_exit_ip_probe
-
-    def set_egress_stats(self, tracker) -> None:
-        '''Attach an EgressStatsTracker; every attempt on a leased exit is counted into it.'''
-        self._egress_stats = tracker
 
     def set_exit_probe(self, exit_probe) -> None:
         '''Attach an ExitProbe whose cached exit the download path attributes to.'''
@@ -1122,8 +1113,6 @@ class DownloadWorkerBase(ABC):
                 await sleep(_IDLE_POLL_BACKOFF_SECONDS)
             else:
                 await self.update_tracking(result, egress.exit_name)
-                if self._egress_stats is not None:
-                    self._egress_stats.record_result(result, egress.exit_name)
             if result.status.success and result.file_name is not None:
                 try:
                     expected_duration = (result.ytdlp_data or {}).get('duration')

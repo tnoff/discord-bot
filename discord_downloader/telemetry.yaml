@@ -31,10 +31,6 @@ logs:
     fields: {}
     levels:
     - WARNING
-  discord_downloader.utils.egress_report:
-    fields: {}
-    levels:
-    - WARNING
   discord_downloader.utils.integrations.egress_probe:
     fields: {}
     levels:
@@ -43,11 +39,6 @@ logs:
     fields: {}
     levels:
     - ERROR
-    - INFO
-    - WARNING
-  egress_stats:
-    fields: {}
-    levels:
     - INFO
     - WARNING
   ytdlp:

@@ -140,11 +140,6 @@ Configure with:
     music.download.storage.cache_bucket_name — optional; set when the queue and cache buckets are split
                                     (discord-bot#1188). Only selects the queue/ key prefix: this pod never
                                     reads or writes that bucket.
-    music.download.storage.egress_stats_bucket_name — optional; bucket for per-exit outcome counts
-                                    (discord-bot#1327). Unset: nothing is tracked.
-    music.download.egress_report       — optional; thresholds for `--egress-report` (failure_threshold
-                                    default 0.2, min_attempts default 50). The webhook URL is read
-                                    from EGRESS_REPORT_WEBHOOK_URL.
     music.download.probe_failure_limit — optional; consecutive failed exit probes after which an
                                     exit is held out of rotation until its probes pass again
                                     (default 3; 0 never holds one out). Needs general.redis_url.
