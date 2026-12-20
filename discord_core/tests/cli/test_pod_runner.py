@@ -319,3 +319,59 @@ async def test_each_worker_is_registered_for_health_with_its_own_gauge(captured_
     gauges = {call.args[2].args[0]: call.args[3] for call in no_gauges.call_args_list}
     assert gauges == {'plain': 'Plain worker heartbeat', 'slow': 'slow worker heartbeat'}
     no_gauges.seam.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_an_unwatched_worker_registers_nothing_but_is_still_started_and_drained(captured_signals, no_gauges):
+    '''A poller (or a worker that registers its own health) gets no entry and no gauge from the runner.'''
+    seen = {}
+
+    def start(stop, health):
+        seen['health'] = health
+
+        async def poller():
+            await stop.wait()
+            seen['stopped'] = True
+        return [poller(), _terminate_after(captured_signals)]
+
+    await asyncio.wait_for(run_pod(PodSpec('p', workers=[Worker('poller', start, watched=False)])), timeout=5)
+    assert seen == {'health': None, 'stopped': True}
+    assert LOOP_HEALTH.get('poller') is None
+    no_gauges.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_worker_that_owns_its_tasks_is_started_and_stopped_by_the_pod(captured_signals):
+    '''start returns nothing; its stop is awaited at the drain, once the servers are refusing, and before closing.'''
+    events = []
+    server = _server()
+    server.start_draining = MagicMock(side_effect=lambda: events.append('server refusing'))
+
+    def start(_stop, _health):
+        events.append('owner started')
+        asyncio.get_running_loop().call_soon(captured_signals[signal.SIGTERM], signal.SIGTERM, None)
+
+    async def stop():
+        await asyncio.sleep(0.01)
+        events.append('owner stopped')
+
+    closer = AsyncMock(side_effect=lambda: events.append('closed'))
+    await asyncio.wait_for(run_pod(PodSpec('p', servers=[server], closers=[closer], workers=[
+        Worker('owner', start, watched=False, stop=stop)])), timeout=5)
+    assert events == ['owner started', 'server refusing', 'owner stopped', 'closed']
+
+
+@pytest.mark.asyncio
+async def test_a_stop_that_outlives_the_budget_is_logged_and_the_pod_moves_on(captured_signals):
+    '''The budget bounds a worker's own stop as it does its tasks.'''
+    def start(_stop, _health):
+        asyncio.get_running_loop().call_soon(captured_signals[signal.SIGTERM], signal.SIGTERM, None)
+
+    async def stuck_stop():
+        await asyncio.sleep(60)
+
+    with patch.object(pod_runner, 'logger') as log:
+        await asyncio.wait_for(run_pod(PodSpec('p', workers=[
+            Worker('owner', start, watched=False, stop=stuck_stop, drain_seconds=0.05)])), timeout=5)
+    assert 'stop did not finish' in log.warning.call_args.args[0]
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
