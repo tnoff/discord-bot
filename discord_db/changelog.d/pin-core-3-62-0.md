@@ -1,1 +1,0 @@
-Pins discord-core to core-v3.62.0. The loops publish `worker_healthy` next to `heartbeat`, and `DatabaseHttpServer` publishes `server_up`. `heartbeat` keeps emitting until the dashboards and alerts have moved. See #1254.

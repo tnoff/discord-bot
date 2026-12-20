@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.66] - 2026-12-20
+
+### Changed
+
+- Pins discord-core to core-v3.62.0. The cleanup-players and gateway-intents loops publish `worker_healthy` next to `heartbeat`. `heartbeat` keeps emitting until the dashboards and alerts have moved. See #1254.
+
 ## [3.17.65] - 2026-12-20
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.13.18] - 2026-12-20
+
+### Changed
+
+- Pins discord-core to core-v3.62.0. Its workers publish `worker_healthy` next to `heartbeat`, and its HTTP server publishes `server_up`. `heartbeat` keeps emitting until the dashboards and alerts have moved. See #1254.
+
 ## [3.13.17] - 2026-12-20
 
 ### Changed
