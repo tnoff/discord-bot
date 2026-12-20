@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.63.0] - 2026-12-20
+
+### Changed
+
+- Fixes `worker_healthy` publishing only the first worker to register in a process. It was created once per worker with an identical description, and the SDK treats a same-name, same-unit, same-description instrument as the one it already has and drops the new callback, so a pod with several workers (db, broker, dispatcher, gateway) reported one of them. It is now one gauge per process whose callback reports every registered worker; `heartbeat`, whose per-worker descriptions differ, was never affected. Adds `LoopHealthRegistry.names()`. See #1254.
+
 ## [3.62.0] - 2026-12-20
 
 ### Changed
