@@ -142,6 +142,7 @@ metrics:
         - downloader_worker
     type: gauge
     unit: '1'
+service: discord-downloader
 spans:
   audio.edit_file:
     attributes:

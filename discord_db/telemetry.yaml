@@ -89,6 +89,7 @@ metrics:
         - db_backup
     type: gauge
     unit: '1'
+service: discord-db
 spans:
   database.playlist.create_playlist:
     attributes:
