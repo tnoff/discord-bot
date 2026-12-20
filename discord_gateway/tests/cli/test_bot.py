@@ -713,5 +713,5 @@ async def test_gateway_is_not_ready_until_on_ready_and_never_flips_back_once_dra
     assert seen == {'at start': (Phase.STARTING, False), 'after ready': (Phase.RUNNING, True),
                     'draining': (Phase.DRAINING, False)}
     assert POD_LIFECYCLE.phase == Phase.STOPPED
-    # Named for the health server's pod_ready_check, not 'gateway'
-    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['bot']
+    # The same name the health server files pod_ready_check under, and the job label's suffix (discord-gateway)
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['gateway']

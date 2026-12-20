@@ -42,7 +42,7 @@ from discord_core.cli._lib.gateway import bot_lifecycle, build_bot, register_on_
 from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodName
 
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
 
@@ -53,7 +53,7 @@ from discord_gateway.utils.dave_compat import apply as apply_dave_compat
 
 
 # The name the health server files pod_ready_check under, so pod_lifecycle_phase joins it. Not 'gateway'.
-POD_NAME = 'bot'
+POD_NAME = PodName.GATEWAY.value
 
 
 @click.command()

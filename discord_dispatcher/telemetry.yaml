@@ -66,6 +66,7 @@ metrics:
       background_job:
         values:
         - delete_message_check
+        - dispatcher_server
         - message_dispatcher
     type: gauge
     unit: '1'

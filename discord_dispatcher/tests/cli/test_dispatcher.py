@@ -25,6 +25,8 @@ class _FakeDispatcher:
     '''Minimal dispatcher stand-in for cli main_loop tests.'''
     async def start(self):
         pass
+    def start_draining(self):
+        pass
     async def stop(self):
         pass
 
@@ -132,6 +134,7 @@ async def test_dispatcher_main_loop_drains_http_server_before_closing_redis():
 
     mock_dispatch_server = MagicMock()
     mock_dispatch_server.serve = AsyncMock()
+    mock_dispatch_server.start_draining = MagicMock(side_effect=lambda: order.append('server_refuses'))
     mock_dispatch_server.drain_and_stop = AsyncMock(side_effect=lambda: order.append('drain'))
 
     class _FakeBotInterrupt:
@@ -151,6 +154,8 @@ async def test_dispatcher_main_loop_drains_http_server_before_closing_redis():
     class _OrderedDispatcher:
         async def start(self):
             pass
+        def start_draining(self):
+            order.append('dispatcher_refuses_work')
         async def stop(self):
             order.append('dispatcher_stop')
 
@@ -163,7 +168,9 @@ async def test_dispatcher_main_loop_drains_http_server_before_closing_redis():
         dispatch_http_server=mock_dispatch_server,
     )
 
-    assert order == ['drain', 'dispatcher_stop', 'redis_close']
+    # Both stop taking new work at once; then the server's in-flight requests finish, so everything they enqueue
+    # is flushed by stop(), and only then does Redis close.
+    assert order == ['server_refuses', 'dispatcher_refuses_work', 'drain', 'dispatcher_stop', 'redis_close']
 
 
 def test_dispatcher_run_bot_schedules_main_loop(mocker):
@@ -253,6 +260,8 @@ async def test_dispatcher_main_loop_walks_the_pod_lifecycle():
     seen = {}
 
     class _FakeDispatcherPhases(_FakeDispatcher):
+        def start_draining(self):
+            seen['dispatcher draining'] = POD_LIFECYCLE.phase
         async def stop(self):
             seen['dispatcher stop'] = POD_LIFECYCLE.phase
 
@@ -274,6 +283,8 @@ async def test_dispatcher_main_loop_walks_the_pod_lifecycle():
 
     mock_dispatch_server = MagicMock()
     mock_dispatch_server.serve = AsyncMock()
+    mock_dispatch_server.start_draining = MagicMock(
+        side_effect=lambda: seen.setdefault('http refuses', POD_LIFECYCLE.phase))
     mock_dispatch_server.drain_and_stop = AsyncMock(
         side_effect=lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase))
     mock_manager = MagicMock()
@@ -283,7 +294,8 @@ async def test_dispatcher_main_loop_walks_the_pod_lifecycle():
     await dispatcher_main_loop(_FakeBotPhases(), 'token', mock_manager, _FakeDispatcherPhases(),
                                dispatch_http_server=mock_dispatch_server)
 
-    assert seen == {'login': Phase.STARTING, 'polling': (Phase.RUNNING, True), 'http drain': Phase.DRAINING,
+    assert seen == {'login': Phase.STARTING, 'polling': (Phase.RUNNING, True), 'http refuses': Phase.DRAINING,
+                    'dispatcher draining': Phase.DRAINING, 'http drain': Phase.DRAINING,
                     'dispatcher stop': Phase.DRAINING, 'redis close': Phase.CLOSING}
     assert POD_LIFECYCLE.phase == Phase.STOPPED
     assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['dispatcher']

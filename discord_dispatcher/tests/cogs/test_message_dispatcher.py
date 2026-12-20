@@ -110,6 +110,21 @@ async def test_stop_drains_and_clears_tasks():
 
 
 @pytest.mark.asyncio
+async def test_start_draining_takes_no_more_work_but_leaves_it_on_the_queue():
+    '''
+    From start_draining() the workers dequeue nothing further, so a pod that is draining does not start items
+    it would then have to finish; what is still queued stays for the next pod. stop() then has nothing to wait for.
+    '''
+    dispatcher = make_dispatcher(settings={'general': {'dispatch_worker_count': 2}})
+    await dispatcher.start()
+    dispatcher.start_draining()
+    await asyncio.wait_for(asyncio.gather(*dispatcher._worker_tasks), timeout=5)  # pylint: disable=protected-access
+    assert all(task.done() for task in dispatcher._worker_tasks)  # pylint: disable=protected-access
+    await dispatcher.stop()
+    assert not dispatcher._worker_tasks  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
 async def test_worker_heartbeat_tracks_worker_lifecycle():
     '''No series before start; 1 while workers run; still 1 after a deliberate drain.'''
     dispatcher = make_dispatcher(settings={'general': {'dispatch_worker_count': 2}})

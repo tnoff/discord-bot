@@ -32,7 +32,7 @@ from discord_core.cli._lib.gateway import bot_lifecycle, build_bot
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodName
 
 from discord_core.workers.redis_queues import RedisBundleStore, RedisWorkQueue
 
@@ -59,6 +59,11 @@ async def main_loop(bot: Bot, token: str, redis_manager: RedisManager, dispatche
     await dispatcher.start()
 
     async def _on_shutdown():
+        # DRAINING: the server refuses new requests and the workers dequeue no more, both before anything waits.
+        # Neither waits on the other; the order of what follows is the part that matters.
+        if dispatch_http_server:
+            dispatch_http_server.start_draining()
+        dispatcher.start_draining()
         # Drain the HTTP server FIRST so no dispatch POST is accepted after the
         # work queue's Redis handle closes under it. Without this the server kept
         # listening on 8082 through dispatcher.stop() and redis_manager.close(),
@@ -74,7 +79,7 @@ async def main_loop(bot: Bot, token: str, redis_manager: RedisManager, dispatche
         POD_LIFECYCLE.advance(Phase.CLOSING)
         await redis_manager.close()
 
-    async with bot_lifecycle(bot, [], health_server=health_server, on_shutdown=_on_shutdown, pod='dispatcher'):
+    async with bot_lifecycle(bot, [], health_server=health_server, on_shutdown=_on_shutdown, pod=PodName.DISPATCHER.value):
         if dispatch_http_server:
             asyncio.create_task(dispatch_http_server.serve())
         logger.info('Main :: Starting dispatcher for HA mode')

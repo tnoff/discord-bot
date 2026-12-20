@@ -400,6 +400,15 @@ class MessageDispatcher:
             self.logger.warning('MessageDispatcher :: enqueue flush timeout, %d enqueue(s) lost',
                                 sum(1 for task in pending if not task.done()))
 
+    def start_draining(self) -> None:
+        '''
+        Stop taking new work, without waiting for what is in hand: the workers finish the item they are on
+        and dequeue no more, and the delete sweeper and the delete-messages scan claim nothing further.
+        What is still on the work queue stays there, durable, for this pool's next incarnation. ``stop``
+        does the waiting.
+        '''
+        self._shutdown.set()
+
     async def stop(self):
         '''Gracefully drain in-flight work and shut down.'''
         self.logger.info('MessageDispatcher :: stop called, draining...')

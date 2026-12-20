@@ -6,6 +6,7 @@ dispatcher image installs only the base dependency set.
 from typing import ClassVar
 
 from discord_core.servers.redis_health_server import RedisPingHealthServer
+from discord_core.utils.pod_lifecycle import PodName
 
 
 class DispatchHealthServer(RedisPingHealthServer):
@@ -16,4 +17,4 @@ class DispatchHealthServer(RedisPingHealthServer):
     503 {"status": "unavailable"} otherwise.
     """
 
-    POD_NAME: ClassVar[str] = 'dispatcher'
+    POD_NAME: ClassVar[str] = PodName.DISPATCHER.value
