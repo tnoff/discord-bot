@@ -112,6 +112,9 @@ DEFAULT_PORT = 8085
 class DatabaseHttpServer(AiohttpServerBase):
     '''aiohttp HTTP server fronting the persistence-tier stores.'''
 
+    # The server-up gauge's name, which core's AiohttpServerBase publishes: ``heartbeat{background_job="db_server"}``.
+    SERVER_NAME = 'db_server'
+
     def __init__(self, guild_analytics_store: DbGuildAnalyticsStore | None = None,
                  markov_store: MarkovStore | None = None,
                  playlist_store: DbPlaylistStore | None = None,

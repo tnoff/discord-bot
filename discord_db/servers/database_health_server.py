@@ -14,6 +14,7 @@ primary signal and there is no bot to pass.
 from typing import ClassVar
 
 from discord_core.servers.health_server_base import HealthServerBase
+from discord_core.utils.pod_lifecycle import PodName
 
 from discord_db.servers.db_probe import db_ping
 
@@ -36,7 +37,7 @@ class DatabasePingHealthServer(HealthServerBase):
         docker-apps database-reachability alert with nothing to drill into.
     '''
 
-    POD_NAME: ClassVar[str] = 'database'
+    POD_NAME: ClassVar[str] = PodName.DB.value
 
     # bandit B104: '0.0.0.0' default is intentional -- the kubelet probes this from outside the container; override via MonitoringHealthServerConfig.bind_address
     def __init__(self, db_engine, port=8080, bind_address='0.0.0.0',  # nosec B104

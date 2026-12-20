@@ -53,7 +53,6 @@ Configure with:
                                        which is the server's designed behaviour
                                        for a group with no store.
 '''
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 from functools import partial
@@ -61,13 +60,12 @@ from functools import partial
 import click
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from discord_core.cli._lib.common import (parse_and_validate_config, run_loop,
-                                         setup_observability, shutdown_event_signals)
-from discord_core.clients.http_client_base import start_seam_checks
+from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
+from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, resolve_tracing_config
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+from discord_core.utils.pod_lifecycle import PodName
 
 from discord_core.types.video_cache import MusicCacheConfig
 
@@ -81,7 +79,7 @@ from discord_db.clients.playlist_client import PlaylistClient
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 from discord_db.servers.database_health_server import DatabasePingHealthServer
 from discord_db.servers.database_server import DEFAULT_PORT, DatabaseHttpServer
-from discord_db.workers.backup_loop import BackupWorker, build_backup_worker
+from discord_db.workers.backup_loop import LOOP_BACKUP, BackupWorker, build_backup_worker
 from discord_db.workers.dispatch_loops import DispatchLoopPair, build_dispatch_loops
 
 # 'main', not __name__: the OTLP log handler hangs off the 'main' logger (every other pod's entrypoint
@@ -186,6 +184,13 @@ def build_video_cache_store(cache_cfg: dict, session_generator):
     )
 
 
+def _owning_its_tasks(name: str, job) -> Worker:
+    '''A worker for a job with ``start(stop_event)`` and ``stop()``: it registers its own health and runs its own tasks.'''
+    def start(stop_event, _health):
+        job.start(stop_event)
+    return Worker(name, start, watched=False, stop=job.stop)
+
+
 async def main_loop(database_server: DatabaseHttpServer, health_server,
                     dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None,
                     backup_worker: BackupWorker | None = None):
@@ -199,40 +204,23 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
     backup_worker : the SQLite backup loop (``backup.enabled``), if on. Like the markov loop it never
         gates the probes: a bucket that is down is an alert, not a reason to drop the database.
 
-    The loops stop first, so no write is half done when the server drains, and the dispatcher
-    closes after them.
+    The loops and the HTTP server drain together: requests are refused and the loops stop taking work in
+    one step. The database engine and the dispatcher client stay open until CLOSING, since the loops still
+    use them as they finish.
+
+    The loops register their own loop health and heartbeat gauge (``watched=False``), and own their tasks, so
+    each is started with ``start`` and stopped with its own ``stop``.
     '''
-    POD_LIFECYCLE.begin('database')
-    with shutdown_event_signals() as stop_event:
-        try:
-            if health_server:
-                asyncio.create_task(health_server.serve())
-            asyncio.create_task(database_server.serve())
-            if dispatch_loops:
-                start_seam_checks()
-            for loop in dispatch_loops or []:
-                loop.start(stop_event)
-            if backup_worker:
-                backup_worker.start(stop_event)
-            POD_LIFECYCLE.advance(Phase.RUNNING)
-            logger.info('Main :: Database running')
-            await stop_event.wait()
-        finally:
-            # DRAINING from the first step, so every loop reads as stopped (the probe and the heartbeat gauge
-            # agree) while they are cancelled and the server drains. The database engine and the dispatcher
-            # client stay open until CLOSING: the loops still use them as they finish.
-            POD_LIFECYCLE.advance(Phase.DRAINING)
-            logger.info('Main :: Stopping loops...')
-            await asyncio.gather(*(loop.stop() for loop in dispatch_loops or []))
-            if backup_worker:
-                await backup_worker.stop()
-            logger.info('Main :: Draining database server...')
-            await database_server.drain_and_stop()
-            POD_LIFECYCLE.advance(Phase.CLOSING)
-            if dispatcher:
-                await dispatcher.close()
-            POD_LIFECYCLE.advance(Phase.STOPPED)
-            logger.info('Main :: Shutdown complete')
+    workers = [_owning_its_tasks(loop.check_job, loop) for loop in dispatch_loops or []]
+    if backup_worker:
+        workers.append(_owning_its_tasks(LOOP_BACKUP, backup_worker))
+    await run_pod(PodSpec(
+        PodName.DB.value,
+        health_server=health_server,
+        servers=[database_server],
+        workers=workers,
+        closers=[dispatcher.close] if dispatcher else [],
+    ))
 
 
 def run_database(database_server: DatabaseHttpServer, health_server,

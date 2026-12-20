@@ -38,6 +38,7 @@ metrics:
         - cog_check
         - cog_result
         - db_backup
+        - db_server
     type: gauge
     unit: '1'
   pod_lifecycle_drain_seconds:
@@ -45,7 +46,7 @@ metrics:
     labels:
       pod:
         values:
-        - database
+        - db
     type: gauge
     unit: s
   pod_lifecycle_phase:
@@ -54,7 +55,7 @@ metrics:
     labels:
       pod:
         values:
-        - database
+        - db
     type: gauge
     unit: '1'
   result_queue_depth:
