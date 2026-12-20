@@ -6,7 +6,7 @@ import pytest
 
 # RedisManager + the health server are constructed by the shared worker-pod
 # scaffolding now (cli/_lib/worker_pod.py), so that is where they are patched.
-from discord_core.cli._lib import worker_pod
+from discord_core.cli._lib import pod_runner, worker_pod
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -287,7 +287,7 @@ async def test_main_loop_publishes_the_loop_heartbeat_gauge(mocker):
     disappearing, which is the whole reason the pod reuses the cog's loop name.
     '''
     driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
-    gauge = mocker.patch.object(worker_pod, 'create_observable_gauge')
+    gauge = mocker.patch.object(pod_runner, 'create_observable_gauge')
     captured = capture_signals(mocker)
 
     await asyncio.gather(
@@ -311,7 +311,7 @@ async def test_pod_loop_heartbeat_reports_the_registered_loop(mocker):
     driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
     observations = {}
     mocker.patch.object(
-        worker_pod, 'create_observable_gauge',
+        pod_runner, 'create_observable_gauge',
         new=lambda _meter, name, callback, _desc: observations.setdefault(name, callback))
     captured = capture_signals(mocker)
 
