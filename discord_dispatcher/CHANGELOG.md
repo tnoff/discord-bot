@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.24] - 2026-12-20
+
+### Changed
+
+- Pin discord-core to core-v3.60.0 (`run_pod`, `Worker`, the server-up gauge in `AiohttpServerBase`, `PodName`). See #1254.
+
 ## [3.3.23] - 2026-12-19
 
 ### Changed
