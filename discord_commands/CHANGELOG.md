@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.1] - 2026-12-20
+
+### Changed
+
+- Drops the gauges the shared families replaced: the `heartbeat` calls and descriptions go (`worker_healthy`/`server_up` stay), and the pod's per-queue depth gauges go where `queue_depth` already reports them. Pins core 3.65.0. See #1254.
+
 ## [0.23.0] - 2026-12-20
 
 ### Changed

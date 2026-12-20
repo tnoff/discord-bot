@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.66.0] - 2026-12-20
+
+### Changed
+
+- Removes what 3.65.0 kept for one release while the pods moved: the `publish_worker_health` arguments, `Worker.description`, `loop_heartbeat_observations`, `AiohttpServerBase.heartbeat_observations` and `server_description`, and the `HEARTBEAT_JOB` fallback on `QueueWorkerHttpServer` (set `SERVER_NAME`). Also removes `MetricNaming.RESULT_QUEUE_DEPTH`, which `queue_depth` replaced. See #1254.
+
 ## [3.65.0] - 2026-12-20
 
 ### Changed
