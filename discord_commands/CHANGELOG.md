@@ -1,4 +1,10 @@
 # Changelog
+## [0.22.17] - 2026-12-20
+
+### Changed
+
+- The commands pod now starts, drains and closes through core's `run_pod`. On SIGTERM the HTTP server refuses new requests and the executor stops claiming commands in one step; each guild worker finishes the command it is on (within the executor's drain budget) and anything still queued stays on its Redis list for the next pod, which picks it up at startup. Before, a draining pod kept working through every command it had accepted. The pod now has its first worker-health signal: the executor's maintenance task (lease refresh, guild sweep, reaping) reports into loop health and `heartbeat{background_job="command_executor"}`, so a wedged executor fails the liveness probe. `CommandsHttpServer` publishes the server-up gauge (`heartbeat{background_job="commands_server"}`). Redis is now closed after the executor, teardown and clients, by the runner. See #1254.
+
 ## [0.22.16] - 2026-12-20
 
 ### Changed
