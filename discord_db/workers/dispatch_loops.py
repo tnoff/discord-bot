@@ -35,6 +35,7 @@ from discord_core.utils.common import is_peer_unavailable, return_loop_runner
 from discord_core.utils.loop_health import LOOP_HEALTH, health_aware_queue_get
 from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, capture_span_context,
                                      create_observable_gauge, publish_worker_health)
+from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
 from discord_db.loop_logic.markov import MarkovLoop
@@ -124,6 +125,7 @@ class DispatchLoopPair:
             publish_worker_health(job, description)
         create_observable_gauge(METER_PROVIDER, MetricNaming.RESULT_QUEUE_DEPTH.value, self._queue_depth,
                                 f'{self.description} dispatch result queue depth')
+        publish_queue_depth(self.result_job, lambda: {WAITING: self.queue.qsize() if self.queue else 0})
         self.tasks = [
             create_task(return_loop_runner(self.request, self, self.logger,
                                            continue_exceptions=TimeoutError, health=check_health,

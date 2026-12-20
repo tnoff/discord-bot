@@ -80,6 +80,30 @@ metrics:
         - search
     type: gauge
     unit: '1'
+  queue_depth:
+    description: 'Items in a queue, by queue and state: waiting (untaken) or held
+      (taken, not finished)'
+    labels:
+      queue:
+        values:
+        - search
+        - search_input
+        - search_track
+      state:
+        values:
+        - held
+        - waiting
+    type: gauge
+    unit: '1'
+  queue_oldest_wait_seconds:
+    description: Seconds the longest-waiting item in a queue has waited
+    labels:
+      queue:
+        values:
+        - search_input
+        - search_track
+    type: gauge
+    unit: s
   queue_worker_backoff_seconds:
     description: Seconds remaining on the shared search backoff window
     labels:

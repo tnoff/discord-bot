@@ -100,6 +100,18 @@ metrics:
         - downloader
     type: gauge
     unit: '1'
+  queue_depth:
+    description: 'Items in a queue, by queue and state: waiting (untaken) or held
+      (taken, not finished)'
+    labels:
+      queue:
+        values:
+        - download
+      state:
+        values:
+        - waiting
+    type: gauge
+    unit: '1'
   queue_worker_backoff_seconds:
     description: Seconds remaining on the shared YouTube backoff window
     labels:
