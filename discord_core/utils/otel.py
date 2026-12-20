@@ -7,7 +7,7 @@ from opentelemetry import trace
 from opentelemetry.trace.status import StatusCode
 from opentelemetry.metrics import get_meter_provider, Observation
 
-from discord_core.utils.loop_health import heartbeat_observation_value
+from discord_core.utils.loop_health import LOOP_HEALTH, heartbeat_observation_value
 
 TRACER = trace.get_tracer(__name__)
 
@@ -391,22 +391,30 @@ def publish_worker_health(name: str, description: str | None = None) -> None:
 
     Call it where the worker registers with LOOP_HEALTH. Both emit nothing for a worker not registered in this
     process, so neither can leave a permanent 0. ``description`` is the legacy gauge's.
+
+    ``worker_healthy`` is ONE gauge per process whose callback reports every registered worker, not one gauge
+    per worker the way ``heartbeat`` is. ``heartbeat`` can be one each only because every worker gives it a
+    different description: the SDK treats an instrument with the same name, unit and description as the one
+    that exists and drops the new callback, so identical per-worker gauges would publish only the first
+    worker to register. Calling this once per worker is still right, and harmless: after the first call the
+    ``create`` returns the gauge that is there.
     '''
     create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
                             partial(loop_heartbeat_observations, name),
                             description or f'{name} worker heartbeat')
-    create_observable_gauge(METER_PROVIDER, MetricNaming.WORKER_HEALTHY.value,
-                            partial(worker_healthy_observations, name),
+    create_observable_gauge(METER_PROVIDER, MetricNaming.WORKER_HEALTHY.value, worker_healthy_observations,
                             'Whether a background worker is completing iterations: 1 while it is, 0 once it has '
                             'gone its staleness window without one')
 
 
-def worker_healthy_observations(name: str, _options=None):
-    '''``worker_healthy`` callback: the same bit as ``loop_heartbeat_observations``, labelled ``worker``.'''
-    value = heartbeat_observation_value(name)
-    if value is None:
-        return []
-    return [Observation(value, attributes={AttributeNaming.WORKER.value: name})]
+def worker_healthy_observations(_options=None):
+    '''``worker_healthy`` callback: every registered worker, as ``loop_heartbeat_observations`` reports each.'''
+    observations = []
+    for name in LOOP_HEALTH.names():
+        value = heartbeat_observation_value(name)
+        if value is not None:
+            observations.append(Observation(value, attributes={AttributeNaming.WORKER.value: name}))
+    return observations
 
 
 def server_up_observations(name: str, serving: bool):

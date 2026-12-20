@@ -244,6 +244,10 @@ class LoopHealthRegistry:
             time_func=time_func,
         )
 
+    def names(self) -> list[str]:
+        """The registered loops' names, in registration order."""
+        return list(self._loops)
+
     def get(self, name: str) -> LoopHealth | None:
         """Return the registered ``LoopHealth``, or None if the loop never started here."""
         return self._loops.get(name)
