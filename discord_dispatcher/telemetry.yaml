@@ -118,6 +118,7 @@ metrics:
         - message_dispatcher
     type: gauge
     unit: '1'
+service: discord-dispatcher
 spans:
   delete_messages.channel_check:
     attributes:

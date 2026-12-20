@@ -148,6 +148,7 @@ metrics:
         - process_gateway_intents
     type: gauge
     unit: '1'
+service: discord-gateway
 spans:
   music.cleanup:
     attributes:

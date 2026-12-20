@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.29] - 2026-12-20
+
+### Changed
+
+- Declared the service name this pod's telemetry is emitted under (`service:`) in telemetry.yaml; no runtime change
+
 ## [3.3.28] - 2026-12-20
 
 ### Changed
