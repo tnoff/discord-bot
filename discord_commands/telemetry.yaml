@@ -149,6 +149,19 @@ metrics:
         - commands
     type: gauge
     unit: '1'
+  queue_depth:
+    description: 'Items in a queue, by queue and state: waiting (untaken) or held
+      (taken, not finished)'
+    labels:
+      queue:
+        values:
+        - commands
+      state:
+        values:
+        - held
+        - waiting
+    type: gauge
+    unit: '1'
   server_up:
     description: 'Whether an HTTP server is accepting requests: 1 while it is, 0 once
       it is draining or stopped'

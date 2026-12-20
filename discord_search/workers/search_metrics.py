@@ -31,3 +31,4 @@ class SearchMetrics(QueueMetricsBase):
     FAILURE_COUNT_METRIC: ClassVar[str] = MetricNaming.QUEUE_WORKER_FAILURES.value
     FAILURE_COUNT_DESCRIPTION: ClassVar[str] = 'Failures in the shared search failure queue'
     JOB_LABEL: ClassVar[str] = 'youtube_music_search'
+    QUEUE_NAME: ClassVar[str | None] = 'search'

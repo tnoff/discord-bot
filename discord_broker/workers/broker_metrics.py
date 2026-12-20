@@ -20,6 +20,7 @@ from collections import Counter
 from opentelemetry.metrics import Observation
 
 from discord_core.utils.otel import create_observable_gauge, METER_PROVIDER, AttributeNaming, MetricNaming
+from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 
 from discord_core.interfaces.result_queue import DownloadResultQueue
 
@@ -70,6 +71,7 @@ class BrokerMetrics:
         create_observable_gauge(METER_PROVIDER, MetricNaming.RESULT_QUEUE_DEPTH.value,
                                 self.result_queue_depth_observations,
                                 'Pending results on the broker result queue, by result type')
+        publish_queue_depth('download_result', lambda: {WAITING: self._queue_depth})
         create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.BROKER_ENTRIES.value,
                                 self.entry_observations,
                                 'Broker registry entries by zone')

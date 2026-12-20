@@ -192,6 +192,19 @@ metrics:
         - broker
     type: gauge
     unit: '1'
+  queue_depth:
+    description: 'Items in a queue, by queue and state: waiting (untaken) or held
+      (taken, not finished)'
+    labels:
+      queue:
+        values:
+        - download_result
+        - history_event
+      state:
+        values:
+        - waiting
+    type: gauge
+    unit: '1'
   result_queue_depth:
     description: Pending results on the broker result queue, by result type
     labels:

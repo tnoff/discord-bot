@@ -27,3 +27,4 @@ class DownloadMetrics(QueueMetricsBase):
     FAILURE_COUNT_METRIC: ClassVar[str] = MetricNaming.QUEUE_WORKER_FAILURES.value
     FAILURE_COUNT_DESCRIPTION: ClassVar[str] = 'Failures in the shared YouTube failure queue'
     JOB_LABEL: ClassVar[str] = 'downloader'
+    QUEUE_NAME: ClassVar[str | None] = 'download'

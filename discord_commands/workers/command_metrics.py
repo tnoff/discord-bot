@@ -3,8 +3,10 @@ Metrics for the commands pod's Redis queue (#1427).
 
 Gauges (job="discord-commands"), polled from Redis into cached values so a slow Redis never blocks
 the export path:
-    command_queue_depth  {background_job="commands"} - commands accepted and not yet claimed, over every guild
-    command_queue_held   {background_job="commands"} - commands this pod has claimed and not yet acked
+    queue_depth {queue="commands", state="waiting"} - commands accepted and not yet claimed, over every guild
+    queue_depth {queue="commands", state="held"}    - commands this pod has claimed and not yet acked
+    command_queue_depth / command_queue_held        - the same two numbers under their old names, until their
+                                                      consumers have moved
 
 Counters, bumped where the executor decides:
     commands_redelivered {outcome} - a command claimed again after it started (or too many times):
@@ -23,6 +25,7 @@ from enum import Enum
 from opentelemetry.metrics import Observation
 
 from discord_core.utils.otel import METER_PROVIDER, AttributeNaming, create_observable_gauge
+from discord_core.utils.queue_depth import HELD, WAITING, publish_queue_depth
 
 from discord_commands.workers.command_claims import CommandClaims
 
@@ -87,6 +90,7 @@ class CommandMetrics:
                                 'Commands accepted and not yet claimed, over every guild')
         create_observable_gauge(METER_PROVIDER, CommandMetricNaming.QUEUE_HELD.value, self.held_observations,
                                 'Commands this pod has claimed and not yet acked')
+        publish_queue_depth(JOB_LABEL, lambda: {WAITING: self._depth, HELD: self._held})
 
     # OTEL observable-gauge callbacks, public so they can be exercised directly.
     def depth_observations(self, _options=None):

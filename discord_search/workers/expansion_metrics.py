@@ -19,6 +19,7 @@ from enum import Enum
 from opentelemetry.metrics import Observation
 
 from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, create_observable_gauge
+from discord_core.utils.queue_depth import HELD, WAITING, publish_queue_depth
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,17 @@ class ExpansionMetrics:
         create_observable_gauge(METER_PROVIDER, ExpansionMetricNaming.OLDEST_WAITING.value,
                                 self.oldest_waiting_observations,
                                 'Seconds the longest-waiting !play input or track has waited', unit='s')
+        # Under the shared family too, as `search_input` and `search_track`; `leased` is `held` there.
+        for name in self._queues:
+            publish_queue_depth(f'search_{name}', self._states_reader(name), self._age_reader(name))
+
+    def _states_reader(self, name: str):
+        '''A reader of one queue's cached ``waiting`` and ``held`` counts.'''
+        return lambda: {WAITING: self._depths[name][0], HELD: self._depths[name][1]}
+
+    def _age_reader(self, name: str):
+        '''A reader of one queue's cached oldest wait.'''
+        return lambda: self._ages[name]
 
     @staticmethod
     def _attributes(queue: str, **extra) -> dict:
