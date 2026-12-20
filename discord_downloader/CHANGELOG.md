@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.1] - 2026-12-20
+
+### Changed
+
+- Removed the daily egress report: the `--egress-report` flag, `music.download.egress_report`, and the per-exit outcome tracker that fed it (`music.download.storage.egress_stats_bucket_name`). The report was the only thing that rolled up and deleted the tracker's raw objects, so the tracker goes with it. A config that still sets either key is warned at startup and otherwise ignored.
+
 ## [3.20.0] - 2026-12-20
 
 ### Changed
