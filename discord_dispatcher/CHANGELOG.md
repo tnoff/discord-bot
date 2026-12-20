@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.25] - 2026-12-20
+
+### Changed
+
+- Pin discord-core to core-v3.61.0 (`Worker.watched` and `Worker.stop` in `run_pod`). See #1254.
+
 ## [3.3.24] - 2026-12-20
 
 ### Changed
