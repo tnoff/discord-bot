@@ -20,7 +20,7 @@ from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 def _no_gauges():
     '''Keep the real meter out: the lifecycle and the worker heartbeat both register gauges.'''
     with patch('discord_core.utils.pod_lifecycle.create_observable_gauge'), \
-            patch.object(pod_runner, 'create_observable_gauge') as gauge, \
+            patch.object(pod_runner, 'publish_worker_health') as gauge, \
             patch.object(pod_runner, 'start_seam_checks') as seam:
         gauge.seam = seam
         yield gauge
@@ -316,8 +316,8 @@ async def test_each_worker_is_registered_for_health_with_its_own_gauge(captured_
     assert health_seen['slow'] is LOOP_HEALTH.get('slow')
     # A slow worker gets three missed runs, not the default window.
     assert health_seen['slow'].stale_after_seconds == 1800
-    gauges = {call.args[2].args[0]: call.args[3] for call in no_gauges.call_args_list}
-    assert gauges == {'plain': 'Plain worker heartbeat', 'slow': 'slow worker heartbeat'}
+    gauges = {call.args[0]: call.args[1] for call in no_gauges.call_args_list}
+    assert gauges == {'plain': 'Plain worker heartbeat', 'slow': None}
     no_gauges.seam.assert_called_once_with()
 
 

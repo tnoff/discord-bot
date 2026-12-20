@@ -30,15 +30,13 @@ step that stops the workers does that for all of them.
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from functools import partial
 from typing import Awaitable, Callable, Iterable
 
 from discord_core.cli._lib.common import shutdown_event_signals
 from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.clients.redis_client import RedisManager
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth
-from discord_core.utils.otel import (METER_PROVIDER, MetricNaming, create_observable_gauge,
-                                    loop_heartbeat_observations)
+from discord_core.utils.otel import publish_worker_health
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_core.workers.drain import drain_tasks
 
@@ -106,18 +104,6 @@ class PodSpec:
     closers: list[Callable[[], Awaitable]] = field(default_factory=list)
 
 
-def publish_worker_heartbeat(name: str, description: str | None = None) -> None:
-    '''
-    Publish the ``heartbeat`` gauge for one worker.
-
-    ``loop_heartbeat_observations`` emits nothing for a worker not registered in this process, so this can never
-    leave a permanent 0.
-    '''
-    create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                            partial(loop_heartbeat_observations, name),
-                            description or f'{name} worker heartbeat')
-
-
 def _start_worker(worker: Worker, stop_event: asyncio.Event) -> list[asyncio.Task]:
     '''Register the worker's health and gauge, then schedule what it runs.'''
     health = None
@@ -126,7 +112,7 @@ def _start_worker(worker: Worker, stop_event: asyncio.Event) -> list[asyncio.Tas
             health = LOOP_HEALTH.register_for_interval(worker.name, worker.interval_seconds)
         else:
             health = LOOP_HEALTH.register(worker.name)
-        publish_worker_heartbeat(worker.name, worker.description)
+        publish_worker_health(worker.name, worker.description)
     return [asyncio.create_task(coro) for coro in worker.start(stop_event, health) or []]
 
 

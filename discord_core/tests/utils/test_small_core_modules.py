@@ -74,6 +74,36 @@ def test_sync_span_wrapper_records_and_reraises_the_exception(recording_tracer, 
     assert 'exception' in [event.name for event in span.events]
 
 
+def test_worker_healthy_reports_the_same_bit_under_the_worker_label():
+    '''Absent until registered; then 1 or 0 as the loop health says, labelled ``worker``.'''
+    name = 'small-core-modules-worker-healthy'
+    assert not otel.worker_healthy_observations(name)
+    try:
+        LOOP_HEALTH.register(name).record_success()
+        [observation] = otel.worker_healthy_observations(name)
+        assert (observation.value, observation.attributes) == (1, {otel.AttributeNaming.WORKER.value: name})
+    finally:
+        LOOP_HEALTH.unregister(name)
+
+
+def test_server_up_observations_label_the_server():
+    assert [(o.value, o.attributes) for o in otel.server_up_observations('s', True)] == [(1, {'server': 's'})]
+    assert otel.server_up_observations('s', False)[0].value == 0
+
+
+def test_publish_worker_health_creates_the_legacy_and_the_new_gauge(monkeypatch):
+    '''One call per worker, so no call site can publish one name and forget the other.'''
+    created = []
+    monkeypatch.setattr(otel, 'create_observable_gauge', lambda _meter, name, callback, description:
+                        created.append((name, callback.args, description)))
+    otel.publish_worker_health('w', 'W heartbeat')
+    assert [(name, args) for name, args, _ in created] == [('heartbeat', ('w',)), ('worker_healthy', ('w',))]
+    assert created[0][2] == 'W heartbeat'
+    created.clear()
+    otel.publish_worker_health('w')
+    assert created[0][2] == 'w worker heartbeat'
+
+
 def test_loop_heartbeat_observations_report_registered_loops_only():
     '''An unregistered loop emits nothing; a registered one emits 1 with its job name'''
     name = 'small-core-modules-heartbeat'

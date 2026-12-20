@@ -1,6 +1,7 @@
 import secrets
 from contextvars import ContextVar
 from enum import Enum
+from functools import partial
 from contextlib import asynccontextmanager, contextmanager
 from opentelemetry import trace
 from opentelemetry.trace.status import StatusCode
@@ -41,7 +42,20 @@ class MetricNaming(Enum):
     trade, not an oversight -- see the PR that introduced this.
     '''
     # Shared by every image.
+    #
+    # ``heartbeat`` is the old name for both of the next two, which split what it mixed: a background worker
+    # completing iterations, and an HTTP server accepting requests. It is emitted next to them until the
+    # dashboards and alerts have moved, then it goes (tnoff/discord-bot#1254).
     HEARTBEAT = 'heartbeat'
+
+    # Whether a background worker is completing iterations: 1 while it is, 0 once it has gone its staleness
+    # window without one, ``worker`` says which. Driven by LoopHealth, the same bit the pod's probe reads, and
+    # absent for a worker that is not registered in this process, so it never leaves a permanent 0.
+    WORKER_HEALTHY = 'worker_healthy'
+
+    # Whether an HTTP server is accepting requests: 1 while it is, 0 once it is draining or stopped, ``server``
+    # says which. Separate from worker_healthy because a draining server is not an unhealthy worker.
+    SERVER_UP = 'server_up'
 
     # How late the asyncio event loop wakes a sleeping task, max since the last
     # export. Every pod emits it (started from run_loop); `job` separates them.
@@ -132,6 +146,8 @@ class AttributeNaming(Enum):
     '''
     RETRY_COUNT = 'retry_count'
     BACKGROUND_JOB = 'background_job'
+    WORKER = 'worker'
+    SERVER = 'server'
     OUTCOME = 'outcome'
     # The route TEMPLATE a client called ('/dispatch/send'), never a filled-in
     # path: templates are bounded by the route table, request ids are not.
@@ -368,6 +384,35 @@ def create_observable_gauge(meter_provider, name: str, function, description: st
         unit=unit,
         description=description,
     )
+
+def publish_worker_health(name: str, description: str | None = None) -> None:
+    '''
+    Publish the health gauges for one background worker: ``worker_healthy``, and the legacy ``heartbeat`` beside it.
+
+    Call it where the worker registers with LOOP_HEALTH. Both emit nothing for a worker not registered in this
+    process, so neither can leave a permanent 0. ``description`` is the legacy gauge's.
+    '''
+    create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
+                            partial(loop_heartbeat_observations, name),
+                            description or f'{name} worker heartbeat')
+    create_observable_gauge(METER_PROVIDER, MetricNaming.WORKER_HEALTHY.value,
+                            partial(worker_healthy_observations, name),
+                            'Whether a background worker is completing iterations: 1 while it is, 0 once it has '
+                            'gone its staleness window without one')
+
+
+def worker_healthy_observations(name: str, _options=None):
+    '''``worker_healthy`` callback: the same bit as ``loop_heartbeat_observations``, labelled ``worker``.'''
+    value = heartbeat_observation_value(name)
+    if value is None:
+        return []
+    return [Observation(value, attributes={AttributeNaming.WORKER.value: name})]
+
+
+def server_up_observations(name: str, serving: bool):
+    '''``server_up`` observation for one HTTP server: 1 while it is accepting requests, else 0.'''
+    return [Observation(1 if serving else 0, attributes={AttributeNaming.SERVER.value: name})]
+
 
 def loop_heartbeat_observations(job_name: str, _options=None):
     '''

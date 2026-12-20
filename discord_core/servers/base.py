@@ -12,7 +12,7 @@ from discord_core.routes import contract, versions
 from discord_core.routes.route import template_version
 from discord_core.utils.api_requests import SERVED, count_api_request
 from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, SERVED_API_VERSION,
-                                    create_observable_gauge)
+                                    create_observable_gauge, server_up_observations)
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,9 @@ class AiohttpServerBase:
         if self.server_name is not None:
             create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value, self.heartbeat_observations,
                                     self.server_description)
+            create_observable_gauge(METER_PROVIDER, MetricNaming.SERVER_UP.value, self.server_up_observations,
+                                    'Whether an HTTP server is accepting requests: 1 while it is, 0 once it is '
+                                    'draining or stopped')
 
     @property
     def server_name(self) -> str | None:
@@ -47,6 +50,10 @@ class AiohttpServerBase:
     def server_description(self) -> str:
         '''The server-up gauge's description.'''
         return f'{self.server_name} HTTP server accepting requests'
+
+    def server_up_observations(self, _options=None):
+        '''``server_up`` callback: 1 while the HTTP server is accepting requests, else 0.'''
+        return server_up_observations(self.server_name, self.is_serving)
 
     def heartbeat_observations(self, _options=None):
         '''Server-up gauge callback: 1 while the HTTP server is accepting requests, else 0.'''
