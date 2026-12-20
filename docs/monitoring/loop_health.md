@@ -8,7 +8,7 @@ driver — registers a `LoopHealth` in a process-wide registry
 That registry is the **single source of truth for "is this process effectively
 down"**, and both consumers of health read from it:
 
-- the [`heartbeat` gauge](metrics_reference.md#heartbeat) (OTLP → alerting), and
+- the [`worker_healthy` gauge](metrics_reference.md#worker_healthy) (OTLP → alerting), and
 - the [health server's](health_server.md) `/health` and `/ready` endpoints (k8s probes).
 
 Because they read the same bit, "the alert fired" and "the pod is unhealthy" can
@@ -50,7 +50,7 @@ paths call `LOOP_HEALTH.mark_stopped(...)` explicitly.
 
 A pod that has adopted the [pod lifecycle](#pod-lifecycle) does not need the explicit mark: from
 `DRAINING` on, every loop reads as `stopped` (the registry's drain flag, set by the lifecycle). The probe and
-the `heartbeat` gauge read the same status, so they agree however long the drain lasts.
+the `worker_healthy` gauge read the same status, so they agree however long the drain lasts.
 
 *Unregistered* matters just as much: a loop that legitimately doesn't run in a
 given deployment mode (the bot-side download loop under HA, where the loop lives
@@ -63,7 +63,7 @@ that would peg the stalled-loop alert forever.
 `STARTING -> RUNNING -> DRAINING -> CLOSING -> STOPPED`. It only moves forward. What each pod does in
 each phase stays its own rule; this is where the phase is kept, so it can be read and exported once.
 
-| Phase | Meaning | `/ready` | stalled loops fail `/health` and zero `heartbeat` |
+| Phase | Meaning | `/ready` | stalled loops fail `/health` and zero `worker_healthy` |
 |---|---|---|---|
 | `STARTING` | bringing up Redis, the startup sweeps, the seam checks | 503 | yes |
 | `RUNNING` | serving | 200 | yes |
@@ -84,7 +84,7 @@ worker is told to stop taking items from its queue (the workers' event is the po
 servers are refusing, on every exit path, a failed startup included). The pod then waits for every worker to finish the
 run it was on, each within its own `drain_seconds`; only what is still running after that is cancelled and logged,
 since the termination grace period ends in a SIGKILL anyway. Clients and Redis close afterwards, in CLOSING. A `Worker`
-is registered with loop health and given its `heartbeat` gauge by the runner, so a worker cannot be added unwatched.
+is registered with loop health by the runner, which is what `worker_healthy` reports, so a worker cannot be added unwatched.
 
 The phase is exported as the `pod_lifecycle_phase` gauge (0 to 4, label `pod`). A pod that was killed
 mid-drain leaves a last value below 4 (stopped), where before it left only a WARNING log.
@@ -197,13 +197,10 @@ queues DELete on pop, so a restart mid-wait would lose it.
 ```python
 from discord_core.utils.loop_health import LOOP_HEALTH
 
-LOOP_MY_THING = 'my_thing'  # registry key AND heartbeat background_job label
+LOOP_MY_THING = 'my_thing'  # registry key AND the worker_healthy `worker` label
 
-# Register the gauge once, at construction:
-create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                        partial(loop_heartbeat_observations, LOOP_MY_THING),
-                        'My thing loop heartbeat')
-
+# No gauge to create: worker_healthy reports everything registered with LOOP_HEALTH, and the
+# pod runner publishes it when it starts a worker.
 # Register the health when the loop actually starts:
 self._task = self.bot.loop.create_task(
     return_loop_runner(self.my_thing, self.bot, self.logger,

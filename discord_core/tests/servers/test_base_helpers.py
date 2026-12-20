@@ -6,7 +6,6 @@ from aiohttp.test_utils import TestClient, TestServer
 from discord_core.routes import contract
 from discord_core.routes.route import Route
 from discord_core.servers.base import AiohttpServerBase
-from discord_core.utils.otel import AttributeNaming
 
 
 class _EchoServer(AiohttpServerBase):
@@ -22,10 +21,6 @@ class _EchoServer(AiohttpServerBase):
         })
         self.add_contract_route(app)
         return app
-
-    def heartbeat(self, job_name: str):
-        '''Expose the protected heartbeat body.'''
-        return self._serving_heartbeat_observations(job_name)
 
     async def _handle_get(self, _request):
         return web.Response(text='got')
@@ -96,15 +91,11 @@ async def test_contract_route_lists_live_routes():
     assert pairs == sorted(pairs)
 
 
-def test_serving_heartbeat_value_and_label():
-    '''The shared heartbeat body reports 0 then 1 under the given job label.'''
+def test_is_serving_follows_set_serving():
+    '''The flag server_up reads is off until serve() turns it on.'''
     server = _EchoServer()
-    (before,) = server.heartbeat('job-x')
-    assert before.value == 0
+    assert server.is_serving is False
     server.set_serving(True)
-    (after,) = server.heartbeat('job-x')
-    assert after.value == 1
-    assert after.attributes == {AttributeNaming.BACKGROUND_JOB.value: 'job-x'}
     assert server.is_serving is True
 
 

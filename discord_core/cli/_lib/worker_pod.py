@@ -167,8 +167,7 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
         redis_manager=redis_manager,
         health_server=health_server,
         servers=[http_server],
-        workers=[Worker(loop_name, task_factory, drain_seconds=task_drain_seconds,
-                        description=f'{pod_label} consumer loop heartbeat')],
+        workers=[Worker(loop_name, task_factory, drain_seconds=task_drain_seconds)],
         on_start=[sweep_stale_blocks] if worker is not None else [],
         # Outbound first, then redis (run_pod closes it last): the drivers have stopped, so the broker
         # session has no in-flight work, and closing it before redis keeps the teardown order the mirror

@@ -16,14 +16,12 @@ from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 
-@pytest.fixture(autouse=True, name='no_gauges')
-def _no_gauges():
-    '''Keep the real meter out: the lifecycle and the worker heartbeat both register gauges.'''
+@pytest.fixture(autouse=True, name='seam')
+def _seam():
+    '''Keep the real meter out of the lifecycle gauges, and the seam checks off the network.'''
     with patch('discord_core.utils.pod_lifecycle.create_observable_gauge'), \
-            patch.object(pod_runner, 'publish_worker_health') as gauge, \
             patch.object(pod_runner, 'start_seam_checks') as seam:
-        gauge.seam = seam
-        yield gauge
+        yield seam
 
 
 @pytest.fixture(autouse=True)
@@ -296,8 +294,8 @@ async def test_after_drain_runs_once_drained_and_before_the_clients_close(captur
 
 
 @pytest.mark.asyncio
-async def test_each_worker_is_registered_for_health_with_its_own_gauge(captured_signals, no_gauges):
-    '''A worker gets a LoopHealth entry and a heartbeat gauge under its name, so none can run unwatched.'''
+async def test_each_worker_is_registered_for_health_under_its_own_name(captured_signals, seam):
+    '''A worker gets a LoopHealth entry under its name, which is what worker_healthy reports, so none can run unwatched.'''
     health_seen = {}
 
     def start(_stop, health):
@@ -309,21 +307,19 @@ async def test_each_worker_is_registered_for_health_with_its_own_gauge(captured_
         return []
 
     await asyncio.wait_for(run_pod(PodSpec('p', workers=[
-        Worker('plain', start, description='Plain worker heartbeat'),
+        Worker('plain', start),
         Worker('slow', start_slow, interval_seconds=600)])), timeout=5)
 
     assert health_seen['plain'] is LOOP_HEALTH.get('plain')
     assert health_seen['slow'] is LOOP_HEALTH.get('slow')
     # A slow worker gets three missed runs, not the default window.
     assert health_seen['slow'].stale_after_seconds == 1800
-    gauges = {call.args[0]: call.args[1] for call in no_gauges.call_args_list}
-    assert gauges == {'plain': 'Plain worker heartbeat', 'slow': None}
-    no_gauges.seam.assert_called_once_with()
+    seam.assert_called_once_with()
 
 
 @pytest.mark.asyncio
-async def test_an_unwatched_worker_registers_nothing_but_is_still_started_and_drained(captured_signals, no_gauges):
-    '''A poller (or a worker that registers its own health) gets no entry and no gauge from the runner.'''
+async def test_an_unwatched_worker_registers_nothing_but_is_still_started_and_drained(captured_signals):
+    '''A poller (or a worker that registers its own health) gets no entry from the runner.'''
     seen = {}
 
     def start(stop, health):
@@ -337,7 +333,6 @@ async def test_an_unwatched_worker_registers_nothing_but_is_still_started_and_dr
     await asyncio.wait_for(run_pod(PodSpec('p', workers=[Worker('poller', start, watched=False)])), timeout=5)
     assert seen == {'health': None, 'stopped': True}
     assert LOOP_HEALTH.get('poller') is None
-    no_gauges.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -390,7 +390,7 @@ when the loop is on.
   `loop_lease` row (`LoopLeaseClient`) that expires after about the sleep interval. It
   saves several replicas fetching the same history; it does not guard correctness.
 - **It never fails the pod's probes.** Commands and the broker depend on this pod. The
-  loop's heartbeat and queue-depth series go through `LOOP_HEALTH`, which this pod's health
+  loop's `worker_healthy` and queue-depth series go through `LOOP_HEALTH`, which this pod's health
   server does not read, and a dispatcher that cannot be reached counts as a peer outage, not
   an error. On SIGTERM the producer is cancelled, the consumer finishes the result it holds
   within its budget, and the loop stops before the HTTP server drains.
@@ -598,10 +598,10 @@ in the dedicated monitoring docs now: see [Dispatcher trace
 propagation](monitoring/trace_linking.md#dispatcher-trace-propagation) for
 how context crosses the HTTP+Redis hop, the [dispatcher telemetry](monitoring/telemetry/dispatcher.md)
 page for its spans, and
-[Metrics Reference](monitoring/metrics_reference.md#heartbeat-metrics)
-for the `heartbeat` series that stands in for dispatcher backlog (there is no
+[Metrics Reference](monitoring/metrics_reference.md#worker-and-server-health-metrics)
+for the `worker_healthy` series that stands in for dispatcher backlog (there is no
 `message_dispatcher_queue_depth`), and the
-`heartbeat{background_job="message_dispatcher"}` loop-health gauge.
+`worker_healthy{worker="message_dispatcher"}` loop-health gauge.
 
 ---
 

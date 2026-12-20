@@ -1,5 +1,4 @@
 '''Tests for exceptions, shared constants, seam-contract settings and otel branches.'''
-import functools
 
 import pytest
 from opentelemetry.sdk.metrics import MeterProvider
@@ -96,62 +95,30 @@ def test_worker_healthy_reports_every_registered_worker_under_the_worker_label()
         LOOP_HEALTH.unregister(second)
 
 
-def test_two_workers_published_through_a_real_meter_are_both_observed(monkeypatch):
+def test_two_workers_are_both_observed_through_a_real_meter(monkeypatch):
     '''The regression: with a real SDK meter, the second worker's worker_healthy must not vanish.'''
     reader = InMemoryMetricReader()
     monkeypatch.setattr(otel, 'METER_PROVIDER', MeterProvider(metric_readers=[reader]).get_meter('test'))
     names = ('real-meter-worker-a', 'real-meter-worker-b')
+    otel.publish_worker_health()
     try:
         for name in names:
             LOOP_HEALTH.register(name).record_success()
-            otel.publish_worker_health(name, f'{name} heartbeat')
         data = reader.get_metrics_data()
-        points = {}
-        for resource in data.resource_metrics:
-            for scope in resource.scope_metrics:
-                for metric in scope.metrics:
-                    # heartbeat is one metric per description, so the same name can appear more than once
-                    points.setdefault(metric.name, set()).update(
-                        point.attributes.get('worker') or point.attributes.get('background_job')
-                        for point in metric.data.data_points)
-        assert set(names) <= points['worker_healthy']
-        assert set(names) <= points['heartbeat']
+        points = {point.attributes['worker']: point.value
+                  for resource in data.resource_metrics for scope in resource.scope_metrics
+                  for metric in scope.metrics if metric.name == 'worker_healthy'
+                  for point in metric.data.data_points}
+        assert {name: points[name] for name in names} == {names[0]: 1, names[1]: 1}
     finally:
         for name in names:
             LOOP_HEALTH.unregister(name)
 
 
-def test_server_up_observations_label_the_server():
-    assert [(o.value, o.attributes) for o in otel.server_up_observations('s', True)] == [(1, {'server': 's'})]
-    assert otel.server_up_observations('s', False)[0].value == 0
-
-
-def test_publish_worker_health_creates_the_legacy_and_the_new_gauge(monkeypatch):
-    '''One call per worker, so no call site can publish one name and forget the other.'''
+def test_publish_worker_health_creates_the_one_shared_gauge(monkeypatch):
+    '''One gauge per process, bound to no single worker, so a worker that registers needs no call of its own.'''
     created = []
     monkeypatch.setattr(otel, 'create_observable_gauge', lambda _meter, name, callback, description:
-                        created.append((name, getattr(callback, 'args', None), description)))
-    otel.publish_worker_health('w', 'W heartbeat')
-    # heartbeat is one gauge per worker, bound to it; worker_healthy is the one shared callback
-    assert [(name, args) for name, args, _ in created] == [('heartbeat', ('w',)), ('worker_healthy', None)]
-    assert created[1][1] is None
-    assert created[0][2] == 'W heartbeat'
-    created.clear()
-    otel.publish_worker_health('w')
-    assert created[0][2] == 'w worker heartbeat'
-
-
-def test_loop_heartbeat_observations_report_registered_loops_only():
-    '''An unregistered loop emits nothing; a registered one emits 1 with its job name'''
-    name = 'small-core-modules-heartbeat'
-    assert not otel.loop_heartbeat_observations(name)
-    try:
-        LOOP_HEALTH.register(name).record_success()
-        observations = otel.loop_heartbeat_observations(name)
-        assert len(observations) == 1
-        assert observations[0].value == 1
-        assert observations[0].attributes == {otel.AttributeNaming.BACKGROUND_JOB.value: name}
-        bound = functools.partial(otel.loop_heartbeat_observations, name)
-        assert bound()[0].value == 1
-    finally:
-        LOOP_HEALTH.unregister(name)
+                        created.append((name, callback)))
+    otel.publish_worker_health()
+    assert created == [('worker_healthy', otel.worker_healthy_observations)]

@@ -330,28 +330,12 @@ def test_a_server_that_names_itself_publishes_the_server_up_gauge(monkeypatch):
         SERVER_NAME = 'named_server'
 
     server = NamedServer()
-    assert [gauge[1] for gauge in gauges] == ['heartbeat', 'server_up']
+    assert len(gauges) == 1
     _, metric, callback, description = gauges[0]
-    assert (metric, description) == ('heartbeat', 'named_server HTTP server accepting requests')
-    assert (callback.__self__, callback.__name__) == (server, 'heartbeat_observations')
-    assert (gauges[1][2].__self__, gauges[1][2].__name__) == (server, 'server_up_observations')
-    [observation] = server.heartbeat_observations()
-    assert (observation.value, observation.attributes) == (0, {'background_job': 'named_server'})
-    server.set_serving(True)
-    assert server.heartbeat_observations()[0].value == 1
-    server.start_draining()
-    assert server.heartbeat_observations()[0].value == 0
-
-
-def test_server_up_is_the_same_bit_under_the_server_label(monkeypatch):
-    '''server_up replaces the server half of heartbeat: same 1/0, labelled ``server``, 0 once draining.'''
-    monkeypatch.setattr('discord_core.servers.base.create_observable_gauge', lambda *args, **kwargs: None)
-
-    class NamedServer(SimpleServer):
-        '''A server with a name, so it publishes.'''
-        SERVER_NAME = 'named_server'
-
-    server = NamedServer()
+    assert metric == 'server_up'
+    # The name is in the description so two servers in one process are not deduplicated into the first.
+    assert 'named_server' in description
+    assert (callback.__self__, callback.__name__) == (server, 'server_up_observations')
     [observation] = server.server_up_observations()
     assert (observation.value, observation.attributes) == (0, {'server': 'named_server'})
     server.set_serving(True)

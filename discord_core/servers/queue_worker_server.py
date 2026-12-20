@@ -12,7 +12,7 @@ That is not a style preference: pylint's duplicate-code (R0801) check compares
 modules pairwise, and two copies of these handlers trip it.  Sharing rather than
 disabling follows the same call made for workers/redis_guild_queue.py.
 
-Subclasses set ROUTE_PREFIX / SPAN_PREFIX / HEARTBEAT_JOB / DEFAULT_PORT; the
+Subclasses set ROUTES / SPAN_PREFIX / SERVER_NAME / DEFAULT_PORT; the
 AiohttpServerBase serve()/drain lifecycle, _read_body parsing, inline otel server
 spans, and the heartbeat observable-gauge all come from here.
 '''
@@ -55,9 +55,6 @@ class QueueWorkerHttpServer(AiohttpServerBase):
     ROUTES: ClassVar[QueueWorkerRoutes]
     # otel span prefix ('downloader', 'youtube_music_search') — set by the subclass.
     SPAN_PREFIX: ClassVar[str]
-    # background_job label on this pod's heartbeat gauge.
-    HEARTBEAT_JOB: ClassVar[str]
-    HEARTBEAT_DESCRIPTION: ClassVar[str]
     DEFAULT_PORT: ClassVar[int]
 
     # bandit B104: '0.0.0.0' default is intentional — bot pods reach the worker
@@ -82,16 +79,6 @@ class QueueWorkerHttpServer(AiohttpServerBase):
         routes = getattr(cls, 'ROUTES', None)
         if routes is not None:
             cls.ROUTE_PREFIX = routes.prefix
-
-    @property
-    def server_name(self) -> str:
-        '''The server-up gauge's name: this pod's ``HEARTBEAT_JOB``.'''
-        return self.HEARTBEAT_JOB
-
-    @property
-    def server_description(self) -> str:
-        '''The server-up gauge's description: this pod's ``HEARTBEAT_DESCRIPTION``.'''
-        return self.HEARTBEAT_DESCRIPTION
 
     def build_app(self) -> web.Application:
         '''Build and return the aiohttp Application. Exposed for testing.'''
