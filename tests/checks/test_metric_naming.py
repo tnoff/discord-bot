@@ -99,11 +99,12 @@ def test_queue_depth_is_one_family_and_the_per_queue_names_are_gone():
     Every queue reports through `queue_depth{queue, state}`, so a second queue is a label value, not a name.
 
     The broker's and the bot's result queues used to be one name with a `result_type` label, and before that
-    two names that could not be summed; both spellings are retired.
+    two names that could not be summed; both spellings are retired. (`result_queue_depth` itself leaves core in
+    3.66.0; asserting it here has to wait for the pods' pin to move, since tox installs the pinned release.)
     '''
     names = ALL_NAMES
     assert 'queue_depth' in names
-    for gone in ('result_queue_depth', 'music.download_result_queue_depth', 'music.search_result_queue_depth',
+    for gone in ('music.download_result_queue_depth', 'music.search_result_queue_depth',
                  'result_fetch', 'broker.result_fetch', 'broker.search_result_fetch',
                  'broker_result_queue_depth', 'broker_result_fetch', 'dispatch_result_queue_depth'):
         assert gone not in names
