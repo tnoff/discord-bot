@@ -58,11 +58,11 @@ class Worker:
     return only when the run it is on has finished.
 
     ``interval_seconds`` is for a job that wakes on a slow cadence: it gets three missed runs, not the default
-    staleness window. ``description`` is the heartbeat gauge's description.
+    staleness window.
 
     Two more shapes exist because not every job is a loop the runner can watch:
 
-    - ``watched=False`` for a job that registers its own loop health and gauge, or has none worth gating a probe
+    - ``watched=False`` for a job that registers its own loop health, or has none worth gating a probe
       on: a gauge poller, or a loop whose pod must stay up when its dependency is down. The runner still starts
       it, hands it the stop event and drains it; it just registers nothing.
     - ``stop`` for a job that owns its own tasks (``start`` returns nothing and the object runs them): awaited at
@@ -73,6 +73,7 @@ class Worker:
     start: Callable[[asyncio.Event, LoopHealth | None], Iterable[Awaitable] | None]
     interval_seconds: float | None = None
     drain_seconds: float = DEFAULT_WORKER_DRAIN_SECONDS
+    # Deprecated and ignored: it described the heartbeat gauge, which is gone. Removed once pods stop passing it.
     description: str | None = None
     watched: bool = True
     stop: Callable[[], Awaitable] | None = None

@@ -16,7 +16,7 @@ The Discord bot includes comprehensive monitoring capabilities using OpenTelemet
 - **[Memory Profiling](memory_profiling.md)** - Guide to using the built-in memory profiler
 - **[Process Metrics](process_metrics.md)** - Guide to using the built-in process profiler
 - **[Health Server](health_server.md)** - HTTP liveness/readiness endpoints for Docker/Kubernetes probes
-- **[Background Loop Health](loop_health.md)** - How loop health is measured, and how it drives both the heartbeat gauge and the probes
+- **[Background Loop Health](loop_health.md)** - How loop health is measured, and how it drives both the `worker_healthy` gauge and the probes
 
 ## Observability Components
 

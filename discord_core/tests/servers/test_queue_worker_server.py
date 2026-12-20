@@ -17,8 +17,7 @@ class _Server(QueueWorkerHttpServer):
     '''Concrete server on a private prefix.'''
     ROUTES = ROUTES
     SPAN_PREFIX = 'qw_test'
-    HEARTBEAT_JOB = 'qw_test_job'
-    HEARTBEAT_DESCRIPTION = 'qw test heartbeat'
+    SERVER_NAME = 'qw_test_job'
     DEFAULT_PORT = 18777
 
     @property
@@ -55,14 +54,14 @@ def test_prefix_and_port_come_from_class_constants(worker):
     assert _Server(worker, host='127.0.0.1', port=1234).bound_port == 1234
 
 
-def test_heartbeat_follows_serving_state(worker):
-    '''The heartbeat gauge reads 1 only while the server is marked serving.'''
+def test_server_up_follows_serving_state(worker):
+    '''The server_up gauge reads 1 only while the server is marked serving.'''
     server = _Server(worker)
-    (down,) = server.heartbeat_observations()
+    (down,) = server.server_up_observations()
     assert down.value == 0
-    assert down.attributes == {AttributeNaming.BACKGROUND_JOB.value: 'qw_test_job'}
+    assert down.attributes == {AttributeNaming.SERVER.value: 'qw_test_job'}
     server.set_serving(True)
-    assert server.heartbeat_observations()[0].value == 1
+    assert server.server_up_observations()[0].value == 1
 
 
 @pytest.mark.asyncio
@@ -258,3 +257,13 @@ async def test_draining_server_answers_503(worker):
         assert resp.status == 503
     finally:
         await client.close()
+
+
+def test_a_server_still_on_the_deprecated_heartbeat_job_name_publishes_under_it(worker):
+    '''Pods that set HEARTBEAT_JOB instead of SERVER_NAME keep their server_up name for one release.'''
+    class OldShape(_Server):
+        '''A pod that has not moved to SERVER_NAME.'''
+        SERVER_NAME = None
+        HEARTBEAT_JOB = 'old_shape_server'
+
+    assert OldShape(worker).server_name == 'old_shape_server'

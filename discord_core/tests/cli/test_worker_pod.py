@@ -177,8 +177,7 @@ async def test_main_loop_runs_until_signal_then_drains(captured_signals):
             captured_signals[signal.SIGTERM](signal.SIGTERM, None)
         return [extra()]
 
-    with patch.object(pod_runner, 'start_seam_checks') as seam, \
-            patch.object(pod_runner, 'publish_worker_health') as gauge:
+    with patch.object(pod_runner, 'start_seam_checks') as seam:
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, health_server, redis_manager, 'search_loop', 'Search', task_factory,
             broker_client=broker, worker=worker), timeout=5)
@@ -186,8 +185,6 @@ async def test_main_loop_runs_until_signal_then_drains(captured_signals):
     redis_manager.start.assert_awaited_once()
     worker.clear_stale_guild_blocks.assert_awaited_once()
     seam.assert_called_once_with()
-    gauge.assert_called_once()
-    gauge.assert_called_once_with('search_loop', 'Search consumer loop heartbeat')
     assert seen['extra'] is True
     assert seen['health'] is LOOP_HEALTH.get('search_loop')
     assert seen['health'].status == 'stopped'  # the pod's drain, not a per-loop mark, keeps it from failing liveness
@@ -210,8 +207,7 @@ async def test_main_loop_minimal_pod_without_optionals(captured_signals):
             captured_signals[signal.SIGINT](signal.SIGINT, None)
         return [trigger()]
 
-    with patch.object(pod_runner, 'start_seam_checks'), \
-            patch.object(pod_runner, 'publish_worker_health'):
+    with patch.object(pod_runner, 'start_seam_checks'):
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, None, redis_manager, 'dl_loop', 'Downloader', task_factory), timeout=5)
 
@@ -232,7 +228,6 @@ async def test_main_loop_sweep_finding_nothing_is_quiet(captured_signals):
         return [trigger()]
 
     with patch.object(pod_runner, 'start_seam_checks'), \
-            patch.object(pod_runner, 'publish_worker_health'), \
             patch.object(worker_pod, 'logger') as log:
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, None, _redis_manager(), 'quiet_loop', 'Search', task_factory, worker=worker), timeout=5)
@@ -248,8 +243,7 @@ async def test_main_loop_drains_even_when_task_factory_fails(captured_signals):
     def task_factory(_stop_event, _loop_health):
         raise RuntimeError('factory broke')
 
-    with patch.object(pod_runner, 'start_seam_checks'), \
-            patch.object(pod_runner, 'publish_worker_health'):
+    with patch.object(pod_runner, 'start_seam_checks'):
         with pytest.raises(RuntimeError, match='factory broke'):
             await worker_pod.worker_pod_main_loop(
                 http_server, None, redis_manager, 'broken_loop', 'Search', task_factory)
@@ -282,8 +276,7 @@ async def test_main_loop_waits_for_tasks_before_closing_clients(captured_signals
             events.append('item finished')
         return [trigger(), in_flight()]
 
-    with patch.object(pod_runner, 'start_seam_checks'), \
-            patch.object(pod_runner, 'publish_worker_health'):
+    with patch.object(pod_runner, 'start_seam_checks'):
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, None, redis_manager, 'drain_loop', 'Downloader', task_factory,
             broker_client=broker, task_drain_seconds=5), timeout=5)
@@ -311,7 +304,6 @@ async def test_main_loop_cancels_tasks_past_the_drain_budget(captured_signals):
         return [trigger(), stuck()]
 
     with patch.object(pod_runner, 'start_seam_checks'), \
-            patch.object(pod_runner, 'publish_worker_health'), \
             patch.object(pod_runner, 'logger') as log:
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, None, redis_manager, 'stuck_loop', 'Downloader', task_factory,
@@ -342,8 +334,7 @@ async def test_main_loop_walks_the_lifecycle_in_order(captured_signals, no_lifec
             captured_signals[signal.SIGTERM](signal.SIGTERM, None)
         return [trigger()]
 
-    with patch.object(pod_runner, 'start_seam_checks'), \
-            patch.object(pod_runner, 'publish_worker_health'):
+    with patch.object(pod_runner, 'start_seam_checks'):
         await asyncio.wait_for(worker_pod.worker_pod_main_loop(
             http_server, health_server, redis_manager, 'search_loop', 'Search', task_factory,
             broker_client=broker), timeout=5)

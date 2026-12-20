@@ -49,55 +49,68 @@ only ever existed in single-process mode, so under HA that series was a permanen
 real one. It was removed with the broker dual-path collapse. **Scope any query for this metric to
 `job="discord-broker"` or to `background_job="broker"`**, not to the bare metric name.
 
-## Heartbeat Metrics
+## Worker and Server Health Metrics
 
-These metrics indicate that background loops are active and running.
+These metrics show that background loops are active and that HTTP servers are accepting requests. They replaced
+`heartbeat{background_job}`, which reported both under one name.
 
-### `heartbeat`
+### `worker_healthy`
 
 **Type**: Observable Gauge
 **Unit**: dimensionless (1)
-**Description**: Health of a background loop
-**Labels**: `background_job`
+**Description**: Whether a background worker is completing iterations
+**Labels**: `worker`
 
-`1` while the loop is completing iterations, `0` once it has gone its staleness
+`1` while the worker is completing iterations, `0` once it has gone its staleness
 window (default 300 s) without a successful one. This is **loop health, not task
 liveness** — a loop that keeps erroring stays alive so it can recover, and says
 so through this gauge instead of by dying. See
 [Background Loop Health](loop_health.md) for the model and its configuration.
 
 The same bit backs the [health server's](health_server.md) `/health` and `/ready`
-probes, so this metric and the pod's readiness can never disagree.
+probes, so this metric and the pod's readiness can never disagree. Every worker registered with
+`LOOP_HEALTH` is reported by one gauge per process, which the pod runner publishes as it starts a worker; there is nothing to add per worker.
 
-| `background_job` label | Emitted by | Description |
-|------------------------|------------|-------------|
+| `worker` label | Emitted by | Description |
+|----------------|------------|-------------|
 | `message_dispatcher` | dispatcher pod | Dispatcher worker pool |
-| `markov_check` | bot | Markov producer loop (submits Discord fetch requests) |
-| `markov_result` | bot | Markov dispatch-result consumer |
+| `markov_check` | db pod | Markov producer loop (submits Discord fetch requests) |
+| `markov_result` | db pod | Markov dispatch-result consumer |
 | `delete_message_check` | dispatcher pod | Message-deletion scan loop; ran in the commands pod (with a `delete_message_result` consumer and its result-queue-depth series) until #1351 |
 | `db_backup` | db pod | SQLite backup worker (`backup.enabled`, [db_backup.md](../db_backup.md)): 0 once it has gone three intervals with no completed iteration. Its own report, not proof the object landed; see the doc |
-| `cleanup_players` | bot | Inactive music player cleanup (Music) |
-| `download_files` | downloader pod | Audio download loop — the bot no longer runs one, so the series only ever carries the pod's label set |
+| `cleanup_players` | gateway | Inactive music player cleanup (Music) |
 | `download_result_worker` | broker pod | Download result routing (Music); ran in the commands pod as `process_download_results` until #1396 |
-| `process_gateway_intents` | bot | Gateway intent inbox consumer: acts on what other pods ask the gateway to do, e.g. join voice (Music) |
-| `youtube_music_search` | search pod | YouTube Music search loop — the bot no longer runs one, so the series only ever carries the pod's label set |
+| `process_gateway_intents` | gateway | Gateway intent inbox consumer: acts on what other pods ask the gateway to do, e.g. join voice (Music) |
+| `youtube_music_search` | search pod | YouTube Music search loop |
 | `history_worker` | broker pod | Records played tracks to the db pod (history playlist and analytics); replaced the bot's `post_play_processing` loop |
 | `downloader_worker` | downloader pod | Download consumer driver |
-| `broker` | broker pod | Broker HTTP server accepting requests* |
-| `downloader` | downloader pod | Downloader HTTP server accepting requests* |
+| `command_executor` | commands pod | The executor's maintenance pass: lease refresh, guild sweep, reaping |
 
-\* The two HTTP-server heartbeats report "the socket is serving", not loop
-health — they are not backed by `LoopHealth` and do not gate the probes.
-
-**Usage**: alert on `heartbeat{background_job="..."} == 0`, with a `for:` window.
-No rule changes were needed when the underlying signal moved from liveness to
-health — the metric name, label, and `1`/`0` meaning are unchanged.
+**Usage**: alert on `worker_healthy{worker="..."} == 0`, with a `for:` window.
 
 **A loop that does not run in a given process emits no series at all**, rather
-than a permanent `0`. Absence of a series means "not running here" (e.g.
-`download_files` on an HA bot pod); a `0` always means "running here, and
-wedged". Write alerts against the series that exist rather than asserting a
-label set.
+than a permanent `0`. Absence of a series means "not running here"; a `0` always
+means "running here, and wedged". Write alerts against the series that exist
+rather than asserting a label set.
+
+### `server_up`
+
+**Type**: Observable Gauge
+**Unit**: dimensionless (1)
+**Labels**: `server`
+
+`1` while the pod's HTTP server is accepting requests, `0` before it serves and once it is draining or stopped. It
+is published by every `AiohttpServerBase` with a `SERVER_NAME`, and it is not backed by `LoopHealth`, so it never
+gates a probe. A draining server reads `0` by design; it is not an unhealthy worker.
+
+| `server` label | Emitted by |
+|----------------|------------|
+| `broker` | broker pod |
+| `commands_server` | commands pod |
+| `db_server` | db pod |
+| `dispatcher_server` | dispatcher pod |
+| `downloader_server` | downloader pod |
+| `youtube_music_search_server` | search pod |
 
 ## Traces
 

@@ -1,7 +1,6 @@
 import secrets
 from contextvars import ContextVar
 from enum import Enum
-from functools import partial
 from contextlib import asynccontextmanager, contextmanager
 from opentelemetry import trace
 from opentelemetry.trace.status import StatusCode
@@ -43,10 +42,8 @@ class MetricNaming(Enum):
     '''
     # Shared by every image.
     #
-    # ``heartbeat`` is the old name for both of the next two, which split what it mixed: a background worker
-    # completing iterations, and an HTTP server accepting requests. It is emitted next to them until the
-    # dashboards and alerts have moved, then it goes (tnoff/discord-bot#1254).
-    HEARTBEAT = 'heartbeat'
+    # These two replaced ``heartbeat{background_job}``, which mixed a background worker completing iterations
+    # with an HTTP server accepting requests (tnoff/discord-bot#1254).
 
     # Whether a background worker is completing iterations: 1 while it is, 0 once it has gone its staleness
     # window without one, ``worker`` says which. Driven by LoopHealth, the same bit the pod's probe reads, and
@@ -393,30 +390,8 @@ def create_observable_gauge(meter_provider, name: str, function, description: st
         description=description,
     )
 
-def publish_worker_health(name: str, description: str | None = None) -> None:
-    '''
-    Publish the health gauges for one background worker: ``worker_healthy``, and the legacy ``heartbeat`` beside it.
-
-    Call it where the worker registers with LOOP_HEALTH. Both emit nothing for a worker not registered in this
-    process, so neither can leave a permanent 0. ``description`` is the legacy gauge's.
-
-    ``worker_healthy`` is ONE gauge per process whose callback reports every registered worker, not one gauge
-    per worker the way ``heartbeat`` is. ``heartbeat`` can be one each only because every worker gives it a
-    different description: the SDK treats an instrument with the same name, unit and description as the one
-    that exists and drops the new callback, so identical per-worker gauges would publish only the first
-    worker to register. Calling this once per worker is still right, and harmless: after the first call the
-    ``create`` returns the gauge that is there.
-    '''
-    create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                            partial(loop_heartbeat_observations, name),
-                            description or f'{name} worker heartbeat')
-    create_observable_gauge(METER_PROVIDER, MetricNaming.WORKER_HEALTHY.value, worker_healthy_observations,
-                            'Whether a background worker is completing iterations: 1 while it is, 0 once it has '
-                            'gone its staleness window without one')
-
-
 def worker_healthy_observations(_options=None):
-    '''``worker_healthy`` callback: every registered worker, as ``loop_heartbeat_observations`` reports each.'''
+    '''``worker_healthy`` callback: 1 or 0 for every worker registered in this process, none for one that is not.'''
     observations = []
     for name in LOOP_HEALTH.names():
         value = heartbeat_observation_value(name)
@@ -425,30 +400,37 @@ def worker_healthy_observations(_options=None):
     return observations
 
 
+def loop_heartbeat_observations(job_name: str, _options=None):
+    '''
+    Deprecated: the ``heartbeat`` gauge this fed is gone (``worker_healthy`` replaced it), so nothing publishes
+    this. Kept for one release for pod tests that still import it; removed once they stop.
+    '''
+    value = heartbeat_observation_value(job_name)
+    if value is None:
+        return []
+    return [Observation(value, attributes={AttributeNaming.BACKGROUND_JOB.value: job_name})]
+
+
 def server_up_observations(name: str, serving: bool):
     '''``server_up`` observation for one HTTP server: 1 while it is accepting requests, else 0.'''
     return [Observation(1 if serving else 0, attributes={AttributeNaming.SERVER.value: name})]
 
 
-def loop_heartbeat_observations(job_name: str, _options=None):
+def publish_worker_health(_name: str | None = None, _description: str | None = None) -> None:
     '''
-    Heartbeat gauge callback for a background loop, driven by LoopHealth.
+    Create the ``worker_healthy`` gauge, which reports every worker registered with LOOP_HEALTH.
 
-    1 while the loop is completing iterations, 0 once it has gone its staleness
-    window without one — the same bit the health server's probe reads, so the
-    alert and the probe can never disagree. Emits nothing at all when the loop
-    isn't registered in this process, so a loop that legitimately doesn't run
-    here (e.g. the bot-side download loop under HA) leaves no permanently-0
-    series to trip the stalled-loop alert.
+    The arguments are deprecated and ignored (they named the ``heartbeat`` gauge, which is gone); they go in the
+    release after the pods stop passing them.
 
-    Bind with functools.partial(loop_heartbeat_observations, 'job_name') when
-    registering the gauge.
+    Call it where a worker registers with LOOP_HEALTH (the pod runner does for the workers it starts). Calling it
+    once per worker is right and harmless: after the first call the ``create`` returns the gauge that is there.
+
+    It is ONE gauge per process whose callback reports every worker registered with LOOP_HEALTH, not one per
+    worker: the SDK treats an instrument with the same name, unit and description as the one that exists and
+    drops the new callback, so identical per-worker gauges would publish only the first worker to register.
+    It emits nothing for a worker that is not registered here, so it cannot leave a permanent 0.
     '''
-    value = heartbeat_observation_value(job_name)
-    if value is None:
-        return []
-    return [
-        Observation(value, attributes={
-            AttributeNaming.BACKGROUND_JOB.value: job_name,
-        })
-    ]
+    create_observable_gauge(METER_PROVIDER, MetricNaming.WORKER_HEALTHY.value, worker_healthy_observations,
+                            'Whether a background worker is completing iterations: 1 while it is, 0 once it has '
+                            'gone its staleness window without one')

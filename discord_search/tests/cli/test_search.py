@@ -317,7 +317,6 @@ async def test_pod_loop_heartbeat_reports_the_registered_loop(mocker):
 
     def _read_gauge():
         # Read the gauge while the loop is still registered and healthy.
-        observations['result'] = observations['heartbeat']()
         observations['healthy'] = observations['worker_healthy']()
 
     await asyncio.gather(
@@ -325,10 +324,6 @@ async def test_pod_loop_heartbeat_reports_the_registered_loop(mocker):
         fire_sigterm(captured, before=_read_gauge),
     )
 
-    [observation] = observations['result']
-    assert observation.value == 1
-    assert observation.attributes['background_job'] == search_cli.LOOP_SEARCH_WORKER
-    # The same bit under the new name and label.
     [healthy] = observations['healthy']
     assert (healthy.value, healthy.attributes['worker']) == (1, search_cli.LOOP_SEARCH_WORKER)
 

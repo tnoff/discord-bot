@@ -144,7 +144,7 @@ Statuses are `ok`, `stalled`, and `stopped` (a deliberate shutdown, which does
 **not** fail the probe so a draining pod isn't killed mid-drain). Processes with
 no registered loops are unaffected and omit the `loops` key entirely.
 
-This is the same signal as the [`heartbeat` gauge](metrics_reference.md#heartbeat),
+This is the same signal as the [`worker_healthy` gauge](metrics_reference.md#worker_healthy),
 by design — see [Background Loop Health](loop_health.md) for the model, the
 `stale_after_seconds` knob, and the sizing guidance.
 

@@ -6,7 +6,7 @@ Every background loop in every process (bot cogs, dispatcher workers, the
 downloader's worker driver) registers a ``LoopHealth`` here.  Both consumers of
 health read from this one registry:
 
-- the ``heartbeat`` observable gauge (OTLP -> alerting), and
+- the ``worker_healthy`` observable gauge (OTLP -> alerting), and
 - the health servers' ``/health`` + ``/ready`` endpoints (k8s probes).
 
 Health is **time-based, not error-count-based**: a loop is healthy while it has
@@ -182,7 +182,7 @@ class LoopHealthRegistry:
         """
         Say whether the pod is draining. Called by the pod lifecycle as it crosses into DRAINING.
 
-        Registry-wide rather than per loop, so no loop has to be told: the health probe and the heartbeat
+        Registry-wide rather than per loop, so no loop has to be told: the health probe and the worker_healthy gauge
         gauge read the same status, and both see every loop as stopped for as long as the drain lasts. A late
         ``record_success`` from a driver finishing its last item cannot undo it.
         """

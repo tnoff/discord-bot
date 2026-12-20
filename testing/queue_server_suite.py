@@ -22,7 +22,7 @@ class QueueServerSuite(QueueSuiteBase):
     '''Cases every queue-worker HTTP server must pass.'''
     # The server's route prefix, e.g. '/v2/downloads'.
     prefix = ''
-    # The server's HEARTBEAT_JOB: how the pod's gauge is told apart from the bot-side loop's.
+    # The server's name on server_up (its SERVER_NAME).
     heartbeat_job = ''
 
     def make_server(self, worker=None):
@@ -168,10 +168,10 @@ class QueueServerSuite(QueueSuiteBase):
         assert resp.status == 503
 
     @pytest.mark.asyncio
-    async def test_heartbeat_observation_reflects_serving_state(self):
-        '''heartbeat_observations reports 0 before serving, tagged with the server's job label.'''
+    async def test_server_up_observation_reflects_serving_state(self):
+        '''server_up reports 0 before serving, tagged with the server's name.'''
         _, server = self.make_server()
-        (observation,) = server.heartbeat_observations()
+        (observation,) = server.server_up_observations()
         assert observation.value == 0
-        assert observation.attributes == {'background_job': self.server_cls.HEARTBEAT_JOB}
-        assert self.server_cls.HEARTBEAT_JOB == self.heartbeat_job
+        assert observation.attributes == {'server': self.heartbeat_job}
+        assert server.server_name == self.heartbeat_job

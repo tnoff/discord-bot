@@ -30,16 +30,17 @@ class AiohttpServerBase:
         self._draining: bool = False
         self._active_requests: int = 0
         self._shutdown_event: asyncio.Event = asyncio.Event()
-        # True only while the TCP site is up and accepting requests. Subclasses
-        # can surface this as a liveness/heartbeat signal; it flips False as soon
+        # True only while the TCP site is up and accepting requests. It is what
+        # server_up reports; it flips False as soon
         # as draining starts and once serve() tears the site down.
         self._serving: bool = False
         if self.server_name is not None:
-            create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value, self.heartbeat_observations,
-                                    self.server_description)
+            # The name is in the description on purpose: the SDK treats an instrument with the same name, unit and
+            # description as the one it already has and drops the new callback, so two servers in one process
+            # with identical descriptions would publish only the first.
             create_observable_gauge(METER_PROVIDER, MetricNaming.SERVER_UP.value, self.server_up_observations,
-                                    'Whether an HTTP server is accepting requests: 1 while it is, 0 once it is '
-                                    'draining or stopped')
+                                    f'Whether the {self.server_name} HTTP server is accepting requests: 1 while it '
+                                    'is, 0 once it is draining or stopped')
 
     @property
     def server_name(self) -> str | None:
@@ -47,17 +48,18 @@ class AiohttpServerBase:
         return self.SERVER_NAME
 
     @property
-    def server_description(self) -> str:
-        '''The server-up gauge's description.'''
-        return f'{self.server_name} HTTP server accepting requests'
+    def server_description(self) -> str | None:
+        '''Deprecated and unused: the heartbeat gauge's description. Kept for one release for pods that override it.'''
+        return None
+
+    def heartbeat_observations(self, _options=None):
+        '''Deprecated and unpublished: the old ``heartbeat`` server gauge's callback, kept for one release.'''
+        return [Observation(1 if self.is_serving else 0,
+                            attributes={AttributeNaming.BACKGROUND_JOB.value: self.server_name})]
 
     def server_up_observations(self, _options=None):
         '''``server_up`` callback: 1 while the HTTP server is accepting requests, else 0.'''
         return server_up_observations(self.server_name, self.is_serving)
-
-    def heartbeat_observations(self, _options=None):
-        '''Server-up gauge callback: 1 while the HTTP server is accepting requests, else 0.'''
-        return self._serving_heartbeat_observations(self.server_name)
 
     @staticmethod
     async def _read_body(request: web.Request) -> tuple:
@@ -198,14 +200,6 @@ class AiohttpServerBase:
         '''True while the TCP site is up and accepting requests (False before
         serve() starts, once draining begins, and after the site is torn down).'''
         return self._serving
-
-    def _serving_heartbeat_observations(self, job_name: str):
-        '''Shared OTEL observable-gauge body: 1 while the TCP site is up and
-        accepting requests, else 0, tagged with the given background-job label.
-        Subclasses register a zero-arg callback that delegates here so the broker
-        and downloader heartbeat gauges don't duplicate the body (R0801).'''
-        value = 1 if self.is_serving else 0
-        return [Observation(value, attributes={AttributeNaming.BACKGROUND_JOB.value: job_name})]
 
     def start_draining(self) -> None:
         '''Begin refusing new requests without waiting for in-flight ones to finish.
