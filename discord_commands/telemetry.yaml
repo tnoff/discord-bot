@@ -66,22 +66,6 @@ metrics:
         - /v2/search/ytmusic/clear
     type: counter
     unit: '1'
-  command_queue_depth:
-    description: Commands accepted and not yet claimed, over every guild
-    labels:
-      background_job:
-        values:
-        - commands
-    type: gauge
-    unit: '1'
-  command_queue_held:
-    description: Commands this pod has claimed and not yet acked
-    labels:
-      background_job:
-        values:
-        - commands
-    type: gauge
-    unit: '1'
   commands_discarded:
     description: Stored commands dropped without running, by reason
     labels:
@@ -121,16 +105,6 @@ metrics:
         - /v1/dispatch/fetch_roles
         - /v1/dispatch/results
     type: counter
-    unit: '1'
-  heartbeat:
-    description: 'Health of a background loop: 1 while it is completing iterations,
-      0 once it has gone its staleness window without one; background_job says which'
-    labels:
-      background_job:
-        values:
-        - command_executor
-        - commands_server
-    type: gauge
     unit: '1'
   pod_lifecycle_drain_seconds:
     description: Seconds spent draining, until stopped
@@ -180,7 +154,6 @@ metrics:
         - command_executor
     type: gauge
     unit: '1'
-service: discord-commands
 spans:
   commands.run:
     attributes:

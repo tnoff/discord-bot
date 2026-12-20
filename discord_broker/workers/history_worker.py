@@ -22,15 +22,12 @@ import logging
 from enum import Enum
 
 import aiohttp
-from opentelemetry.metrics import Observation
 
 from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.playlist import PlaylistItemWrite
 from discord_core.utils.loop_health import LoopHealth
-from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, create_observable_gauge
 from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 
-from discord_broker.workers.broker_metrics import BrokerMetricNaming
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
 
 logger = logging.getLogger(__name__)
@@ -74,15 +71,7 @@ class HistoryWorker:
         self._max_attempts = max_attempts
         self._history_playlist_ids: dict[int, int] = {}
         self._depth = 0
-        create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.HISTORY_EVENT_QUEUE_DEPTH.value,
-                                self.depth_observations,
-                                'Play records waiting for the broker history worker')
         publish_queue_depth('history_event', lambda: {WAITING: self._depth})
-
-    def depth_observations(self, _options=None):
-        '''Records waiting to be written; climbs if the db is down or the worker has stalled.'''
-        return [Observation(self._depth, attributes={
-            AttributeNaming.BACKGROUND_JOB.value: LOOP_HISTORY_WORKER})]
 
     async def ensure_history_playlist(self, guild_id: int) -> int:
         '''The guild's history playlist, created if need be and asked for once per guild per process.'''

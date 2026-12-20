@@ -95,7 +95,7 @@ class DeleteMessagesLoop:
         # The loop sleeps ``loop_sleep_interval`` per iteration, so its staleness window is sized
         # from that cadence rather than the process default, or it would read as stalled between runs.
         health = LOOP_HEALTH.register_for_interval(LOOP_DELETE_MESSAGE_CHECK, self.config.loop_sleep_interval)
-        publish_worker_health(LOOP_DELETE_MESSAGE_CHECK, 'Delete message loop heartbeat')
+        publish_worker_health()
         while True:
             await asyncio.sleep(self.config.loop_sleep_interval)
             try:

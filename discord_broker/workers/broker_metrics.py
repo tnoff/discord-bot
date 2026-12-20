@@ -8,7 +8,7 @@ callbacks return, so a slow or unavailable Redis never blocks the metric export
 path — a failed refresh just keeps the last-known values until the next tick.
 
 Gauges (job="discord-broker"):
-    music.download_result_queue_depth {background_job="broker"} — the download-result worker's backlog
+    (the download-result backlog is queue_depth{queue="download_result"})
     broker.entries {zone="available"|"checked_out"}            — registry entries
     broker.bundles                                             — active multi-request bundles
 '''
@@ -19,7 +19,7 @@ from collections import Counter
 
 from opentelemetry.metrics import Observation
 
-from discord_core.utils.otel import create_observable_gauge, METER_PROVIDER, AttributeNaming, MetricNaming
+from discord_core.utils.otel import create_observable_gauge, METER_PROVIDER, AttributeNaming
 from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 
 from discord_core.interfaces.result_queue import DownloadResultQueue
@@ -50,7 +50,6 @@ class BrokerMetricNaming(Enum):
     # bare `entries` and `bundles` mean nothing on their own.
     BROKER_ENTRIES = 'broker_entries'
     BROKER_BUNDLES = 'broker_bundles'
-    HISTORY_EVENT_QUEUE_DEPTH = 'history_event_queue_depth'
     DOWNLOAD_RESULTS_PROCESSED = 'download_results_processed'
     DOWNLOAD_RESULTS_PROCESSING = 'download_results_processing'
 
@@ -68,9 +67,6 @@ class BrokerMetrics:
         self._entries_by_zone: dict[str, int] = {}
         self._bundle_count = 0
         # One gauge with a result_type dimension, so a second queue would not need a second name.
-        create_observable_gauge(METER_PROVIDER, MetricNaming.RESULT_QUEUE_DEPTH.value,
-                                self.result_queue_depth_observations,
-                                'Pending results on the broker result queue, by result type')
         publish_queue_depth('download_result', lambda: {WAITING: self._queue_depth})
         create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.BROKER_ENTRIES.value,
                                 self.entry_observations,
@@ -80,16 +76,6 @@ class BrokerMetrics:
                                 'Active multi-request bundles tracked by the broker')
 
     # OTEL observable-gauge callbacks — public so they can be exercised directly.
-    def result_queue_depth_observations(self, _options=None):
-        '''
-        The download-result backlog: results the downloaders have posted that the worker has not claimed.
-        A depth that climbs and stays up means the worker has stopped draining.
-        '''
-        return [Observation(self._queue_depth, attributes={
-            AttributeNaming.BACKGROUND_JOB.value: 'broker',
-            AttributeNaming.RESULT_TYPE.value: 'download',
-        })]
-
     def entry_observations(self, _options=None):
         '''Registry entry counts per zone; known zones always reported (even at 0).'''
         counts = {zone: 0 for zone in _KNOWN_ZONES}

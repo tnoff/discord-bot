@@ -71,7 +71,7 @@ class BackupWorker:
         # The loop sleeps a whole interval per iteration, so its staleness window is sized from that
         # rather than the process default, or it would read as stalled between backups.
         health = LOOP_HEALTH.register_for_interval(LOOP_BACKUP, self.loop.interval_seconds)
-        publish_worker_health(LOOP_BACKUP, 'Database backup loop heartbeat')
+        publish_worker_health()
         self.task = create_task(return_loop_runner(self.loop.run, self, self.logger, health=health)())
 
     async def stop(self) -> None:

@@ -12,21 +12,18 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.search import SearchResult
 from discord_core.types.search_input import SearchInputRequest
+from discord_core.utils import queue_depth
 
 from discord_search.workers.expansion_metrics import ExpansionMetrics
 from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.workers.search_track_queue import SearchTrackQueue
+from testing.pod_state_support import clean_pod_state, queue_depth_of  # pylint: disable=unused-import
 
 
 def make_metrics():
     manager = RedisManager.from_client(fakeredis.aioredis.FakeRedis(decode_responses=True))
     input_queue, track_queue = SearchInputQueue(manager), SearchTrackQueue(manager)
     return ExpansionMetrics(input_queue, track_queue), input_queue, track_queue
-
-
-def by_label(observations, key):
-    return {tuple(sorted((k, v) for k, v in o.attributes.items() if k in ('queue', 'state'))): o.value
-            for o in observations if key(o)}
 
 
 async def put_input(queue, request_id):
@@ -41,12 +38,12 @@ def a_track(uuid):
 
 
 def test_gauges_start_at_zero_for_both_queues():
-    metrics, _, _ = make_metrics()
-    depths = by_label(metrics.depth_observations(), lambda _: True)
-    assert depths == {(('queue', queue), ('state', state)): 0
-                      for queue in ('input', 'track') for state in ('waiting', 'leased')}
-    assert all(o.value == 0.0 and o.attributes['background_job'] == 'search_expansion'
-               for o in metrics.oldest_waiting_observations())
+    make_metrics()
+    assert {(queue, state): queue_depth_of(queue, state)
+            for queue in ('search_input', 'search_track') for state in ('waiting', 'held')} == {
+                (queue, state): 0 for queue in ('search_input', 'search_track') for state in ('waiting', 'held')}
+    assert [(o.attributes['queue'], o.value) for o in queue_depth.queue_oldest_wait_observations()] == [
+        ('search_input', 0.0), ('search_track', 0.0)]
 
 
 @pytest.mark.asyncio
@@ -59,12 +56,12 @@ async def test_refresh_reads_waiting_leased_and_age_for_each_queue():
 
     await metrics.refresh()
 
-    depths = by_label(metrics.depth_observations(), lambda _: True)
-    assert depths[(('queue', 'input'), ('state', 'waiting'))] == 1
-    assert depths[(('queue', 'input'), ('state', 'leased'))] == 1
-    assert depths[(('queue', 'track'), ('state', 'waiting'))] == 1
-    assert depths[(('queue', 'track'), ('state', 'leased'))] == 0
-    assert {o.attributes['queue'] for o in metrics.oldest_waiting_observations()} == {'input', 'track'}
+    assert queue_depth_of('search_input') == 1
+    assert queue_depth_of('search_input', 'held') == 1
+    assert queue_depth_of('search_track') == 1
+    assert queue_depth_of('search_track', 'held') == 0
+    assert {o.attributes['queue'] for o in queue_depth.queue_oldest_wait_observations()} == {
+        'search_input', 'search_track'}
 
 
 @pytest.mark.asyncio

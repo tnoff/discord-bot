@@ -122,24 +122,3 @@ def test_publish_worker_health_creates_the_one_shared_gauge(monkeypatch):
                         created.append((name, callback)))
     otel.publish_worker_health()
     assert created == [('worker_healthy', otel.worker_healthy_observations)]
-
-
-def test_publish_worker_health_still_accepts_the_arguments_pods_on_an_older_pin_pass(monkeypatch):
-    '''Deprecated arguments are ignored: the call still creates only the one shared gauge.'''
-    created = []
-    monkeypatch.setattr(otel, 'create_observable_gauge', lambda _meter, name, callback, description:
-                        created.append(name))
-    otel.publish_worker_health('w', 'W heartbeat')
-    assert created == ['worker_healthy']
-
-
-def test_the_deprecated_loop_heartbeat_observations_still_reports_registered_loops_only():
-    '''Kept for one release for pod tests: the old label, and nothing for a loop not registered here.'''
-    name = 'small-core-modules-deprecated-heartbeat'
-    assert not otel.loop_heartbeat_observations(name)
-    LOOP_HEALTH.register(name).record_success()
-    try:
-        [observation] = otel.loop_heartbeat_observations(name)
-        assert (observation.value, observation.attributes) == (1, {'background_job': name})
-    finally:
-        LOOP_HEALTH.unregister(name)

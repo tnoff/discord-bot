@@ -81,16 +81,6 @@ class MetricNaming(Enum):
     # bot-only and lives in utils/bot_metrics.py.
     POD_READY_CHECK = 'pod_ready_check'
 
-    # Results queued awaiting a consumer, wherever they queue. The broker holds
-    # the bot-ready download and search queues; the bot holds its dispatch result
-    # queues. Same measurement, different pods, so `job` separates them and
-    # `result_type` separates the broker's two -- there is no reason for a pod
-    # name in the metric itself when `job` already carries one.
-    #
-    # It was broker_result_queue_depth and dispatch_result_queue_depth, which
-    # measured the same thing under two names and could not be summed or compared.
-    RESULT_QUEUE_DEPTH = 'result_queue_depth'
-
     # One family for every queue a pod holds work in, whatever holds it (Redis, an asyncio.Queue):
     # `queue` says which, `state` says what the count is of (waiting: stored and untaken; held: taken and
     # not yet finished). It replaces the per-queue names below and the ones in the pod metrics modules
@@ -400,28 +390,14 @@ def worker_healthy_observations(_options=None):
     return observations
 
 
-def loop_heartbeat_observations(job_name: str, _options=None):
-    '''
-    Deprecated: the ``heartbeat`` gauge this fed is gone (``worker_healthy`` replaced it), so nothing publishes
-    this. Kept for one release for pod tests that still import it; removed once they stop.
-    '''
-    value = heartbeat_observation_value(job_name)
-    if value is None:
-        return []
-    return [Observation(value, attributes={AttributeNaming.BACKGROUND_JOB.value: job_name})]
-
-
 def server_up_observations(name: str, serving: bool):
     '''``server_up`` observation for one HTTP server: 1 while it is accepting requests, else 0.'''
     return [Observation(1 if serving else 0, attributes={AttributeNaming.SERVER.value: name})]
 
 
-def publish_worker_health(_name: str | None = None, _description: str | None = None) -> None:
+def publish_worker_health() -> None:
     '''
     Create the ``worker_healthy`` gauge, which reports every worker registered with LOOP_HEALTH.
-
-    The arguments are deprecated and ignored (they named the ``heartbeat`` gauge, which is gone); they go in the
-    release after the pods stop passing them.
 
     Call it where a worker registers with LOOP_HEALTH (the pod runner does for the workers it starts). Calling it
     once per worker is right and harmless: after the first call the ``create`` returns the gauge that is there.

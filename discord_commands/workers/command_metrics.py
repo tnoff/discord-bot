@@ -5,8 +5,6 @@ Gauges (job="discord-commands"), polled from Redis into cached values so a slow 
 the export path:
     queue_depth {queue="commands", state="waiting"} - commands accepted and not yet claimed, over every guild
     queue_depth {queue="commands", state="held"}    - commands this pod has claimed and not yet acked
-    command_queue_depth / command_queue_held        - the same two numbers under their old names, until their
-                                                      consumers have moved
 
 Counters, bumped where the executor decides:
     commands_redelivered {outcome} - a command claimed again after it started (or too many times):
@@ -22,9 +20,7 @@ import asyncio
 import logging
 from enum import Enum
 
-from opentelemetry.metrics import Observation
-
-from discord_core.utils.otel import METER_PROVIDER, AttributeNaming, create_observable_gauge
+from discord_core.utils.otel import METER_PROVIDER, AttributeNaming
 from discord_core.utils.queue_depth import HELD, WAITING, publish_queue_depth
 
 from discord_commands.workers.command_claims import CommandClaims
@@ -37,8 +33,6 @@ JOB_LABEL = 'commands'
 
 class CommandMetricNaming(Enum):
     '''Metric names the commands pod emits, and nothing else.'''
-    QUEUE_DEPTH = 'command_queue_depth'
-    QUEUE_HELD = 'command_queue_held'
     REDELIVERED = 'commands_redelivered'
     DISCARDED = 'commands_discarded'
     REAPED = 'commands_reaped'
@@ -86,20 +80,7 @@ class CommandMetrics:
         self._claims = claims
         self._depth = 0
         self._held = 0
-        create_observable_gauge(METER_PROVIDER, CommandMetricNaming.QUEUE_DEPTH.value, self.depth_observations,
-                                'Commands accepted and not yet claimed, over every guild')
-        create_observable_gauge(METER_PROVIDER, CommandMetricNaming.QUEUE_HELD.value, self.held_observations,
-                                'Commands this pod has claimed and not yet acked')
         publish_queue_depth(JOB_LABEL, lambda: {WAITING: self._depth, HELD: self._held})
-
-    # OTEL observable-gauge callbacks, public so they can be exercised directly.
-    def depth_observations(self, _options=None):
-        '''The backlog.'''
-        return [Observation(self._depth, attributes={AttributeNaming.BACKGROUND_JOB.value: JOB_LABEL})]
-
-    def held_observations(self, _options=None):
-        '''What this pod is in the middle of.'''
-        return [Observation(self._held, attributes={AttributeNaming.BACKGROUND_JOB.value: JOB_LABEL})]
 
     async def refresh(self) -> None:
         '''Read the current counts from Redis. Raises on a Redis error; run() keeps the last values.'''

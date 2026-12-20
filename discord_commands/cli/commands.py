@@ -103,8 +103,7 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
     workers = [
         Worker(LOOP_COMMAND_EXECUTOR, watch_executor, stop=stop_executor,
                # The executor's own budget governs: its close() cancels what outlives it and logs it.
-               drain_seconds=executor.drain_seconds + STOP_MARGIN_SECONDS,
-               description='Command executor maintenance loop heartbeat'),
+               drain_seconds=executor.drain_seconds + STOP_MARGIN_SECONDS),
         Worker('guild_teardown', lambda _stop, _health: None, watched=False, stop=teardown.close,
                drain_seconds=teardown.grace + STOP_MARGIN_SECONDS),
         Worker('command_metrics', lambda stop, _health: [metrics.run(stop)], watched=False),

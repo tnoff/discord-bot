@@ -9,7 +9,6 @@ from discord.errors import DiscordServerError, Forbidden, NotFound
 
 from discord_core.exceptions import CogMissingRequiredArg
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import loop_heartbeat_observations
 
 
 from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, DeleteMessagesLoop, ScanLock
@@ -19,6 +18,7 @@ from discord_dispatcher.workers.message_dispatcher import (
     LOOP_MESSAGE_DISPATCHER,
 )
 
+from testing.pod_state_support import worker_healthy_of
 from testing.fakes.asyncio_queues import AsyncioBundleStore, AsyncioWorkQueue
 from testing.fakes.asyncio_delete_schedule import AsyncioDeleteSchedule
 from testing.helpers import (
@@ -131,18 +131,15 @@ async def test_worker_heartbeat_tracks_worker_lifecycle():
 
     # Nothing registered yet, so this process emits no dispatcher heartbeat at
     # all — rather than a 0 that would read as "the pool died".
-    assert not loop_heartbeat_observations(LOOP_MESSAGE_DISPATCHER)
+    assert worker_healthy_of(LOOP_MESSAGE_DISPATCHER) is None
 
     await dispatcher.start()
-    running = loop_heartbeat_observations(LOOP_MESSAGE_DISPATCHER)
-    assert len(running) == 1
-    assert running[0].value == 1
-    assert running[0].attributes['background_job'] == 'message_dispatcher'
+    assert worker_healthy_of(LOOP_MESSAGE_DISPATCHER) == 1
 
     # stop() is a deliberate drain, not a wedge: health stays green so the pod
     # doesn't fail its own liveness probe (and get killed) while draining.
     await dispatcher.stop()
-    assert loop_heartbeat_observations(LOOP_MESSAGE_DISPATCHER)[0].value == 1
+    assert worker_healthy_of(LOOP_MESSAGE_DISPATCHER) == 1
 
 
 @pytest.mark.asyncio
@@ -153,7 +150,7 @@ async def test_worker_heartbeat_drops_when_workers_stop_progressing():
     try:
         health = LOOP_HEALTH.get(LOOP_MESSAGE_DISPATCHER)
         health._last_success -= health.stale_after_seconds + 1
-        assert loop_heartbeat_observations(LOOP_MESSAGE_DISPATCHER)[0].value == 0
+        assert worker_healthy_of(LOOP_MESSAGE_DISPATCHER) == 0
     finally:
         await dispatcher.stop()
 

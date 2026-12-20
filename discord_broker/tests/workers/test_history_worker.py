@@ -16,6 +16,7 @@ from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_broker.workers import history_worker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry, HISTORY_EVENTS_KEY
 from discord_broker.workers.history_worker import HistoryWorker, Outcome
+from testing.pod_state_support import clean_pod_state, queue_depth_of  # pylint: disable=unused-import
 
 MAX_SIZE = 7
 
@@ -326,7 +327,7 @@ async def test_run_survives_an_unexpected_error_and_keeps_going(env, caplog):
 async def test_the_backlog_gauge_follows_the_record_list():
     '''Depth climbs while the db is down, which is what an alert watches.'''
     env = Env(idle_interval=0.01, error_backoff=0.01, max_attempts=10_000)  # never give up in this test
-    assert env.worker.depth_observations()[0].value == 0
+    assert queue_depth_of('history_event') == 0
     await env.push(_event(), _event(title='b'))
     env.analytics.errors = [DatabaseUnavailable('down')] * 5000
     stop = asyncio.Event()
@@ -334,9 +335,7 @@ async def test_the_backlog_gauge_follows_the_record_list():
     await asyncio.sleep(0.1)
     stop.set()
     await asyncio.wait_for(task, timeout=1)
-    [observation] = env.worker.depth_observations()
-    assert observation.value == 2
-    assert observation.attributes == {'background_job': 'history_worker'}
+    assert queue_depth_of('history_event') == 2
 
 
 @pytest.mark.asyncio

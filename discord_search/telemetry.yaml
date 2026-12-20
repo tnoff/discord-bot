@@ -53,16 +53,6 @@ metrics:
         - /v2/search/ytmusic/clear
     type: counter
     unit: '1'
-  heartbeat:
-    description: 'Health of a background loop: 1 while it is completing iterations,
-      0 once it has gone its staleness window without one; background_job says which'
-    labels:
-      background_job:
-        values:
-        - youtube_music_search
-        - youtube_music_search_server
-    type: gauge
-    unit: '1'
   pod_lifecycle_drain_seconds:
     description: Seconds spent draining, until stopped
     labels:
@@ -128,34 +118,6 @@ metrics:
         - youtube_music_search
     type: gauge
     unit: '1'
-  search_expansion_oldest_waiting_seconds:
-    description: Seconds the longest-waiting !play input or track has waited
-    labels:
-      background_job:
-        values:
-        - search_expansion
-      queue:
-        values:
-        - input
-        - track
-    type: gauge
-    unit: s
-  search_expansion_queue_depth:
-    description: '!play inputs and tracks waiting or held by a worker'
-    labels:
-      background_job:
-        values:
-        - search_expansion
-      queue:
-        values:
-        - input
-        - track
-      state:
-        values:
-        - leased
-        - waiting
-    type: gauge
-    unit: '1'
   server_up:
     description: 'Whether an HTTP server is accepting requests: 1 while it is, 0 once
       it is draining or stopped'
@@ -174,7 +136,6 @@ metrics:
         - youtube_music_search
     type: gauge
     unit: '1'
-service: discord-search
 spans:
   media_search.spotify:
     attributes:

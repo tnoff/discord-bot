@@ -54,8 +54,7 @@ class YoutubeMusicSearchHttpServer(QueueWorkerHttpServer):
 
     ROUTES: ClassVar[QueueWorkerRoutes] = queue_worker_routes.YTMUSIC
     SPAN_PREFIX: ClassVar[str] = 'youtube_music_search'
-    HEARTBEAT_JOB: ClassVar[str] = 'youtube_music_search_server'
-    HEARTBEAT_DESCRIPTION: ClassVar[str] = 'Youtube music search HTTP server heartbeat'
+    SERVER_NAME: ClassVar[str | None] = 'youtube_music_search_server'
     DEFAULT_PORT: ClassVar[int] = 8084
 
     def __init__(self, worker: RedisYoutubeMusicSearchWorker, host: str = '0.0.0.0',  # nosec B104

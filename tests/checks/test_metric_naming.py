@@ -94,23 +94,22 @@ def test_readiness_is_only_a_pods_own_report():
             AttributeNaming.TARGET.value} == {'pod', 'source', 'target'}
 
 
-def test_the_broker_pairs_kept_one_name_and_gained_a_label():
+def test_queue_depth_is_one_family_and_the_per_queue_names_are_gone():
     '''
-    Collapsing needs a label here, where the queue workers needed none.
+    Every queue reports through `queue_depth{queue, state}`, so a second queue is a label value, not a name.
 
-    Both halves of each broker pair come from the broker process, so `job`
-    cannot separate them the way it separates the downloader from the search
-    pod. That is the whole rule: collapse to a label only when the existing
-    labels do not already distinguish the series.
+    The broker's and the bot's result queues used to be one name with a `result_type` label, and before that
+    two names that could not be summed; both spellings are retired. (`result_queue_depth` itself leaves core in
+    3.66.0; asserting it here has to wait for the pods' pin to move, since tox installs the pinned release.)
     '''
     names = ALL_NAMES
-    assert 'result_queue_depth' in names
-    for gone in ('music.download_result_queue_depth', 'music.search_result_queue_depth', 'result_fetch',
-                 'broker.result_fetch', 'broker.search_result_fetch',
-                 'broker_result_queue_depth', 'broker_result_fetch',
-                 'dispatch_result_queue_depth'):
+    assert 'queue_depth' in names
+    for gone in ('music.download_result_queue_depth', 'music.search_result_queue_depth',
+                 'result_fetch', 'broker.result_fetch', 'broker.search_result_fetch',
+                 'broker_result_queue_depth', 'broker_result_fetch', 'dispatch_result_queue_depth'):
         assert gone not in names
-    assert AttributeNaming.RESULT_TYPE.value == 'result_type'
+    assert AttributeNaming.QUEUE.value == 'queue'
+    assert AttributeNaming.STATE.value == 'state'
 
 
 def test_no_metric_name_carries_a_pod_name_that_job_already_supplies():
