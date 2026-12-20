@@ -58,6 +58,18 @@ metrics:
         - db
     type: gauge
     unit: '1'
+  queue_depth:
+    description: 'Items in a queue, by queue and state: waiting (untaken) or held
+      (taken, not finished)'
+    labels:
+      queue:
+        values:
+        - cog_result
+      state:
+        values:
+        - waiting
+    type: gauge
+    unit: '1'
   result_queue_depth:
     description: Cog dispatch result queue depth
     labels:

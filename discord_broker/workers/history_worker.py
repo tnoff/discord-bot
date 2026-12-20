@@ -28,6 +28,7 @@ from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.playlist import PlaylistItemWrite
 from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, create_observable_gauge
+from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 
 from discord_broker.workers.broker_metrics import BrokerMetricNaming
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
@@ -76,6 +77,7 @@ class HistoryWorker:
         create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.HISTORY_EVENT_QUEUE_DEPTH.value,
                                 self.depth_observations,
                                 'Play records waiting for the broker history worker')
+        publish_queue_depth('history_event', lambda: {WAITING: self._depth})
 
     def depth_observations(self, _options=None):
         '''Records waiting to be written; climbs if the db is down or the worker has stalled.'''
