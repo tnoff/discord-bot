@@ -166,7 +166,7 @@ class TestHealthServerLoopHealth:
 
     async def test_stalled_loop_fails_liveness_and_is_named_in_the_payload(self):
         clock = _FakeClock()
-        LOOP_HEALTH.register('process_search_results', stale_after_seconds=60, time_func=clock)
+        LOOP_HEALTH.register('process_gateway_intents', stale_after_seconds=60, time_func=clock)
         clock.advance(61)
         bot = _make_bot(is_ready=True, is_closed=False)
         hs = HealthServer(bot, port=18110)
@@ -176,12 +176,12 @@ class TestHealthServerLoopHealth:
             response = await raw_request(18110, path='/health')
             assert '503' in response
             body = json.loads(response.split('\r\n\r\n', 1)[1])
-            assert body['loops'] == {'process_search_results': 'stalled'}
+            assert body['loops'] == {'process_gateway_intents': 'stalled'}
         finally:
             await cancel_task(task)
 
     async def test_healthy_loop_reports_ok_in_the_payload(self):
-        LOOP_HEALTH.register('process_search_results', stale_after_seconds=60)
+        LOOP_HEALTH.register('process_gateway_intents', stale_after_seconds=60)
         bot = _make_bot(is_ready=True, is_closed=False)
         hs = HealthServer(bot, port=18111)
         task = asyncio.create_task(hs.serve())
@@ -190,7 +190,7 @@ class TestHealthServerLoopHealth:
             response = await raw_request(18111, path='/health')
             assert '200 OK' in response
             body = json.loads(response.split('\r\n\r\n', 1)[1])
-            assert body['loops'] == {'process_search_results': 'ok'}
+            assert body['loops'] == {'process_gateway_intents': 'ok'}
         finally:
             await cancel_task(task)
 
@@ -198,7 +198,7 @@ class TestHealthServerLoopHealth:
         # cog_unload marks loops stopped; the pod must keep passing liveness
         # while it drains rather than being killed mid-shutdown.
         clock = _FakeClock()
-        health = LOOP_HEALTH.register('process_search_results', stale_after_seconds=60, time_func=clock)
+        health = LOOP_HEALTH.register('process_gateway_intents', stale_after_seconds=60, time_func=clock)
         health.mark_stopped()
         clock.advance(600)
         bot = _make_bot(is_ready=True, is_closed=False)
@@ -209,13 +209,13 @@ class TestHealthServerLoopHealth:
             response = await raw_request(18112, path='/health')
             assert '200 OK' in response
             body = json.loads(response.split('\r\n\r\n', 1)[1])
-            assert body['loops'] == {'process_search_results': 'stopped'}
+            assert body['loops'] == {'process_gateway_intents': 'stopped'}
         finally:
             await cancel_task(task)
 
     async def test_readiness_also_reflects_loop_health(self):
         clock = _FakeClock()
-        LOOP_HEALTH.register('process_search_results', stale_after_seconds=60, time_func=clock)
+        LOOP_HEALTH.register('process_gateway_intents', stale_after_seconds=60, time_func=clock)
         clock.advance(61)
         bot = _make_bot(is_ready=True, is_closed=False)
         hs = HealthServer(bot, port=18113)
