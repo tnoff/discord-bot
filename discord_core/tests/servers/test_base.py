@@ -351,3 +351,15 @@ def test_a_server_with_no_name_publishes_nothing(monkeypatch):
                         lambda *args, **kwargs: gauges.append(args))
     SimpleServer()
     assert not gauges
+
+
+def test_the_deprecated_heartbeat_hooks_still_answer_for_pods_on_an_older_pin():
+    '''heartbeat_observations and server_description are kept one release and publish nothing themselves.'''
+    class NamedServer(SimpleServer):
+        '''A server with a name.'''
+        SERVER_NAME = 'named_server'
+
+    server = NamedServer()
+    assert server.server_description is None
+    [observation] = server.heartbeat_observations()
+    assert (observation.value, observation.attributes) == (0, {'background_job': 'named_server'})

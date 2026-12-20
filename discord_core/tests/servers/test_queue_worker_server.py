@@ -257,3 +257,13 @@ async def test_draining_server_answers_503(worker):
         assert resp.status == 503
     finally:
         await client.close()
+
+
+def test_a_server_still_on_the_deprecated_heartbeat_job_name_publishes_under_it(worker):
+    '''Pods that set HEARTBEAT_JOB instead of SERVER_NAME keep their server_up name for one release.'''
+    class OldShape(_Server):
+        '''A pod that has not moved to SERVER_NAME.'''
+        SERVER_NAME = None
+        HEARTBEAT_JOB = 'old_shape_server'
+
+    assert OldShape(worker).server_name == 'old_shape_server'

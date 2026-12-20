@@ -80,6 +80,11 @@ class QueueWorkerHttpServer(AiohttpServerBase):
         if routes is not None:
             cls.ROUTE_PREFIX = routes.prefix
 
+    @property
+    def server_name(self) -> str | None:
+        '''The server_up name: ``SERVER_NAME``, or the deprecated ``HEARTBEAT_JOB`` a pod on an older shape still sets.'''
+        return self.SERVER_NAME or getattr(self, 'HEARTBEAT_JOB', None)
+
     def build_app(self) -> web.Application:
         '''Build and return the aiohttp Application. Exposed for testing.'''
         app = web.Application(middlewares=[self._get_drain_middleware()])

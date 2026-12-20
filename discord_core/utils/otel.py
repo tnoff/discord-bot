@@ -400,14 +400,28 @@ def worker_healthy_observations(_options=None):
     return observations
 
 
+def loop_heartbeat_observations(job_name: str, _options=None):
+    '''
+    Deprecated: the ``heartbeat`` gauge this fed is gone (``worker_healthy`` replaced it), so nothing publishes
+    this. Kept for one release for pod tests that still import it; removed once they stop.
+    '''
+    value = heartbeat_observation_value(job_name)
+    if value is None:
+        return []
+    return [Observation(value, attributes={AttributeNaming.BACKGROUND_JOB.value: job_name})]
+
+
 def server_up_observations(name: str, serving: bool):
     '''``server_up`` observation for one HTTP server: 1 while it is accepting requests, else 0.'''
     return [Observation(1 if serving else 0, attributes={AttributeNaming.SERVER.value: name})]
 
 
-def publish_worker_health() -> None:
+def publish_worker_health(_name: str | None = None, _description: str | None = None) -> None:
     '''
     Create the ``worker_healthy`` gauge, which reports every worker registered with LOOP_HEALTH.
+
+    The arguments are deprecated and ignored (they named the ``heartbeat`` gauge, which is gone); they go in the
+    release after the pods stop passing them.
 
     Call it where a worker registers with LOOP_HEALTH (the pod runner does for the workers it starts). Calling it
     once per worker is right and harmless: after the first call the ``create`` returns the gauge that is there.

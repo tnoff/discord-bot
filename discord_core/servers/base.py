@@ -5,12 +5,13 @@ import logging
 from typing import ClassVar
 
 from aiohttp import web
+from opentelemetry.metrics import Observation
 from opentelemetry.propagate import extract
 
 from discord_core.routes import contract, versions
 from discord_core.routes.route import template_version
 from discord_core.utils.api_requests import SERVED, count_api_request
-from discord_core.utils.otel import (METER_PROVIDER, MetricNaming, SERVED_API_VERSION,
+from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, SERVED_API_VERSION,
                                     create_observable_gauge, server_up_observations)
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,16 @@ class AiohttpServerBase:
     def server_name(self) -> str | None:
         '''The name this server publishes its server-up gauge under, or None for no gauge.'''
         return self.SERVER_NAME
+
+    @property
+    def server_description(self) -> str | None:
+        '''Deprecated and unused: the heartbeat gauge's description. Kept for one release for pods that override it.'''
+        return None
+
+    def heartbeat_observations(self, _options=None):
+        '''Deprecated and unpublished: the old ``heartbeat`` server gauge's callback, kept for one release.'''
+        return [Observation(1 if self.is_serving else 0,
+                            attributes={AttributeNaming.BACKGROUND_JOB.value: self.server_name})]
 
     def server_up_observations(self, _options=None):
         '''``server_up`` callback: 1 while the HTTP server is accepting requests, else 0.'''
