@@ -14,7 +14,6 @@ here, so freshness is also checked from outside, by reading the newest object's 
 Off unless ``backup.enabled``; needs a SQLite DSN, since the copy is SQLite's online-backup API.
 '''
 from asyncio import CancelledError, Event, Task, create_task
-from functools import partial
 from logging import Logger
 from pathlib import Path
 
@@ -26,7 +25,7 @@ from sqlalchemy.exc import ArgumentError
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, return_loop_runner
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import METER_PROVIDER, MetricNaming, create_observable_gauge, loop_heartbeat_observations
+from discord_core.utils.otel import publish_worker_health
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
 from discord_db.loop_logic.backup import SqliteBackupLoop
@@ -72,8 +71,7 @@ class BackupWorker:
         # The loop sleeps a whole interval per iteration, so its staleness window is sized from that
         # rather than the process default, or it would read as stalled between backups.
         health = LOOP_HEALTH.register_for_interval(LOOP_BACKUP, self.loop.interval_seconds)
-        create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                partial(loop_heartbeat_observations, LOOP_BACKUP), 'Database backup loop heartbeat')
+        publish_worker_health(LOOP_BACKUP, 'Database backup loop heartbeat')
         self.task = create_task(return_loop_runner(self.loop.run, self, self.logger, health=health)())
 
     async def stop(self) -> None:

@@ -124,6 +124,24 @@ metrics:
         - downloader
     type: gauge
     unit: '1'
+  server_up:
+    description: 'Whether an HTTP server is accepting requests: 1 while it is, 0 once
+      it is draining or stopped'
+    labels:
+      server:
+        values:
+        - downloader_server
+    type: gauge
+    unit: '1'
+  worker_healthy:
+    description: 'Whether a background worker is completing iterations: 1 while it
+      is, 0 once it has gone its staleness window without one'
+    labels:
+      worker:
+        values:
+        - downloader_worker
+    type: gauge
+    unit: '1'
 spans:
   audio.edit_file:
     attributes:

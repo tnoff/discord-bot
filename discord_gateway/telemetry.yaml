@@ -138,6 +138,16 @@ metrics:
         - voice_client
     type: gauge
     unit: '1'
+  worker_healthy:
+    description: 'Whether a background worker is completing iterations: 1 while it
+      is, 0 once it has gone its staleness window without one'
+    labels:
+      worker:
+        values:
+        - cleanup_players
+        - process_gateway_intents
+    type: gauge
+    unit: '1'
 spans:
   music.cleanup:
     attributes:
