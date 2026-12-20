@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.65] - 2026-12-20
+
+### Changed
+
+- The gateway's pod label is now `gateway` (it was `bot`) on `pod_lifecycle_phase`, `pod_lifecycle_drain_seconds` and the readiness probe, so it matches the job label `discord-gateway` and core's `PodName`. Dashboards and alerts that filter `pod="bot"` need the new value. See #1254.
+
 ## [3.17.64] - 2026-12-20
 
 ### Changed
