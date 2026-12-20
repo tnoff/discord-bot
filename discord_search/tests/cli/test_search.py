@@ -296,9 +296,7 @@ async def test_main_loop_publishes_the_loop_heartbeat_gauge(mocker):
         fire_sigterm(captured),
     )
 
-    # The loop name is what becomes the worker label.
-    gauge.assert_called_once()
-    assert gauge.call_args.args[0] == search_cli.LOOP_SEARCH_WORKER
+    gauge.assert_called_once_with()
 
 
 @pytest.mark.asyncio

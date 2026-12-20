@@ -8,7 +8,8 @@ from discord_core.types.dispatch_request import FetchChannelHistoryRequest, Fetc
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
-from discord_core.utils.otel import loop_heartbeat_observations
+
+from testing.pod_state_support import clean_pod_state, queue_depth_of, worker_healthy_of  # pylint: disable=unused-import
 
 from discord_db.loop_logic.markov import MarkovLoop
 from discord_db.workers.dispatch_loops import (
@@ -54,7 +55,7 @@ async def test_start_registers_the_cog_queue_and_both_loops():
     assert LOOP_HEALTH.get('cog_check') is not None
     assert LOOP_HEALTH.get('cog_result') is not None
     for job in ('cog_check', 'cog_result'):
-        assert loop_heartbeat_observations(job)[0].attributes == {'background_job': job}
+        assert worker_healthy_of(job) is not None
     await pair.stop()
 
 
@@ -164,16 +165,16 @@ async def test_the_request_loop_runs_until_the_pod_stops():
     await pair.stop()
 
 
-def test_queue_depth_reports_the_result_queue_and_zero_before_start():
+@pytest.mark.asyncio
+async def test_queue_depth_reports_the_result_queue():
     pair = make_pair()
-    before = pair._queue_depth(None)  # pylint: disable=protected-access
-    assert before[0].value == 0
-    pair.queue = asyncio.Queue()
+    stop_event = asyncio.Event()
+    pair.start(stop_event)
     pair.queue.put_nowait('a')
     pair.queue.put_nowait('b')
-    observation = pair._queue_depth(None)[0]  # pylint: disable=protected-access
-    assert observation.value == 2
-    assert observation.attributes == {'background_job': 'cog_result', 'result_type': 'dispatch'}
+    assert queue_depth_of('cog_result') == 2
+    stop_event.set()
+    await pair.stop()
 
 
 @pytest.mark.asyncio()

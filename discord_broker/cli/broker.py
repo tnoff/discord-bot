@@ -209,10 +209,10 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
                       watched=False, drain_seconds=TASK_DRAIN_SECONDS)]
     if history_worker is not None:
         workers.append(Worker(LOOP_HISTORY_WORKER, lambda stop, health: [history_worker.run(stop, health)],
-                              drain_seconds=TASK_DRAIN_SECONDS, description='Broker history worker heartbeat'))
+                              drain_seconds=TASK_DRAIN_SECONDS))
     if result_worker is not None:
         workers.append(Worker(LOOP_DOWNLOAD_RESULT_WORKER, lambda stop, health: [result_worker.run(stop, health)],
-                              drain_seconds=TASK_DRAIN_SECONDS, description='Broker download-result worker heartbeat'))
+                              drain_seconds=TASK_DRAIN_SECONDS))
 
     async def wait_for_queue_cleanups():
         # Queue-bucket clean-ups (a played song's copy into the cache) outlive the request that

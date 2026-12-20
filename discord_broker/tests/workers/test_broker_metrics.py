@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from discord_broker.workers.broker_metrics import BrokerMetrics
+from testing.pod_state_support import clean_pod_state, queue_depth_of  # pylint: disable=unused-import
 
 
 def _metrics(depth=0, entries=None, bundles=0):
@@ -22,11 +23,8 @@ def _zone_map(observations):
 
 class TestObservations:
     def test_queue_depth_defaults_to_zero(self):
-        bm, _, _ = _metrics()
-        obs = next(o for o in bm.result_queue_depth_observations(None)
-                   if o.attributes['result_type'] == 'download')
-        assert obs.value == 0
-        assert obs.attributes == {'background_job': 'broker', 'result_type': 'download'}
+        _metrics()
+        assert queue_depth_of('download_result') == 0
 
     def test_entry_observations_report_known_zones_as_zero(self):
         '''Known zones are always emitted (as 0) so a drop is visible, not absent.'''
@@ -47,8 +45,7 @@ class TestRefresh:
         entries = [{'zone': 'available'}, {'zone': 'available'}, {'zone': 'checked_out'}]
         bm, _, _ = _metrics(depth=5, entries=entries, bundles=2)
         await bm.refresh()
-        assert next(o for o in bm.result_queue_depth_observations(None)
-             if o.attributes['result_type'] == 'download').value == 5
+        assert queue_depth_of('download_result') == 5
         assert _zone_map(bm.entry_observations(None)) == {
             'in_flight': 0, 'available': 2, 'checked_out': 1}
         assert bm.bundle_observations(None)[0].value == 2

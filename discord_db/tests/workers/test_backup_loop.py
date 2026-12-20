@@ -9,7 +9,8 @@ from pydantic import ValidationError
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
-from discord_core.utils.otel import loop_heartbeat_observations
+
+from testing.pod_state_support import worker_healthy_of
 
 from discord_db.loop_logic.backup import SqliteBackupLoop
 from discord_db.types.loop_config import BackupConfig
@@ -126,7 +127,7 @@ async def test_start_runs_the_loop_and_registers_its_heartbeat():
     worker.start(asyncio.Event())
     await asyncio.wait_for(ran_twice.wait(), 5)
     assert LOOP_HEALTH.get(LOOP_BACKUP) is not None
-    assert loop_heartbeat_observations(LOOP_BACKUP)[0].attributes == {'background_job': LOOP_BACKUP}
+    assert worker_healthy_of(LOOP_BACKUP) is not None
     assert not worker.is_closed()
     await worker.stop()
     assert worker.task is None

@@ -73,8 +73,6 @@ class Worker:
     start: Callable[[asyncio.Event, LoopHealth | None], Iterable[Awaitable] | None]
     interval_seconds: float | None = None
     drain_seconds: float = DEFAULT_WORKER_DRAIN_SECONDS
-    # Deprecated and ignored: it described the heartbeat gauge, which is gone. Removed once pods stop passing it.
-    description: str | None = None
     watched: bool = True
     stop: Callable[[], Awaitable] | None = None
 
@@ -113,7 +111,7 @@ def _start_worker(worker: Worker, stop_event: asyncio.Event) -> list[asyncio.Tas
             health = LOOP_HEALTH.register_for_interval(worker.name, worker.interval_seconds)
         else:
             health = LOOP_HEALTH.register(worker.name)
-        publish_worker_health(worker.name, worker.description)
+        publish_worker_health()
     return [asyncio.create_task(coro) for coro in worker.start(stop_event, health) or []]
 
 

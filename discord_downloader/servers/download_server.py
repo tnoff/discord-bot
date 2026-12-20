@@ -42,8 +42,7 @@ class DownloadHttpServer(QueueWorkerHttpServer):
     # the loop's own name (cli/_lib/worker_pod.py), so the two would otherwise
     # collide on this label.  Matches the search pod's existing
     # 'youtube_music_search_server' convention.
-    HEARTBEAT_JOB: ClassVar[str] = 'downloader_server'
-    HEARTBEAT_DESCRIPTION: ClassVar[str] = 'Download HTTP server heartbeat'
+    SERVER_NAME: ClassVar[str | None] = 'downloader_server'
     DEFAULT_PORT: ClassVar[int] = 8083
 
     def __init__(self, worker: RedisDownloadWorker, host: str = '0.0.0.0',  # nosec B104

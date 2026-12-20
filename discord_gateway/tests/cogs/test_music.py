@@ -10,7 +10,6 @@ from discord_core.cogs.music_helpers.common import MediaRequestLifecycleStage
 from discord_core.exceptions import CogMissingRequiredArg, DiscordBotException
 from discord_core.utils.common import is_peer_unavailable
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import loop_heartbeat_observations
 from discord_core.clients.http_broker_client import HttpBrokerClient
 
 from discord_gateway.cogs import music as music_module
@@ -20,6 +19,7 @@ from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
 from discord_gateway.types.cleanup_reason import CleanupReason
 from discord_gateway.utils.bot_metrics import BotMetricNaming
 
+from testing.pod_state_support import worker_healthy_of
 from testing.helpers import fake_context  #pylint:disable=unused-import
 from testing.helpers import FakeChannel, create_task_that_closes_coroutines
 from testing.gateway_music_config import BASE_MUSIC_CONFIG, LEGACY_CLIENT_BLOCKS, music_config, music_download_config
@@ -143,9 +143,7 @@ def test_every_loop_the_cog_registers_has_a_heartbeat_gauge(mocker, fake_context
     """A loop that registers with LoopHealth but has no gauge is probed yet invisible in metrics (#1107)."""
     publish = mocker.patch('discord_gateway.cogs.music.publish_worker_health')
     Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    described = {call.args[0] for call in publish.call_args_list}
-    # The result loops run in the commands pod, so the gateway describes none of them.
-    assert described == {LOOP_CLEANUP_PLAYERS, LOOP_PROCESS_GATEWAY_INTENTS}
+    publish.assert_called_once_with()
 
 
 def test_music_heartbeat_callbacks_report_loop_health(fake_context):  #pylint:disable=redefined-outer-name
@@ -156,24 +154,21 @@ def test_music_heartbeat_callbacks_report_loop_health(fake_context):  #pylint:di
     # Nothing has started yet: no series at all, rather than a 0 that would read
     # as "the loop died" for a loop that simply isn't running in this process.
     for job_name in (LOOP_CLEANUP_PLAYERS, LOOP_PROCESS_GATEWAY_INTENTS):
-        assert not loop_heartbeat_observations(job_name)
+        assert worker_healthy_of(job_name) is None
 
     health = LOOP_HEALTH.register(LOOP_PROCESS_GATEWAY_INTENTS, stale_after_seconds=60)
-    observations = loop_heartbeat_observations(LOOP_PROCESS_GATEWAY_INTENTS)
-    assert len(observations) == 1
-    assert observations[0].value == 1
-    assert observations[0].attributes == {'background_job': 'process_gateway_intents'}
+    assert worker_healthy_of(LOOP_PROCESS_GATEWAY_INTENTS) == 1
 
     # This is the incident's shape: the loop keeps erroring against an
     # un-upgraded peer. It stays alive (so it can recover) and, once the window
     # passes with no success, honestly reports unhealthy.
     for _ in range(5):
         health.record_error()
-    assert loop_heartbeat_observations(LOOP_PROCESS_GATEWAY_INTENTS)[0].value == 1
+    assert worker_healthy_of(LOOP_PROCESS_GATEWAY_INTENTS) == 1
     health._last_success -= 61
-    assert loop_heartbeat_observations(LOOP_PROCESS_GATEWAY_INTENTS)[0].value == 0
+    assert worker_healthy_of(LOOP_PROCESS_GATEWAY_INTENTS) == 0
     health.record_success()
-    assert loop_heartbeat_observations(LOOP_PROCESS_GATEWAY_INTENTS)[0].value == 1
+    assert worker_healthy_of(LOOP_PROCESS_GATEWAY_INTENTS) == 1
 
 def test_music_cache_filestats_callbacks(fake_context, mocker):  #pylint:disable=redefined-outer-name
     """Test cache filesystem stats callback methods"""

@@ -26,15 +26,13 @@ from asyncio import Event, Queue, Task, create_task, gather, wait
 from logging import Logger
 from typing import Awaitable, Callable
 
-from opentelemetry.metrics import Observation
 
 from discord_core.clients.dispatch_client_base import DispatchClientBase
 from discord_core.types.dispatch_request import FetchChannelHistoryRequest, FetchGuildEmojisRequest
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
 from discord_core.utils.common import is_peer_unavailable, return_loop_runner
 from discord_core.utils.loop_health import LOOP_HEALTH, health_aware_queue_get
-from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, capture_span_context,
-                                     create_observable_gauge, publish_worker_health)
+from discord_core.utils.otel import capture_span_context, publish_worker_health
 from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
@@ -88,13 +86,6 @@ class DispatchLoopPair:
         '''True once the pod has been asked to stop.'''
         return self._stop_event is not None and self._stop_event.is_set()
 
-    def _queue_depth(self, _options):
-        '''Depth of the dispatch result queue: it climbs if the consumer stalls or dies.'''
-        return [Observation(self.queue.qsize() if self.queue else 0, attributes={
-            AttributeNaming.BACKGROUND_JOB.value: self.result_job,
-            AttributeNaming.RESULT_TYPE.value: 'dispatch',
-        })]
-
     async def _result_loop(self, health) -> None:
         while not self._stopping:
             self._waiting = True
@@ -120,11 +111,7 @@ class DispatchLoopPair:
         # from that cadence rather than the process default, or it would read as stalled between runs.
         check_health = LOOP_HEALTH.register_for_interval(self.check_job, self.sleep_interval)
         result_health = LOOP_HEALTH.register(self.result_job)
-        for job, description in ((self.check_job, f'{self.description} loop heartbeat'),
-                                 (self.result_job, f'{self.description} result loop heartbeat')):
-            publish_worker_health(job, description)
-        create_observable_gauge(METER_PROVIDER, MetricNaming.RESULT_QUEUE_DEPTH.value, self._queue_depth,
-                                f'{self.description} dispatch result queue depth')
+        publish_worker_health()
         publish_queue_depth(self.result_job, lambda: {WAITING: self.queue.qsize() if self.queue else 0})
         self.tasks = [
             create_task(return_loop_runner(self.request, self, self.logger,

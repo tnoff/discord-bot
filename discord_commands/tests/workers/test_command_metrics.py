@@ -8,6 +8,7 @@ from discord_core.utils.otel import AttributeNaming
 from discord_commands.workers import command_metrics
 from discord_commands.workers.command_metrics import CommandMetrics, CommandOutcome
 from testing.command_queue import fake_manager, make_claims
+from testing.pod_state_support import clean_pod_state, queue_depth_of  # pylint: disable=unused-import
 
 
 @pytest.fixture(name='counters')
@@ -45,11 +46,9 @@ async def test_the_gauges_report_what_was_last_read():
     await claims.accept(1, 'b', 'b', 600)
     await claims.claim(1)
     metrics = CommandMetrics(claims)
-    assert metrics.depth_observations()[0].value == 0
+    assert queue_depth_of('commands') == 0
     await metrics.refresh()
-    depth, held = metrics.depth_observations()[0], metrics.held_observations()[0]
-    assert (depth.value, held.value) == (1, 1)
-    assert depth.attributes == {AttributeNaming.BACKGROUND_JOB.value: 'commands'}
+    assert (queue_depth_of('commands'), queue_depth_of('commands', 'held')) == (1, 1)
 
 
 @pytest.mark.asyncio
@@ -72,7 +71,7 @@ async def test_run_keeps_the_last_values_when_a_refresh_fails(caplog):
     with caplog.at_level('ERROR'):
         await metrics.run(stop, interval=0.001)
     assert 'refresh failed; keeping last values' in caplog.text
-    assert metrics.depth_observations()[0].value == 5
+    assert queue_depth_of('commands') == 5
 
 
 @pytest.mark.asyncio

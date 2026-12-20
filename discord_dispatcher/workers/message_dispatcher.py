@@ -343,7 +343,7 @@ class MessageDispatcher:
         # (cli.bot) builds no MessageDispatcher, so it never emits this series.
         # Driven by LoopHealth (a worker completing dequeue cycles), not by task
         # liveness — the same bit this process's health server probes.
-        publish_worker_health(LOOP_MESSAGE_DISPATCHER, 'Message dispatcher worker pool heartbeat')
+        publish_worker_health()
 
     # ------------------------------------------------------------------
     # Service lifecycle

@@ -242,11 +242,7 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         # run in this deployment mode (e.g. the bot-side download loop under HA,
         # where the loop lives in the downloader pod) report nothing at all
         # rather than a permanent 0 that would trip the stalled-loop alert.
-        for job_name, description in (
-                (LOOP_CLEANUP_PLAYERS, 'Cleanup player loop heartbeat'),
-                (LOOP_PROCESS_GATEWAY_INTENTS, 'Gateway intent processing loop heartbeat'),
-        ):
-            publish_worker_health(job_name, description)
+        publish_worker_health()
 
     # Metric callback functons
     def __voice_sessions_callback(self, _options):

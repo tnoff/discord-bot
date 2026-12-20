@@ -29,18 +29,6 @@ metrics:
         - /v2/database/playlist/list_playlists
     type: counter
     unit: '1'
-  heartbeat:
-    description: 'Health of a background loop: 1 while it is completing iterations,
-      0 once it has gone its staleness window without one; background_job says which'
-    labels:
-      background_job:
-        values:
-        - cog_check
-        - cog_result
-        - db_backup
-        - db_server
-    type: gauge
-    unit: '1'
   pod_lifecycle_drain_seconds:
     description: Seconds spent draining, until stopped
     labels:
@@ -70,17 +58,6 @@ metrics:
         - waiting
     type: gauge
     unit: '1'
-  result_queue_depth:
-    description: Cog dispatch result queue depth
-    labels:
-      background_job:
-        values:
-        - cog_result
-      result_type:
-        values:
-        - dispatch
-    type: gauge
-    unit: '1'
   server_up:
     description: 'Whether an HTTP server is accepting requests: 1 while it is, 0 once
       it is draining or stopped'
@@ -101,7 +78,6 @@ metrics:
         - db_backup
     type: gauge
     unit: '1'
-service: discord-db
 spans:
   database.playlist.create_playlist:
     attributes:

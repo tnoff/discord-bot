@@ -36,22 +36,22 @@ def _make_server(broker: MediaBroker) -> BrokerHttpServer:
     return make_broker_http_server(broker)
 
 
-class TestHeartbeatObservations:
+class TestServerUpObservations:
     def test_reports_zero_before_serving(self):
-        '''A freshly-built server is not serving yet, so heartbeat is 0.'''
+        '''A freshly-built server is not serving yet, so server_up is 0.'''
         server = _make_server(_make_broker())
-        (observation,) = server.heartbeat_observations()
+        (observation,) = server.server_up_observations()
         assert observation.value == 0
-        assert observation.attributes == {'background_job': 'broker'}
+        assert observation.attributes == {'server': 'broker'}
 
     def test_reports_one_while_serving(self, mocker):
-        '''While the server reports serving, heartbeat is 1 under background_job="broker".'''
+        '''While the server reports serving, server_up is 1 under server="broker".'''
         server = _make_server(_make_broker())
         mocker.patch.object(BrokerHttpServer, 'is_serving',
                             new_callable=PropertyMock, return_value=True)
-        (observation,) = server.heartbeat_observations()
+        (observation,) = server.server_up_observations()
         assert observation.value == 1
-        assert observation.attributes == {'background_job': 'broker'}
+        assert observation.attributes == {'server': 'broker'}
 
 
 @pytest.mark.asyncio
