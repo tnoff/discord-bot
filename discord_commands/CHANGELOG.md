@@ -1,4 +1,10 @@
 # Changelog
+## [0.22.19] - 2026-12-20
+
+### Changed
+
+- Pins discord-core to core-v3.63.0, which fixes `worker_healthy` reporting only the first worker registered in a process. See #1254.
+
 ## [0.22.18] - 2026-12-20
 
 ### Changed
