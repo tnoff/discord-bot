@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.30] - 2026-12-20
+
+### Changed
+
+- Pins core 3.64.0, which adds the shared `queue_depth` gauge family. See #1254.
+
 ## [3.3.29] - 2026-12-20
 
 ### Changed
