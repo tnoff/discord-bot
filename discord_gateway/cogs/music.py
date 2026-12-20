@@ -3,7 +3,6 @@
 
 import asyncio
 from asyncio import sleep
-from functools import partial
 from pathlib import Path
 from shutil import disk_usage
 from tempfile import TemporaryDirectory
@@ -25,7 +24,7 @@ from discord_core.utils.common import (is_peer_unavailable, rm_tree,
                                       tracing_config_from_settings)
 from discord_core.utils.discord_context import DiscordContextNaming
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import async_otel_span_wrapper, AttributeNaming, MetricNaming, METER_PROVIDER, create_observable_gauge, loop_heartbeat_observations
+from discord_core.utils.otel import async_otel_span_wrapper, AttributeNaming, METER_PROVIDER, create_observable_gauge, publish_worker_health
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.types.player_session import PlayerSession
@@ -247,8 +246,7 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
                 (LOOP_CLEANUP_PLAYERS, 'Cleanup player loop heartbeat'),
                 (LOOP_PROCESS_GATEWAY_INTENTS, 'Gateway intent processing loop heartbeat'),
         ):
-            create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                    partial(loop_heartbeat_observations, job_name), description)
+            publish_worker_health(job_name, description)
 
     # Metric callback functons
     def __voice_sessions_callback(self, _options):

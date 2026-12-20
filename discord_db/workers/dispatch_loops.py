@@ -23,7 +23,6 @@ on the next sweep.
 Which loops run follows ``general.include`` (``markov``), so a pod that leaves it off runs none.
 '''
 from asyncio import Event, Queue, Task, create_task, gather, wait
-from functools import partial
 from logging import Logger
 from typing import Awaitable, Callable
 
@@ -35,7 +34,7 @@ from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojis
 from discord_core.utils.common import is_peer_unavailable, return_loop_runner
 from discord_core.utils.loop_health import LOOP_HEALTH, health_aware_queue_get
 from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, MetricNaming, capture_span_context,
-                                     create_observable_gauge, loop_heartbeat_observations)
+                                     create_observable_gauge, publish_worker_health)
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
 from discord_db.loop_logic.markov import MarkovLoop
@@ -122,8 +121,7 @@ class DispatchLoopPair:
         result_health = LOOP_HEALTH.register(self.result_job)
         for job, description in ((self.check_job, f'{self.description} loop heartbeat'),
                                  (self.result_job, f'{self.description} result loop heartbeat')):
-            create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                    partial(loop_heartbeat_observations, job), description)
+            publish_worker_health(job, description)
         create_observable_gauge(METER_PROVIDER, MetricNaming.RESULT_QUEUE_DEPTH.value, self._queue_depth,
                                 f'{self.description} dispatch result queue depth')
         self.tasks = [

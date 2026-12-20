@@ -141,10 +141,9 @@ def test_music_init_music_not_enabled(fake_context):  #pylint:disable=redefined-
 
 def test_every_loop_the_cog_registers_has_a_heartbeat_gauge(mocker, fake_context):  #pylint:disable=redefined-outer-name
     """A loop that registers with LoopHealth but has no gauge is probed yet invisible in metrics (#1107)."""
-    gauge = mocker.patch('discord_gateway.cogs.music.create_observable_gauge')
+    publish = mocker.patch('discord_gateway.cogs.music.publish_worker_health')
     Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    described = {call.args[2].args[0] for call in gauge.call_args_list
-                 if call.args[1] == 'heartbeat'}
+    described = {call.args[0] for call in publish.call_args_list}
     # The result loops run in the commands pod, so the gateway describes none of them.
     assert described == {LOOP_CLEANUP_PLAYERS, LOOP_PROCESS_GATEWAY_INTENTS}
 

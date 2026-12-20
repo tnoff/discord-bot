@@ -7,6 +7,7 @@ import pytest
 # RedisManager + the health server are constructed by the shared worker-pod
 # scaffolding now (cli/_lib/worker_pod.py), so that is where they are patched.
 from discord_core.cli._lib import pod_runner, worker_pod
+from discord_core.utils import otel
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -287,7 +288,7 @@ async def test_main_loop_publishes_the_loop_heartbeat_gauge(mocker):
     disappearing, which is the whole reason the pod reuses the cog's loop name.
     '''
     driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
-    gauge = mocker.patch.object(pod_runner, 'create_observable_gauge')
+    gauge = mocker.patch.object(pod_runner, 'publish_worker_health')
     captured = capture_signals(mocker)
 
     await asyncio.gather(
@@ -295,10 +296,9 @@ async def test_main_loop_publishes_the_loop_heartbeat_gauge(mocker):
         fire_sigterm(captured),
     )
 
+    # The loop name is what becomes the worker label.
     gauge.assert_called_once()
-    assert gauge.call_args.args[1] == 'heartbeat'
-    # The bound loop name is what becomes the background_job label.
-    assert gauge.call_args.args[2].args == (search_cli.LOOP_SEARCH_WORKER,)
+    assert gauge.call_args.args[0] == search_cli.LOOP_SEARCH_WORKER
 
 
 @pytest.mark.asyncio
@@ -311,13 +311,14 @@ async def test_pod_loop_heartbeat_reports_the_registered_loop(mocker):
     driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
     observations = {}
     mocker.patch.object(
-        pod_runner, 'create_observable_gauge',
+        otel, 'create_observable_gauge',
         new=lambda _meter, name, callback, _desc: observations.setdefault(name, callback))
     captured = capture_signals(mocker)
 
     def _read_gauge():
         # Read the gauge while the loop is still registered and healthy.
         observations['result'] = observations['heartbeat']()
+        observations['healthy'] = observations['worker_healthy']()
 
     await asyncio.gather(
         search_cli.main_loop(driver, server, None, redis_manager, metrics),
@@ -327,6 +328,9 @@ async def test_pod_loop_heartbeat_reports_the_registered_loop(mocker):
     [observation] = observations['result']
     assert observation.value == 1
     assert observation.attributes['background_job'] == search_cli.LOOP_SEARCH_WORKER
+    # The same bit under the new name and label.
+    [healthy] = observations['healthy']
+    assert (healthy.value, healthy.attributes['worker']) == (1, search_cli.LOOP_SEARCH_WORKER)
 
 
 @pytest.mark.asyncio

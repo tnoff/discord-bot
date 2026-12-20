@@ -208,7 +208,7 @@ def _poller_that_shuts_down(mocker, sigterm, then=None):
 def _quiet_lifecycle(mocker):
     '''The pod names itself on the lifecycle, which registers a gauge: keep the real meter out of these tests.'''
     mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
-    mocker.patch('discord_core.cli._lib.pod_runner.create_observable_gauge')
+    mocker.patch('discord_core.cli._lib.pod_runner.publish_worker_health')
     mocker.patch('discord_core.cli._lib.pod_runner.start_seam_checks')
 
 

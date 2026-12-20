@@ -203,6 +203,25 @@ metrics:
         - download
     type: gauge
     unit: '1'
+  server_up:
+    description: 'Whether an HTTP server is accepting requests: 1 while it is, 0 once
+      it is draining or stopped'
+    labels:
+      server:
+        values:
+        - broker
+    type: gauge
+    unit: '1'
+  worker_healthy:
+    description: 'Whether a background worker is completing iterations: 1 while it
+      is, 0 once it has gone its staleness window without one'
+    labels:
+      worker:
+        values:
+        - download_result_worker
+        - history_worker
+    type: gauge
+    unit: '1'
 spans:
   broker.bump_queued_track:
     attributes:

@@ -17,8 +17,7 @@ from opentelemetry import trace
 
 from discord_core.exceptions import CogMissingRequiredArg
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import (async_otel_span_wrapper, create_observable_gauge,
-                                     DispatchNaming, loop_heartbeat_observations, METER_PROVIDER, MetricNaming,
+from discord_core.utils.otel import (async_otel_span_wrapper, DispatchNaming, publish_worker_health,
                                      span_links_from_context)
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
@@ -344,9 +343,7 @@ class MessageDispatcher:
         # (cli.bot) builds no MessageDispatcher, so it never emits this series.
         # Driven by LoopHealth (a worker completing dequeue cycles), not by task
         # liveness — the same bit this process's health server probes.
-        create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                partial(loop_heartbeat_observations, LOOP_MESSAGE_DISPATCHER),
-                                'Message dispatcher worker pool heartbeat')
+        publish_worker_health(LOOP_MESSAGE_DISPATCHER, 'Message dispatcher worker pool heartbeat')
 
     # ------------------------------------------------------------------
     # Service lifecycle

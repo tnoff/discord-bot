@@ -16,7 +16,6 @@ the loop task can be cancelled at once on shutdown.
 import asyncio
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
-from functools import partial
 from logging import Logger
 from typing import Awaitable, Callable
 
@@ -25,8 +24,7 @@ from pydantic import BaseModel, Field
 from discord_core.clients.redis_client import RedisManager
 from discord_core.types.results import ChannelHistoryResultBody
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import (METER_PROVIDER, MetricNaming, async_otel_span_wrapper,
-                                     create_observable_gauge, loop_heartbeat_observations)
+from discord_core.utils.otel import async_otel_span_wrapper, publish_worker_health
 
 from discord_dispatcher.workers.delete_schedule import DeleteSchedule
 
@@ -97,9 +95,7 @@ class DeleteMessagesLoop:
         # The loop sleeps ``loop_sleep_interval`` per iteration, so its staleness window is sized
         # from that cadence rather than the process default, or it would read as stalled between runs.
         health = LOOP_HEALTH.register_for_interval(LOOP_DELETE_MESSAGE_CHECK, self.config.loop_sleep_interval)
-        create_observable_gauge(METER_PROVIDER, MetricNaming.HEARTBEAT.value,
-                                partial(loop_heartbeat_observations, LOOP_DELETE_MESSAGE_CHECK),
-                                'Delete message loop heartbeat')
+        publish_worker_health(LOOP_DELETE_MESSAGE_CHECK, 'Delete message loop heartbeat')
         while True:
             await asyncio.sleep(self.config.loop_sleep_interval)
             try:
