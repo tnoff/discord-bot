@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.1] - 2026-12-20
+
+### Changed
+
+- Test only: the pod's loop-health test no longer reads the retired `heartbeat` gauge. See #1254.
+
 ## [3.7.0] - 2026-12-20
 
 ### Changed
