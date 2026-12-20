@@ -40,7 +40,7 @@ test = [
     "openapi-spec-validator==0.9.0",
     # Checks the spans, metrics and logs a pod's tests emit against its telemetry.yaml (docs/monitoring/telemetry.md).
     # It pins pytest, PyYAML and opentelemetry-sdk exactly, so a bump of any of them is an otel-contract release.
-    "otel-contract @ git+https://github.com/tnoff/otel-contract@v0.5.0",
+    "otel-contract @ git+https://github.com/tnoff/otel-contract@v0.6.0",
     "pylint-pydantic==0.4.1",
     "pylint==4.2.0",
     "pytest==9.2.0",

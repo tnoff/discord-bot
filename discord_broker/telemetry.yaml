@@ -222,6 +222,7 @@ metrics:
         - history_worker
     type: gauge
     unit: '1'
+service: discord-broker
 spans:
   broker.bump_queued_track:
     attributes:

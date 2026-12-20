@@ -167,6 +167,7 @@ metrics:
         - command_executor
     type: gauge
     unit: '1'
+service: discord-commands
 spans:
   commands.run:
     attributes:

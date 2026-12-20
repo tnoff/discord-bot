@@ -150,6 +150,7 @@ metrics:
         - youtube_music_search
     type: gauge
     unit: '1'
+service: discord-search
 spans:
   media_search.spotify:
     attributes:
