@@ -77,7 +77,7 @@ async def test_the_tree_actually_crosses_the_process_seam(mocker, fake_engine): 
 
     remote_parents = [span.name for span in spans
                       if span.parent is not None and span.parent.is_remote]
-    assert remote_parents == ['database.markov.add_channel']
+    assert remote_parents == ['POST /v2/database/markov/add_channel']
 
 
 @pytest.mark.asyncio

@@ -13,14 +13,12 @@ caller got wrong.
 from typing import Callable
 
 from aiohttp import web
-from opentelemetry.propagate import extract
-from opentelemetry.trace import SpanKind
 
 from discord_core.routes import guild_queue as guild_queue_routes
 from discord_core.routes.route import Route
 from discord_core.types import broker_responses
 from discord_core.types.media_download import MediaDownload, media_download_to_dict
-from discord_core.utils.otel import otel_span_wrapper
+from discord_core.utils.otel import mark_idle_poll
 
 
 def _queued_download(download: MediaDownload) -> broker_responses.QueuedDownload:
@@ -67,22 +65,19 @@ class GuildQueueHandlersMixin:
         }
 
     async def _handle_enqueue_track(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         uuid = _uuid(body)
         try:
             max_size = int(body.get('max_size', 0))
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.enqueue_track', context=ctx, kind=SpanKind.SERVER):
-            result = await self._guild_queue.enqueue(guild_id, uuid, max_size)
+        result = await self._guild_queue.enqueue(guild_id, uuid, max_size)
         return web.json_response(broker_responses.EnqueueTrackResponse(result=result).model_dump())
 
     async def _handle_get_guild_queue(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         guild_id = _guild_id(request)
-        with otel_span_wrapper('broker.get_guild_queue', context=ctx, kind=SpanKind.SERVER):
-            queue = await self._guild_queue.get_queue(guild_id)
+        queue = await self._guild_queue.get_queue(guild_id)
         playing = None
         if queue.playing:
             playing = broker_responses.PlayingTrackBody(
@@ -103,11 +98,10 @@ class GuildQueueHandlersMixin:
         ).model_dump())
 
     async def _handle_remove_queued_track(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         uuid = _uuid(body)
-        with otel_span_wrapper('broker.remove_queued_track', context=ctx, kind=SpanKind.SERVER):
-            entry = await self._guild_queue.remove(guild_id, uuid)
+        entry = await self._guild_queue.remove(guild_id, uuid)
         removed = entry is not None and entry.download is not None
         return web.json_response(broker_responses.RemoveQueuedTrackResponse(
             removed=removed,
@@ -115,11 +109,10 @@ class GuildQueueHandlersMixin:
         ).model_dump())
 
     async def _handle_bump_queued_track(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         uuid = _uuid(body)
-        with otel_span_wrapper('broker.bump_queued_track', context=ctx, kind=SpanKind.SERVER):
-            entry = await self._guild_queue.bump(guild_id, uuid)
+        entry = await self._guild_queue.bump(guild_id, uuid)
         bumped = entry is not None and entry.download is not None
         return web.json_response(broker_responses.BumpQueuedTrackResponse(
             bumped=bumped,
@@ -127,17 +120,13 @@ class GuildQueueHandlersMixin:
         ).model_dump())
 
     async def _handle_shuffle_queue(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         guild_id = _guild_id(request)
-        with otel_span_wrapper('broker.shuffle_queue', context=ctx, kind=SpanKind.SERVER):
-            shuffled = await self._guild_queue.shuffle(guild_id)
+        shuffled = await self._guild_queue.shuffle(guild_id)
         return web.json_response(broker_responses.ShuffleQueueResponse(shuffled=shuffled).model_dump())
 
     async def _handle_clear_queue(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         guild_id = _guild_id(request)
-        with otel_span_wrapper('broker.clear_queue', context=ctx, kind=SpanKind.SERVER):
-            cleared = await self._guild_queue.clear(guild_id)
+        cleared = await self._guild_queue.clear(guild_id)
         return web.json_response(broker_responses.ClearQueueResponse(cleared=cleared).model_dump())
 
     async def _handle_poll_guild_queue(self, request: web.Request) -> web.Response:
@@ -153,22 +142,21 @@ class GuildQueueHandlersMixin:
             raise web.HTTPUnprocessableEntity() from exc
         version, skip_for = await self._guild_queue.poll(guild_id)
         if since is not None and since == version and skip_for is None:
+            mark_idle_poll()
             return web.Response(status=204)
-        with otel_span_wrapper('broker.poll_guild_queue', context=extract(request.headers),
-                               kind=SpanKind.SERVER):
-            return web.json_response(broker_responses.PollGuildQueueResponse(
-                version=version, skip_for=skip_for).model_dump())
+        return web.json_response(broker_responses.PollGuildQueueResponse(
+            version=version, skip_for=skip_for).model_dump())
 
     async def _handle_claim_track(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         try:
             gateway_id = str(body['gateway_id'])
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.claim_track', context=ctx, kind=SpanKind.SERVER):
-            claimed = await self._guild_queue.claim_next(guild_id, gateway_id)
+        claimed = await self._guild_queue.claim_next(guild_id, gateway_id)
         if claimed is None:
+            mark_idle_poll()
             return web.json_response(broker_responses.ClaimTrackMissResponse().model_dump())
         return web.json_response(broker_responses.ClaimTrackHitResponse(
             download=_queued_download(claimed.entry.download),
@@ -176,23 +164,21 @@ class GuildQueueHandlersMixin:
         ).model_dump())
 
     async def _handle_playing_heartbeat(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         uuid = _uuid(body)
-        with otel_span_wrapper('broker.playing_heartbeat', context=ctx, kind=SpanKind.SERVER):
-            alive = await self._guild_queue.heartbeat(guild_id, uuid)
+        alive = await self._guild_queue.heartbeat(guild_id, uuid)
         return web.json_response(broker_responses.PlayingHeartbeatResponse(alive=alive).model_dump())
 
     async def _handle_skip_track(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         uuid = _uuid(body)
-        with otel_span_wrapper('broker.skip_track', context=ctx, kind=SpanKind.SERVER):
-            result = await self._guild_queue.skip(guild_id, uuid)
+        result = await self._guild_queue.skip(guild_id, uuid)
         return web.json_response(broker_responses.SkipTrackResponse(result=result).model_dump())
 
     async def _handle_finish_track(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         uuid = _uuid(body)
         try:
@@ -200,31 +186,25 @@ class GuildQueueHandlersMixin:
             history_cap = int(body['history_cap'])
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.finish_track', context=ctx, kind=SpanKind.SERVER):
-            await self._guild_queue.finish(guild_id, uuid, skipped, history_cap)
+        await self._guild_queue.finish(guild_id, uuid, skipped, history_cap)
         return web.json_response(broker_responses.FinishTrackResponse().model_dump())
 
     async def _handle_get_guild_history(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         guild_id = _guild_id(request)
-        with otel_span_wrapper('broker.get_guild_history', context=ctx, kind=SpanKind.SERVER):
-            items = await self._guild_queue.get_history(guild_id)
+        items = await self._guild_queue.get_history(guild_id)
         return web.json_response(broker_responses.GuildHistoryResponse(items=items).model_dump())
 
     async def _handle_close_guild(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         guild_id = _guild_id(request)
-        with otel_span_wrapper('broker.close_guild', context=ctx, kind=SpanKind.SERVER):
-            released = await self._guild_queue.close(guild_id)
+        released = await self._guild_queue.close(guild_id)
         return web.json_response(broker_responses.CloseGuildResponse(released=released).model_dump())
 
     async def _handle_open_guild(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         try:
             text_channel_id = int(body['text_channel_id'])
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.open_guild', context=ctx, kind=SpanKind.SERVER):
-            recovered = await self._guild_queue.open(guild_id, text_channel_id)
+        recovered = await self._guild_queue.open(guild_id, text_channel_id)
         return web.json_response(broker_responses.OpenGuildResponse(recovered=recovered).model_dump())

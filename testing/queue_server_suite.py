@@ -80,13 +80,14 @@ class QueueServerSuite(QueueSuiteBase):
 
     @pytest.mark.asyncio
     async def test_a_refusal_leaves_the_server_span_ok(self, mocker):
-        '''A refusal is a decision, so the server span ends OK or every blocked-guild submit reads as an error.'''
+        '''A refusal is a decision, so the request's span ends OK or every blocked-guild submit reads as an error.'''
         exporter = record_spans(mocker)
         worker, tc = self.served_client()
         worker.submit.side_effect = PutsBlocked('blocked')
         async with tc:
             await tc.post(self.prefix, json=self.submit_body())
-        (span,) = [s for s in exporter.get_finished_spans() if s.name == f'{self.server_cls.SPAN_PREFIX}.submit']
+        (span,) = [s for s in exporter.get_finished_spans() if s.kind.name == 'SERVER']
+        assert span.name.startswith('POST ')
         assert span.status.status_code.name != 'ERROR'
         assert span.attributes['queue.submit_rejection'] == 'PutsBlocked'
 

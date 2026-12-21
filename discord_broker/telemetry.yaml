@@ -206,6 +206,678 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  DELETE /v2/bundles/{uuid}:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - DELETE
+      http.route:
+        values:
+        - /v2/bundles/{uuid}
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a DELETE request on /v2/bundles/{uuid}
+    kind: server
+  DELETE /v2/sessions/{guild_id}:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - DELETE
+      http.route:
+        values:
+        - /v2/sessions/{guild_id}
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a DELETE request on /v2/sessions/{guild_id}
+    kind: server
+  GET /v2/bundles:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v2/bundles
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a GET request on /v2/bundles
+    kind: server
+  GET /v2/cache/count:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v2/cache/count
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a GET request on /v2/cache/count
+    kind: server
+  GET /v2/guilds/{guild_id}/history:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/history
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a GET request on /v2/guilds/{guild_id}/history
+    kind: server
+  GET /v2/guilds/{guild_id}/queue:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a GET request on /v2/guilds/{guild_id}/queue
+    kind: server
+  GET /v2/guilds/{guild_id}/queue/state:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.idle_poll:
+        values:
+        - 'True'
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue/state
+      http.status_code:
+        values:
+        - '200'
+        - '204'
+        - '422'
+    description: Serve a GET request on /v2/guilds/{guild_id}/queue/state
+    kind: server
+  GET /v2/intents/{intent_id}/result:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v2/intents/{intent_id}/result
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a GET request on /v2/intents/{intent_id}/result
+    kind: server
+  GET /v2/sessions:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v2/sessions
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a GET request on /v2/sessions
+    kind: server
+  POST /v2/bundles:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/bundles
+      http.status_code:
+        values:
+        - '201'
+        - '422'
+    description: Serve a POST request on /v2/bundles
+    kind: server
+  POST /v2/bundles/{uuid}/finalize:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/bundles/{uuid}/finalize
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a POST request on /v2/bundles/{uuid}/finalize
+    kind: server
+  POST /v2/bundles/{uuid}/input-failure:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/bundles/{uuid}/input-failure
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/bundles/{uuid}/input-failure
+    kind: server
+  POST /v2/bundles/{uuid}/stop:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/bundles/{uuid}/stop
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a POST request on /v2/bundles/{uuid}/stop
+    kind: server
+  POST /v2/bundles/{uuid}/total:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/bundles/{uuid}/total
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/bundles/{uuid}/total
+    kind: server
+  POST /v2/cache/check:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/cache/check
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/cache/check
+    kind: server
+  POST /v2/cache/cleanup:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/cache/cleanup
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a POST request on /v2/cache/cleanup
+    kind: server
+  POST /v2/cache/report-corrupt:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/cache/report-corrupt
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/cache/report-corrupt
+    kind: server
+  POST /v2/downloads:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/downloads
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a POST request on /v2/downloads
+    kind: server
+  POST /v2/downloads/register:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/downloads/register
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/downloads/register
+    kind: server
+  POST /v2/gateways/{gateway_id}/intents/claim:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/gateways/{gateway_id}/intents/claim
+      http.status_code:
+        values:
+        - '200'
+        - '204'
+    description: Serve a POST request on /v2/gateways/{gateway_id}/intents/claim
+    kind: server
+  POST /v2/guilds/{guild_id}/claim:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/claim
+      http.status_code:
+        values:
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/claim
+    kind: server
+  POST /v2/guilds/{guild_id}/close:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/close
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/close
+    kind: server
+  POST /v2/guilds/{guild_id}/finish:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/finish
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/finish
+    kind: server
+  POST /v2/guilds/{guild_id}/intents:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/intents
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/intents
+    kind: server
+  POST /v2/guilds/{guild_id}/open:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/open
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/open
+    kind: server
+  POST /v2/guilds/{guild_id}/playing/heartbeat:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/playing/heartbeat
+      http.status_code:
+        values:
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/playing/heartbeat
+    kind: server
+  POST /v2/guilds/{guild_id}/queue:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/queue
+    kind: server
+  POST /v2/guilds/{guild_id}/queue/bump:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue/bump
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/queue/bump
+    kind: server
+  POST /v2/guilds/{guild_id}/queue/clear:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue/clear
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/queue/clear
+    kind: server
+  POST /v2/guilds/{guild_id}/queue/remove:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue/remove
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/queue/remove
+    kind: server
+  POST /v2/guilds/{guild_id}/queue/shuffle:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue/shuffle
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/queue/shuffle
+    kind: server
+  POST /v2/guilds/{guild_id}/skip:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/skip
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/guilds/{guild_id}/skip
+    kind: server
+  POST /v2/intents/{intent_id}/result:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/intents/{intent_id}/result
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/intents/{intent_id}/result
+    kind: server
+  POST /v2/requests/{uuid}:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/requests/{uuid}
+      http.status_code:
+        values:
+        - '201'
+        - '422'
+    description: Serve a POST request on /v2/requests/{uuid}
+    kind: server
+  POST /v2/requests/{uuid}/checkout:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/requests/{uuid}/checkout
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a POST request on /v2/requests/{uuid}/checkout
+    kind: server
+  POST /v2/requests/{uuid}/discard:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/requests/{uuid}/discard
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a POST request on /v2/requests/{uuid}/discard
+    kind: server
+  POST /v2/requests/{uuid}/release:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/requests/{uuid}/release
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a POST request on /v2/requests/{uuid}/release
+    kind: server
+  POST /v2/requests/{uuid}/remove:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/requests/{uuid}/remove
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a POST request on /v2/requests/{uuid}/remove
+    kind: server
+  PUT /v2/requests/{uuid}/status:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - PUT
+      http.route:
+        values:
+        - /v2/requests/{uuid}/status
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a PUT request on /v2/requests/{uuid}/status
+    kind: server
+  PUT /v2/sessions/{guild_id}:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - PUT
+      http.route:
+        values:
+        - /v2/sessions/{guild_id}
+      http.status_code:
+        values:
+        - '201'
+        - '422'
+    description: Serve a PUT request on /v2/sessions/{guild_id}
+    kind: server
   broker.bump_queued_track:
     attributes:
       api_version:
@@ -367,13 +1039,6 @@ spans:
     kind:
     - client
     - server
-  broker.fail_bundle_input:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Broker handler for fail bundle input
-    kind: server
   broker.finalize_bundle:
     attributes:
       api_version:
@@ -481,13 +1146,6 @@ spans:
     kind:
     - client
     - server
-  broker.poll_guild_queue:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Serve a poll of one guild queue by the gateway
-    kind: server
   broker.process_download_result:
     attributes:
       music.media_request.guild:
@@ -519,13 +1177,6 @@ spans:
     kind:
     - client
     - server
-  broker.register_download_direct:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Record a download that bypasses the downloader pod
-    kind: server
   broker.register_request:
     attributes:
       api_version:
@@ -576,13 +1227,6 @@ spans:
     kind:
     - client
     - server
-  broker.report_corrupt_cache_object:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Broker handler for report corrupt cache object
-    kind: server
   broker.save_player_session:
     attributes:
       api_version:
@@ -595,13 +1239,6 @@ spans:
     kind:
     - client
     - server
-  broker.set_bundle_total:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Broker handler for set bundle total
-    kind: server
   broker.shuffle_queue:
     attributes:
       api_version:
@@ -628,13 +1265,6 @@ spans:
     kind:
     - client
     - server
-  broker.stop_bundle:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Broker handler for stop bundle
-    kind: server
   broker.submit_intent:
     attributes:
       api_version:

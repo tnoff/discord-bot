@@ -137,11 +137,21 @@ metrics:
     type: gauge
     unit: '1'
 spans:
-  media_search.spotify:
+  POST /v2/search/spotify:
     attributes:
       api_version:
         values:
         - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/spotify
+      http.status_code:
+        values:
+        - '200'
+        - '422'
       media_search.provider:
         values:
         - spotify
@@ -155,11 +165,21 @@ spans:
     description: Serve a Spotify lookup (track, album or playlist) for the gateway;
       media_search.reason says why it failed
     kind: server
-  media_search.youtube:
+  POST /v2/search/youtube:
     attributes:
       api_version:
         values:
         - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/youtube
+      http.status_code:
+        values:
+        - '200'
+        - '422'
       media_search.provider:
         values:
         - spotify
@@ -172,6 +192,64 @@ spans:
         - not_found
     description: Serve a YouTube lookup (video or playlist) for the gateway; media_search.reason
       says why it failed
+    kind: server
+  POST /v2/search/ytmusic:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/ytmusic
+      http.status_code:
+        values:
+        - '202'
+        - '409'
+        - '422'
+        - '429'
+        - '500'
+      queue.submit_rejection:
+        values:
+        - PutsBlocked
+        - QueueFull
+    description: Serve a POST request on /v2/search/ytmusic
+    kind: server
+  POST /v2/search/ytmusic/block:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/ytmusic/block
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a request to block the YouTube Music search queue
+    kind: server
+  POST /v2/search/ytmusic/clear:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/ytmusic/clear
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a request to clear the YouTube Music search queue
     kind: server
   music.search_youtube_music:
     attributes:
@@ -254,29 +332,3 @@ spans:
           label
     description: Run one search against YouTube Music
     kind: client
-  youtube_music_search.block:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Serve a request to block the YouTube Music search queue
-    kind: server
-  youtube_music_search.clear:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Serve a request to clear the YouTube Music search queue
-    kind: server
-  youtube_music_search.submit:
-    attributes:
-      api_version:
-        values:
-        - v2
-      queue.submit_rejection:
-        values:
-        - PutsBlocked
-        - QueueFull
-    description: Serve a submission of one search to the YouTube Music search queue;
-      queue.submit_rejection says why it was refused
-    kind: server

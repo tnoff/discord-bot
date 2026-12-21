@@ -155,6 +155,38 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  POST /v1/commands/{command}:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/commands/{command}
+      http.status_code:
+        values:
+        - '422'
+    description: Serve a POST request on /v1/commands/{command}
+    kind: server
+  POST /v1/guilds/{guild_id}/teardown:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/guilds/{guild_id}/teardown
+      http.status_code:
+        values:
+        - '422'
+    description: Serve a POST request on /v1/guilds/{guild_id}/teardown
+    kind: server
   commands.run:
     attributes:
       command.name:

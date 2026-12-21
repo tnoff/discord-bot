@@ -108,6 +108,210 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  GET /v1/dispatch/results/{request_id}:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v1/dispatch/results/{request_id}
+      http.status_code:
+        values:
+        - '200'
+        - '202'
+    description: Serve a GET request on /v1/dispatch/results/{request_id}
+    kind: server
+  POST /v1/dispatch/change_member_role:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/change_member_role
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request to add or remove a role on one guild member
+    kind: server
+  POST /v1/dispatch/delete:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/delete
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request to delete messages
+    kind: server
+  POST /v1/dispatch/fetch_emojis:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_emojis
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request for a guild's custom emojis
+    kind: server
+  POST /v1/dispatch/fetch_history:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_history
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request for a channel's recent message history
+    kind: server
+  POST /v1/dispatch/fetch_member:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_member
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request for one guild member
+    kind: server
+  POST /v1/dispatch/fetch_role_members:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_role_members
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request for the members holding a role
+    kind: server
+  POST /v1/dispatch/fetch_roles:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_roles
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request for a guild's roles
+    kind: server
+  POST /v1/dispatch/remove_mutable:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/remove_mutable
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request to forget and delete a tracked editable message
+    kind: server
+  POST /v1/dispatch/send:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/send
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request to send messages
+    kind: server
+  POST /v1/dispatch/update_mutable:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/update_mutable
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request to create or edit a tracked editable message
+    kind: server
+  POST /v1/dispatch/update_mutable_channel:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/update_mutable_channel
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request to move a tracked editable message to another channel
+    kind: server
   delete_messages.channel_check:
     attributes:
       discord.channel:
@@ -121,83 +325,6 @@ spans:
     attributes: {}
     description: Decide whether one message is old enough, and the bot's own, to delete
     kind: internal
-  dispatch.change_member_role:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to add or remove a role on one guild member
-    kind: server
-  dispatch.delete:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to delete messages
-    kind: server
-  dispatch.fetch_emojis:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for a guild's custom emojis
-    kind: server
-  dispatch.fetch_history:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for a channel's recent message history
-    kind: server
-  dispatch.fetch_member:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for one guild member
-    kind: server
-  dispatch.fetch_role_members:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for the members holding a role
-    kind: server
-  dispatch.fetch_roles:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for a guild's roles
-    kind: server
-  dispatch.remove_mutable:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to forget and delete a tracked editable message
-    kind: server
-  dispatch.send:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to send messages
-    kind: server
-  dispatch.update_mutable:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to create or edit a tracked editable message
-    kind: server
-  dispatch.update_mutable_channel:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to move a tracked editable message to another channel
-    kind: server
   dispatch_client.fetch_emojis:
     attributes:
       discord.guild:

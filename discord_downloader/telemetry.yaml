@@ -136,6 +136,64 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  POST /v2/downloads:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/downloads
+      http.status_code:
+        values:
+        - '202'
+        - '409'
+        - '422'
+        - '429'
+        - '500'
+      queue.submit_rejection:
+        values:
+        - PutsBlocked
+        - QueueFull
+    description: Serve a POST request on /v2/downloads
+    kind: server
+  POST /v2/downloads/block:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/downloads/block
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a request to stop accepting downloads
+    kind: server
+  POST /v2/downloads/clear:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/downloads/clear
+      http.status_code:
+        values:
+        - '200'
+        - '422'
+    description: Serve a request to drop the queued downloads
+    kind: server
   audio.edit_file:
     attributes:
       file_path:
@@ -143,20 +201,6 @@ spans:
           attribute only, never a metric label
     description: Trim or normalise one downloaded audio file
     kind: internal
-  downloader.block:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Serve a request to stop accepting downloads
-    kind: server
-  downloader.clear:
-    attributes:
-      api_version:
-        values:
-        - v2
-    description: Serve a request to drop the queued downloads
-    kind: server
   downloader.create_source:
     attributes:
       download.error_classified:
@@ -209,18 +253,6 @@ spans:
     description: Run yt-dlp for one request; the download.* and egress.* attributes
       describe the format chosen and the VPN exit that carried it
     kind: client
-  downloader.submit:
-    attributes:
-      api_version:
-        values:
-        - v2
-      queue.submit_rejection:
-        values:
-        - PutsBlocked
-        - QueueFull
-    description: Serve a submission of one download to the queue; queue.submit_rejection
-      says why it was refused
-    kind: server
   downloader.upload_s3:
     attributes: {}
     description: Upload one finished download to the object store cache

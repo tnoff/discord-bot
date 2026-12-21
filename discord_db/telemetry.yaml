@@ -79,18 +79,36 @@ metrics:
     type: gauge
     unit: '1'
 spans:
-  database.playlist.create_playlist:
+  POST /v2/database/playlist/create_playlist:
     attributes:
       api_version:
         values:
         - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/create_playlist
+      http.status_code:
+        values:
+        - '200'
     description: Serve a request to create a playlist
     kind: server
-  database.playlist.list_playlists:
+  POST /v2/database/playlist/list_playlists:
     attributes:
       api_version:
         values:
         - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/list_playlists
+      http.status_code:
+        values:
+        - '200'
     description: Serve a request to list a guild's playlists
     kind: server
   db.backup.run:

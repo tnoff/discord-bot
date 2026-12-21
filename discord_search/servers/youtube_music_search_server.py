@@ -55,6 +55,9 @@ class YoutubeMusicSearchHttpServer(QueueWorkerHttpServer):
     ROUTES: ClassVar[QueueWorkerRoutes] = queue_worker_routes.YTMUSIC
     SPAN_PREFIX: ClassVar[str] = 'youtube_music_search'
     SERVER_NAME: ClassVar[str | None] = 'youtube_music_search_server'
+
+    # One SERVER span per request, opened by the base (core 3.67.0): named by route, so handlers open none.
+    TRACE_REQUESTS = True
     DEFAULT_PORT: ClassVar[int] = 8084
 
     def __init__(self, worker: RedisYoutubeMusicSearchWorker, host: str = '0.0.0.0',  # nosec B104

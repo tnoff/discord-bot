@@ -79,13 +79,12 @@ import logging
 from typing import Callable
 
 from aiohttp import web
-from opentelemetry.trace import SpanKind
+from opentelemetry import trace
 from pydantic import ValidationError
 
 from discord_core.servers.base import AiohttpServerBase
 from discord_core.types.media_download import (media_download_from_dict,
                                               media_download_to_dict)
-from discord_core.utils.otel import otel_span_wrapper
 
 from discord_core.interfaces.database_protocols import (
     DbGuildAnalyticsStore,
@@ -104,8 +103,6 @@ from discord_core.types.database_requests import (
 # 'main', not __name__: the OTLP log handler hangs off 'main' (see discord_db/cli/database.py), so a logger named
 # after this module never reached Loki, including the 'database tier failed serving ...' exception line below.
 logger = logging.getLogger('main')
-
-SPAN_PREFIX = 'database'
 DEFAULT_PORT = 8085
 
 
@@ -114,6 +111,9 @@ class DatabaseHttpServer(AiohttpServerBase):
 
     # The server-up gauge's name, which core's AiohttpServerBase publishes: ``heartbeat{background_job="db_server"}``.
     SERVER_NAME = 'db_server'
+
+    # One SERVER span per request, opened by the base (core 3.67.0): named by route, so handlers open none.
+    TRACE_REQUESTS = True
 
     def __init__(self, guild_analytics_store: DbGuildAnalyticsStore | None = None,
                  markov_store: MarkovStore | None = None,
@@ -216,7 +216,7 @@ class DatabaseHttpServer(AiohttpServerBase):
         except ValidationError as exc:
             raise web.HTTPUnprocessableEntity() from exc
 
-    async def _respond(self, span_name: str, ctx, call: Callable) -> web.Response:
+    async def _respond(self, span_name: str, call: Callable) -> web.Response:
         '''
         Run one store call and serialise whatever it produced.
 
@@ -229,228 +229,225 @@ class DatabaseHttpServer(AiohttpServerBase):
         SQLAlchemy in the signature of a module whose whole job is to keep it out
         of the callers.
 
-        span_name : Suffix for the server span
-        ctx : Inbound trace context from the request headers
+        span_name : Which store call this is, for the log line
         call : Zero-arg coroutine function running the store method
+
+        The failure is recorded on the request's span as an exception event. That is all it was
+        before the request span existed: the response is a 200, and the span ended OK.
         '''
-        with otel_span_wrapper(f'{SPAN_PREFIX}.{span_name}', context=ctx,
-                               kind=SpanKind.SERVER) as span:
-            try:
-                result = await call()
-            except Exception as exc:
-                # ERROR on the span, unlike media_search's provider errors: this
-                # one is the pod failing, not the pod reporting an answer, and it
-                # belongs on the tier's error-rate panels.
-                span.record_exception(exc)
-                logger.exception('database tier failed serving %s', span_name)
-                return web.json_response(DatabaseResponse(
-                    error=DatabaseErrorBody.from_exception(exc)).model_dump(mode='json'))
-            return web.json_response(DatabaseResponse(result=result).model_dump(mode='json'))
+        try:
+            result = await call()
+        except Exception as exc:
+            trace.get_current_span().record_exception(exc)
+            logger.exception('database tier failed serving %s', span_name)
+            return web.json_response(DatabaseResponse(
+                error=DatabaseErrorBody.from_exception(exc)).model_dump(mode='json'))
+        return web.json_response(DatabaseResponse(result=result).model_dump(mode='json'))
 
     async def _handle_get_analytics(self, request: web.Request) -> web.Response:
         '''POST /database/guild_analytics/get_analytics — a guild's play totals.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildRequest, body)
 
         async def call():
             entry = await self._guild_analytics_store.get_analytics(request_body.guild_id)
             return entry.model_dump(mode='json')
 
-        return await self._respond('guild_analytics.get_analytics', ctx, call)
+        return await self._respond('guild_analytics.get_analytics', call)
 
     async def _handle_record_play(self, request: web.Request) -> web.Response:
         '''POST /database/guild_analytics/record_play — add one play to the totals.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(RecordPlayRequest, body)
 
         async def call():
             return await self._guild_analytics_store.record_play(
                 request_body.guild_id, request_body.duration_seconds, request_body.cache_hit)
 
-        return await self._respond('guild_analytics.record_play', ctx, call)
+        return await self._respond('guild_analytics.record_play', call)
 
     async def _handle_list_guild_channel_ids(self, request: web.Request) -> web.Response:
         '''POST /database/markov/list_guild_channel_ids — a guild's channel ids.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildRequest, body)
 
         async def call():
             return await self._markov_store.list_guild_channel_ids(request_body.guild_id)
 
-        return await self._respond('markov.list_guild_channel_ids', ctx, call)
+        return await self._respond('markov.list_guild_channel_ids', call)
 
     async def _handle_get_channel(self, request: web.Request) -> web.Response:
         '''POST /database/markov/get_channel — one tracked channel, or null.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildChannelRequest, body)
 
         async def call():
             entry = await self._markov_store.get_channel(request_body.guild_id, request_body.channel_id)
             return entry.model_dump(mode='json') if entry else None
 
-        return await self._respond('markov.get_channel', ctx, call)
+        return await self._respond('markov.get_channel', call)
 
     async def _handle_add_channel(self, request: web.Request) -> web.Response:
         '''POST /database/markov/add_channel — start tracking a channel.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildChannelRequest, body)
 
         async def call():
             entry = await self._markov_store.add_channel(request_body.guild_id, request_body.channel_id)
             return entry.model_dump(mode='json')
 
-        return await self._respond('markov.add_channel', ctx, call)
+        return await self._respond('markov.add_channel', call)
 
     async def _handle_remove_channel(self, request: web.Request) -> web.Response:
         '''POST /database/markov/remove_channel — stop tracking a channel.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildChannelRequest, body)
 
         async def call():
             return await self._markov_store.remove_channel(request_body.guild_id, request_body.channel_id)
 
-        return await self._respond('markov.remove_channel', ctx, call)
+        return await self._respond('markov.remove_channel', call)
 
     async def _handle_generate_words(self, request: web.Request) -> web.Response:
         '''POST /database/markov/generate_words — walk the chain for a sentence.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GenerateWordsRequest, body)
 
         async def call():
             return await self._markov_store.generate_words(
                 request_body.guild_id, request_body.count, request_body.first_word)
 
-        return await self._respond('markov.generate_words', ctx, call)
+        return await self._respond('markov.generate_words', call)
 
     async def _handle_list_playlists(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/list_playlists — a guild's playlists, newest first.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildRequest, body)
 
         async def call():
             return [entry.model_dump(mode='json')
                     for entry in await self._playlist_store.list_playlists(request_body.guild_id)]
 
-        return await self._respond('playlist.list_playlists', ctx, call)
+        return await self._respond('playlist.list_playlists', call)
 
     async def _handle_count_playlists(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/count_playlists — how many a guild has.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildRequest, body)
 
         async def call():
             return await self._playlist_store.count_playlists(request_body.guild_id)
 
-        return await self._respond('playlist.count_playlists', ctx, call)
+        return await self._respond('playlist.count_playlists', call)
 
     async def _handle_get_playlist(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/get_playlist — one playlist by id, or null.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
             entry = await self._playlist_store.get_playlist(request_body.playlist_id)
             return entry.model_dump(mode='json') if entry else None
 
-        return await self._respond('playlist.get_playlist', ctx, call)
+        return await self._respond('playlist.get_playlist', call)
 
     async def _handle_get_playlist_by_name(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/get_playlist_by_name — one playlist by name, or null.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildNameRequest, body)
 
         async def call():
             entry = await self._playlist_store.get_playlist_by_name(request_body.guild_id, request_body.name)
             return entry.model_dump(mode='json') if entry else None
 
-        return await self._respond('playlist.get_playlist_by_name', ctx, call)
+        return await self._respond('playlist.get_playlist_by_name', call)
 
     async def _handle_get_history_playlist(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/get_history_playlist — a guild's history row, or null.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildRequest, body)
 
         async def call():
             entry = await self._playlist_store.get_history_playlist(request_body.guild_id)
             return entry.model_dump(mode='json') if entry else None
 
-        return await self._respond('playlist.get_history_playlist', ctx, call)
+        return await self._respond('playlist.get_history_playlist', call)
 
     async def _handle_ensure_history_playlist(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/ensure_history_playlist — id, creating if absent.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildRequest, body)
 
         async def call():
             return await self._playlist_store.ensure_history_playlist(request_body.guild_id)
 
-        return await self._respond('playlist.ensure_history_playlist', ctx, call)
+        return await self._respond('playlist.ensure_history_playlist', call)
 
     async def _handle_create_playlist(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/create_playlist — make one and return it.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(GuildNameRequest, body)
 
         async def call():
             entry = await self._playlist_store.create_playlist(request_body.guild_id, request_body.name)
             return entry.model_dump(mode='json')
 
-        return await self._respond('playlist.create_playlist', ctx, call)
+        return await self._respond('playlist.create_playlist', call)
 
     async def _handle_delete_playlist(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/delete_playlist — drop a playlist and its items.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
             return await self._playlist_store.delete_playlist(request_body.playlist_id)
 
-        return await self._respond('playlist.delete_playlist', ctx, call)
+        return await self._respond('playlist.delete_playlist', call)
 
     async def _handle_rename_playlist(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/rename_playlist — rename one.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(RenamePlaylistRequest, body)
 
         async def call():
             return await self._playlist_store.rename_playlist(request_body.playlist_id, request_body.name)
 
-        return await self._respond('playlist.rename_playlist', ctx, call)
+        return await self._respond('playlist.rename_playlist', call)
 
     async def _handle_mark_queued(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/mark_queued — stamp last_queued.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
             return await self._playlist_store.mark_queued(request_body.playlist_id)
 
-        return await self._respond('playlist.mark_queued', ctx, call)
+        return await self._respond('playlist.mark_queued', call)
 
     async def _handle_get_playlist_size(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/get_playlist_size — how many items it holds.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
             return await self._playlist_store.get_playlist_size(request_body.playlist_id)
 
-        return await self._respond('playlist.get_playlist_size', ctx, call)
+        return await self._respond('playlist.get_playlist_size', call)
 
     async def _handle_list_items(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/list_items — a playlist's items, oldest first.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
             return [entry.model_dump(mode='json')
                     for entry in await self._playlist_store.list_items(request_body.playlist_id)]
 
-        return await self._respond('playlist.list_items', ctx, call)
+        return await self._respond('playlist.list_items', call)
 
     async def _handle_add_items(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/add_items — add a batch, stopping when full.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(AddItemsRequest, body)
 
         async def call():
@@ -458,21 +455,21 @@ class DatabaseHttpServer(AiohttpServerBase):
                     await self._playlist_store.add_items(
                         request_body.playlist_id, request_body.items, request_body.max_size)]
 
-        return await self._respond('playlist.add_items', ctx, call)
+        return await self._respond('playlist.add_items', call)
 
     async def _handle_delete_item(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/delete_item — drop one item by row id.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(DeleteItemRequest, body)
 
         async def call():
             return await self._playlist_store.delete_item(request_body.item_id)
 
-        return await self._respond('playlist.delete_item', ctx, call)
+        return await self._respond('playlist.delete_item', call)
 
     async def _handle_delete_item_by_index(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/delete_item_by_index — drop the item at a position.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         # index 0 is the first item, not a missing argument: the model requires the
         # field, not a truthy value, and this is the route where the difference is a
         # user deleting the wrong track.
@@ -483,22 +480,22 @@ class DatabaseHttpServer(AiohttpServerBase):
                 request_body.playlist_id, request_body.index)
             return entry.model_dump(mode='json') if entry else None
 
-        return await self._respond('playlist.delete_item_by_index', ctx, call)
+        return await self._respond('playlist.delete_item_by_index', call)
 
     async def _handle_record_history_item(self, request: web.Request) -> web.Response:
         '''POST /database/playlist/record_history_item — write one played track.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(RecordHistoryItemRequest, body)
 
         async def call():
             return await self._playlist_store.record_history_item(
                 request_body.playlist_id, request_body.item, request_body.max_size)
 
-        return await self._respond('playlist.record_history_item', ctx, call)
+        return await self._respond('playlist.record_history_item', call)
 
     async def _handle_iterate_file(self, request: web.Request) -> web.Response:
         '''POST /database/video_cache/iterate_file — catalog a finished download.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         payload = self._parse(IterateFileRequest, body).media_download
         # The download's own request rides inside the payload here, unlike
         # get_webpage_url_item where the caller supplies it: this row is being
@@ -508,11 +505,11 @@ class DatabaseHttpServer(AiohttpServerBase):
         async def call():
             return await self._video_cache_store.iterate_file(media_download)
 
-        return await self._respond('video_cache.iterate_file', ctx, call)
+        return await self._respond('video_cache.iterate_file', call)
 
     async def _handle_get_webpage_url_item(self, request: web.Request) -> web.Response:
         '''POST /database/video_cache/get_webpage_url_item — look up a cache hit.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         media_request = self._parse(GetWebpageUrlItemRequest, body).media_request
 
         async def call():
@@ -521,44 +518,44 @@ class DatabaseHttpServer(AiohttpServerBase):
             # move is to download the track, not to retry the lookup.
             return media_download_to_dict(media_download) if media_download else None
 
-        return await self._respond('video_cache.get_webpage_url_item', ctx, call)
+        return await self._respond('video_cache.get_webpage_url_item', call)
 
     async def _handle_remove_video_cache(self, request: web.Request) -> web.Response:
         '''POST /database/video_cache/remove_video_cache — drop rows by id and by object key.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         request_body = self._parse(RemoveVideoCacheRequest, body)
 
         async def call():
             return await self._video_cache_store.remove_video_cache(
                 request_body.video_cache_ids, base_paths=request_body.base_paths)
 
-        return await self._respond('video_cache.remove_video_cache', ctx, call)
+        return await self._respond('video_cache.remove_video_cache', call)
 
     async def _handle_ready_remove(self, request: web.Request) -> web.Response:
         '''POST /database/video_cache/ready_remove — apply the eviction policy, or flag every row.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         evict_all = self._parse(ReadyRemoveRequest, body).evict_all
 
         async def call():
             return await self._video_cache_store.ready_remove(evict_all=evict_all)
 
-        return await self._respond('video_cache.ready_remove', ctx, call)
+        return await self._respond('video_cache.ready_remove', call)
 
     async def _handle_get_deletable_entries(self, request: web.Request) -> web.Response:
         '''POST /database/video_cache/get_deletable_entries — rows flagged for deletion.'''
-        ctx, _body = await self._read_body(request)
+        await self._read_body(request)
 
         async def call():
             entries = await self._video_cache_store.get_deletable_entries()
             return [entry.model_dump(mode='json') for entry in entries]
 
-        return await self._respond('video_cache.get_deletable_entries', ctx, call)
+        return await self._respond('video_cache.get_deletable_entries', call)
 
     async def _handle_get_cache_count(self, request: web.Request) -> web.Response:
         '''POST /database/video_cache/get_cache_count — how many rows the catalog holds.'''
-        ctx, _body = await self._read_body(request)
+        await self._read_body(request)
 
         async def call():
             return await self._video_cache_store.get_cache_count()
 
-        return await self._respond('video_cache.get_cache_count', ctx, call)
+        return await self._respond('video_cache.get_cache_count', call)

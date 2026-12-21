@@ -79,7 +79,9 @@ class QueueRoundTripSuite(QueueSuiteBase):
             with pytest.raises(PutsBlocked):
                 await self.make_client(tc).submit(7, self.request(7))
         prefix = self.client_cls.SPAN_PREFIX
-        spans = [s for s in exporter.get_finished_spans() if s.name == f'{prefix}.submit']
+        # The client's own span, and the server's: the request span the base opens, not a handler's.
+        spans = [s for s in exporter.get_finished_spans()
+                 if s.name == f'{prefix}.submit' or s.kind.name == 'SERVER']
         assert len(spans) == 2, [s.name for s in exporter.get_finished_spans()]
         for span in spans:
             assert span.status.status_code is not StatusCode.ERROR
@@ -87,7 +89,7 @@ class QueueRoundTripSuite(QueueSuiteBase):
 
     @pytest.mark.asyncio
     async def test_real_work_is_traced_on_both_halves(self, mocker):
-        '''A submit loses work if it fails, so it emits the client retry span and the server handler span.'''
+        '''A submit loses work if it fails, so it emits the client retry span and its own submit span; the server's is the request span.'''
         exporter = record_spans(mocker)
         _, tc = self.make_pod()
         async with tc:

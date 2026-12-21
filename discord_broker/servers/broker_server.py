@@ -6,8 +6,6 @@ import logging
 from pathlib import Path
 
 from aiohttp import web
-from opentelemetry.propagate import extract
-from opentelemetry.trace import SpanKind
 from pydantic import ValidationError
 
 from discord_core.routes.route import Route
@@ -15,7 +13,6 @@ from discord_core.servers.base import AiohttpServerBase
 from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.playlist_add_request import parse_media_request
-from discord_core.utils.otel import otel_span_wrapper
 
 from discord_core.routes import broker as broker_routes
 from discord_core.routes.cache_corrupt import REPORT_CORRUPT_CACHE_OBJECT
@@ -66,6 +63,9 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
     # The server-up gauge's name, which core's AiohttpServerBase publishes: the broker pod's HTTP server was
     # invisible on the dashboard until it had one, and its outage only surfaced as the loops that call it dying.
     SERVER_NAME = 'broker'
+
+    # One SERVER span per request, opened by the base (core 3.67.0): named by route, so handlers open none.
+    TRACE_REQUESTS = True
 
     # bandit B104: '0.0.0.0' default is intentional — worker/bot pods reach the broker across the docker/k8s network; callers override host via constructor arg
     def __init__(self, broker: MediaBrokerBase, host: str = '0.0.0.0', port: int = 8081,  # nosec B104
@@ -132,28 +132,26 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
     # ------------------------------------------------------------------
 
     async def _handle_register_request(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             media_request = parse_media_request(body)
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.register_request', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.register_request(media_request)
+        await self._broker.register_request(media_request)
         return web.json_response(broker_responses.RegisterRequestResponse().model_dump(), status=201)
 
     async def _handle_update_status(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         uuid = request.match_info['uuid']
         try:
             update = LifecycleStatusUpdate.model_validate(body)
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.update_status', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.update_request_status(uuid, update)
+        await self._broker.update_request_status(uuid, update)
         return web.json_response(broker_responses.UpdateStatusResponse().model_dump())
 
     async def _handle_register_download(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             result = DownloadResult.model_validate(body)
         except Exception as exc:
@@ -162,15 +160,14 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         # them; push every result onto the result list for the download-result worker —
         # failures and metadata-only PlaylistAddRequest results still need to
         # reach its router.
-        with otel_span_wrapper('broker.register_download', context=ctx, kind=SpanKind.SERVER):
-            if result.status.success and result.file_name is not None:
-                await self._broker.register_download_result(result)
-            await self._result_queue.put(result)
+        if result.status.success and result.file_name is not None:
+            await self._broker.register_download_result(result)
+        await self._result_queue.put(result)
         return web.json_response(broker_responses.RegisterDownloadResponse().model_dump(), status=202)
 
     async def _handle_register_download_direct(self, request: web.Request) -> web.Response:
         '''POST /downloads/register — persist a MediaDownload built bot-side.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             media_request = parse_media_request(body['request'])
             file_path = Path(body['file_path']) if body.get('file_path') else None
@@ -180,53 +177,44 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         media_download = MediaDownload(file_path, ytdl_data, media_request,
                                        cache_hit=bool(body.get('cache_hit', False)))
         media_download.file_size_bytes = body.get('file_size_bytes')
-        with otel_span_wrapper('broker.register_download_direct', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.register_download(media_download)
+        await self._broker.register_download(media_download)
         return web.json_response(broker_responses.RegisterDownloadDirectResponse().model_dump())
 
     async def _handle_checkout(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         uuid = request.match_info['uuid']
         try:
             guild_id = int(body['guild_id'])
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
         # A gateway from before guild_path was dropped still sends it; ignored.
-        with otel_span_wrapper('broker.checkout', context=ctx, kind=SpanKind.SERVER):
-            result = await self._broker.checkout(uuid, guild_id)
+        result = await self._broker.checkout(uuid, guild_id)
         if result is None:
             return web.json_response(broker_responses.CheckoutEmptyResponse().model_dump())
         return web.json_response(broker_responses.CheckoutS3Response(s3_key=result.s3_key).model_dump())
 
     async def _handle_release(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         uuid = request.match_info['uuid']
-        with otel_span_wrapper('broker.release', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.release(uuid)
+        await self._broker.release(uuid)
         return web.json_response(broker_responses.ReleaseResponse().model_dump())
 
     async def _handle_remove(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         uuid = request.match_info['uuid']
-        with otel_span_wrapper('broker.remove', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.remove(uuid)
+        await self._broker.remove(uuid)
         return web.json_response(broker_responses.RemoveResponse().model_dump())
 
     async def _handle_discard(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         uuid = request.match_info['uuid']
-        with otel_span_wrapper('broker.discard', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.discard(uuid)
+        await self._broker.discard(uuid)
         return web.json_response(broker_responses.DiscardResponse().model_dump())
 
     async def _handle_check_cache(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             media_request = parse_media_request(body)
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.check_cache', context=ctx, kind=SpanKind.SERVER):
-            cached = await self._broker.check_cache(media_request)
+        cached = await self._broker.check_cache(media_request)
         if cached is None:
             return web.json_response(broker_responses.CheckCacheMissResponse().model_dump())
         return web.json_response(broker_responses.CheckCacheHitResponse(
@@ -244,30 +232,25 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         ).model_dump())
 
     async def _handle_report_corrupt_cache_object(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             key = str(body['key'])
             media_request = parse_media_request(body['media_request'])
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.report_corrupt_cache_object', context=ctx, kind=SpanKind.SERVER):
-            evicted = await evict_corrupt_object(self._broker, media_request, key)
+        evicted = await evict_corrupt_object(self._broker, media_request, key)
         return web.json_response(broker_responses.ReportCorruptCacheObjectResponse(evicted=bool(evicted)).model_dump())
 
-    async def _handle_cache_cleanup(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
-        with otel_span_wrapper('broker.cache_cleanup', context=ctx, kind=SpanKind.SERVER):
-            removed = await self._broker.cache_cleanup()
+    async def _handle_cache_cleanup(self, _request: web.Request) -> web.Response:
+        removed = await self._broker.cache_cleanup()
         return web.json_response(broker_responses.CacheCleanupResponse(removed=bool(removed)).model_dump())
 
-    async def _handle_get_cache_count(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
-        with otel_span_wrapper('broker.get_cache_count', context=ctx, kind=SpanKind.SERVER):
-            count = await self._broker.get_cache_count()
+    async def _handle_get_cache_count(self, _request: web.Request) -> web.Response:
+        count = await self._broker.get_cache_count()
         return web.json_response(broker_responses.GetCacheCountResponse(count=int(count)).model_dump())
 
     async def _handle_create_bundle(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             guild_id = int(body['guild_id'])
             channel_id = int(body['channel_id'])
@@ -278,63 +261,52 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
                 requested_uuid = str(requested_uuid)
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.create_bundle', context=ctx, kind=SpanKind.SERVER):
-            uuid = await self._broker.create_bundle(
-                guild_id, channel_id,
-                input_string=input_string, has_search_banner=has_search_banner,
-                bundle_uuid=requested_uuid,
-            )
+        uuid = await self._broker.create_bundle(
+            guild_id, channel_id,
+            input_string=input_string, has_search_banner=has_search_banner,
+            bundle_uuid=requested_uuid,
+        )
         return web.json_response(broker_responses.CreateBundleResponse(uuid=uuid).model_dump(), status=201)
 
     async def _handle_finalize_bundle(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         bundle_uuid = request.match_info['uuid']
-        with otel_span_wrapper('broker.finalize_bundle', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.finalize_bundle(bundle_uuid)
+        await self._broker.finalize_bundle(bundle_uuid)
         return web.json_response(broker_responses.FinalizeBundleResponse().model_dump())
 
     async def _handle_set_bundle_total(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             total = broker_bundles.SetBundleTotalRequest.model_validate(body).total
         except ValidationError as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.set_bundle_total', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.set_bundle_total(request.match_info['uuid'], total)
+        await self._broker.set_bundle_total(request.match_info['uuid'], total)
         return web.json_response(broker_responses.SetBundleTotalResponse().model_dump())
 
     async def _handle_stop_bundle(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
-        with otel_span_wrapper('broker.stop_bundle', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.stop_bundle(request.match_info['uuid'])
+        await self._broker.stop_bundle(request.match_info['uuid'])
         return web.json_response(broker_responses.StopBundleResponse().model_dump())
 
     async def _handle_fail_bundle_input(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             message = broker_bundles.BundleInputFailureRequest.model_validate(body).message
         except ValidationError as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.fail_bundle_input', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.fail_bundle_input(request.match_info['uuid'], message)
+        await self._broker.fail_bundle_input(request.match_info['uuid'], message)
         return web.json_response(broker_responses.FailBundleInputResponse().model_dump())
 
     async def _handle_delete_bundle(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         bundle_uuid = request.match_info['uuid']
-        with otel_span_wrapper('broker.delete_bundle', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.delete_bundle(bundle_uuid)
+        await self._broker.delete_bundle(bundle_uuid)
         return web.json_response(broker_responses.DeleteBundleResponse().model_dump())
 
-    async def _handle_list_player_sessions(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
-        with otel_span_wrapper('broker.list_player_sessions', context=ctx, kind=SpanKind.SERVER):
-            sessions = await self._broker.list_player_sessions()
+    async def _handle_list_player_sessions(self, _request: web.Request) -> web.Response:
+        sessions = await self._broker.list_player_sessions()
         return web.json_response(broker_responses.ListPlayerSessionsResponse(
             sessions=sessions).model_dump(mode='json'))
 
     async def _handle_save_player_session(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             session = PlayerSession.model_validate(body)
         except Exception as exc:
@@ -348,26 +320,21 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
             raise web.HTTPUnprocessableEntity() from exc
         if guild_id != session.guild_id:
             raise web.HTTPUnprocessableEntity()
-        with otel_span_wrapper('broker.save_player_session', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.save_player_session(session)
+        await self._broker.save_player_session(session)
         return web.json_response(broker_responses.SavePlayerSessionResponse().model_dump(), status=201)
 
     async def _handle_delete_player_session(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         try:
             guild_id = int(request.match_info['guild_id'])
         except ValueError as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.delete_player_session', context=ctx, kind=SpanKind.SERVER):
-            await self._broker.delete_player_session(guild_id)
+        await self._broker.delete_player_session(guild_id)
         return web.json_response(broker_responses.DeletePlayerSessionResponse().model_dump())
 
     async def _handle_list_bundles_for_guild(self, request: web.Request) -> web.Response:
-        ctx = extract(request.headers)
         try:
             guild_id = int(request.query['guild_id'])
         except (KeyError, ValueError) as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.list_bundles_for_guild', context=ctx, kind=SpanKind.SERVER):
-            uuids = await self._broker.list_bundles_for_guild(guild_id)
+        uuids = await self._broker.list_bundles_for_guild(guild_id)
         return web.json_response(broker_responses.ListBundlesForGuildResponse(uuids=uuids).model_dump())
