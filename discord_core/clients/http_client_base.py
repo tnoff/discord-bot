@@ -307,7 +307,7 @@ class HttpClientMixin:
 
     async def _call_route(self, route: Route, body: dict | None = None,
                           patient: bool = True, idle: Callable[[int, object], bool] | None = None,
-                          **params: object):
+                          want_status: bool = False, **params: object):
         '''Execute `route` against this client's peer; returns parsed JSON or None.
 
         Named `_call_route`, not `_call`: `HttpStoreBase._call` already exists on
@@ -318,15 +318,17 @@ class HttpClientMixin:
         Takes the method from the route rather than a separate argument — the
         verb was the second thing written twice on every seam, and it drifts the
         same way a path does. `**params` fills the route template, so a template
-        placeholder may not be named `body`, `patient` or `idle`; none is.
+        placeholder may not be named `body`, `patient`, `idle` or `want_status`; none is.
         '''
         return await self._http(route.method, self._route_url(route, **params), body, patient=patient,
-                                api_version=template_version(route.template), route=route, idle=idle)
+                                api_version=template_version(route.template), route=route, idle=idle,
+                                want_status=want_status)
 
     async def _http(self, method: str, url: str, body: dict | None = None,
                     patient: bool = True, api_version: str | None = None, route: Route | None = None,
-                    idle: Callable[[int, object], bool] | None = None):
-        '''Execute an HTTP request with retry; returns parsed JSON or None.
+                    idle: Callable[[int, object], bool] | None = None, want_status: bool = False):
+        '''Execute an HTTP request with retry; returns parsed JSON or None, or `(status, JSON or None)` with
+        `want_status` for a caller that tells its answers apart by status (a 202 that means "not yet").
 
         patient=False is for a fixed-interval poller; see async_retry_broker_command. api_version,
         when the caller knows it, goes on the call's span, and with TRACE_REQUESTS so do the route,
@@ -353,7 +355,7 @@ class HttpClientMixin:
                 payload = await resp.json() if resp.content_type == 'application/json' else None
                 if idle is not None and idle(resp.status, payload):
                     mark_idle_poll(span)
-                return payload
+                return (resp.status, payload) if want_status else payload
         return await async_retry_broker_command(_call, patient=patient,
                                                 span_name=self._request_span_name(route) if by_route else None)
 

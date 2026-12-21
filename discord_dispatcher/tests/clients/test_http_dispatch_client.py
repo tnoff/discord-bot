@@ -64,11 +64,11 @@ async def _wait_for_call(dispatcher, name, timeout=5.0):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_start_stop_are_noops():
-    '''start() and stop() are no-ops — no background tasks to manage.'''
+async def test_start_is_a_noop():
+    '''start() is a no-op — there is no background poller to run.'''
     client = HttpDispatchClient('http://localhost:9999')
     await client.start()
-    client.stop()
+    await client.close()
 
 
 @pytest.mark.asyncio
@@ -298,7 +298,7 @@ async def test_http_returns_none_for_non_json_response(mocker):
 async def test_post_failure_logs_error_and_does_not_raise(mocker):
     '''_post swallows and logs exceptions so fire-and-forget callers are not affected.'''
     mocker.patch(
-        'discord_core.clients.http_dispatch_client.async_retry_broker_command',
+        'discord_core.clients.http_client_base.async_retry_broker_command',
         side_effect=RuntimeError('connection refused'),
     )
     client = HttpDispatchClient('http://localhost:9999')
@@ -395,7 +395,7 @@ async def test_post_success_records_metric(mocker):
 async def test_post_underlying_failure_records_failure_metric(mocker):
     '''A non-breaker exception path records outcome=failure and stays silent (fire-and-forget).'''
     mocker.patch(
-        'discord_core.clients.http_dispatch_client.async_retry_broker_command',
+        'discord_core.clients.http_client_base.async_retry_broker_command',
         side_effect=RuntimeError('connection refused'),
     )
     counter = mocker.patch('discord_core.clients.http_dispatch_client._REQUEST_COUNTER')
@@ -409,7 +409,7 @@ async def test_post_underlying_failure_records_failure_metric(mocker):
 async def test_submit_fetch_underlying_failure_records_failure_metric_and_propagates(mocker):
     '''_submit_fetch records outcome=failure and propagates non-breaker exceptions.'''
     mocker.patch(
-        'discord_core.clients.http_dispatch_client.async_retry_broker_command',
+        'discord_core.clients.http_client_base.async_retry_broker_command',
         side_effect=RuntimeError('connection refused'),
     )
     counter = mocker.patch('discord_core.clients.http_dispatch_client._REQUEST_COUNTER')
@@ -438,7 +438,7 @@ async def test_poll_result_when_breaker_open_propagates(mocker):
 async def test_poll_result_underlying_failure_records_failure_metric_and_propagates(mocker):
     '''_poll_result records outcome=failure and propagates non-breaker exceptions.'''
     mocker.patch(
-        'discord_core.clients.http_dispatch_client.async_retry_broker_command',
+        'discord_core.clients.http_client_base.async_retry_broker_command',
         side_effect=RuntimeError('boom'),
     )
     counter = mocker.patch('discord_core.clients.http_dispatch_client._REQUEST_COUNTER')

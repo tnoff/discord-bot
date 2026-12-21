@@ -103,6 +103,9 @@ spans:
       api_version:
         values:
         - v1
+      discord.idle_poll:
+        values:
+        - 'True'
       http.request.method:
         values:
         - GET

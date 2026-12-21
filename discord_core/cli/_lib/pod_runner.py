@@ -29,6 +29,7 @@ step that stops the workers does that for all of them.
 '''
 import asyncio
 import logging
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Iterable
 
@@ -87,20 +88,27 @@ class PodSpec:
     health_server : the /health and /ready server, if enabled.
     servers : the pod's HTTP servers (``AiohttpServerBase``), served in order.
     workers : the pod's background jobs.
-    on_start : awaited in order after Redis is up and before anything is served: startup sweeps, a worker's own
-        ``start()``.
+    contexts : async context managers entered in order after Redis is up and exited, last first, after the
+        ``closers`` (a discord.py ``Bot`` is one: entering it sets up its loop, leaving it closes its connection).
+    on_start : awaited in order after the contexts are entered and before anything is served: startup sweeps, a
+        worker's own ``start()``, a cog added to a bot.
     after_drain : awaited in order once the servers and workers have drained, before CLOSING. For clean-up that
         needs the clients still open but must not start new work.
     closers : awaited in order in CLOSING, before Redis closes: outbound clients, last-in first.
+    advance_running : move to RUNNING as soon as everything is started (the default). A pod that is not ready
+        until something else says so (the gateway, once its bot is connected) sets this False and advances
+        to RUNNING itself; the runner still moves it on to DRAINING, CLOSING and STOPPED.
     '''
     name: str
     redis_manager: RedisManager | None = None
     health_server: object | None = None
     servers: list = field(default_factory=list)
     workers: list[Worker] = field(default_factory=list)
+    contexts: list = field(default_factory=list)
     on_start: list[Callable[[], Awaitable]] = field(default_factory=list)
     after_drain: list[Callable[[], Awaitable]] = field(default_factory=list)
     closers: list[Callable[[], Awaitable]] = field(default_factory=list)
+    advance_running: bool = True
 
 
 def _start_worker(worker: Worker, stop_event: asyncio.Event) -> list[asyncio.Task]:
@@ -155,10 +163,13 @@ async def run_pod(spec: PodSpec) -> None:
     # The workers' event is the pod's own, not the signal's: the signal handler sets its event the instant SIGTERM
     # lands, before this coroutine has run, which would stop the workers while the servers were still accepting.
     stop_event = asyncio.Event()
+    contexts = AsyncExitStack()
     with shutdown_event_signals() as signalled:
         try:
             if spec.redis_manager is not None:
                 await spec.redis_manager.start()
+            for context in spec.contexts:
+                await contexts.enter_async_context(context)
             for step in spec.on_start:
                 await step()
             # Clients enrolled themselves when built, in the synchronous run(); the probes start here, in the
@@ -170,7 +181,8 @@ async def run_pod(spec: PodSpec) -> None:
                 asyncio.create_task(server.serve())
             for worker in spec.workers:
                 tasks[worker.name] = _start_worker(worker, stop_event)
-            POD_LIFECYCLE.advance(Phase.RUNNING)
+            if spec.advance_running:
+                POD_LIFECYCLE.advance(Phase.RUNNING)
             logger.info('Main :: %s running', spec.name)
             await signalled.wait()
         finally:
@@ -188,6 +200,7 @@ async def run_pod(spec: PodSpec) -> None:
             POD_LIFECYCLE.advance(Phase.CLOSING)
             for close in spec.closers:
                 await close()
+            await contexts.aclose()
             if spec.redis_manager is not None:
                 await spec.redis_manager.close()
             POD_LIFECYCLE.advance(Phase.STOPPED)
