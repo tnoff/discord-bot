@@ -45,22 +45,6 @@ logs:
     levels:
     - INFO
 metrics:
-  api_requests:
-    description: Pod-to-pod HTTP requests, by route, API version and which end counted
-      them
-    labels:
-      api_side:
-        values:
-        - called
-      api_version:
-        values:
-        - v1
-      path:
-        values:
-        - /v1/commands/{command}
-        - /v1/guilds/{guild_id}/teardown
-    type: counter
-    unit: '1'
   cache_filesystem_max_bytes:
     description: Max size of cache filesystem
     labels: {}
@@ -74,14 +58,6 @@ metrics:
   event_loop_lag_seconds:
     description: Max event-loop wake-up lag since the last export
     labels: {}
-    type: gauge
-    unit: s
-  pod_lifecycle_drain_seconds:
-    description: Seconds spent draining, until stopped
-    labels:
-      pod:
-        values:
-        - gateway
     type: gauge
     unit: s
   pod_lifecycle_phase:

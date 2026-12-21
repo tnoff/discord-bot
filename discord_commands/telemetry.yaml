@@ -17,55 +17,6 @@ logs:
     levels:
     - ERROR
 metrics:
-  api_requests:
-    description: Pod-to-pod HTTP requests, by route, API version and which end counted
-      them
-    labels:
-      api_side:
-        values:
-        - called
-        - served
-      api_version:
-        values:
-        - v1
-        - v2
-      path:
-        values:
-        - /v1/commands/{command}
-        - /v1/dispatch/change_member_role
-        - /v1/dispatch/fetch_member
-        - /v1/dispatch/fetch_role_members
-        - /v1/dispatch/fetch_roles
-        - /v1/dispatch/results/{request_id}
-        - /v1/guilds/{guild_id}/teardown
-        - /v2/database/guild_analytics/get_analytics
-        - /v2/database/markov/add_channel
-        - /v2/database/markov/generate_words
-        - /v2/database/markov/get_channel
-        - /v2/database/markov/list_guild_channel_ids
-        - /v2/database/markov/remove_channel
-        - /v2/database/playlist/add_items
-        - /v2/database/playlist/count_playlists
-        - /v2/database/playlist/create_playlist
-        - /v2/database/playlist/delete_item
-        - /v2/database/playlist/delete_item_by_index
-        - /v2/database/playlist/delete_playlist
-        - /v2/database/playlist/ensure_history_playlist
-        - /v2/database/playlist/get_history_playlist
-        - /v2/database/playlist/get_playlist
-        - /v2/database/playlist/get_playlist_by_name
-        - /v2/database/playlist/list_items
-        - /v2/database/playlist/list_playlists
-        - /v2/database/playlist/mark_queued
-        - /v2/database/playlist/rename_playlist
-        - /v2/search/input
-        - /v2/search/spotify
-        - /v2/search/youtube
-        - /v2/search/ytmusic
-        - /v2/search/ytmusic/block
-        - /v2/search/ytmusic/clear
-    type: counter
-    unit: '1'
   commands_discarded:
     description: Stored commands dropped without running, by reason
     labels:
@@ -106,14 +57,6 @@ metrics:
         - /v1/dispatch/results
     type: counter
     unit: '1'
-  pod_lifecycle_drain_seconds:
-    description: Seconds spent draining, until stopped
-    labels:
-      pod:
-        values:
-        - commands
-    type: gauge
-    unit: s
   pod_lifecycle_phase:
     description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
       stopped'
