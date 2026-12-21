@@ -1,0 +1,120 @@
+'''One SERVER span per request, named by method and route template, when a server opts in.'''
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+from opentelemetry.trace import SpanKind, StatusCode
+
+from discord_core.routes.route import Route
+from discord_core.servers.base import AiohttpServerBase
+from testing.tracing_support import recording_tracer
+
+SAMPLED = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'
+UNSAMPLED = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00'
+
+
+class _TracedServer(AiohttpServerBase):
+    '''A server that opts in, with one route per outcome.'''
+    TRACE_REQUESTS = True
+
+    def build_app(self) -> web.Application:
+        '''Register the routes through the seam helper.'''
+        app = web.Application()
+        self.register_seam_routes(app, {
+            Route('GET', '/v1/things/{name}'): self._ok,
+            Route('GET', '/v1/missing'): self._not_found,
+            Route('GET', '/v1/unavailable'): self._unavailable,
+            Route('GET', '/v1/crash'): self._crash,
+        })
+        return app
+
+    async def _ok(self, request):
+        return web.json_response({'name': request.match_info['name']})
+
+    async def _not_found(self, _request):
+        raise web.HTTPNotFound()
+
+    async def _unavailable(self, _request):
+        raise web.HTTPServiceUnavailable()
+
+    async def _crash(self, _request):
+        raise ValueError('boom')
+
+
+class _UntracedServer(_TracedServer):
+    '''The same routes with the flag at its default.'''
+    TRACE_REQUESTS = False
+
+
+@pytest.fixture(name='spans')
+def spans_fixture(mocker):
+    '''The exporter the server's tracer reports to.'''
+    tracer, exporter = recording_tracer()
+    mocker.patch('discord_core.servers.base.TRACER', tracer)
+    return exporter
+
+
+async def _get(server, path, headers=None):
+    async with TestClient(TestServer(server.build_app())) as client:
+        return (await client.get(path, headers=headers)).status
+
+
+@pytest.mark.asyncio
+async def test_a_request_gets_one_server_span_named_by_its_route_template(spans):
+    '''Two names per route would be two series; the name is the template, not the path.'''
+    assert await _get(_TracedServer(), '/v1/things/ada') == 200
+    assert await _get(_TracedServer(), '/v1/things/grace') == 200
+    finished = spans.get_finished_spans()
+    assert [s.name for s in finished] == ['GET /v1/things/{name}'] * 2
+    span = finished[0]
+    assert span.kind is SpanKind.SERVER
+    assert span.status.status_code is StatusCode.OK
+    assert dict(span.attributes) == {
+        'http.route': '/v1/things/{name}', 'http.request.method': 'GET', 'api_version': 'v1',
+        'http.status_code': 200,
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_4xx_is_the_pod_answering_not_failing(spans):
+    assert await _get(_TracedServer(), '/v1/missing') == 404
+    (span,) = spans.get_finished_spans()
+    assert span.status.status_code is StatusCode.OK
+    assert span.attributes['http.status_code'] == 404
+    assert not span.events
+
+
+@pytest.mark.asyncio
+async def test_a_5xx_response_is_an_error(spans):
+    assert await _get(_TracedServer(), '/v1/unavailable') == 503
+    (span,) = spans.get_finished_spans()
+    assert span.status.status_code is StatusCode.ERROR
+
+
+@pytest.mark.asyncio
+async def test_an_exception_out_of_the_handler_is_an_error_with_the_exception_recorded(spans):
+    assert await _get(_TracedServer(), '/v1/crash') == 500
+    (span,) = spans.get_finished_spans()
+    assert span.status.status_code is StatusCode.ERROR
+    assert [e.name for e in span.events] == ['exception']
+    assert span.attributes['http.status_code'] == 500
+
+
+@pytest.mark.asyncio
+async def test_the_span_continues_the_callers_trace(spans):
+    await _get(_TracedServer(), '/v1/things/ada', headers={'traceparent': SAMPLED})
+    (span,) = spans.get_finished_spans()
+    assert span.context.trace_id == 0x0af7651916cd43dd8448eb211c80319c
+    assert span.parent.span_id == 0xb7ad6b7169203331
+
+
+@pytest.mark.asyncio
+async def test_a_caller_that_asked_not_to_be_recorded_is_not(spans):
+    '''The unsampled traceparent a quiet poller sends still silences the span on this side.'''
+    await _get(_TracedServer(), '/v1/things/ada', headers={'traceparent': UNSAMPLED})
+    assert not spans.get_finished_spans()
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_has_not_opted_in_opens_no_span(spans):
+    assert await _get(_UntracedServer(), '/v1/things/ada') == 200
+    assert not spans.get_finished_spans()
