@@ -132,8 +132,8 @@ class GuildQueueHandlersMixin:
     async def _handle_poll_guild_queue(self, request: web.Request) -> web.Response:
         '''GET /guilds/{guild_id}/queue/state[?since=N] — 204 when nothing changed since N.
 
-        The unchanged answer opens no span: this is polled about once a second per active guild,
-        and a span per empty poll is allocation churn with no signal (see _handle_next_result).
+        The unchanged answer is marked idle: this is polled about once a second per active guild, and the
+        collector counts the span in the span metrics and drops it before Tempo.
         '''
         guild_id = _guild_id(request)
         try:
@@ -168,6 +168,8 @@ class GuildQueueHandlersMixin:
         guild_id = _guild_id(request)
         uuid = _uuid(body)
         alive = await self._guild_queue.heartbeat(guild_id, uuid)
+        if alive:
+            mark_idle_poll()  # routine: every few seconds for as long as a track plays; a lost claim is kept
         return web.json_response(broker_responses.PlayingHeartbeatResponse(alive=alive).model_dump())
 
     async def _handle_skip_track(self, request: web.Request) -> web.Response:

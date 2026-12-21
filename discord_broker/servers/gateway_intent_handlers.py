@@ -18,6 +18,7 @@ from discord_core.routes import gateway_intents as intent_routes
 from discord_core.routes.route import Route
 from discord_core.types import broker_responses
 from discord_core.types.gateway_intents import IntentKind
+from discord_core.utils.otel import mark_idle_poll
 
 
 def _guild_id(request: web.Request) -> int:
@@ -57,11 +58,12 @@ class GatewayIntentHandlersMixin:
     async def _handle_claim_intents(self, request: web.Request) -> web.Response:
         '''POST /gateways/{gateway_id}/intents/claim — 204 when there is nothing to take.
 
-        The empty answer opens no span: this is polled several times a second even when idle, and a
-        span per empty poll is allocation churn with no signal (see _handle_poll_guild_queue).
+        The empty answer is marked idle: this is polled several times a second even when idle, and the
+        collector counts the span in the span metrics and drops it before Tempo.
         '''
         claimed = await self._gateway_intents.claim(request.match_info['gateway_id'])
         if not claimed:
+            mark_idle_poll()
             return web.Response(status=204)
         return web.json_response(broker_responses.ClaimIntentsResponse(
             intents=[broker_responses.IntentBody(**item) for item in claimed]).model_dump())

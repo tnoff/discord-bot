@@ -7,6 +7,7 @@ from discord_core.routes import gateway_intents as intent_routes
 
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.fakes.broker_servers import make_broker_http_server
+from testing.tracing_support import record_spans
 
 
 async def _client(server):
@@ -81,6 +82,23 @@ async def test_claiming_nothing_is_204_with_no_body(client):
     resp = await client.post(_path(intent_routes.CLAIM_INTENTS, gateway_id='g'))
     assert resp.status == 204
     assert await resp.read() == b''
+
+
+@pytest.mark.asyncio
+async def test_claiming_nothing_is_marked_idle_and_claiming_something_is_not(mocker):
+    '''Polled several times a second: the collector drops the empty ones by this attribute.'''
+    exporter = record_spans(mocker)
+    client = await _client(make_broker_http_server(AsyncioBroker()))
+    try:
+        await client.post(_path(intent_routes.CLAIM_INTENTS, gateway_id='g'))
+        await client.post(_path(intent_routes.SUBMIT_INTENT, guild_id='5'), json={'kind': 'wake'})
+        await client.post(_path(intent_routes.CLAIM_INTENTS, gateway_id='g'))
+    finally:
+        await client.close()
+    by_route = {}
+    for span in exporter.get_finished_spans():
+        by_route.setdefault(span.name, []).append(bool(span.attributes.get('discord.idle_poll')))
+    assert by_route['POST /v2/gateways/{gateway_id}/intents/claim'] == [True, False]
 
 
 @pytest.mark.asyncio

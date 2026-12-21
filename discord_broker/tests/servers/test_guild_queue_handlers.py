@@ -222,6 +222,24 @@ async def test_a_poll_with_no_news_and_a_claim_with_nothing_to_claim_are_marked_
     assert marked == [True, False, False, True]
 
 
+@pytest.mark.asyncio
+async def test_a_heartbeat_that_finds_the_claim_alive_is_idle_and_a_lost_claim_is_kept(env, mocker):
+    '''A routine beat is dropped by the collector; a lost claim is the thing worth seeing.'''
+    exporter = record_spans(mocker)
+    uuid = await _with_download(env.broker, 'one')
+    await env.queue.enqueue(GUILD, uuid)
+    await env.queue.claim_next(GUILD, 'gw-1')
+    client = await _client(env.server)
+    beat = _path(guild_queue_routes.PLAYING_HEARTBEAT)
+    try:
+        assert (await (await client.post(beat, json={'uuid': uuid})).json())['alive'] is True
+        assert (await (await client.post(beat, json={'uuid': 'someone-else'})).json())['alive'] is False
+    finally:
+        await client.close()
+    marked = [bool(s.attributes.get('discord.idle_poll')) for s in exporter.get_finished_spans()]
+    assert marked == [True, False]
+
+
 # ---------------------------------------------------------------------------
 # entries that cannot be played
 # ---------------------------------------------------------------------------

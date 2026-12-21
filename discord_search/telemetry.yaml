@@ -34,33 +34,6 @@ logs:
     levels:
     - INFO
 metrics:
-  api_requests:
-    description: Pod-to-pod HTTP requests, by route, API version and which end counted
-      them
-    labels:
-      api_side:
-        values:
-        - served
-      api_version:
-        values:
-        - v2
-      path:
-        values:
-        - /v2/search/spotify
-        - /v2/search/youtube
-        - /v2/search/ytmusic
-        - /v2/search/ytmusic/block
-        - /v2/search/ytmusic/clear
-    type: counter
-    unit: '1'
-  pod_lifecycle_drain_seconds:
-    description: Seconds spent draining, until stopped
-    labels:
-      pod:
-        values:
-        - search
-    type: gauge
-    unit: s
   pod_lifecycle_phase:
     description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
       stopped'

@@ -59,70 +59,6 @@ logs:
     levels:
     - WARNING
 metrics:
-  api_requests:
-    description: Pod-to-pod HTTP requests, by route, API version and which end counted
-      them
-    labels:
-      api_side:
-        values:
-        - called
-        - served
-      api_version:
-        values:
-        - v2
-      path:
-        values:
-        - /v2/bundles
-        - /v2/bundles/{uuid}
-        - /v2/bundles/{uuid}/finalize
-        - /v2/bundles/{uuid}/input-failure
-        - /v2/bundles/{uuid}/stop
-        - /v2/bundles/{uuid}/total
-        - /v2/cache/check
-        - /v2/cache/cleanup
-        - /v2/cache/count
-        - /v2/cache/report-corrupt
-        - /v2/database/guild_analytics/record_play
-        - /v2/database/playlist/add_items
-        - /v2/database/playlist/delete_item
-        - /v2/database/playlist/ensure_history_playlist
-        - /v2/database/playlist/get_playlist
-        - /v2/database/playlist/list_playlists
-        - /v2/database/playlist/record_history_item
-        - /v2/database/video_cache/get_cache_count
-        - /v2/database/video_cache/get_deletable_entries
-        - /v2/database/video_cache/get_webpage_url_item
-        - /v2/database/video_cache/iterate_file
-        - /v2/database/video_cache/ready_remove
-        - /v2/database/video_cache/remove_video_cache
-        - /v2/downloads
-        - /v2/downloads/register
-        - /v2/gateways/{gateway_id}/intents/claim
-        - /v2/guilds/{guild_id}/claim
-        - /v2/guilds/{guild_id}/close
-        - /v2/guilds/{guild_id}/finish
-        - /v2/guilds/{guild_id}/history
-        - /v2/guilds/{guild_id}/intents
-        - /v2/guilds/{guild_id}/open
-        - /v2/guilds/{guild_id}/playing/heartbeat
-        - /v2/guilds/{guild_id}/queue
-        - /v2/guilds/{guild_id}/queue/bump
-        - /v2/guilds/{guild_id}/queue/clear
-        - /v2/guilds/{guild_id}/queue/remove
-        - /v2/guilds/{guild_id}/queue/shuffle
-        - /v2/guilds/{guild_id}/queue/state
-        - /v2/guilds/{guild_id}/skip
-        - /v2/intents/{intent_id}/result
-        - /v2/requests/{uuid}
-        - /v2/requests/{uuid}/checkout
-        - /v2/requests/{uuid}/discard
-        - /v2/requests/{uuid}/release
-        - /v2/requests/{uuid}/remove
-        - /v2/requests/{uuid}/status
-        - /v2/sessions
-        - /v2/sessions/{guild_id}
-    type: counter
-    unit: '1'
   broker_bundles:
     description: Active multi-request bundles tracked by the broker
     labels: {}
@@ -156,14 +92,6 @@ metrics:
         - download_result_worker
     type: gauge
     unit: '1'
-  pod_lifecycle_drain_seconds:
-    description: Seconds spent draining, until stopped
-    labels:
-      pod:
-        values:
-        - broker
-    type: gauge
-    unit: s
   pod_lifecycle_phase:
     description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
       stopped'
@@ -592,6 +520,9 @@ spans:
       api_version:
         values:
         - v2
+      discord.idle_poll:
+        values:
+        - 'True'
       http.request.method:
         values:
         - POST
@@ -722,6 +653,9 @@ spans:
       api_version:
         values:
         - v2
+      discord.idle_poll:
+        values:
+        - 'True'
       http.request.method:
         values:
         - POST
