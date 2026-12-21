@@ -2,6 +2,7 @@
 import asyncio
 import functools
 import logging
+from contextlib import contextmanager
 from typing import ClassVar
 
 from aiohttp import web
@@ -12,7 +13,7 @@ from discord_core.routes import contract, versions
 from discord_core.routes.route import template_version
 from discord_core.utils.api_requests import SERVED, count_api_request
 from discord_core.utils.otel import (METER_PROVIDER, TRACER, AttributeNaming, MetricNaming, SERVED_API_VERSION,
-                                    create_observable_gauge, server_up_observations)
+                                    create_observable_gauge, otel_span_wrapper, server_up_observations)
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,24 @@ class AiohttpServerBase:
             finally:
                 SERVED_API_VERSION.reset(token)
         return counted
+
+    @contextmanager
+    def handler_span(self, name: str, ctx, attributes: dict | None = None):
+        '''The span a handler shared by several servers does its work under.
+
+        Without TRACE_REQUESTS that is the handler's own SERVER span, `name`, parented on `ctx` (the
+        inbound context). With it, the request already has its one SERVER span (`_request_span`), so no
+        second one is opened: `attributes` go on that span and it is what is yielded. For a handler that
+        lives in core and is served by pods that have not all flipped the flag.
+        '''
+        if self.TRACE_REQUESTS:
+            span = trace.get_current_span()
+            if attributes:
+                span.set_attributes(attributes)
+            yield span
+        else:
+            with otel_span_wrapper(name, context=ctx, kind=trace.SpanKind.SERVER, attributes=attributes) as span:
+                yield span
 
     @staticmethod
     async def _request_span(handler, request, method: str, route_template: str, version: str):
