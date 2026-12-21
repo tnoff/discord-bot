@@ -2,6 +2,7 @@
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 
 from discord_core.routes.route import Route
@@ -24,6 +25,8 @@ class _TracedServer(AiohttpServerBase):
             Route('GET', '/v1/missing'): self._not_found,
             Route('GET', '/v1/unavailable'): self._unavailable,
             Route('GET', '/v1/crash'): self._crash,
+            Route('GET', '/v1/handled-failure'): self._handled_failure,
+            Route('GET', '/v1/returned-503'): self._returned_503,
         })
         return app
 
@@ -35,6 +38,13 @@ class _TracedServer(AiohttpServerBase):
 
     async def _unavailable(self, _request):
         raise web.HTTPServiceUnavailable()
+
+    async def _returned_503(self, _request):
+        return web.json_response({'error': 'down'}, status=503)
+
+    async def _handled_failure(self, _request):
+        trace.get_current_span().set_status(StatusCode.ERROR)
+        return web.json_response({'error': 'store down'})
 
     async def _crash(self, _request):
         raise ValueError('boom')
@@ -165,3 +175,17 @@ async def test_a_shared_handler_adds_to_the_request_span_once_the_server_opts_in
     assert span.name == 'POST /v1/shared'
     assert span.attributes['k'] == 'v'
     assert not handler_spans.get_finished_spans()
+
+
+@pytest.mark.asyncio
+async def test_a_handler_that_marks_its_span_error_keeps_it_error(spans):
+    '''A store failure answered with a body is still the pod failing: the request span does not turn it green.'''
+    assert await _get(_TracedServer(), '/v1/handled-failure') == 200
+    assert spans.get_finished_spans()[0].status.status_code is StatusCode.ERROR
+
+
+@pytest.mark.asyncio
+async def test_a_returned_5xx_is_an_error_span(spans):
+    '''A 503 sent as a response, not raised, fails the request just as a raised one does.'''
+    assert await _get(_TracedServer(), '/v1/returned-503') == 503
+    assert spans.get_finished_spans()[0].status.status_code is StatusCode.ERROR

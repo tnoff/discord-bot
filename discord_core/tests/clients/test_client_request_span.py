@@ -3,7 +3,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from opentelemetry.trace import SpanKind, StatusCode
+from opentelemetry.trace import INVALID_SPAN, SpanKind, StatusCode
 
 from discord_core.clients.http_client_base import HttpClientMixin, enable_request_spans
 from discord_core.routes.route import Route
@@ -98,3 +98,11 @@ def test_enable_request_spans_turns_it_on_for_every_client(monkeypatch):
     monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', False)
     enable_request_spans()
     assert _Client.TRACE_REQUESTS is True
+
+
+@pytest.mark.asyncio
+async def test_an_operation_yields_a_span_that_is_not_the_callers(spans):
+    '''`as span` in an operation must not stamp the caller's own span, so with the switch on it is a no-op.'''
+    async with _OptedIn('http://peer', None).op_span('things.make') as span:
+        assert span is INVALID_SPAN
+    assert not spans.get_finished_spans()

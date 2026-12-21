@@ -8,6 +8,8 @@ from discord_core.routes.route import Route
 from discord_core.servers import base
 from discord_core.servers.base import AiohttpServerBase
 
+from testing.tracing_support import recording_tracer
+
 #: What a server defined in this package reports as its pod (see AiohttpServerBase.api_pod).
 THIS_POD = 'discord_core'
 GREET = Route('GET', '/v1/greet')
@@ -201,14 +203,17 @@ async def test_a_major_the_pod_does_not_serve_is_a_404():
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('two_majors')
-async def test_a_request_to_an_older_major_is_counted_under_that_major(monkeypatch):
-    counted = []
-    monkeypatch.setattr(base, 'count_api_request', lambda side, path, version=None: counted.append((path, version)))
+async def test_a_request_to_an_older_major_is_spanned_under_that_major(monkeypatch):
+    tracer, exporter = recording_tracer()
+    monkeypatch.setattr(base, 'TRACER', tracer)
+    monkeypatch.setattr(TwoMajorServer, 'TRACE_REQUESTS', True)
     async with TestClient(TestServer(TwoMajorServer().build_app())) as client:
         await client.get('/v1/greet')
         await client.get('/v2/greet')
-    # One path label, the route's own, so the majors add up under it and differ only in the version.
-    assert counted == [('/v2/greet', 'v1'), ('/v2/greet', 'v2')]
+    # One name and one route, the route's own, so the majors add up under it and differ only in the version.
+    spans = exporter.get_finished_spans()
+    assert [(span.name, span.attributes['http.route'], span.attributes['api_version']) for span in spans] == [
+        ('GET /v2/greet', '/v2/greet', 'v1'), ('GET /v2/greet', '/v2/greet', 'v2')]
 
 
 def test_an_older_major_is_below_the_current_one_and_not_also_retired():

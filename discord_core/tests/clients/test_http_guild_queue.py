@@ -8,18 +8,15 @@ what the models describe.  The real server is exercised in discord_broker's own 
 '''
 import ast
 import inspect
-from unittest.mock import patch
 
 import aiohttp
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from discord_core.clients import http_guild_queue
 from discord_core.clients.http_broker_client import HttpBrokerClient
+from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.clients.http_client_base import SeamResponseInvalid
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.interfaces.guild_queue_client import GuildQueueClient
@@ -31,6 +28,7 @@ from discord_core.types.search import SearchResult
 
 from discord_core.tests.clients.stub_broker import StubBrokerBase, connected
 from testing.api_paths import under
+from testing.tracing_support import recording_tracer
 
 GUILD = 42
 BUCKET = 'media-bucket'
@@ -316,96 +314,75 @@ async def test_poll_sends_since_only_when_given():
         assert stub.last(guild_queue_routes.POLL_GUILD_QUEUE)['query'] == {'since': '0'}
 
 
-@pytest.mark.asyncio
-async def test_poll_of_an_unchanged_queue_is_none_and_mints_no_span():
-    '''An idle poll is a 204 and costs no span: it runs about once a second per active guild.'''
-    stub = StubBroker()
-    stub.answer(guild_queue_routes.POLL_GUILD_QUEUE, None, status=204)
-    async with _connected(stub) as client:
-        with patch.object(http_guild_queue, 'async_otel_span_wrapper') as span:
-            assert await client.poll_guild_queue(GUILD, since=5) is None
-    span.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_poll_with_news_opens_a_span_when_playback_loops_are_traced():
-    '''Once there is a body to parse, the span is worth having -- if the loops are traced at all.'''
-    stub = StubBroker()
-    stub.answer(guild_queue_routes.POLL_GUILD_QUEUE, {'version': 6})
-    async with _connected(stub, trace_playback_loops=True) as client:
-        with patch.object(http_guild_queue, 'async_otel_span_wrapper',
-                          wraps=http_guild_queue.async_otel_span_wrapper) as span:
-            await client.poll_guild_queue(GUILD, since=5)
-    assert span.call_args.args[0] == 'broker.poll_guild_queue'
-
-
-@pytest.mark.asyncio
-async def test_poll_with_news_is_untraced_by_default():
-    '''The queue watch runs for as long as a track plays, so it is untraced unless asked.'''
-    stub = StubBroker()
-    stub.answer(guild_queue_routes.POLL_GUILD_QUEUE, {'version': 6})
-    async with _connected(stub) as client:
-        with patch.object(http_guild_queue, 'async_otel_span_wrapper') as span:
-            assert await client.poll_guild_queue(GUILD, since=5) == (6, None)
-    span.assert_not_called()
-
-
 def _sampled(traceparent: str) -> bool:
     '''The sampled bit of a W3C traceparent header.'''
     return bool(int(traceparent.split('-')[3], 16) & 1)
 
 
-async def _beat_under_a_live_span(trace_playback_loops: bool):
-    '''One heartbeat made under a recording parent span; returns (stub, finished span names).'''
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    tracer = provider.get_tracer('test')
-    stub = StubBroker()
-    stub.answer(guild_queue_routes.PLAYING_HEARTBEAT, {'alive': True})
-    async with _connected(stub, trace_playback_loops=trace_playback_loops) as client:
-        with patch('discord_core.utils.otel.TRACER', tracer):
+@pytest.fixture(name='call_spans')
+def call_spans_fixture(mocker, monkeypatch):
+    '''Run a client call under a recording parent with request spans on; returns the call's finished spans.'''
+    tracer, exporter = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', True)
+
+    async def run(stub, call):
+        async with _connected(stub) as client:
             with tracer.start_as_current_span('music.gateway_intent'):
-                assert await client.playing_heartbeat(GUILD, 'u1') is True
-    return stub, [span.name for span in exporter.get_finished_spans()]
+                result = await call(client)
+        spans = [span for span in exporter.get_finished_spans() if span.name != 'music.gateway_intent']
+        return result, spans
+    return run
+
+
+def _route_span_name(route) -> str:
+    return f'{route.method} {route.template}'
 
 
 @pytest.mark.asyncio
-async def test_heartbeat_is_untraced_end_to_end_by_default():
-    '''No client span, no retry span, and an unsampled traceparent so the broker drops its own.
-
-    This is the regression behind the "Tempo Discarding Spans" alert: ~3500 heartbeat spans in
-    the one trace of a long listening session. The header assertion is the half that matters --
-    skipping only the client span would still let the broker's server span join that trace.
-    '''
-    stub, names = await _beat_under_a_live_span(trace_playback_loops=False)
-    assert names == ['music.gateway_intent']
-    assert not _sampled(stub.last(guild_queue_routes.PLAYING_HEARTBEAT)['traceparent'])
-
-
-@pytest.mark.asyncio
-async def test_heartbeat_is_traced_when_playback_loops_are_traced():
-    '''The toggle puts the spans back, and the traceparent returns to sampled.'''
-    stub, names = await _beat_under_a_live_span(trace_playback_loops=True)
-    assert sorted(names) == ['broker.playing_heartbeat', 'music.gateway_intent',
-                             'utils.retry_broker_command']
-    assert _sampled(stub.last(guild_queue_routes.PLAYING_HEARTBEAT)['traceparent'])
-
-
-@pytest.mark.asyncio
-async def test_poll_is_untraced_end_to_end_by_default():
-    '''The unchanged-queue poll also stops propagating a sampled parent.'''
+async def test_poll_of_an_unchanged_queue_is_none_and_its_span_is_idle(call_spans):
+    '''An idle poll runs about once a second per active guild: it is traced, marked idle, and the collector drops it.'''
     stub = StubBroker()
     stub.answer(guild_queue_routes.POLL_GUILD_QUEUE, None, status=204)
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    tracer = provider.get_tracer('test')
-    async with _connected(stub) as client:
-        with tracer.start_as_current_span('music.gateway_intent'):
-            await client.poll_guild_queue(GUILD, since=1)
-    # The stub records the header only for handled requests; a 204 still goes through it.
-    assert not _sampled(stub.last(guild_queue_routes.POLL_GUILD_QUEUE)['traceparent'])
+    result, spans = await call_spans(stub, lambda client: client.poll_guild_queue(GUILD, since=5))
+    assert result is None
+    assert [span.name for span in spans] == [_route_span_name(guild_queue_routes.POLL_GUILD_QUEUE)]
+    assert spans[0].attributes['discord.idle_poll'] is True
+    assert spans[0].attributes['http.status_code'] == 204
+    assert _sampled(stub.last(guild_queue_routes.POLL_GUILD_QUEUE)['traceparent'])
+
+
+@pytest.mark.asyncio
+async def test_poll_with_news_is_traced_and_not_idle(call_spans):
+    '''A changed queue is a real answer: its span is kept.'''
+    stub = StubBroker()
+    stub.answer(guild_queue_routes.POLL_GUILD_QUEUE, {'version': 6})
+    result, spans = await call_spans(stub, lambda client: client.poll_guild_queue(GUILD, since=5))
+    assert result == (6, None)
+    assert 'discord.idle_poll' not in spans[0].attributes
+    assert spans[0].attributes['music.guild_id'] == GUILD
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_that_finds_the_claim_alive_is_idle(call_spans):
+    '''A routine beat is dropped by the collector; the span still counts in the span metrics.'''
+    stub = StubBroker()
+    stub.answer(guild_queue_routes.PLAYING_HEARTBEAT, {'alive': True})
+    result, spans = await call_spans(stub, lambda client: client.playing_heartbeat(GUILD, 'u1'))
+    assert result is True
+    assert [span.name for span in spans] == [_route_span_name(guild_queue_routes.PLAYING_HEARTBEAT)]
+    assert spans[0].attributes['discord.idle_poll'] is True
+    assert spans[0].attributes['music.media_request.uuid'] == 'u1'
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_that_finds_the_claim_lost_is_kept(call_spans):
+    '''A lost claim is the thing worth seeing, so its span is not marked idle.'''
+    stub = StubBroker()
+    stub.answer(guild_queue_routes.PLAYING_HEARTBEAT, {'alive': False})
+    result, spans = await call_spans(stub, lambda client: client.playing_heartbeat(GUILD, 'u1'))
+    assert result is False
+    assert 'discord.idle_poll' not in spans[0].attributes
 
 
 @pytest.mark.asyncio
@@ -438,52 +415,28 @@ async def test_claim_returns_the_download_and_an_s3_checkout():
     assert stub.last(guild_queue_routes.CLAIM_TRACK)['body'] == {'gateway_id': 'gw-1'}
 
 
-async def _claim_under_a_live_span(answer: dict, trace_playback_loops: bool):
-    '''One claim made under a recording parent span; returns (stub, result, finished span names).'''
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    tracer = provider.get_tracer('test')
+@pytest.mark.asyncio
+async def test_claim_miss_is_traced_and_idle(call_spans):
+    '''An empty-queue poll is one idle span, and it still propagates a sampled traceparent.'''
     stub = StubBroker()
-    stub.answer(guild_queue_routes.CLAIM_TRACK, answer)
-    async with _connected(stub, trace_playback_loops=trace_playback_loops) as client:
-        with patch('discord_core.utils.otel.TRACER', tracer):
-            with tracer.start_as_current_span('music.resume_player_session'):
-                result = await client.claim_next_track(GUILD, 'gw-1')
-    return stub, result, [span.name for span in exporter.get_finished_spans()]
-
-
-@pytest.mark.asyncio
-async def test_claim_miss_is_untraced_end_to_end_by_default():
-    '''An empty-queue poll leaves no span and sends an unsampled traceparent.
-
-    This is the second leak behind the long playback trace: ~950 claim misses, each a client,
-    retry and broker span, in one resume-session trace.'''
-    stub, result, names = await _claim_under_a_live_span({'claimed': False}, False)
+    stub.answer(guild_queue_routes.CLAIM_TRACK, {'claimed': False})
+    result, spans = await call_spans(stub, lambda client: client.claim_next_track(GUILD, 'gw-1'))
     assert result is None
-    assert names == ['music.resume_player_session']
-    assert not _sampled(stub.last(guild_queue_routes.CLAIM_TRACK)['traceparent'])
-
-
-@pytest.mark.asyncio
-async def test_claim_hit_records_only_a_client_span_by_default():
-    '''A hit is worth one span, but its broker-side child is dropped with the rest of the call.'''
-    request = _request()
-    answer = {'claimed': True, 'download': _track(request, 'claimed'), 's3_key': 'claimed.mp3'}
-    stub, result, names = await _claim_under_a_live_span(answer, False)
-    assert result.download.title == 'claimed'
-    assert sorted(names) == ['broker.claim_next_track', 'music.resume_player_session']
-    assert not _sampled(stub.last(guild_queue_routes.CLAIM_TRACK)['traceparent'])
-
-
-@pytest.mark.asyncio
-async def test_claim_is_fully_traced_when_playback_loops_are_traced():
-    '''The toggle restores the whole call: client span, retry span, sampled traceparent.'''
-    stub, result, names = await _claim_under_a_live_span({'claimed': False}, True)
-    assert result is None
-    assert sorted(names) == ['broker.claim_next_track', 'music.resume_player_session',
-                             'utils.retry_broker_command']
+    assert [span.name for span in spans] == [_route_span_name(guild_queue_routes.CLAIM_TRACK)]
+    assert spans[0].attributes['discord.idle_poll'] is True
     assert _sampled(stub.last(guild_queue_routes.CLAIM_TRACK)['traceparent'])
+
+
+@pytest.mark.asyncio
+async def test_claim_hit_is_kept(call_spans):
+    '''A hit is the work: its span is not idle.'''
+    request = _request()
+    stub = StubBroker()
+    stub.answer(guild_queue_routes.CLAIM_TRACK,
+                {'claimed': True, 'download': _track(request, 'claimed'), 's3_key': 'claimed.mp3'})
+    result, spans = await call_spans(stub, lambda client: client.claim_next_track(GUILD, 'gw-1'))
+    assert result.download.title == 'claimed'
+    assert 'discord.idle_poll' not in spans[0].attributes
 
 
 @pytest.mark.asyncio

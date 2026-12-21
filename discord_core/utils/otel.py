@@ -1,4 +1,3 @@
-import secrets
 from contextvars import ContextVar
 from enum import Enum
 from contextlib import asynccontextmanager, contextmanager
@@ -114,15 +113,6 @@ class MetricNaming(Enum):
     # a peer that has drifted wholesale.
     SEAM_RESPONSE_INVALID = 'seam_response_invalid'
 
-    # Every pod-to-pod HTTP request, from both ends: `api_side` is `served` for the
-    # pod that handled it and `called` for the pod that made it, `path` the route
-    # template and `api_version` the version it was under (`v1`, or `unversioned`
-    # for a path with no prefix). One name for both ends, as the scheme says --
-    # `job` says which pod, the label says which side of the call. What a retiring
-    # unversioned path is checked against: it is safe to remove when nothing is
-    # served `unversioned` any more (#1297).
-    API_REQUESTS = 'api_requests'
-
     # Outcome of every HttpDispatchClient call -- success, failure, or a call the
     # circuit breaker refused outright. The bot and the broker both speak the
     # dispatch seam through that client, which is what keeps this name here
@@ -183,12 +173,9 @@ class AttributeNaming(Enum):
     # The model that rejected the body. Low cardinality by construction -- it is
     # a class name from this build, not anything the peer controls.
     SEAM_RESPONSE_MODEL = 'seam_response_model'
-    # Which API version a request was under: `v1`, or `unversioned`. A metric label
-    # on api_requests and an attribute on the SERVER span that handled it and the
-    # CLIENT span that made it. Low cardinality: one value per major per pod.
+    # Which API version a request was under: `v1`, or `unversioned`. An attribute on the SERVER span
+    # that handled it and the CLIENT span that made it, and a spanmetrics dimension. Low cardinality: one value per major per pod.
     API_VERSION = 'api_version'
-    # Which end of a pod-to-pod request api_requests was counted at: `served` or `called`.
-    API_SIDE = 'api_side'
     # The route TEMPLATE a request matched (`/v1/guilds/{guild_id}/claim`), never the concrete path:
     # bounded by the route list, which is what lets spanmetrics carry it as a dimension. Semconv name.
     HTTP_ROUTE = 'http.route'
@@ -268,7 +255,7 @@ class DispatchNaming(Enum):
     REQUEST_ID = 'dispatch.request_id'
     PROCESS_ID = 'dispatch.process_id'
 
-def _set_ok_unless_already_set(span) -> None:
+def set_ok_unless_already_set(span) -> None:
     '''
     Stamp OK on a span only when its body left the status UNSET.
 
@@ -314,34 +301,13 @@ def otel_span_wrapper(span_name: str,
             span.set_attributes(attributes)
         try:
             yield span
-            _set_ok_unless_already_set(span)
+            set_ok_unless_already_set(span)
         except Exception as e:
             span.set_status(StatusCode.ERROR)
             span.record_exception(e)
             raise e
         finally:
             pass
-
-def unsampled_context():
-    '''
-    A context whose span is not sampled, for propagating "do not record" to a peer.
-
-    Skipping the client span (async_untraced_span) is not enough for a call that crosses a
-    process: the peer extracts whatever traceparent the request carries, so a call made under a
-    live span still lands its server-side span in that span's trace -- which is how a
-    per-track heartbeat grew one gateway-intent trace past Tempo's max_bytes_per_trace.
-    Injecting this context instead sends a traceparent with the sampled flag clear, and a
-    ParentBased sampler (the SDK default) then records nothing for the peer's spans either.
-
-    Reuses the active trace id when there is one so logs that carry it still correlate;
-    mints one otherwise, because an invalid context injects no header at all.
-    '''
-    current = trace.get_current_span().get_span_context()
-    trace_id = current.trace_id if current.is_valid else (secrets.randbits(128) or 1)
-    span_context = trace.SpanContext(
-        trace_id=trace_id, span_id=secrets.randbits(64) or 1, is_remote=False,
-        trace_flags=trace.TraceFlags(trace.TraceFlags.DEFAULT))
-    return trace.set_span_in_context(trace.NonRecordingSpan(span_context))
 
 @asynccontextmanager
 async def async_untraced_span():
@@ -379,7 +345,7 @@ async def async_otel_span_wrapper(span_name: str,
             span.set_attributes(attributes)
         try:
             yield span
-            _set_ok_unless_already_set(span)
+            set_ok_unless_already_set(span)
         except Exception as e:
             span.set_status(StatusCode.ERROR)
             span.record_exception(e)
