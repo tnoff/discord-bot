@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.14.4] - 2026-12-21
+
+### Changed
+
+- Pins core 3.70.0: the `api_requests` counter and `pod_lifecycle_drain_seconds` are gone from this pod's metrics (request counts come from the span metrics, `traces_span_metrics_calls`; a drain's length from `pod_lifecycle_phase`). See #1254.
+- The heartbeat that finds the claim alive and the empty gateway-intent claim are marked idle, like the poll and claim miss, so the collector drops them before Tempo.
+
 ## [3.14.3] - 2026-12-21
 
 ### Changed

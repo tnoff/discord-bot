@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.3] - 2026-12-21
+
+### Changed
+
+- Pins core 3.70.0: the `api_requests` counter and `pod_lifecycle_drain_seconds` are gone from this pod's metrics (request counts come from the span metrics, `traces_span_metrics_calls`; a drain's length from `pod_lifecycle_phase`). See #1254.
+
 ## [3.5.2] - 2026-12-21
 
 ### Changed

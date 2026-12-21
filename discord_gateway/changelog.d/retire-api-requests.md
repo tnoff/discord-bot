@@ -1,2 +1,0 @@
-- Pins core 3.70.0: the `api_requests` counter and `pod_lifecycle_drain_seconds` are gone from this pod's metrics (request counts come from the span metrics, `traces_span_metrics_calls`; a drain's length from `pod_lifecycle_phase`). See #1254.
-- The playback pollers (heartbeat, queue watch, claim polls) are traced again, their idle ticks dropped by the collector; `monitoring.tracing.trace_playback_loops` is no longer read.
