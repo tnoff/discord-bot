@@ -8,9 +8,11 @@ an error, so both are pinned here.
 '''
 import ast
 import inspect
+import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from discord_broker.servers.broker_server import BrokerHttpServer
 from discord_commands.servers.commands_server import CommandsHttpServer
@@ -45,3 +47,14 @@ def test_no_pod_handler_opens_its_own_server_span(server_dir):
     assert not {name: lines for name, lines in found.items() if lines}, inspect.cleandoc(
         '''a handler opened a SERVER span of its own; the base already opened this request's. Set attributes
         on trace.get_current_span() instead.''')
+
+
+@pytest.mark.parametrize('manifest', sorted(ROOT.glob('discord_*/telemetry.yaml')), ids=lambda m: m.parent.name)
+def test_a_server_span_in_a_manifest_is_a_request_span(manifest):
+    '''The updater keeps a span's old kinds, so a name that used to be a handler's SERVER span would go on
+    claiming it long after the handler stopped opening one. Only `{METHOD} /route` names are SERVER spans.'''
+    spans = yaml.safe_load(manifest.read_text()).get('spans') or {}
+    stale = sorted(name for name, span in spans.items()
+                   if 'server' in (span['kind'] if isinstance(span['kind'], list) else [span['kind']])
+                   and not re.match(r'^(GET|POST|PUT|PATCH|DELETE|HEAD) /', name))
+    assert not stale, stale
