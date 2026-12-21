@@ -196,7 +196,7 @@ async def flush_cache_entries(settings: dict, general_config: GeneralConfig,
 async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manager: RedisManager,
                     broker_metrics: BrokerMetrics, video_cache=None, history_worker=None,
                     guild_queue: GuildQueueBroker | None = None,
-                    result_worker: DownloadResultWorker | None = None):
+                    result_worker: DownloadResultWorker | None = None, dispatcher=None):
     '''Run the broker until SIGTERM/SIGINT, then drain the HTTP server, Redis and the db client.
 
     The route checks for this pod's outbound clients -- its dispatch client and
@@ -236,6 +236,9 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
         closers.append(history_worker.close)
     if result_worker is not None:
         closers.append(result_worker.close)
+    if dispatcher is not None:
+        # Its sends are fire-and-forget: close() lets the ones in flight land before the session goes.
+        closers.append(dispatcher.close)
     await run_pod(PodSpec(
         PodName.BROKER.value,
         redis_manager=redis_manager,
@@ -250,11 +253,11 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
 def run_broker(broker_server: BrokerHttpServer, health_server, redis_manager: RedisManager,
                broker_metrics: BrokerMetrics, video_cache=None, history_worker=None,
                guild_queue: GuildQueueBroker | None = None,
-               result_worker: DownloadResultWorker | None = None):
+               result_worker: DownloadResultWorker | None = None, dispatcher=None):
     '''Schedule main_loop on an event loop.'''
     run_loop(main_loop(broker_server, health_server, redis_manager, broker_metrics,
                        video_cache=video_cache, history_worker=history_worker,
-                       guild_queue=guild_queue, result_worker=result_worker))
+                       guild_queue=guild_queue, result_worker=result_worker, dispatcher=dispatcher))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -374,4 +377,4 @@ def run(settings: dict, general_config: GeneralConfig):
 
     run_broker(broker_server, health_server, redis_manager, broker_metrics,
                video_cache=video_cache, history_worker=history_worker, guild_queue=guild_queue,
-               result_worker=result_worker)
+               result_worker=result_worker, dispatcher=dispatcher)

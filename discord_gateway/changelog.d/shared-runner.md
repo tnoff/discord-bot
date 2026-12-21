@@ -1,0 +1,1 @@
+- The pod runs on the shared pod runner: the bot is its one worker, unloaded and closed in the drain, with the dispatch client closed after it. A connection that ends on its own now drains the pod and exits non-zero instead of exiting quietly. Pins core 3.71.0 (#1254).

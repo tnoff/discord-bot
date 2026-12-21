@@ -21,156 +21,118 @@ from testing.helpers import fake_bot_yielder
 from testing.pod_cli_support import invoke_main_with_health_server, invoke_with_config
 
 
+pytestmark = pytest.mark.usefixtures('quiet_pod_lifecycle')
+
+
+class _FakeBot:
+    '''A bot that notes what the pod does with it. It is a context manager, as discord.py's is.'''
+    def __init__(self, events):
+        self.events = events
+
+    async def login(self, token):
+        self.events.append(f'login {token}')
+
+    async def __aenter__(self):
+        self.events.append('bot entered')
+        return self
+
+    async def __aexit__(self, *_args):
+        self.events.append('bot left')
+
+
 class _FakeDispatcher:
-    '''Minimal dispatcher stand-in for cli main_loop tests.'''
+    '''The MessageDispatcher's lifecycle, noted in order. ``start`` delivers SIGTERM, so the pod runs and drains.'''
+    def __init__(self, events, sigterm, phases=None):
+        self.events = events
+        self.sigterm = sigterm
+        self.phases = phases if phases is not None else {}
+
     async def start(self):
-        pass
+        self.events.append('dispatcher start')
+        self.phases['dispatcher start'] = POD_LIFECYCLE.phase
+        self.sigterm()
+
     def start_draining(self):
-        pass
+        self.events.append('dispatcher refuses work')
+
     async def stop(self):
-        pass
+        self.events.append('dispatcher stop')
+        self.phases['dispatcher stop'] = POD_LIFECYCLE.phase
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_main_loop_dispatch_gateway_false():
-    '''dispatcher_main_loop uses bot.login() and polls is_closed() (HTTP-only / HA mode)'''
-    class _FakeBotHttpOnly:
-        def __init__(self):
-            self._calls = 0
-            self.bot_closed = False
-        def is_closed(self):
-            self._calls += 1
-            return self._calls > 1  # False on first poll, True on second
-        async def login(self, _token):
-            pass
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def close(self):
-            self.bot_closed = True
-
-    mock_manager = MagicMock()
-    mock_manager.start = AsyncMock()
-    mock_manager.close = AsyncMock()
-
-    bot = _FakeBotHttpOnly()
-    await dispatcher_main_loop(bot, 'token', mock_manager, _FakeDispatcher())
-    assert bot._calls >= 2  # polled at least twice  #pylint:disable=protected-access
+def _redis(events):
+    manager = MagicMock()
+    manager.start = AsyncMock(side_effect=lambda: events.append('redis start'))
+    manager.close = AsyncMock(side_effect=lambda: events.append('redis close'))
+    return manager
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_main_loop_closes_redis_manager_on_shutdown():
-    '''dispatcher_main_loop calls redis_manager.close() after shutdown (KeyboardInterrupt).'''
-    class _FakeBotInterrupt:
-        def __init__(self):
-            self.bot_closed = False
-        def event(self, _func):
-            pass
-        def is_closed(self):
-            return self.bot_closed
-        async def login(self, _token):
-            raise KeyboardInterrupt()
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def close(self):
-            self.bot_closed = True
-
-    mock_manager = MagicMock()
-    mock_manager.start = AsyncMock()
-    mock_manager.close = AsyncMock()
-
-    await dispatcher_main_loop(_FakeBotInterrupt(), 'token', mock_manager, _FakeDispatcher())
-    mock_manager.start.assert_awaited_once()
-    mock_manager.close.assert_awaited_once()
+def _http_server(events):
+    server = MagicMock()
+    server.serve = AsyncMock(side_effect=lambda: events.append('serving'))
+    server.start_draining = MagicMock(side_effect=lambda: events.append('server refuses'))
+    server.drain_and_stop = AsyncMock(side_effect=lambda: events.append('server drained'))
+    return server
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_dispatcher_main_loop_with_dispatch_http_server():
-    '''dispatcher_main_loop creates a task for dispatch_http_server.serve() when provided.'''
-    mock_dispatch_server = MagicMock()
-    mock_dispatch_server.serve = AsyncMock()
-
-    class _FakeBotQuick:
-        def __init__(self):
-            self._calls = 0
-            self.bot_closed = False
-        def is_closed(self):
-            self._calls += 1
-            return self._calls > 1  # False on first poll, True on second
-        async def login(self, _token):
-            pass
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def close(self):
-            self.bot_closed = True
-
-    mock_manager = MagicMock()
-    mock_manager.start = AsyncMock()
-    mock_manager.close = AsyncMock()
-
-    await dispatcher_main_loop(
-        _FakeBotQuick(), 'token', mock_manager, _FakeDispatcher(),
-        dispatch_http_server=mock_dispatch_server,
-    )
-    mock_dispatch_server.serve.assert_called_once()
+@pytest.mark.asyncio
+async def test_main_loop_logs_in_between_redis_and_the_dispatcher_and_closes_in_reverse(sigterm):
+    '''Redis, the bot, the login, the dispatcher; and on SIGTERM the same in reverse, the bot after the dispatcher.'''
+    events = []
+    await dispatcher_main_loop(_FakeBot(events), 'token', _redis(events), _FakeDispatcher(events, sigterm),
+                               dispatch_http_server=_http_server(events))
+    assert events[:5] == ['redis start', 'bot entered', 'login token', 'dispatcher start', 'serving']
+    assert events[-2:] == ['bot left', 'redis close']
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_dispatcher_main_loop_drains_http_server_before_closing_redis():
+@pytest.mark.asyncio
+async def test_main_loop_without_an_http_server_still_runs_and_closes_redis(sigterm):
+    '''No dispatch server (a test double): the pod starts, drains the dispatcher and closes Redis.'''
+    events = []
+    await dispatcher_main_loop(_FakeBot(events), 'token', _redis(events), _FakeDispatcher(events, sigterm))
+    assert events == ['redis start', 'bot entered', 'login token', 'dispatcher start',
+                      'dispatcher refuses work', 'dispatcher stop', 'bot left', 'redis close']
+
+
+@pytest.mark.asyncio
+async def test_main_loop_drains_the_http_server_before_the_dispatcher_stops_and_redis_closes(sigterm):
     '''
-    On shutdown the dispatch server stops accepting BEFORE the Redis handle closes.
+    On shutdown the dispatch server stops accepting BEFORE the dispatcher flushes and Redis closes.
 
-    The reverse order left port 8082 listening through dispatcher.stop() and
-    redis_manager.close(), so a POST landing in that window got a 202 for work
-    that was never queued — send_message() fires its enqueue into a detached
-    task, so the failure never reached the caller.
+    The reverse order left port 8082 listening through dispatcher.stop() and redis_manager.close(), so a POST
+    landing in that window got a 202 for work that was never queued: send_message() fires its enqueue into a
+    detached task, so the failure never reached the caller.
     '''
-    order = []
+    events = []
+    await dispatcher_main_loop(_FakeBot(events), 'token', _redis(events), _FakeDispatcher(events, sigterm),
+                               dispatch_http_server=_http_server(events))
+    shutdown = events[events.index('server refuses'):]
+    # Both refuse new work at once; then the server's in-flight requests finish, so everything they enqueue is
+    # flushed by stop(); only then does the bot leave (it stays logged in for the drain) and Redis close.
+    assert shutdown == ['server refuses', 'dispatcher refuses work', 'server drained', 'dispatcher stop',
+                        'bot left', 'redis close']
 
-    mock_dispatch_server = MagicMock()
-    mock_dispatch_server.serve = AsyncMock()
-    mock_dispatch_server.start_draining = MagicMock(side_effect=lambda: order.append('server_refuses'))
-    mock_dispatch_server.drain_and_stop = AsyncMock(side_effect=lambda: order.append('drain'))
 
-    class _FakeBotInterrupt:
-        def __init__(self):
-            self.bot_closed = False
-        def is_closed(self):
-            return self.bot_closed
-        async def login(self, _token):
-            raise KeyboardInterrupt()
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def close(self):
-            self.bot_closed = True
+@pytest.mark.asyncio
+async def test_main_loop_walks_the_pod_lifecycle(sigterm):
+    '''STARTING while it logs in, RUNNING once up, DRAINING while the dispatcher stops, STOPPED at the end.'''
+    events = []
+    phases = {}
+    seen = {}
+    server = _http_server(events)
+    server.drain_and_stop.side_effect = lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase)
+    manager = _redis(events)
+    manager.close.side_effect = lambda: seen.setdefault('redis close', POD_LIFECYCLE.phase)
+    bot = _FakeBot(events)
+    bot.login = AsyncMock(side_effect=lambda _t: seen.setdefault('login', POD_LIFECYCLE.phase))
 
-    class _OrderedDispatcher:
-        async def start(self):
-            pass
-        def start_draining(self):
-            order.append('dispatcher_refuses_work')
-        async def stop(self):
-            order.append('dispatcher_stop')
+    await dispatcher_main_loop(bot, 'token', manager, _FakeDispatcher(events, sigterm, phases),
+                               dispatch_http_server=server)
 
-    mock_manager = MagicMock()
-    mock_manager.start = AsyncMock()
-    mock_manager.close = AsyncMock(side_effect=lambda: order.append('redis_close'))
-
-    await dispatcher_main_loop(
-        _FakeBotInterrupt(), 'token', mock_manager, _OrderedDispatcher(),
-        dispatch_http_server=mock_dispatch_server,
-    )
-
-    # Both stop taking new work at once; then the server's in-flight requests finish, so everything they enqueue
-    # is flushed by stop(), and only then does Redis close.
-    assert order == ['server_refuses', 'dispatcher_refuses_work', 'drain', 'dispatcher_stop', 'redis_close']
+    assert seen == {'login': Phase.STARTING, 'http drain': Phase.DRAINING, 'redis close': Phase.CLOSING}
+    assert phases == {'dispatcher start': Phase.STARTING, 'dispatcher stop': Phase.DRAINING}
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['dispatcher']
 
 
 def test_dispatcher_run_bot_schedules_main_loop(mocker):
@@ -252,50 +214,3 @@ def test_dispatcher_run_refuses_a_delete_messages_section_without_channels(mocke
     '''A section that does not validate stops the pod at startup rather than running with no channels.'''
     with pytest.raises(ValidationError):
         _run_with_delete_messages(mocker, {'loop_sleep_interval': 30})
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_dispatcher_main_loop_walks_the_pod_lifecycle():
-    '''RUNNING once logged in; DRAINING while the HTTP server drains and the workers stop; CLOSING for Redis.'''
-    seen = {}
-
-    class _FakeDispatcherPhases(_FakeDispatcher):
-        def start_draining(self):
-            seen['dispatcher draining'] = POD_LIFECYCLE.phase
-        async def stop(self):
-            seen['dispatcher stop'] = POD_LIFECYCLE.phase
-
-    class _FakeBotPhases:
-        def is_closed(self):
-            # First poll after login: the pod is up. Then end it the way a KeyboardInterrupt would.
-            if 'polling' in seen:
-                return True  # the shutdown path asks again
-            seen['polling'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
-            raise KeyboardInterrupt()
-        async def login(self, _token):
-            seen['login'] = POD_LIFECYCLE.phase
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def close(self):
-            pass
-
-    mock_dispatch_server = MagicMock()
-    mock_dispatch_server.serve = AsyncMock()
-    mock_dispatch_server.start_draining = MagicMock(
-        side_effect=lambda: seen.setdefault('http refuses', POD_LIFECYCLE.phase))
-    mock_dispatch_server.drain_and_stop = AsyncMock(
-        side_effect=lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase))
-    mock_manager = MagicMock()
-    mock_manager.start = AsyncMock()
-    mock_manager.close = AsyncMock(side_effect=lambda: seen.setdefault('redis close', POD_LIFECYCLE.phase))
-
-    await dispatcher_main_loop(_FakeBotPhases(), 'token', mock_manager, _FakeDispatcherPhases(),
-                               dispatch_http_server=mock_dispatch_server)
-
-    assert seen == {'login': Phase.STARTING, 'polling': (Phase.RUNNING, True), 'http refuses': Phase.DRAINING,
-                    'dispatcher draining': Phase.DRAINING, 'http drain': Phase.DRAINING,
-                    'dispatcher stop': Phase.DRAINING, 'redis close': Phase.CLOSING}
-    assert POD_LIFECYCLE.phase == Phase.STOPPED
-    assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['dispatcher']

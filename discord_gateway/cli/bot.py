@@ -29,7 +29,9 @@ Configure with:
     urban.*                   — UrbanDictionary cog, see docs/urban.md
     delete_messages.*         — read by the dispatcher pod, see docs/delete_messages.md
 '''
+import asyncio
 import logging
+import signal
 
 import click
 from discord.ext.commands import Bot
@@ -39,7 +41,8 @@ from discord_core.cli._lib.common import (
     run_loop, setup_observability,
     parse_and_validate_config, require_discord_token,
 )
-from discord_core.cli._lib.gateway import bot_lifecycle, build_bot, register_on_ready
+from discord_core.cli._lib.gateway import build_bot, register_on_ready, unload_cogs
+from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
@@ -66,17 +69,64 @@ def main(config_file):
     run(settings, general_config)
 
 
-async def main_loop(bot: Bot, cog_list: list, token: str, health_server=None):
-    '''Main loop for the bot process.'''
+# What the bot gets, once DRAINING begins, to unload its cogs and close its connection. Inside the pod's
+# 75s termination grace period, which also covers the 15s the kubelet waits before the signal.
+BOT_DRAIN_SECONDS = 45.0
+
+
+async def main_loop(bot: Bot, cog_list: list, token: str, health_server=None, closers=None):
+    '''Run the gateway until SIGTERM/SIGINT or until the bot's connection ends, then unload it and close it.
+
+    The pod is not ready until the bot is: ``register_lifecycle_ready`` moves it to RUNNING on ``on_ready``, so the
+    runner is told not to. The bot is the one job, run as a worker that owns its own stop. Draining unloads the
+    cogs first, while the connection is still up (a player leaves its voice channel through it), and only then
+    closes the bot, which is also what ends ``bot.start``.
+
+    ``closers`` are the pod's outbound clients, closed once the bot has drained.
+    '''
     logger = logging.getLogger('main')
-    async with bot_lifecycle(bot, cog_list, health_server=health_server, pod=POD_NAME):
-        logger.info('Main :: Starting bot in HA mode')
-        await bot.start(token)
+    failure: list[BaseException] = []
+
+    def start_bot(stop: asyncio.Event, _health):
+        async def connect():
+            try:
+                logger.info('Main :: Starting bot in HA mode')
+                await bot.start(token)
+            except Exception as exc:  # pylint: disable=broad-except
+                # The connection is gone for a reason other than being asked to close: end the pod, and re-raise
+                # once it has drained, so the process exits non-zero.
+                logger.error('Main :: Bot connection ended: %s', exc, exc_info=True)
+                failure.append(exc)
+            if not stop.is_set():
+                signal.raise_signal(signal.SIGTERM)
+        return [connect()]
+
+    async def drain_bot():
+        await unload_cogs(cog_list)
+        if not bot.is_closed():
+            await bot.close()
+
+    async def add_cogs():
+        for cog in cog_list:
+            await bot.add_cog(cog)
+
+    await run_pod(PodSpec(
+        POD_NAME,
+        health_server=health_server,
+        workers=[Worker('bot', start_bot, watched=False, drain_seconds=BOT_DRAIN_SECONDS, stop=drain_bot)],
+        contexts=[bot],
+        on_start=[add_cogs],
+        closers=list(closers or []),
+        advance_running=False,
+    ))
+    if failure:
+        raise failure[0]
 
 
-def run_bot(general_config: GeneralConfig, bot: Bot, cog_list: list, health_server=None):
+def run_bot(general_config: GeneralConfig, bot: Bot, cog_list: list, health_server=None, closers=None):
     '''Schedule main_loop on an existing event loop or start a new one.'''
-    run_loop(main_loop(bot, cog_list, require_discord_token(general_config), health_server=health_server))
+    run_loop(main_loop(bot, cog_list, require_discord_token(general_config), health_server=health_server,
+                       closers=closers))
 
 
 def register_seam_checks(bot: Bot) -> None:
@@ -153,7 +203,7 @@ def run(settings: dict, general_config: GeneralConfig):
     register_seam_checks(bot)
     register_lifecycle_ready(bot)
     run_bot(general_config, bot, cog_list,
-            health_server=setup_health_server(bot, general_config))
+            health_server=setup_health_server(bot, general_config), closers=[http_dispatcher.close])
 
 
 if __name__ == '__main__':  # pragma: no cover

@@ -375,9 +375,16 @@ def _is_scaffolding(module: str) -> bool:
 #: `enable_request_spans()` so that every HTTP client in the process names its CLIENT span by route. The switch is a
 #: class attribute on HttpClientMixin, so it lives with it. The module is the client base the HTTP clients already
 #: share; what is new is that the pods which build no client (db, downloader) now import it too.
+#:
+#: cli._lib.pod_runner (with clients.redis_client and workers.drain, which it imports) arrived with #1254: the gateway
+#: was the last pod on its own start/drain/close code, so every image now runs on the shared runner. The three change
+#: when the lifecycle does, which is the point: one place for what DRAINING means. redis is a hard dependency of the
+#: core wheel, so the gateway image loses nothing it had.
 ALL_IMAGES = frozenset({
     'discord_core.cli._lib.common',
+    'discord_core.cli._lib.pod_runner',
     'discord_core.clients.http_client_base',
+    'discord_core.clients.redis_client',
     'discord_core.clients.seam_contract',
     'discord_core.cogs.music_helpers.common',
     'discord_core.cogs.schema',
@@ -399,6 +406,7 @@ ALL_IMAGES = frozenset({
     'discord_core.utils.pod_lifecycle',
     'discord_core.utils.process_metrics',
     'discord_core.utils.retry',
+    'discord_core.workers.drain',
 })
 
 
