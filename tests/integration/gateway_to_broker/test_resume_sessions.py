@@ -258,6 +258,21 @@ async def test_resume_rejoins_and_keeps_the_queue(mocker, fake_context):  #pylin
 
 
 @pytest.mark.asyncio
+async def test_resume_logs_the_voice_channel_it_rejoins(mocker, fake_context):  #pylint:disable=redefined-outer-name
+    '''The resume line names the voice channel, so telemetry answers "where did it go" on its own'''
+    cog, voice_channel = _resumable_cog(fake_context, mocker, [_FakeMember()])
+    logged = mocker.patch.object(cog, 'logger')
+    async with _queued_track(cog, fake_context):
+        await cog.broker_client.save_player_session(_session(fake_context, voice_channel))
+
+        await cog.resume_player_sessions()
+
+    messages = [call.args[0] for call in logged.info.call_args_list]
+    assert any(f'Resuming playback in guild {fake_context["guild"].id} in voice channel {voice_channel.id}' in message
+               for message in messages)
+
+
+@pytest.mark.asyncio
 async def test_resume_points_the_queue_at_the_sessions_text_channel(mocker, fake_context):  #pylint:disable=redefined-outer-name
     '''The play-order message follows the channel the player was last using'''
     cog, voice_channel = _resumable_cog(fake_context, mocker, [_FakeMember()])
