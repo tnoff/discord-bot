@@ -38,7 +38,7 @@ jobs:
   renovate:
     name: Renovate
     if: github.event_name == 'schedule' || inputs.renovate
-    uses: tnoff/github-workflows/.github/workflows/renovate.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # renovate-v1.1.11
+    uses: tnoff/github-workflows/.github/workflows/renovate.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # renovate-v1.1.12
     secrets:
       app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
       app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
