@@ -887,20 +887,15 @@ spans:
         unbounded: a Discord guild id; span attribute only, never a metric label
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API bump queued track: the call a pod makes (client) and
-      the broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API bump queued track: the call a pod makes (client)'
+    kind: client
   broker.cache_cleanup:
     attributes:
       api_version:
         values:
         - v2
     description: Evict cached downloads over the limit
-    kind:
-    - client
-    - server
+    kind: client
   broker.check_cache:
     attributes:
       api_version:
@@ -908,11 +903,8 @@ spans:
         - v2
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API check cache: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API check cache: the call a pod makes (client)'
+    kind: client
   broker.checkout:
     attributes:
       api_version:
@@ -923,9 +915,7 @@ spans:
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
     description: Check one downloaded file out of the cache for playback
-    kind:
-    - client
-    - server
+    kind: client
   broker.claim_intents:
     attributes:
       api_version:
@@ -935,9 +925,7 @@ spans:
         unbounded: one per gateway replica; span attribute only, never a metric label
     description: A gateway replica claims the pending intents (join, move_messages,
       stop, wake) for the guilds it holds
-    kind:
-    - client
-    - server
+    kind: client
   broker.claim_next_track:
     attributes:
       music.guild_id:
@@ -951,11 +939,8 @@ spans:
         - v2
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
-    description: 'Broker API clear queue: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API clear queue: the call a pod makes (client)'
+    kind: client
   broker.close_guild:
     attributes:
       api_version:
@@ -963,11 +948,8 @@ spans:
         - v2
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
-    description: 'Broker API close guild: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API close guild: the call a pod makes (client)'
+    kind: client
   broker.complete_intent:
     attributes:
       api_version:
@@ -976,19 +958,14 @@ spans:
       music.intent.id:
         unbounded: one per gateway intent; span attribute only, never a metric label
     description: Mark one gateway intent done and store its result
-    kind:
-    - client
-    - server
+    kind: client
   broker.create_bundle:
     attributes:
       api_version:
         values:
         - v2
-    description: 'Broker API create bundle: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API create bundle: the call a pod makes (client)'
+    kind: client
   broker.delete_bundle:
     attributes:
       api_version:
@@ -996,11 +973,8 @@ spans:
         - v2
       music.bundle.uuid:
         unbounded: one per request bundle; span attribute only, never a metric label
-    description: 'Broker API delete bundle: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API delete bundle: the call a pod makes (client)'
+    kind: client
   broker.delete_player_session:
     attributes:
       api_version:
@@ -1008,11 +982,8 @@ spans:
         - v2
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
-    description: 'Broker API delete player session: the call a pod makes (client)
-      and the broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API delete player session: the call a pod makes (client)'
+    kind: client
   broker.discard:
     attributes:
       api_version:
@@ -1020,11 +991,8 @@ spans:
         - v2
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API discard: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API discard: the call a pod makes (client)'
+    kind: client
   broker.enqueue_track:
     attributes:
       api_version:
@@ -1034,11 +1002,8 @@ spans:
         unbounded: a Discord guild id; span attribute only, never a metric label
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API enqueue track: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API enqueue track: the call a pod makes (client)'
+    kind: client
   broker.finalize_bundle:
     attributes:
       api_version:
@@ -1046,11 +1011,8 @@ spans:
         - v2
       music.bundle.uuid:
         unbounded: one per request bundle; span attribute only, never a metric label
-    description: 'Broker API finalize bundle: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API finalize bundle: the call a pod makes (client)'
+    kind: client
   broker.finish_track:
     attributes:
       api_version:
@@ -1060,21 +1022,15 @@ spans:
         unbounded: a Discord guild id; span attribute only, never a metric label
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API finish track: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API finish track: the call a pod makes (client)'
+    kind: client
   broker.get_cache_count:
     attributes:
       api_version:
         values:
         - v2
-    description: 'Broker API get cache count: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API get cache count: the call a pod makes (client)'
+    kind: client
   broker.get_guild_history:
     attributes:
       api_version:
@@ -1082,11 +1038,8 @@ spans:
         - v2
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
-    description: 'Broker API get guild history: the call a pod makes (client) and
-      the broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API get guild history: the call a pod makes (client)'
+    kind: client
   broker.get_guild_queue:
     attributes:
       api_version:
@@ -1094,11 +1047,8 @@ spans:
         - v2
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
-    description: 'Broker API get guild queue: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API get guild queue: the call a pod makes (client)'
+    kind: client
   broker.get_intent_result:
     attributes:
       api_version:
@@ -1107,9 +1057,7 @@ spans:
       music.intent.id:
         unbounded: one per gateway intent; span attribute only, never a metric label
     description: Read the stored result of one gateway intent
-    kind:
-    - client
-    - server
+    kind: client
   broker.list_bundles_for_guild:
     attributes:
       api_version:
@@ -1117,21 +1065,15 @@ spans:
         - v2
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
-    description: 'Broker API list bundles for guild: the call a pod makes (client)
-      and the broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API list bundles for guild: the call a pod makes (client)'
+    kind: client
   broker.list_player_sessions:
     attributes:
       api_version:
         values:
         - v2
-    description: 'Broker API list player sessions: the call a pod makes (client) and
-      the broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API list player sessions: the call a pod makes (client)'
+    kind: client
   broker.open_guild:
     attributes:
       api_version:
@@ -1141,11 +1083,8 @@ spans:
         unbounded: a Discord guild id; span attribute only, never a metric label
       music.text_channel_id:
         unbounded: a Discord channel id; span attribute only, never a metric label
-    description: 'Broker API open guild: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API open guild: the call a pod makes (client)'
+    kind: client
   broker.process_download_result:
     attributes:
       music.media_request.guild:
@@ -1174,9 +1113,7 @@ spans:
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
     description: Record that a download for a request is under way
-    kind:
-    - client
-    - server
+    kind: client
   broker.register_request:
     attributes:
       api_version:
@@ -1184,11 +1121,8 @@ spans:
         - v2
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API register request: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API register request: the call a pod makes (client)'
+    kind: client
   broker.release:
     attributes:
       api_version:
@@ -1196,11 +1130,8 @@ spans:
         - v2
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API release: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API release: the call a pod makes (client)'
+    kind: client
   broker.remove:
     attributes:
       api_version:
@@ -1208,11 +1139,8 @@ spans:
         - v2
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API remove: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API remove: the call a pod makes (client)'
+    kind: client
   broker.remove_queued_track:
     attributes:
       api_version:
@@ -1222,11 +1150,8 @@ spans:
         unbounded: a Discord guild id; span attribute only, never a metric label
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API remove queued track: the call a pod makes (client) and
-      the broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API remove queued track: the call a pod makes (client)'
+    kind: client
   broker.save_player_session:
     attributes:
       api_version:
@@ -1234,11 +1159,8 @@ spans:
         - v2
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
-    description: 'Broker API save player session: the call a pod makes (client) and
-      the broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API save player session: the call a pod makes (client)'
+    kind: client
   broker.shuffle_queue:
     attributes:
       api_version:
@@ -1246,11 +1168,8 @@ spans:
         - v2
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
-    description: 'Broker API shuffle queue: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API shuffle queue: the call a pod makes (client)'
+    kind: client
   broker.skip_track:
     attributes:
       api_version:
@@ -1260,11 +1179,8 @@ spans:
         unbounded: a Discord guild id; span attribute only, never a metric label
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API skip track: the call a pod makes (client) and the broker
-      handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API skip track: the call a pod makes (client)'
+    kind: client
   broker.submit_intent:
     attributes:
       api_version:
@@ -1280,9 +1196,7 @@ spans:
         - wake
     description: Record one gateway intent (music.intent.kind) for the replica that
       holds the guild to pick up
-    kind:
-    - client
-    - server
+    kind: client
   broker.update_status:
     attributes:
       api_version:
@@ -1290,11 +1204,8 @@ spans:
         - v2
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
-    description: 'Broker API update status: the call a pod makes (client) and the
-      broker handler that serves it (server)'
-    kind:
-    - client
-    - server
+    description: 'Broker API update status: the call a pod makes (client)'
+    kind: client
   guild_analytics_store.record_play:
     attributes:
       discord.guild:
