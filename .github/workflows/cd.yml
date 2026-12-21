@@ -104,7 +104,7 @@ jobs:
       - name: Assemble changelog
         id: assemble
         if: steps.scope.outputs.release == 'true'
-        uses: tnoff/github-workflows/actions/assemble-changelog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-assemble-changelog-v1.0.0
+        uses: tnoff/github-workflows/actions/assemble-changelog@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # action-assemble-changelog-v1.0.1
         with:
           app_client_id: ${{ secrets.CHANGELOG_APP_CLIENT_ID }}
           app_private_key: ${{ secrets.CHANGELOG_APP_PRIVATE_KEY }}
@@ -151,7 +151,7 @@ jobs:
       # Last, and whatever happened above, so the mirror never trails main by a failed release step.
       - name: Mirror to GitLab
         if: ${{ !cancelled() }}
-        uses: tnoff/github-workflows/actions/mirror-dispatch@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-mirror-dispatch-v1.0.0
+        uses: tnoff/github-workflows/actions/mirror-dispatch@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # action-mirror-dispatch-v1.0.1
         with:
           app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
           app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
@@ -179,7 +179,7 @@ jobs:
   bump-gateway:
     name: Trigger docker-apps bump (gateway)
     needs: push-gateway
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
     with:
       bump_source: discord-gateway
       image: ${{ needs.push-gateway.outputs.image }}
@@ -210,7 +210,7 @@ jobs:
   bump-dispatcher:
     name: Trigger docker-apps bump (dispatcher)
     needs: push-dispatcher
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
     with:
       bump_source: discord-dispatcher
       image: ${{ needs.push-dispatcher.outputs.image }}
@@ -241,7 +241,7 @@ jobs:
   bump-commands:
     name: Trigger docker-apps bump (commands)
     needs: push-commands
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
     with:
       bump_source: discord-commands
       image: ${{ needs.push-commands.outputs.image }}
@@ -272,7 +272,7 @@ jobs:
   bump-broker:
     name: Trigger docker-apps bump (broker)
     needs: push-broker
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
     with:
       bump_source: discord-broker
       image: ${{ needs.push-broker.outputs.image }}
@@ -303,7 +303,7 @@ jobs:
   bump-downloader:
     name: Trigger docker-apps bump (downloader)
     needs: push-downloader
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
     with:
       bump_source: discord-downloader
       image: ${{ needs.push-downloader.outputs.image }}
@@ -334,7 +334,7 @@ jobs:
   bump-search:
     name: Trigger docker-apps bump (search)
     needs: push-search
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
     with:
       bump_source: discord-search
       image: ${{ needs.push-search.outputs.image }}
@@ -365,7 +365,7 @@ jobs:
   bump-db:
     name: Trigger docker-apps bump (db)
     needs: push-db
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
     with:
       bump_source: discord-db
       image: ${{ needs.push-db.outputs.image }}
