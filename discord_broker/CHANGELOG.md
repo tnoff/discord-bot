@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.3] - 2026-12-21
+
+### Changed
+
+- The manifest documents `discord.idle_poll` and a 200 status on the claim and heartbeat request spans, which the polls now carry (#1254).
+
 ## [3.14.2] - 2026-12-21
 
 ### Changed
