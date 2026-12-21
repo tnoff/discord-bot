@@ -230,6 +230,19 @@ async def test_main_loop_closes_the_catalog_client(mocker, sigterm):
 
 
 @pytest.mark.asyncio
+async def test_main_loop_closes_the_dispatch_client_after_the_drain(mocker, sigterm):
+    '''Its sends are fire-and-forget: the client closes in CLOSING, so the ones in flight land before the session goes.'''
+    seen = {}
+    dispatcher = mocker.AsyncMock()
+    dispatcher.close.side_effect = lambda: seen.setdefault('closed in', POD_LIFECYCLE.phase)
+
+    await broker_cli.main_loop(_server(mocker), None, mocker.AsyncMock(), _poller_that_shuts_down(mocker, sigterm),
+                               dispatcher=dispatcher)
+
+    assert seen == {'closed in': Phase.CLOSING}
+
+
+@pytest.mark.asyncio
 async def test_main_loop_waits_for_queue_bucket_cleanups_before_closing_redis(mocker, sigterm):
     '''A promotion in flight at shutdown finishes while Redis and the catalog client are still open.'''
     order = []

@@ -496,6 +496,9 @@ def fake_bot_yielder(start_sleep: int = 0, user: Optional[Any] = None, guilds: O
         async def __aexit__(self, *args: Any) -> None:
             pass
 
+        async def close(self) -> None:
+            self.bot_closed = True
+
         async def add_cog(self, cog: Any) -> None:
             self.cogs.append(cog)
 

@@ -7,6 +7,7 @@ The database tests run on SQLite: `fake_db_dsn` hands each test a fresh file, an
 '''
 
 import re
+import signal
 
 import fakeredis.aioredis
 import pytest
@@ -119,3 +120,21 @@ def peer_client_spans_belong_to_the_peer(request, monkeypatch):
         record_span(self, span)
 
     monkeypatch.setattr(Recorder, 'record_span', skip_peer_client_spans)
+
+
+@pytest.fixture(name='quiet_pod_lifecycle')
+def quiet_pod_lifecycle_fixture(mocker):
+    '''For a test that runs a pod through `run_pod`: the pod names itself on the lifecycle, which registers a gauge,
+    so keep the real meter, the worker-health gauge and the seam probes out of it, and start from STARTING.'''
+    mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
+    mocker.patch('discord_core.cli._lib.pod_runner.publish_worker_health')
+    mocker.patch('discord_core.cli._lib.pod_runner.start_seam_checks')
+    POD_LIFECYCLE.reset()
+
+
+@pytest.fixture(name='sigterm')
+def sigterm_fixture(mocker):
+    '''Capture the shutdown signal handlers instead of installing them; returns a function that delivers SIGTERM.'''
+    handlers = {}
+    mocker.patch('discord_core.cli._lib.common.signal.signal', side_effect=handlers.__setitem__)
+    return lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)

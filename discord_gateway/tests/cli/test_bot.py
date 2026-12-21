@@ -1,7 +1,6 @@
 '''Tests for the gateway's CLI entrypoint (discord_gateway.cli.bot).'''
 import logging as stdlib_logging
 import asyncio
-import signal
 from tempfile import NamedTemporaryFile
 from unittest.mock import MagicMock, AsyncMock
 
@@ -159,268 +158,139 @@ async def test_run_config_with_intents(mocker):
         assert result.exception is None
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_keyboard_interrupt_calls_cog_unload():
-    '''
-    Test that KeyboardInterrupt triggers cog_unload on all cogs
-    '''
-    # Create a fake cog that tracks if cog_unload was called
-    class FakeCog:
-        def __init__(self):
-            self.cog_unload_called = False
-            self.cog_unload_call_count = 0
+pytestmark = pytest.mark.usefixtures('quiet_pod_lifecycle')
 
-        async def cog_unload(self):
-            self.cog_unload_called = True
-            self.cog_unload_call_count += 1
 
-    # Create a fake bot that raises KeyboardInterrupt when start is called
-    class FakeBotWithInterrupt:
-        def __init__(self, *_args, **_kwargs):
-            self.startup_functions = []
-            self.bot_closed = False
-            self.close_called = False
+@pytest.fixture(autouse=True, name='bot_signals')
+def _bot_signals(mocker, sigterm):
+    '''A connection that ends on its own asks the pod to stop by raising SIGTERM at it: deliver it to the captured
+    handler, not the process.'''
+    mocker.patch('discord_gateway.cli.bot.signal.raise_signal',
+                 side_effect=lambda _signum: sigterm())
 
-        def event(self, func):
-            self.startup_functions.append(func)
 
-        def is_closed(self):
-            return self.bot_closed
+class _Bot:
+    '''A bot that notes what the pod does with it and connects until it is closed, as discord.py's does.'''
+    def __init__(self, events, on_start=None, fail=None):
+        self.events = events
+        self.on_start = on_start
+        self.fail = fail
+        self._closed = asyncio.Event()
 
-        async def start(self, token): #pylint:disable=unused-argument
-            # Call startup functions first
-            for func in self.startup_functions:
-                await func()
-            # Then raise KeyboardInterrupt
-            raise KeyboardInterrupt('Simulated Ctrl+C')
+    def is_closed(self):
+        return self._closed.is_set()
 
-        async def __aenter__(self):
-            return self
+    async def start(self, token):
+        self.events.append(f'start {token}')
+        if self.on_start:
+            await self.on_start()
+        if self.fail:
+            raise self.fail
+        await self._closed.wait()
 
-        async def __aexit__(self, *args):
-            pass
+    async def add_cog(self, cog):
+        self.events.append(f'add {cog.name}')
 
-        async def add_cog(self, cog):
-            pass
+    async def close(self):
+        self.events.append('close')
+        self._closed.set()
 
-        async def close(self):
-            self.close_called = True
-            self.bot_closed = True
+    async def __aenter__(self):
+        self.events.append('bot entered')
+        return self
 
-    # Create fake cogs
-    cog1 = FakeCog()
-    cog2 = FakeCog()
-    cog_list = [cog1, cog2]
+    async def __aexit__(self, *_args):
+        self.events.append('bot left')
 
-    # Create fake bot
-    bot = FakeBotWithInterrupt()
 
-    # Run main_loop which should catch KeyboardInterrupt and call cog_unload
-    await main_loop(bot, cog_list, 'fake-token')
+class _Cog:
+    '''A cog that notes when it is unloaded.'''
+    def __init__(self, events, name='cog', fail=None):
+        self.events = events
+        self.name = name
+        self.fail = fail
 
-    # Verify cog_unload was called on all cogs
-    assert cog1.cog_unload_called is True
-    assert cog1.cog_unload_call_count == 1
-    assert cog2.cog_unload_called is True
-    assert cog2.cog_unload_call_count == 1
-
-    # Verify bot.close() was called
-    assert bot.close_called is True
+    async def cog_unload(self):
+        self.events.append(f'unload {self.name}')
+        if self.fail:
+            raise self.fail
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_sigterm_calls_cog_unload():
-    '''
-    Test that SIGTERM (Docker stop) triggers cog_unload on all cogs
-    '''
-    # Create a fake cog that tracks if cog_unload was called
-    class FakeCog:
-        def __init__(self):
-            self.cog_unload_called = False
-            self.cog_unload_call_count = 0
+async def test_sigterm_unloads_every_cog_then_closes_the_bot_then_the_clients(sigterm):
+    '''Cogs are added before the connection starts, unloaded while it is up, and the clients close last.'''
+    events = []
+    bot = _Bot(events, on_start=lambda: _deliver(sigterm))
+    client_close = AsyncMock(side_effect=lambda: events.append('client closed'))
 
-        async def cog_unload(self):
-            self.cog_unload_called = True
-            self.cog_unload_call_count += 1
+    await main_loop(bot, [_Cog(events, 'one'), _Cog(events, 'two')], 'tok', closers=[client_close])
 
-    # Create a fake bot that will receive SIGTERM
-    class FakeBotWithSignal:
-        def __init__(self, *_args, **_kwargs):
-            self.startup_functions = []
-            self.bot_closed = False
-            self.close_called = False
-            self.started = False
+    assert events == ['bot entered', 'add one', 'add two', 'start tok', 'unload one', 'unload two', 'close',
+                      'client closed', 'bot left']
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
 
-        def event(self, func):
-            self.startup_functions.append(func)
 
-        def is_closed(self):
-            return self.bot_closed
-
-        async def start(self, token): #pylint:disable=unused-argument
-            # Call startup functions first
-            for func in self.startup_functions:
-                await func()
-            self.started = True
-            # Simulate bot running, then receiving SIGTERM
-            await asyncio.sleep(0.01)  # Give signal handler time to register
-            # Send SIGTERM to ourselves
-            signal.raise_signal(signal.SIGTERM)
-            # Wait a bit for signal to be processed
-            await asyncio.sleep(0.1)
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            pass
-
-        async def add_cog(self, cog):
-            pass
-
-        async def close(self):
-            self.close_called = True
-            self.bot_closed = True
-
-    # Create fake cogs
-    cog1 = FakeCog()
-    cog2 = FakeCog()
-    cog_list = [cog1, cog2]
-
-    # Create fake bot
-    bot = FakeBotWithSignal()
-
-    # Run main_loop which should catch SIGTERM and call cog_unload
-    await main_loop(bot, cog_list, 'fake-token')
-
-    # Verify bot was started
-    assert bot.started is True
-
-    # Verify cog_unload was called on all cogs
-    assert cog1.cog_unload_called is True
-    assert cog1.cog_unload_call_count == 1
-    assert cog2.cog_unload_called is True
-    assert cog2.cog_unload_call_count == 1
-
-    # Verify bot.close() was called
-    assert bot.close_called is True
+async def _deliver(sigterm):
+    sigterm()
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_main_loop_generic_exception(mocker):
-    '''main_loop returns early (line 145) when bot.start() raises a non-KeyboardInterrupt exception'''
-    class _FakeBotGenericError:
-        def event(self, _func):
-            pass
-        def is_closed(self):
-            return False
-        async def start(self, _token):
-            raise RuntimeError('unexpected error')
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def add_cog(self, _cog):
-            pass
-        async def close(self):
-            pass
-
-    # The bad format string at cli.py:144 (logger.debug('...', str(e))) would trigger
-    # handleError which can surface as an exception in pytest's capture context.
-    # Patch 'main' logger to avoid the pre-existing production-code formatting bug.
-    mocker.patch.object(stdlib_logging.getLogger('main'), 'debug')
-    # Should return without propagating the exception
-    await main_loop(_FakeBotGenericError(), [], 'token')
+async def test_a_cog_that_fails_to_unload_does_not_stop_the_drain(sigterm):
+    '''The failure is logged and the next cog, the bot close and the clients still go.'''
+    events = []
+    bot = _Bot(events, on_start=lambda: _deliver(sigterm))
+    await main_loop(bot, [_Cog(events, 'bad', fail=ValueError('unload error')), _Cog(events, 'good')], 'tok')
+    assert events[-4:] == ['unload bad', 'unload good', 'close', 'bot left']
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_main_loop_cog_unload_exception():
-    '''main_loop logs exception (lines 154-155) when cog_unload raises during shutdown'''
-    class _FakeCogWithRaise:
-        async def cog_unload(self):
-            raise ValueError('unload error')
-
-    class _FakeBotInterrupt:
-        def event(self, _func):
-            pass
-        def is_closed(self):
-            return False
-        async def start(self, _token):
-            raise KeyboardInterrupt()
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def add_cog(self, _cog):
-            pass
-        async def close(self):
-            pass
-
-    # Should complete without propagating the exception from cog_unload
-    await main_loop(_FakeBotInterrupt(), [_FakeCogWithRaise()], 'token')
+@pytest.mark.usefixtures('sigterm')
+async def test_a_connection_that_ends_on_its_own_drains_the_pod_and_raises():
+    '''A bot that dies for any reason but being closed ends the pod, cleanly drained, and the process exits non-zero.'''
+    events = []
+    bot = _Bot(events, fail=RuntimeError('unexpected error'))
+    closer = AsyncMock()
+    with pytest.raises(RuntimeError, match='unexpected error'):
+        await main_loop(bot, [_Cog(events)], 'tok', closers=[closer])
+    assert events[-3:] == ['unload cog', 'close', 'bot left']
+    closer.assert_awaited_once()
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_main_loop_with_health_server():
-    '''main_loop creates a task for health_server.serve() when health_server is not None (line 138)'''
-    mock_health_server = MagicMock()
-    mock_health_server.serve = AsyncMock()
-
-    class _FakeBotQuick:
-        def event(self, _func):
-            pass
-        def is_closed(self):
-            return True
-        async def start(self, _token):
-            pass
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def add_cog(self, _cog):
-            pass
-        async def close(self):
-            pass
-
-    await main_loop(_FakeBotQuick(), [], 'token', health_server=mock_health_server)
-    mock_health_server.serve.assert_called_once()
+@pytest.mark.usefixtures('sigterm')
+async def test_a_connection_that_returns_without_being_asked_also_ends_the_pod():
+    '''bot.start returning is the connection gone; the pod does not sit there with nothing to serve.'''
+    events = []
+    bot = _Bot(events)
+    bot._closed.set()  # pylint: disable=protected-access
+    await main_loop(bot, [], 'tok')
+    assert events == ['bot entered', 'start tok', 'bot left']
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_main_loop_second_signal_noop():
-    '''Second signal while shutdown is already triggered hits the early return (line 121)'''
-    class _FakeBotDoubleSignal:
-        def __init__(self):
-            self.close_called = 0
-            self.bot_closed = False
+async def test_main_loop_serves_the_health_server():
+    '''The health server is served for the life of the pod.'''
+    health = MagicMock()
+    health.serve = AsyncMock()
+    bot = _Bot([])
+    bot._closed.set()  # pylint: disable=protected-access
+    await main_loop(bot, [], 'token', health_server=health)
+    health.serve.assert_called_once()
 
-        def event(self, _func):
-            pass
-        def is_closed(self):
-            return self.bot_closed
 
-        async def start(self, _token):
-            await asyncio.sleep(0.01)
-            signal.raise_signal(signal.SIGTERM)  # first — sets shutdown_triggered
-            await asyncio.sleep(0.01)
-            signal.raise_signal(signal.SIGTERM)  # second — hits line 121 (early return)
-            await asyncio.sleep(0.05)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_second_signal_closes_the_bot_only_once(sigterm):
+    '''A second SIGTERM while draining changes nothing: the bot is closed once.'''
+    events = []
 
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *_args):
-            pass
-        async def add_cog(self, _cog):
-            pass
-
-        async def close(self):
-            self.close_called += 1
-            self.bot_closed = True
-
-    bot = _FakeBotDoubleSignal()
-    await main_loop(bot, [], 'token')
-    # close() called exactly once; second signal was a no-op
-    assert bot.close_called == 1
+    async def twice():
+        sigterm()
+        await asyncio.sleep(0)
+        sigterm()
+    await main_loop(_Bot(events, on_start=twice), [], 'token')
+    assert events.count('close') == 1
 
 
 def test_main_runner_no_event_loop(mocker):
@@ -665,50 +535,32 @@ def test_bot_run_raises_when_commands_http_url_missing():
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_gateway_is_not_ready_until_on_ready_and_never_flips_back_once_draining():
+async def test_gateway_is_not_ready_until_on_ready_and_never_flips_back_once_draining(sigterm):
     '''
     /ready is the kubelet's readiness probe for this pod, so the pod must reach RUNNING on the gateway's
     on_ready (a listener on a real Bot, under the event name discord.py fires) and stay out of RUNNING once
     it drains, even though on_ready fires again on every reconnect.
     '''
     seen = {}
+    real = build_bot(GeneralConfig())
+    register_lifecycle_ready(real)
 
-    class _FakeBot:
-        def __init__(self):
-            self.real = build_bot(GeneralConfig())
-            register_lifecycle_ready(self.real)
+    async def fire_ready():
+        # Not dispatch(): a Bot that never logged in has no loop to schedule the listeners on
+        for listener in real.extra_events['on_ready']:
+            await listener()
 
-        async def fire_ready(self):
-            # Not dispatch(): a Bot that never logged in has no loop to schedule the listeners on
-            for listener in self.real.extra_events['on_ready']:
-                await listener()
+    async def connect():
+        seen['at start'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
+        await fire_ready()
+        seen['after ready'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
+        await fire_ready()  # a reconnect
+        sigterm()
+        await asyncio.sleep(0.01)  # the pod is DRAINING once the signal is handled
+        await fire_ready()  # a reconnect during the drain
+        seen['draining'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
 
-        async def start(self, _token):
-            seen['at start'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
-            await self.fire_ready()
-            seen['after ready'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
-            await self.fire_ready()  # a reconnect
-            POD_LIFECYCLE.advance(Phase.DRAINING)
-            await self.fire_ready()  # a reconnect during the drain
-            seen['draining'] = (POD_LIFECYCLE.phase, POD_LIFECYCLE.ready)
-            raise KeyboardInterrupt()
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            pass
-
-        async def add_cog(self, _cog):
-            pass
-
-        def is_closed(self):
-            return True
-
-        async def close(self):
-            pass
-
-    await main_loop(_FakeBot(), [], 'token')
+    await main_loop(_Bot([], on_start=connect), [], 'token')
 
     assert seen == {'at start': (Phase.STARTING, False), 'after ready': (Phase.RUNNING, True),
                     'draining': (Phase.DRAINING, False)}
