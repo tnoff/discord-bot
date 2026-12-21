@@ -127,9 +127,7 @@ spans:
         values:
         - '0'
     description: Serve a GET request on /v1/dispatch/results/{request_id}
-    kind:
-    - client
-    - server
+    kind: server
   POST /v1/dispatch/change_member_role:
     attributes:
       api_version:
@@ -166,9 +164,7 @@ spans:
         values:
         - '0'
     description: Serve a request to delete messages
-    kind:
-    - client
-    - server
+    kind: server
   POST /v1/dispatch/fetch_emojis:
     attributes:
       api_version:
@@ -188,9 +184,7 @@ spans:
         values:
         - '0'
     description: Serve a request for a guild's custom emojis
-    kind:
-    - client
-    - server
+    kind: server
   POST /v1/dispatch/fetch_history:
     attributes:
       api_version:
@@ -210,9 +204,7 @@ spans:
         values:
         - '0'
     description: Serve a request for a channel's recent message history
-    kind:
-    - client
-    - server
+    kind: server
   POST /v1/dispatch/fetch_member:
     attributes:
       api_version:
@@ -283,9 +275,7 @@ spans:
         values:
         - '0'
     description: Serve a request to forget and delete a tracked editable message
-    kind:
-    - client
-    - server
+    kind: server
   POST /v1/dispatch/send:
     attributes:
       api_version:
@@ -305,9 +295,7 @@ spans:
         values:
         - '0'
     description: Serve a request to send messages
-    kind:
-    - client
-    - server
+    kind: server
   POST /v1/dispatch/update_mutable:
     attributes:
       api_version:
@@ -327,9 +315,7 @@ spans:
         values:
         - '0'
     description: Serve a request to create or edit a tracked editable message
-    kind:
-    - client
-    - server
+    kind: server
   POST /v1/dispatch/update_mutable_channel:
     attributes:
       api_version:
@@ -349,9 +335,7 @@ spans:
         values:
         - '0'
     description: Serve a request to move a tracked editable message to another channel
-    kind:
-    - client
-    - server
+    kind: server
   delete_messages.channel_check:
     attributes:
       discord.channel: &id002

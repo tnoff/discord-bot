@@ -6,8 +6,12 @@ The database tests run on SQLite: `fake_db_dsn` hands each test a fresh file, an
 `setup_db` the db pod uses. Nothing here starts or needs a database server.
 '''
 
+import re
+
 import fakeredis.aioredis
 import pytest
+from opentelemetry.trace import SpanKind
+from otel_contract.capture import Recorder
 
 from discord_core.clients.http_client_base import SEAM_CLIENTS, HttpClientMixin
 from discord_core.utils.loop_health import LOOP_HEALTH
@@ -91,3 +95,27 @@ def request_spans(request, monkeypatch):
     '''
     if 'discord_core' not in request.path.parts:
         monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', True)
+
+
+SERVING_ONLY_PODS = ('discord_broker', 'discord_dispatcher')
+ROUTE_SPAN = re.compile(r'^(GET|POST|PUT|PATCH|DELETE) /')
+
+
+@pytest.fixture(autouse=True)
+def peer_client_spans_belong_to_the_peer(request, monkeypatch):
+    '''Keep the calls a serving-only pod's tests make to its own routes out of its telemetry manifest.
+
+    These pods' tests drive their routes through the real client, which opens a route-named CLIENT span
+    beside the pod's SERVER span. In production the caller is another pod and the span is in that pod's
+    manifest, so recording it here would document a kind the pod never emits.
+    '''
+    if not any(pod in request.path.parts for pod in SERVING_ONLY_PODS):
+        return
+    record_span = Recorder.record_span
+
+    def skip_peer_client_spans(self, span):
+        if span.kind == SpanKind.CLIENT and ROUTE_SPAN.match(span.name):
+            return
+        record_span(self, span)
+
+    monkeypatch.setattr(Recorder, 'record_span', skip_peer_client_spans)

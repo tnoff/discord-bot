@@ -226,9 +226,7 @@ spans:
         values:
         - '0'
     description: Serve a DELETE request on /v2/bundles/{uuid}
-    kind:
-    - client
-    - server
+    kind: server
   DELETE /v2/sessions/{guild_id}:
     attributes:
       api_version:
@@ -253,9 +251,7 @@ spans:
         - '0'
         - '3'
     description: Serve a DELETE request on /v2/sessions/{guild_id}
-    kind:
-    - client
-    - server
+    kind: server
   GET /v2/bundles:
     attributes:
       api_version:
@@ -276,9 +272,7 @@ spans:
         values:
         - '0'
     description: Serve a GET request on /v2/bundles
-    kind:
-    - client
-    - server
+    kind: server
   GET /v2/cache/count:
     attributes:
       api_version:
@@ -297,9 +291,7 @@ spans:
         values:
         - '0'
     description: Serve a GET request on /v2/cache/count
-    kind:
-    - client
-    - server
+    kind: server
   GET /v2/guilds/{guild_id}/history:
     attributes:
       api_version:
@@ -320,9 +312,7 @@ spans:
         values:
         - '0'
     description: Serve a GET request on /v2/guilds/{guild_id}/history
-    kind:
-    - client
-    - server
+    kind: server
   GET /v2/guilds/{guild_id}/queue:
     attributes:
       api_version:
@@ -343,9 +333,7 @@ spans:
         values:
         - '0'
     description: Serve a GET request on /v2/guilds/{guild_id}/queue
-    kind:
-    - client
-    - server
+    kind: server
   GET /v2/guilds/{guild_id}/queue/state:
     attributes:
       api_version:
@@ -381,15 +369,13 @@ spans:
       http.status_code:
         values:
         - '200'
-      music.intent.id: &id007
+      music.intent.id: &id004
         unbounded: one per gateway intent; span attribute only, never a metric label
       retry_count:
         values:
         - '0'
     description: Serve a GET request on /v2/intents/{intent_id}/result
-    kind:
-    - client
-    - server
+    kind: server
   GET /v2/sessions:
     attributes:
       api_version:
@@ -411,9 +397,7 @@ spans:
         - '0'
         - '3'
     description: Serve a GET request on /v2/sessions
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/bundles:
     attributes:
       api_version:
@@ -433,9 +417,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/bundles
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/bundles/{uuid}/finalize:
     attributes:
       api_version:
@@ -455,9 +437,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/bundles/{uuid}/finalize
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/bundles/{uuid}/input-failure:
     attributes:
       api_version:
@@ -523,15 +503,13 @@ spans:
         values:
         - '200'
         - '422'
-      music.media_request.uuid: &id006
+      music.media_request.uuid: &id003
         unbounded: one per request; span attribute only, never a metric label
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/cache/check
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/cache/cleanup:
     attributes:
       api_version:
@@ -550,9 +528,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/cache/cleanup
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/cache/report-corrupt:
     attributes:
       api_version:
@@ -570,267 +546,6 @@ spans:
         - '422'
     description: Serve a POST request on /v2/cache/report-corrupt
     kind: server
-  POST /v2/database/guild_analytics/record_play:
-    attributes:
-      api_version:
-        values:
-        - v2
-      discord.guild: &id003
-        unbounded: a Discord guild id; span attribute only, never a metric label
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/guild_analytics/record_play
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod to record one play
-    kind: client
-  POST /v2/database/playlist/add_items:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/playlist/add_items
-      http.status_code:
-        values:
-        - '200'
-      playlist.id: &id004
-        unbounded: one per playlist row; span attribute only, never a metric label
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's playlist store to add items
-    kind: client
-  POST /v2/database/playlist/delete_item:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/playlist/delete_item
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's playlist store to delete item
-    kind: client
-  POST /v2/database/playlist/ensure_history_playlist:
-    attributes:
-      api_version:
-        values:
-        - v2
-      discord.guild: *id003
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/playlist/ensure_history_playlist
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's playlist store to ensure history playlist
-    kind: client
-  POST /v2/database/playlist/get_playlist:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/playlist/get_playlist
-      http.status_code:
-        values:
-        - '200'
-      playlist.id: *id004
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's playlist store to get playlist
-    kind: client
-  POST /v2/database/playlist/list_playlists:
-    attributes:
-      api_version:
-        values:
-        - v2
-      discord.guild: *id003
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/playlist/list_playlists
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's playlist store to list playlists
-    kind: client
-  POST /v2/database/playlist/record_history_item:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/playlist/record_history_item
-      http.status_code:
-        values:
-        - '200'
-      playlist.id: *id004
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's playlist store to record history item
-    kind: client
-  POST /v2/database/video_cache/get_cache_count:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/get_cache_count
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Serve or call POST /v2/database/video_cache/get_cache_count
-    kind: client
-  POST /v2/database/video_cache/get_deletable_entries:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/get_deletable_entries
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's video cache store to get deletable entries
-    kind: client
-  POST /v2/database/video_cache/get_webpage_url_item:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/get_webpage_url_item
-      http.status_code:
-        values:
-        - '200'
-      music.media_download.video_url: &id005
-        unbounded: the media URL being fetched; span attribute only, never a metric
-          label
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's video cache store to get webpage url item
-    kind: client
-  POST /v2/database/video_cache/iterate_file:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/iterate_file
-      http.status_code:
-        values:
-        - '200'
-      music.media_download.video_url: *id005
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's video cache store to iterate file
-    kind: client
-  POST /v2/database/video_cache/ready_remove:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/ready_remove
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Call the db pod's video cache store to ready remove
-    kind: client
-  POST /v2/database/video_cache/remove_video_cache:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/remove_video_cache
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-      video_cache.count:
-        unbounded: rows removed in one call; span attribute only, never a metric label
-    description: Call the db pod's video cache store to remove video cache
-    kind: client
   POST /v2/downloads:
     attributes:
       api_version:
@@ -850,9 +565,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/downloads
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/downloads/register:
     attributes:
       api_version:
@@ -868,14 +581,12 @@ spans:
         values:
         - '200'
         - '422'
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/downloads/register
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/gateways/{gateway_id}/intents/claim:
     attributes:
       api_version:
@@ -929,9 +640,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/close
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/finish:
     attributes:
       api_version:
@@ -948,14 +657,12 @@ spans:
         - '200'
         - '422'
       music.guild_id: *id001
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/finish
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/intents:
     attributes:
       api_version:
@@ -982,9 +689,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/intents
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/open:
     attributes:
       api_version:
@@ -1007,9 +712,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/open
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/playing/heartbeat:
     attributes:
       api_version:
@@ -1042,14 +745,12 @@ spans:
         - '200'
         - '422'
       music.guild_id: *id001
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/queue
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/queue/bump:
     attributes:
       api_version:
@@ -1066,14 +767,12 @@ spans:
         - '200'
         - '422'
       music.guild_id: *id001
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/queue/bump
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/queue/clear:
     attributes:
       api_version:
@@ -1094,9 +793,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/queue/clear
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/queue/remove:
     attributes:
       api_version:
@@ -1113,14 +810,12 @@ spans:
         - '200'
         - '422'
       music.guild_id: *id001
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/queue/remove
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/queue/shuffle:
     attributes:
       api_version:
@@ -1141,9 +836,7 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/queue/shuffle
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/guilds/{guild_id}/skip:
     attributes:
       api_version:
@@ -1160,14 +853,12 @@ spans:
         - '200'
         - '422'
       music.guild_id: *id001
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/guilds/{guild_id}/skip
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/intents/{intent_id}/result:
     attributes:
       api_version:
@@ -1183,14 +874,12 @@ spans:
         values:
         - '200'
         - '422'
-      music.intent.id: *id007
+      music.intent.id: *id004
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/intents/{intent_id}/result
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/requests/{uuid}:
     attributes:
       api_version:
@@ -1206,14 +895,12 @@ spans:
         values:
         - '201'
         - '422'
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/requests/{uuid}
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/requests/{uuid}/checkout:
     attributes:
       api_version:
@@ -1230,14 +917,12 @@ spans:
         - '200'
         - '422'
       music.guild_id: *id001
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/requests/{uuid}/checkout
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/requests/{uuid}/discard:
     attributes:
       api_version:
@@ -1252,14 +937,12 @@ spans:
       http.status_code:
         values:
         - '200'
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/requests/{uuid}/discard
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/requests/{uuid}/release:
     attributes:
       api_version:
@@ -1274,14 +957,12 @@ spans:
       http.status_code:
         values:
         - '200'
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/requests/{uuid}/release
-    kind:
-    - client
-    - server
+    kind: server
   POST /v2/requests/{uuid}/remove:
     attributes:
       api_version:
@@ -1296,14 +977,12 @@ spans:
       http.status_code:
         values:
         - '200'
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a POST request on /v2/requests/{uuid}/remove
-    kind:
-    - client
-    - server
+    kind: server
   PUT /v2/requests/{uuid}/status:
     attributes:
       api_version:
@@ -1319,14 +998,12 @@ spans:
         values:
         - '200'
         - '422'
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
     description: Serve a PUT request on /v2/requests/{uuid}/status
-    kind:
-    - client
-    - server
+    kind: server
   PUT /v2/sessions/{guild_id}:
     attributes:
       api_version:
@@ -1350,9 +1027,7 @@ spans:
         - '0'
         - '3'
     description: Serve a PUT request on /v2/sessions/{guild_id}
-    kind:
-    - client
-    - server
+    kind: server
   broker.process_download_result:
     attributes:
       music.media_request.guild:
@@ -1365,7 +1040,7 @@ spans:
       music.media_request.search_type:
         values:
         - direct
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
       retry_count:
         values:
         - '0'
@@ -1389,13 +1064,15 @@ spans:
         values:
         - 'False'
       music.guild_id: *id001
-      music.media_download.video_url: *id005
-      music.media_request.uuid: *id006
+      music.media_download.video_url: &id005
+        unbounded: the media URL being fetched; span attribute only, never a metric
+          label
+      music.media_request.uuid: *id003
     description: Check one downloaded file out of the cache inside the broker
     kind: internal
   music.broker.register_download:
     attributes:
       music.media_download.video_url: *id005
-      music.media_request.uuid: *id006
+      music.media_request.uuid: *id003
     description: Record a finished download in the broker cache
     kind: internal
