@@ -24,6 +24,7 @@ import uuid
 import click
 from discord.ext.commands import Bot
 
+from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import (
     run_loop,
     setup_observability, parse_and_validate_config, require_discord_token,
@@ -47,6 +48,7 @@ from discord_dispatcher.workers.message_dispatcher import MessageDispatcher
 @click.argument('config_file', type=click.Path(dir_okay=False))
 def main(config_file):
     '''Run the dispatcher process (HTTP-only, no gateway connection).'''
+    enable_request_spans()
     settings, general_config = parse_and_validate_config(config_file)
     run(settings, general_config)
 

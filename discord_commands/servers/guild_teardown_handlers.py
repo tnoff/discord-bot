@@ -13,13 +13,11 @@ that the guild's queues are clear (workers/guild_teardown.py). A guild id that i
 from typing import Callable
 
 from aiohttp import web
-from opentelemetry.propagate import extract
-from opentelemetry.trace import SpanKind
+from opentelemetry import trace
 
 from discord_core.routes import guild_teardown
 from discord_core.routes.route import Route
 from discord_core.types.guild_teardown import GuildTeardownAccepted
-from discord_core.utils.otel import otel_span_wrapper
 
 from discord_commands.workers.guild_teardown import GuildTeardown
 
@@ -38,7 +36,6 @@ class GuildTeardownHandlersMixin:
             guild_id = int(request.match_info['guild_id'])
         except ValueError as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('commands.teardown', context=extract(request.headers), kind=SpanKind.SERVER,
-                               attributes={'music.guild_id': guild_id}):
-            await self._teardown.submit(guild_id)
+        trace.get_current_span().set_attribute('music.guild_id', guild_id)
+        await self._teardown.submit(guild_id)
         return web.json_response(GuildTeardownAccepted().model_dump(), status=202)

@@ -108,11 +108,239 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  GET /v1/dispatch/results/{request_id}:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v1/dispatch/results/{request_id}
+      http.status_code:
+        values:
+        - '200'
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve a GET request on /v1/dispatch/results/{request_id}
+    kind: server
+  POST /v1/dispatch/change_member_role:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/change_member_role
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request to add or remove a role on one guild member
+    kind: server
+  POST /v1/dispatch/delete:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/delete
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+      retry_count:
+        values:
+        - '0'
+    description: Serve a request to delete messages
+    kind: server
+  POST /v1/dispatch/fetch_emojis:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_emojis
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+      retry_count:
+        values:
+        - '0'
+    description: Serve a request for a guild's custom emojis
+    kind: server
+  POST /v1/dispatch/fetch_history:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_history
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+      retry_count:
+        values:
+        - '0'
+    description: Serve a request for a channel's recent message history
+    kind: server
+  POST /v1/dispatch/fetch_member:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_member
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request for one guild member
+    kind: server
+  POST /v1/dispatch/fetch_role_members:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_role_members
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request for the members holding a role
+    kind: server
+  POST /v1/dispatch/fetch_roles:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_roles
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+    description: Serve a request for a guild's roles
+    kind: server
+  POST /v1/dispatch/remove_mutable:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/remove_mutable
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+      retry_count:
+        values:
+        - '0'
+    description: Serve a request to forget and delete a tracked editable message
+    kind: server
+  POST /v1/dispatch/send:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/send
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+      retry_count:
+        values:
+        - '0'
+    description: Serve a request to send messages
+    kind: server
+  POST /v1/dispatch/update_mutable:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/update_mutable
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+      retry_count:
+        values:
+        - '0'
+    description: Serve a request to create or edit a tracked editable message
+    kind: server
+  POST /v1/dispatch/update_mutable_channel:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/update_mutable_channel
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+      retry_count:
+        values:
+        - '0'
+    description: Serve a request to move a tracked editable message to another channel
+    kind: server
   delete_messages.channel_check:
     attributes:
-      discord.channel:
+      discord.channel: &id002
         unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
+      discord.guild: &id001
         unbounded: a Discord guild id; span attribute only, never a metric label
     description: Decide whether one channel is one the bot may delete old messages
       from
@@ -121,164 +349,66 @@ spans:
     attributes: {}
     description: Decide whether one message is old enough, and the bot's own, to delete
     kind: internal
-  dispatch.change_member_role:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to add or remove a role on one guild member
-    kind: server
-  dispatch.delete:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to delete messages
-    kind: server
-  dispatch.fetch_emojis:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for a guild's custom emojis
-    kind: server
-  dispatch.fetch_history:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for a channel's recent message history
-    kind: server
-  dispatch.fetch_member:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for one guild member
-    kind: server
-  dispatch.fetch_role_members:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for the members holding a role
-    kind: server
-  dispatch.fetch_roles:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request for a guild's roles
-    kind: server
-  dispatch.remove_mutable:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to forget and delete a tracked editable message
-    kind: server
-  dispatch.send:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to send messages
-    kind: server
-  dispatch.update_mutable:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to create or edit a tracked editable message
-    kind: server
-  dispatch.update_mutable_channel:
-    attributes:
-      api_version:
-        values:
-        - v1
-    description: Serve a request to move a tracked editable message to another channel
-    kind: server
   dispatch_client.fetch_emojis:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: Call the dispatcher for a guild's custom emojis
     kind: client
   dispatch_client.fetch_history:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: Call the dispatcher for a channel's message history
     kind: client
   message_dispatcher.delete:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: Delete a batch of Discord messages
     kind: internal
   message_dispatcher.fetch_emojis:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: Read a guild's custom emojis from Discord
     kind: internal
   message_dispatcher.fetch_history:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: Read a channel's message history from Discord
     kind: internal
   message_dispatcher.guild_roles:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
       dispatch.call:
         values:
-        - change_member_role
-        - fetch_member
-        - fetch_role_members
         - fetch_roles
     description: Run one guild role call (dispatch.call says which) against Discord
     kind: internal
   message_dispatcher.process_mutable:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-      key:
+      discord.guild: *id001
+      key: &id003
         unbounded: a mutable-message key built from a guild or request id; span attribute
           only, never a metric label
     description: Create, edit or re-send one tracked editable message
     kind: internal
   message_dispatcher.remove_mutable:
     attributes:
-      key:
-        unbounded: a mutable-message key built from a guild or request id; span attribute
-          only, never a metric label
+      key: *id003
     description: Forget one tracked editable message and delete it
     kind: internal
   message_dispatcher.send:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: Send one batch of messages to a channel
     kind: internal
   message_dispatcher.update_mutable_channel:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-      key:
-        unbounded: a mutable-message key built from a guild or request id; span attribute
-          only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
+      key: *id003
     description: Move a tracked editable message to another channel
     kind: internal
   utils.message_send_async:

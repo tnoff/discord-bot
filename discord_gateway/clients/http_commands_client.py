@@ -20,6 +20,7 @@ import logging
 from uuid import uuid4
 
 import aiohttp
+from opentelemetry.trace import SpanKind
 
 from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.routes import commands as command_routes
@@ -29,6 +30,7 @@ from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import CommandAcceptedResponse, CommandRequestBody, parse_args
 from discord_core.types.guild_teardown import GuildTeardownAccepted
 from discord_core.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
+from discord_core.utils.otel import async_otel_span_wrapper, async_untraced_span
 
 from discord_gateway.interfaces.commands_client import CommandsUnavailable
 
@@ -91,10 +93,15 @@ class HttpCommandsClient(HttpClientMixin):
         session = self._get_session()
 
         async def _call():
-            async with session.request(
+            # The call's one CLIENT span, named by route like the commands pod's request span it parents.
+            # Without request spans there is none, as before: the header carries the caller's own span.
+            span_name = self._request_span_name(route)
+            span_cm = async_otel_span_wrapper(span_name, kind=SpanKind.CLIENT) if span_name else async_untraced_span()
+            async with span_cm, session.request(
                     route.method, url, json=body,
                     headers=self._trace_headers(),
                     timeout=aiohttp.ClientTimeout(total=ACCEPT_TIMEOUT_SECONDS)) as resp:
+                self._tag_request_span(route, resp.status)
                 if 400 <= resp.status < 500:
                     # The sender's bug, not the pod's health: handed back rather than raised so the
                     # breaker, which counts an exception as a failure, does not count it.

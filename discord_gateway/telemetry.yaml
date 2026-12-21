@@ -139,9 +139,47 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  POST /v1/commands/{command}:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/commands/{command}
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+        - '500'
+        - '501'
+        - '503'
+    description: Serve or call POST /v1/commands/{command}
+    kind: client
+  POST /v1/guilds/{guild_id}/teardown:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/guilds/{guild_id}/teardown
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+        - '503'
+    description: Serve or call POST /v1/guilds/{guild_id}/teardown
+    kind: client
   music.cleanup:
     attributes:
-      discord.guild:
+      discord.guild: &id001
         unbounded: a Discord guild id; span attribute only, never a metric label
     description: 'Tear down one guild: stop its player, drop its queue and leave the
       voice channel'
@@ -166,22 +204,19 @@ spans:
     kind: internal
   music.get_player:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: Find or create the player for one guild
     kind: internal
   music.join_voice:
     attributes:
       discord.channel:
         unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: Join a guild voice channel
     kind: client
   music.play_track:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
       music.media_download.video_url:
         unbounded: the media URL being fetched; span attribute only, never a metric
           label

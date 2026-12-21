@@ -155,6 +155,655 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  GET /v1/dispatch/results/{request_id}:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v1/dispatch/results/{request_id}
+      http.status_code:
+        values:
+        - '200'
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call GET /v1/dispatch/results/{request_id}
+    kind: client
+  POST /v1/commands/{command}:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/commands/{command}
+      http.status_code:
+        values:
+        - '422'
+    description: Serve a POST request on /v1/commands/{command}
+    kind: server
+  POST /v1/dispatch/change_member_role:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/change_member_role
+      http.status_code:
+        values:
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call POST /v1/dispatch/change_member_role
+    kind: client
+  POST /v1/dispatch/fetch_member:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_member
+      http.status_code:
+        values:
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call POST /v1/dispatch/fetch_member
+    kind: client
+  POST /v1/dispatch/fetch_role_members:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_role_members
+      http.status_code:
+        values:
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call POST /v1/dispatch/fetch_role_members
+    kind: client
+  POST /v1/dispatch/fetch_roles:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_roles
+      http.status_code:
+        values:
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call POST /v1/dispatch/fetch_roles
+    kind: client
+  POST /v1/guilds/{guild_id}/teardown:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/guilds/{guild_id}/teardown
+      http.status_code:
+        values:
+        - '422'
+    description: Serve a POST request on /v1/guilds/{guild_id}/teardown
+    kind: server
+  POST /v2/database/guild_analytics/get_analytics:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: &id001
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/guild_analytics/get_analytics
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod for a guild's play analytics
+    kind: client
+  POST /v2/database/markov/add_channel:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.channel: &id002
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/markov/add_channel
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's markov store to add channel
+    kind: client
+  POST /v2/database/markov/generate_words:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/markov/generate_words
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's markov store to generate words
+    kind: client
+  POST /v2/database/markov/get_channel:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.channel: *id002
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/markov/get_channel
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's markov store to get channel
+    kind: client
+  POST /v2/database/markov/list_guild_channel_ids:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/markov/list_guild_channel_ids
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's markov store to list guild channel ids
+    kind: client
+  POST /v2/database/markov/remove_channel:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.channel: *id002
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/markov/remove_channel
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's markov store to remove channel
+    kind: client
+  POST /v2/database/playlist/add_items:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/add_items
+      http.status_code:
+        values:
+        - '200'
+      playlist.id: &id003
+        unbounded: one per playlist row; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to add items
+    kind: client
+  POST /v2/database/playlist/count_playlists:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/count_playlists
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to count playlists
+    kind: client
+  POST /v2/database/playlist/create_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/create_playlist
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to create playlist
+    kind: client
+  POST /v2/database/playlist/delete_item:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/delete_item
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to delete item
+    kind: client
+  POST /v2/database/playlist/delete_item_by_index:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/delete_item_by_index
+      http.status_code:
+        values:
+        - '200'
+      playlist.id: *id003
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to delete item by index
+    kind: client
+  POST /v2/database/playlist/delete_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/delete_playlist
+      http.status_code:
+        values:
+        - '200'
+      playlist.id: *id003
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to delete playlist
+    kind: client
+  POST /v2/database/playlist/ensure_history_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/ensure_history_playlist
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to ensure history playlist
+    kind: client
+  POST /v2/database/playlist/get_history_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/get_history_playlist
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to get history playlist
+    kind: client
+  POST /v2/database/playlist/get_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/get_playlist
+      http.status_code:
+        values:
+        - '200'
+      playlist.id: *id003
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to get playlist
+    kind: client
+  POST /v2/database/playlist/get_playlist_by_name:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/get_playlist_by_name
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to get playlist by name
+    kind: client
+  POST /v2/database/playlist/list_items:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/list_items
+      http.status_code:
+        values:
+        - '200'
+      playlist.id: *id003
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to list items
+    kind: client
+  POST /v2/database/playlist/list_playlists:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild: *id001
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/list_playlists
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to list playlists
+    kind: client
+  POST /v2/database/playlist/mark_queued:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/mark_queued
+      http.status_code:
+        values:
+        - '200'
+      playlist.id: *id003
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to mark queued
+    kind: client
+  POST /v2/database/playlist/rename_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/rename_playlist
+      http.status_code:
+        values:
+        - '200'
+      playlist.id: *id003
+      retry_count:
+        values:
+        - '0'
+    description: Call the db pod's playlist store to rename playlist
+    kind: client
+  POST /v2/search/input:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/input
+      http.status_code:
+        values:
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call POST /v2/search/input
+    kind: client
+  POST /v2/search/spotify:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/spotify
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the search pod for a Spotify lookup
+    kind: client
+  POST /v2/search/youtube:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/youtube
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the search pod for a YouTube lookup
+    kind: client
+  POST /v2/search/ytmusic:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/ytmusic
+      http.status_code:
+        values:
+        - '202'
+        - '409'
+        - '429'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call POST /v2/search/ytmusic
+    kind: client
+  POST /v2/search/ytmusic/block:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/ytmusic/block
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the search pod to block the YouTube Music search queue
+    kind: client
+  POST /v2/search/ytmusic/clear:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/ytmusic/clear
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the search pod to clear the YouTube Music search queue
+    kind: client
   commands.run:
     attributes:
       command.name:
@@ -167,167 +816,3 @@ spans:
     description: Run one command taken off the command queue for a guild; command.name
       says which
     kind: consumer
-  guild_analytics_store.get_analytics:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod for a guild's play analytics
-    kind: client
-  markov_store.add_channel:
-    attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's markov store to add channel
-    kind: client
-  markov_store.generate_words:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's markov store to generate words
-    kind: client
-  markov_store.get_channel:
-    attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's markov store to get channel
-    kind: client
-  markov_store.list_guild_channel_ids:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's markov store to list guild channel ids
-    kind: client
-  markov_store.remove_channel:
-    attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's markov store to remove channel
-    kind: client
-  media_search.spotify:
-    attributes: {}
-    description: Ask the search pod for a Spotify lookup
-    kind: client
-  media_search.submit_input:
-    attributes: {}
-    description: Submit one !play input to the search pod
-    kind: client
-  media_search.youtube:
-    attributes: {}
-    description: Ask the search pod for a YouTube lookup
-    kind: client
-  playlist_store.add_items:
-    attributes:
-      playlist.id:
-        unbounded: one per playlist row; span attribute only, never a metric label
-    description: Call the db pod's playlist store to add items
-    kind: client
-  playlist_store.count_playlists:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's playlist store to count playlists
-    kind: client
-  playlist_store.create_playlist:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's playlist store to create playlist
-    kind: client
-  playlist_store.delete_item:
-    attributes: {}
-    description: Call the db pod's playlist store to delete item
-    kind: client
-  playlist_store.delete_item_by_index:
-    attributes:
-      playlist.id:
-        unbounded: one per playlist row; span attribute only, never a metric label
-    description: Call the db pod's playlist store to delete item by index
-    kind: client
-  playlist_store.delete_playlist:
-    attributes:
-      playlist.id:
-        unbounded: one per playlist row; span attribute only, never a metric label
-    description: Call the db pod's playlist store to delete playlist
-    kind: client
-  playlist_store.ensure_history_playlist:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's playlist store to ensure history playlist
-    kind: client
-  playlist_store.get_history_playlist:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's playlist store to get history playlist
-    kind: client
-  playlist_store.get_playlist:
-    attributes:
-      playlist.id:
-        unbounded: one per playlist row; span attribute only, never a metric label
-    description: Call the db pod's playlist store to get playlist
-    kind: client
-  playlist_store.get_playlist_by_name:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's playlist store to get playlist by name
-    kind: client
-  playlist_store.list_items:
-    attributes:
-      playlist.id:
-        unbounded: one per playlist row; span attribute only, never a metric label
-    description: Call the db pod's playlist store to list items
-    kind: client
-  playlist_store.list_playlists:
-    attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-    description: Call the db pod's playlist store to list playlists
-    kind: client
-  playlist_store.mark_queued:
-    attributes:
-      playlist.id:
-        unbounded: one per playlist row; span attribute only, never a metric label
-    description: Call the db pod's playlist store to mark queued
-    kind: client
-  playlist_store.rename_playlist:
-    attributes:
-      playlist.id:
-        unbounded: one per playlist row; span attribute only, never a metric label
-    description: Call the db pod's playlist store to rename playlist
-    kind: client
-  utils.retry_broker_command:
-    attributes:
-      api_version:
-        values:
-        - v2
-      retry_count:
-        values:
-        - '0'
-    description: Run one command against the broker, retrying; retry_count is how
-      many retries it took
-    kind: client
-  youtube_music_search.block:
-    attributes: {}
-    description: Ask the search pod to block the YouTube Music search queue
-    kind: client
-  youtube_music_search.clear:
-    attributes: {}
-    description: Ask the search pod to clear the YouTube Music search queue
-    kind: client
-  youtube_music_search.submit:
-    attributes:
-      queue.submit_rejection:
-        values:
-        - PutsBlocked
-        - QueueFull
-    description: Submit one search to the search pod; queue.submit_rejection says
-      why it was refused
-    kind: client

@@ -31,12 +31,11 @@ import logging
 from typing import Protocol
 
 from aiohttp import web
-from opentelemetry.trace import SpanKind
+from opentelemetry import trace
 from pydantic import ValidationError
 
 from discord_core.exceptions import MediaSearchError
 from discord_core.servers.base import AiohttpServerBase
-from discord_core.utils.otel import otel_span_wrapper
 
 from discord_core.routes import media_search as media_search_routes
 from discord_core.types.media_search import (MediaSearchErrorBody, MediaSearchResponse, SpotifySourceRequest,
@@ -62,6 +61,9 @@ class SearchInputSink(Protocol):
 
 class MediaSearchHttpServer(AiohttpServerBase):
     '''aiohttp HTTP server fronting a MediaSearchClient's two provider calls.'''
+
+    # One SERVER span per request, opened by the base (core 3.67.0): named by route, so handlers open none.
+    TRACE_REQUESTS = True
 
     def __init__(self, media_search_client: MediaSearchClient,
                  host: str = '0.0.0.0',  # nosec B104
@@ -97,60 +99,57 @@ class MediaSearchHttpServer(AiohttpServerBase):
             MediaSearchResponse(catalog=catalog).model_dump(mode='json'))
 
     @staticmethod
-    def _respond_error(error: MediaSearchError, span) -> web.Response:
+    def _respond_error(error: MediaSearchError) -> web.Response:
         '''
         Serialise a provider failure as a 200 with a typed error body.
 
-        Kept OK on the span as well as on the wire. A provider saying "no such
+        Kept OK on the request's span as well as on the wire. A provider saying "no such
         playlist" is an answer, not a fault of this pod, and marking it ERROR
         would put every mistyped Spotify URL on the pod's error-rate panels --
         the same call queue_worker_server makes for a blocked-guild submit.
         '''
-        span.set_attributes({'media_search.provider': error.provider,
+        trace.get_current_span().set_attributes({'media_search.provider': error.provider,
                              'media_search.reason': error.reason})
         return web.json_response(
             MediaSearchResponse(error=MediaSearchErrorBody.from_exception(error)).model_dump(mode='json'))
 
     async def _handle_spotify(self, request: web.Request) -> web.Response:
         '''POST /search/spotify — expand a Spotify playlist, album or track.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             ids = SpotifySourceRequest.model_validate(body).ids()
         except ValidationError as exc:
             # Exactly one id, not at least one: see SpotifySourceRequest.
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper(f'{SPAN_PREFIX}.spotify', context=ctx, kind=SpanKind.SERVER) as span:
-            try:
-                catalog = await self._media_search_client.spotify_source(**ids)
-            except MediaSearchError as exc:
-                return self._respond_error(exc, span)
-            return self._respond(catalog)
+        try:
+            catalog = await self._media_search_client.spotify_source(**ids)
+        except MediaSearchError as exc:
+            return self._respond_error(exc)
+        return self._respond(catalog)
 
     async def _handle_youtube(self, request: web.Request) -> web.Response:
         '''POST /search/youtube — expand a YouTube playlist.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             playlist_id = YoutubeSourceRequest.model_validate(body).playlist_id
         except ValidationError as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper(f'{SPAN_PREFIX}.youtube', context=ctx, kind=SpanKind.SERVER) as span:
-            try:
-                catalog = await self._media_search_client.youtube_source(playlist_id)
-            except MediaSearchError as exc:
-                return self._respond_error(exc, span)
-            return self._respond(catalog)
+        try:
+            catalog = await self._media_search_client.youtube_source(playlist_id)
+        except MediaSearchError as exc:
+            return self._respond_error(exc)
+        return self._respond(catalog)
 
     async def _handle_input(self, request: web.Request) -> web.Response:
         '''POST /search/input — store a `!play` input; the expansion happens off the request.'''
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             search_input = SearchInputRequest.model_validate(body)
         except ValidationError as exc:
             raise web.HTTPUnprocessableEntity() from exc
         if self.input_sink is None:
             raise web.HTTPServiceUnavailable(reason='No input queue on this pod')
-        with otel_span_wrapper(f'{SPAN_PREFIX}.input', context=ctx, kind=SpanKind.SERVER):
-            duplicate = await self.input_sink.submit_input(search_input)
+        duplicate = await self.input_sink.submit_input(search_input)
         return web.json_response(
             SearchInputResponse(request_id=search_input.request_id, duplicate=duplicate).model_dump(),
             status=202)

@@ -18,7 +18,9 @@ def recording_tracer():
 
 
 def record_spans(mocker) -> InMemorySpanExporter:
-    '''Swap a recording tracer into discord_core.utils.otel; return the exporter its spans reach.'''
+    '''Swap a recording tracer into discord_core.utils.otel and the server base (which holds its own
+    reference, for the request span); return the exporter their spans reach.'''
     tracer, exporter = recording_tracer()
     mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    mocker.patch('discord_core.servers.base.TRACER', tracer)
     return exporter

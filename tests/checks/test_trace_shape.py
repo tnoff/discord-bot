@@ -61,7 +61,7 @@ async def test_a_db_route_arrives_as_one_connected_tree(mocker, fake_engine):  #
     spans = await _capture_add_channel(mocker, fake_engine)
 
     root = assert_one_connected_trace(spans)
-    assert root.name == 'markov_store.add_channel'
+    assert root.name == 'POST /v2/database/markov/add_channel'
 
 
 @pytest.mark.asyncio
@@ -77,7 +77,7 @@ async def test_the_tree_actually_crosses_the_process_seam(mocker, fake_engine): 
 
     remote_parents = [span.name for span in spans
                       if span.parent is not None and span.parent.is_remote]
-    assert remote_parents == ['database.markov.add_channel']
+    assert remote_parents == ['POST /v2/database/markov/add_channel']
 
 
 @pytest.mark.asyncio

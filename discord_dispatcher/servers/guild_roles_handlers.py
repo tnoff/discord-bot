@@ -14,14 +14,11 @@ from dataclasses import dataclass
 from typing import Awaitable, Callable
 
 from aiohttp import web
-from opentelemetry.propagate import extract
-from opentelemetry.trace import SpanKind
 
 from discord_core.routes import guild_roles as guild_roles_routes
 from discord_core.routes.route import Route
 from discord_core.types import guild_roles as bodies
 from discord_core.utils.dispatch_queue import dispatch_request_id
-from discord_core.utils.otel import otel_span_wrapper
 
 from discord_dispatcher.workers import guild_roles as calls
 
@@ -62,13 +59,11 @@ class GuildRolesHandlersMixin:
 
     def _handler_for(self, call: _Call) -> Callable:
         async def handle(request: web.Request) -> web.Response:
-            ctx = extract(request.headers)
             body = await self._body(request, call.request_model)
             params = {field: getattr(body, field) for field in call.fields}
             # call_id is hashed, span_context is not: the id must differ per call and not per trace.
             request_id = dispatch_request_id({'kind': call.kind, **params, 'call_id': body.call_id})
-            with otel_span_wrapper(f'dispatch.{call.kind}', context=ctx, kind=SpanKind.SERVER):
-                await self._dispatcher.enqueue_guild_roles_call(
-                    request_id, call.kind, params, span_context=body.span_context)
+            await self._dispatcher.enqueue_guild_roles_call(
+                request_id, call.kind, params, span_context=body.span_context)
             return web.json_response(call.response_model(request_id=request_id).model_dump(), status=202)
         return handle

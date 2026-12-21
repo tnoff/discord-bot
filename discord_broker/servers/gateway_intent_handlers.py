@@ -13,14 +13,11 @@ statuses are 422, for a request the caller got wrong.
 from typing import Callable
 
 from aiohttp import web
-from opentelemetry.propagate import extract
-from opentelemetry.trace import SpanKind
 
 from discord_core.routes import gateway_intents as intent_routes
 from discord_core.routes.route import Route
 from discord_core.types import broker_responses
 from discord_core.types.gateway_intents import IntentKind
-from discord_core.utils.otel import otel_span_wrapper
 
 
 def _guild_id(request: web.Request) -> int:
@@ -45,7 +42,7 @@ class GatewayIntentHandlersMixin:
         }
 
     async def _handle_submit_intent(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         guild_id = _guild_id(request)
         try:
             kind = IntentKind(body['kind']).value
@@ -54,8 +51,7 @@ class GatewayIntentHandlersMixin:
                 raise TypeError('params must be an object')
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.submit_intent', context=ctx, kind=SpanKind.SERVER):
-            intent_id = await self._gateway_intents.submit(guild_id, kind, params)
+        intent_id = await self._gateway_intents.submit(guild_id, kind, params)
         return web.json_response(broker_responses.SubmitIntentResponse(intent_id=intent_id).model_dump())
 
     async def _handle_claim_intents(self, request: web.Request) -> web.Response:
@@ -67,25 +63,20 @@ class GatewayIntentHandlersMixin:
         claimed = await self._gateway_intents.claim(request.match_info['gateway_id'])
         if not claimed:
             return web.Response(status=204)
-        with otel_span_wrapper('broker.claim_intents', context=extract(request.headers),
-                               kind=SpanKind.SERVER):
-            return web.json_response(broker_responses.ClaimIntentsResponse(
-                intents=[broker_responses.IntentBody(**item) for item in claimed]).model_dump())
+        return web.json_response(broker_responses.ClaimIntentsResponse(
+            intents=[broker_responses.IntentBody(**item) for item in claimed]).model_dump())
 
     async def _handle_complete_intent(self, request: web.Request) -> web.Response:
-        ctx, body = await self._read_body(request)
+        _, body = await self._read_body(request)
         try:
             ok = bool(body['ok'])
             error = body.get('error')
             error = None if error is None else str(error)
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper('broker.complete_intent', context=ctx, kind=SpanKind.SERVER):
-            recorded = await self._gateway_intents.complete(request.match_info['intent_id'], ok, error)
+        recorded = await self._gateway_intents.complete(request.match_info['intent_id'], ok, error)
         return web.json_response(broker_responses.CompleteIntentResponse(recorded=recorded).model_dump())
 
     async def _handle_get_intent_result(self, request: web.Request) -> web.Response:
-        with otel_span_wrapper('broker.get_intent_result', context=extract(request.headers),
-                               kind=SpanKind.SERVER):
-            result = await self._gateway_intents.result(request.match_info['intent_id'])
+        result = await self._gateway_intents.result(request.match_info['intent_id'])
         return web.json_response(broker_responses.IntentResultResponse(**result).model_dump())

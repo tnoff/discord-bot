@@ -13,6 +13,7 @@ from discord_core.types.search import SearchResult
 from discord_broker.workers import guild_queue_registry as registry_module
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.fakes.broker_servers import make_broker_http_server, make_guild_queue_broker
+from testing.tracing_support import record_spans
 
 GUILD = 5
 
@@ -198,6 +199,27 @@ async def test_poll_is_204_only_when_nothing_changed_and_no_skip_pending(env):
         assert body == {'version': 2, 'skip_for': uuid}
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_poll_with_no_news_and_a_claim_with_nothing_to_claim_are_marked_idle(env, mocker):
+    '''The collector keeps these out of Tempo (docker-apps filter/drop-idle-polls) by this attribute; spanmetrics
+    still counts them. A poll that returned news, and a claim that took a track, are not marked.'''
+    exporter = record_spans(mocker)
+    uuid = await _with_download(env.broker, 'one')
+    await env.queue.enqueue(GUILD, uuid)
+    client = await _client(env.server)
+    poll = _path(guild_queue_routes.POLL_GUILD_QUEUE)
+    claim = _path(guild_queue_routes.CLAIM_TRACK)
+    try:
+        assert (await client.get(poll + '?since=1')).status == 204
+        assert (await client.get(poll + '?since=0')).status == 200
+        assert (await client.post(claim, json={'gateway_id': 'gw-1'})).status == 200   # takes the track
+        assert (await client.post(claim, json={'gateway_id': 'gw-1'})).status == 200   # nothing left
+    finally:
+        await client.close()
+    marked = [bool(s.attributes.get('discord.idle_poll')) for s in exporter.get_finished_spans()]
+    assert marked == [True, False, False, True]
 
 
 # ---------------------------------------------------------------------------

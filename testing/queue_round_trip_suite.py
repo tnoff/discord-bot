@@ -70,31 +70,33 @@ class QueueRoundTripSuite(QueueSuiteBase):
         assert worker.submit.await_count > 1
 
     @pytest.mark.asyncio
-    async def test_a_refusal_leaves_both_submit_spans_ok(self, mocker):
-        '''The client span and the server span both end OK, or every blocked-guild submit reads as an error.'''
+    async def test_a_refusal_leaves_the_pods_request_span_ok_and_linked(self, mocker):
+        '''The pod's request span is a child of the call's client span and ends OK, or every blocked-guild submit
+        reads as a server fault.'''
         exporter = record_spans(mocker)
         worker, tc = self.make_pod()
         worker.submit = AsyncMock(side_effect=PutsBlocked('blocked'))
         async with tc:
             with pytest.raises(PutsBlocked):
                 await self.make_client(tc).submit(7, self.request(7))
-        prefix = self.client_cls.SPAN_PREFIX
-        spans = [s for s in exporter.get_finished_spans() if s.name == f'{prefix}.submit']
-        assert len(spans) == 2, [s.name for s in exporter.get_finished_spans()]
-        for span in spans:
-            assert span.status.status_code is not StatusCode.ERROR
-            assert span.attributes['queue.submit_rejection'] == 'PutsBlocked'
+        spans = exporter.get_finished_spans()
+        client = next(s for s in spans if s.kind.name == 'CLIENT')
+        server = next(s for s in spans if s.kind.name == 'SERVER')
+        assert server.parent.span_id == client.context.span_id
+        assert server.status.status_code is not StatusCode.ERROR
+        assert server.attributes['queue.submit_rejection'] == 'PutsBlocked'
 
     @pytest.mark.asyncio
     async def test_real_work_is_traced_on_both_halves(self, mocker):
-        '''A submit loses work if it fails, so it emits the client retry span and the server handler span.'''
+        '''A submit loses work if it fails, so it is traced end to end: one CLIENT span for the call and the pod's
+        request span under it, both named by the route.'''
         exporter = record_spans(mocker)
         _, tc = self.make_pod()
         async with tc:
             await self.make_client(tc).submit(7, self.request(7))
-        names = [s.name for s in exporter.get_finished_spans()]
-        assert 'utils.retry_broker_command' in names
-        assert f'{self.client_cls.SPAN_PREFIX}.submit' in names
+        by_kind = {s.kind.name: s.name for s in exporter.get_finished_spans()}
+        assert by_kind['CLIENT'] == by_kind['SERVER']
+        assert by_kind['CLIENT'].startswith('POST ')
 
     @pytest.mark.asyncio
     async def test_a_clear_round_trip_preserves_what_the_predicate_keeps(self):

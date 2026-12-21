@@ -79,18 +79,36 @@ metrics:
     type: gauge
     unit: '1'
 spans:
-  database.playlist.create_playlist:
+  POST /v2/database/playlist/create_playlist:
     attributes:
       api_version:
         values:
         - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/create_playlist
+      http.status_code:
+        values:
+        - '200'
     description: Serve a request to create a playlist
     kind: server
-  database.playlist.list_playlists:
+  POST /v2/database/playlist/list_playlists:
     attributes:
       api_version:
         values:
         - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/list_playlists
+      http.status_code:
+        values:
+        - '200'
     description: Serve a request to list a guild's playlists
     kind: server
   db.backup.run:
@@ -100,7 +118,7 @@ spans:
     kind: internal
   db.guild_analytics_store.get_analytics:
     attributes:
-      discord.guild:
+      discord.guild: &id001
         unbounded: a Discord guild id; span attribute only, never a metric label
     description: 'Database call: guild analytics store, get analytics'
     kind: internal
@@ -110,8 +128,7 @@ spans:
         values:
         - 'False'
         - 'True'
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: 'Database call: guild analytics store, record play'
     kind: internal
   db.loop_lease.acquire:
@@ -120,24 +137,20 @@ spans:
     kind: internal
   db.markov_store.add_channel:
     attributes:
-      discord.channel:
+      discord.channel: &id002
         unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: 'Database call: markov store, add channel'
     kind: internal
   db.markov_store.generate_words:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: 'Database call: markov store, generate words'
     kind: internal
   db.markov_store.get_channel:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: 'Database call: markov store, get channel'
     kind: internal
   db.markov_store.list_channels:
@@ -146,8 +159,7 @@ spans:
     kind: internal
   db.markov_store.list_guild_channel_ids:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: 'Database call: markov store, list guild channel ids'
     kind: internal
   db.markov_store.prune_relations_before:
@@ -156,26 +168,20 @@ spans:
     kind: internal
   db.markov_store.remove_channel:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: 'Database call: markov store, remove channel'
     kind: internal
   db.markov_store.reset_channel:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: 'Database call: markov store, reset channel'
     kind: internal
   db.markov_store.save_messages:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: 'Database call: markov store, save messages'
     kind: internal
   db.playlist_store.add_items:
@@ -184,8 +190,7 @@ spans:
     kind: internal
   db.playlist_store.create_playlist:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: 'Database call: playlist store, create playlist'
     kind: internal
   db.playlist_store.delete_item_by_index:
@@ -198,8 +203,7 @@ spans:
     kind: internal
   db.playlist_store.ensure_history_playlist:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: 'Database call: playlist store, ensure history playlist'
     kind: internal
   db.playlist_store.list_items:
@@ -208,8 +212,7 @@ spans:
     kind: internal
   db.playlist_store.list_playlists:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: 'Database call: playlist store, list playlists'
     kind: internal
   db.playlist_store.record_history_item:
@@ -228,7 +231,7 @@ spans:
       music.media_request.search_type:
         values:
         - direct
-      music.media_request.uuid:
+      music.media_request.uuid: &id003
         unbounded: one per request; span attribute only, never a metric label
       retry_count:
         values:
@@ -240,8 +243,7 @@ spans:
       music.media_download.video_url:
         unbounded: the media URL being fetched; span attribute only, never a metric
           label
-      music.media_request.uuid:
-        unbounded: one per request; span attribute only, never a metric label
+      music.media_request.uuid: *id003
     description: Look up the cache rows for one file
     kind: internal
   db.video_cache.ready_remove:
@@ -269,24 +271,19 @@ spans:
     kind: internal
   markov.channel_check:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: Decide whether one channel is one the markov loop may read
     kind: internal
   markov.emojis_result:
     attributes:
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.guild: *id001
     description: Handle the emojis result the dispatcher returned for the markov loop
     kind: consumer
   markov.history_result:
     attributes:
-      discord.channel:
-        unbounded: a Discord channel id; span attribute only, never a metric label
-      discord.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
+      discord.channel: *id002
+      discord.guild: *id001
     description: Handle the channel history the dispatcher returned for the markov
       loop
     kind: consumer

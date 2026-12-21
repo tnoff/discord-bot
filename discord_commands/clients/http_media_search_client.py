@@ -20,11 +20,9 @@ of [bot].
 '''
 import logging
 
-from opentelemetry.trace import SpanKind
 
 from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.routes.route import Route
-from discord_core.utils.otel import async_otel_span_wrapper
 
 from discord_core.routes import media_search as media_search_routes
 from discord_core.types.catalog import CatalogResponse
@@ -90,7 +88,7 @@ class HttpMediaSearchClient(HttpClientMixin):
         # rather than after a round trip and its retries.
         request = SpotifySourceRequest(playlist_id=playlist_id or None, album_id=album_id or None,
                                        track_id=track_id or None)
-        async with async_otel_span_wrapper(f'{SPAN_PREFIX}.spotify', kind=SpanKind.CLIENT):
+        async with self.op_span(f'{SPAN_PREFIX}.spotify'):
             return await self._expand(media_search_routes.SPOTIFY, request.ids())
 
     async def youtube_source(self, playlist_id: str) -> CatalogResponse:
@@ -99,7 +97,7 @@ class HttpMediaSearchClient(HttpClientMixin):
 
         playlist_id : ID of youtube playlist
         '''
-        async with async_otel_span_wrapper(f'{SPAN_PREFIX}.youtube', kind=SpanKind.CLIENT):
+        async with self.op_span(f'{SPAN_PREFIX}.youtube'):
             return await self._expand(media_search_routes.YOUTUBE,
                                       YoutubeSourceRequest(playlist_id=playlist_id).model_dump())
 
@@ -110,6 +108,6 @@ class HttpMediaSearchClient(HttpClientMixin):
         The pod answers once the input is stored, and nothing after that depends on this process. A
         retry sends the same request id, so it can never queue the input twice.
         '''
-        async with async_otel_span_wrapper(f'{SPAN_PREFIX}.submit_input', kind=SpanKind.CLIENT):
+        async with self.op_span(f'{SPAN_PREFIX}.submit_input'):
             payload = await self._call_route(media_search_routes.INPUT, request.model_dump(mode='json'))
         return self._validate(SearchInputResponse, payload).duplicate

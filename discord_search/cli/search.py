@@ -53,6 +53,7 @@ from typing import Awaitable, Callable
 
 import click
 
+from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
 from discord_core.cli._lib.worker_pod import (
     build_redis_health_server, drive_loop, require_broker_url, require_redis_manager,
@@ -107,6 +108,7 @@ DEFAULT_SEARCH_SERVER_PORT = 8084
 @click.argument('config_file', type=click.Path(dir_okay=False))
 def main(config_file):
     '''Run the standalone search process (Redis search worker + HTTP server).'''
+    enable_request_spans()
     settings, general_config = parse_and_validate_config(config_file)
     run(settings, general_config)
 

@@ -43,6 +43,9 @@ class DownloadHttpServer(QueueWorkerHttpServer):
     # collide on this label.  Matches the search pod's existing
     # 'youtube_music_search_server' convention.
     SERVER_NAME: ClassVar[str | None] = 'downloader_server'
+
+    # One SERVER span per request, opened by the base (core 3.67.0): named by route, so handlers open none.
+    TRACE_REQUESTS = True
     DEFAULT_PORT: ClassVar[int] = 8083
 
     def __init__(self, worker: RedisDownloadWorker, host: str = '0.0.0.0',  # nosec B104
