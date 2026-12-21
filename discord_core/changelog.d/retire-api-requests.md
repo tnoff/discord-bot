@@ -3,3 +3,4 @@
 - `async_retry_broker_command` takes `patient` (default True) instead of `traced`: a poller passes `patient=False` to keep the short connection retry, and every call has a span. `unsampled_context` and the clients' `traced=` parameter are removed.
 - With request spans on, `op_span` yields a non-recording span rather than the caller's own, so an operation that stamps its `as span` (the queue-worker client's `queue.submit_rejection`) no longer writes to the caller's span.
 - A handler that marks its request span ERROR and returns a body keeps it ERROR; the request span only fills in OK when nobody else set a status.
+- The `pod_lifecycle_drain_seconds` gauge is retired: `pod_lifecycle_phase` already says when a pod is draining, and the drain's length is the time the series spends at 2 or 3. The `discord-pod-drain-near-grace` alert and the Discord Health drain panel in docker-apps read it and need repointing.

@@ -68,11 +68,6 @@ class MetricNaming(Enum):
     # pod_ready_check on that label. A pod killed mid-drain leaves a last value below 4.
     POD_LIFECYCLE_PHASE = 'pod_lifecycle_phase'
 
-    # How long the pod has spent draining, in seconds, from DRAINING until STOPPED (the final
-    # value is the whole drain; while it is still draining it is the time so far). Absent
-    # before DRAINING. It exists to compare against terminationGracePeriodSeconds: a drain
-    # that reaches the grace period is SIGKILLed, and this warns before that happens.
-    POD_LIFECYCLE_DRAIN_SECONDS = 'pod_lifecycle_drain_seconds'
 
     # Readiness. Two metrics, not one, because a pod reporting its OWN health and
     # the bot PROBING a peer answer different questions -- and folding them into
