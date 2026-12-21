@@ -1,1 +1,0 @@
-- The pod runs on the shared pod runner (`run_pod`): the dispatch server and the message dispatcher drain in the runner's order, the bot stays logged in through the drain and leaves before Redis closes (it used to be closed before the dispatcher stopped). Pins core 3.71.0 (#1254).

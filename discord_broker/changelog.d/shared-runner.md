@@ -1,1 +1,0 @@
-- The pod closes its dispatch client in CLOSING, after the drain, so the sends it has in flight land before the session goes. Pins core 3.71.0 (#1254).
