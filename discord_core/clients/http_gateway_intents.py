@@ -3,7 +3,7 @@ HTTP half of the gateway-intent surface, split out of http_broker_client.
 
 Same shape and reasoning as http_guild_queue: gateway coordination the broker pod hosts, so it
 gets its own mixin rather than widening HttpBrokerClient further.  Mixed into HttpBrokerClient,
-which supplies _call_route, _route_url, _validate, _trace_headers and _get_session.
+which supplies _call_route, _route_url, _validate, _get_session.
 
 Its routes are declared in routes/gateway_intents.py and are part of the broker seam: they are in
 routes/broker.py's ALL, so in HttpBrokerClient.ROUTES_CALLED, and the peer route check covers them.
@@ -39,22 +39,16 @@ class HttpGatewayIntentsMixin:
         '''
         POST /gateways/{gateway_id}/intents/claim — take every pending intent, leasing them.
 
-        The empty (204) path intentionally mints NO span and skips the retry wrapper, like
-        poll_guild_queue: this is polled several times a second even when idle, and a span per
-        empty poll churns allocations for no signal.  The span is only opened once there is a
-        body to parse.
+        Polled several times a second even when idle: an empty (204) answer marks its span idle and
+        the collector drops it.
         '''
-        url = self._route_url(intent_routes.CLAIM_INTENTS, gateway_id=gateway_id)
-        session = self._get_session()
-        async with session.request(intent_routes.CLAIM_INTENTS.method, url,
-                                   headers=self._trace_headers()) as resp:
-            if resp.status == _NO_CONTENT_STATUS:
-                return []
-            resp.raise_for_status()
-            payload = await resp.json()
-        async with self.op_span('broker.claim_intents',
-                                           attributes={'music.gateway_id': gateway_id}):
-            body = self._validate(ClaimIntentsResponse, payload)
+        async with self.op_span('broker.claim_intents', attributes={'music.gateway_id': gateway_id}):
+            payload = await self._call_route(intent_routes.CLAIM_INTENTS, patient=False,
+                                             idle=lambda status, _: status == _NO_CONTENT_STATUS,
+                                             gateway_id=gateway_id)
+        if payload is None:
+            return []
+        body = self._validate(ClaimIntentsResponse, payload)
         return [GatewayIntent(id=item.id, guild_id=item.guild_id, kind=IntentKind(item.kind),
                               params=item.params) for item in body.intents]
 

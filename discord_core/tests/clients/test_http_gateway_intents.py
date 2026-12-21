@@ -13,12 +13,13 @@ import pytest
 
 from discord_core.clients import http_gateway_intents
 from discord_core.clients.http_broker_client import HttpBrokerClient
-from discord_core.clients.http_client_base import SeamResponseInvalid
+from discord_core.clients.http_client_base import HttpClientMixin, SeamResponseInvalid
 from discord_core.interfaces.gateway_intent_client import GatewayIntentClient
 from discord_core.routes import gateway_intents as intent_routes
 from discord_core.types.gateway_intents import GatewayIntent, IntentKind, IntentResult
 
 from discord_core.tests.clients.stub_broker import StubBrokerBase, connected
+from testing.tracing_support import recording_tracer
 
 GUILD = 42
 GATEWAY = 'gw-1'
@@ -114,6 +115,21 @@ async def test_claim_with_nothing_pending_is_empty():
     async with _connected(stub) as client:
         assert await client.claim_intents(GATEWAY) == []
     assert stub.last(intent_routes.CLAIM_INTENTS)['match'] == {'gateway_id': GATEWAY}
+
+
+@pytest.mark.asyncio
+async def test_claim_with_nothing_pending_marks_its_span_idle(mocker, monkeypatch):
+    '''Polled several times a second: traced, but marked so the collector drops it.'''
+    tracer, exporter = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', True)
+    stub = StubBroker()
+    stub.answer(intent_routes.CLAIM_INTENTS, None, status=204)
+    async with _connected(stub) as client:
+        await client.claim_intents(GATEWAY)
+    span, = exporter.get_finished_spans()
+    assert span.name == 'POST /v2/gateways/{gateway_id}/intents/claim'
+    assert span.attributes['discord.idle_poll'] is True
 
 
 @pytest.mark.asyncio

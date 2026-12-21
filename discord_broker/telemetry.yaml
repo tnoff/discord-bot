@@ -609,6 +609,9 @@ spans:
       api_version:
         values:
         - v2
+      discord.idle_poll:
+        values:
+        - 'True'
       http.request.method:
         values:
         - POST
@@ -617,6 +620,7 @@ spans:
         - /v2/guilds/{guild_id}/claim
       http.status_code:
         values:
+        - '200'
         - '422'
     description: Serve a POST request on /v2/guilds/{guild_id}/claim
     kind: server
@@ -726,6 +730,7 @@ spans:
         - /v2/guilds/{guild_id}/playing/heartbeat
       http.status_code:
         values:
+        - '200'
         - '422'
     description: Serve a POST request on /v2/guilds/{guild_id}/playing/heartbeat
     kind: server

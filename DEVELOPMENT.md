@@ -117,9 +117,10 @@ All of this is per serving pod; the six majors move independently, and a client'
 2. **Roll out servers first, then clients.** Release core, bump the serving pod's pin, and let it
    roll out before any pod that calls it moves to the new core. Clients then move one pod at a time.
    A client still on the old core keeps working, because `/vN/` is still served.
-3. **Watch the old major go quiet.** `api_requests{api_version="vN"}` counts requests per pod
-   (`api_side="served"` is the serving side). The older-major spelling is counted under its own
-   version, so it reaches zero only when no client calls it any more. The table in
+3. **Watch the old major go quiet.** Every request is a span, and the collector's span metrics carry
+   `api_version`: `sum by (job, api_version) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER"}[1h]))`
+   counts what each pod served. The older-major spelling is counted under its own version, so it
+   reaches zero only when no client calls it any more. The table in
    [docs/architecture.md](docs/architecture.md#api-versions) shows which majors each pod serves.
 4. **Retire it.** One PR lists `N` in `RETIRED_MAJORS`, removes it from `OLDER_MAJORS`, and deletes
    the old routes, handlers, registry entries and specs. The compat guard exempts paths under a

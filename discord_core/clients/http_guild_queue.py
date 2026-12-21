@@ -13,7 +13,6 @@ Unlike the session mixin, a 404 is NOT swallowed.  A session that cannot be save
 next startup nothing it could not do without; a queue that cannot be reached means no track
 plays.  A broker that predates these routes should fail loudly, not look like an empty queue.
 '''
-from opentelemetry.trace import SpanKind
 
 from discord_core.routes import guild_queue as guild_queue_routes
 from discord_core.types.broker_responses import (
@@ -26,7 +25,6 @@ from discord_core.types.checkout_result import CheckoutResult
 from discord_core.types.guild_queue import ClaimedDownload, GuildQueueSnapshot, PlayingSnapshot
 from discord_core.types.media_download import MediaDownload, media_download_from_dict
 from discord_core.types.playlist_add_request import parse_media_request
-from discord_core.utils.otel import async_otel_span_wrapper, async_untraced_span
 
 _NO_CONTENT_STATUS = 204
 
@@ -42,12 +40,6 @@ def _guild(guild_id: int) -> dict:
 
 class HttpGuildQueueMixin:
     '''Guild-queue calls against a remote BrokerHttpServer.'''
-
-    #: Whether the player's background loops (heartbeat, queue watch, empty-queue claim poll) emit spans. Off by
-    #: default: they run for as long as a track plays, under the long-lived gateway-intent
-    #: span, and one listening session grew a single trace past Tempo's per-trace byte cap.
-    #: HttpBrokerClient sets it from monitoring.tracing.trace_playback_loops.
-    _trace_playback_loops: bool = False
 
     async def enqueue_track(self, guild_id: int, uuid: str, max_size: int = 0) -> str:
         '''POST /guilds/{guild_id}/queue — queue an AVAILABLE entry.  ok, closed, full or duplicate.'''
@@ -124,26 +116,19 @@ class HttpGuildQueueMixin:
         GET /guilds/{guild_id}/queue/state[?since=N] — (version, uuid a skip is pending for),
         or None when nothing changed since `since`.
 
-        The unchanged (204) path intentionally mints NO span and skips the retry wrapper, like
-        next_result: this is polled about once a second per active guild even when idle, and a
-        span per empty poll churns allocations for no signal.  The span is only opened once
-        there is a body to parse.
+        Polled about once a second per active guild, so an unchanged (204) answer marks its span
+        idle and the collector drops it; the poll is still counted in the span metrics.
         '''
-        url = self._route_url(guild_queue_routes.POLL_GUILD_QUEUE, guild_id=guild_id)
+        route = guild_queue_routes.POLL_GUILD_QUEUE
+        url = self._route_url(route, guild_id=guild_id)
         if since is not None:
             url = f'{url}?since={since}'
-        session = self._get_session()
-        async with session.request(guild_queue_routes.POLL_GUILD_QUEUE.method, url,
-                                   headers=self._trace_headers(self._trace_playback_loops)) as resp:
-            if resp.status == _NO_CONTENT_STATUS:
-                return None
-            resp.raise_for_status()
-            payload = await resp.json()
-        span_cm = (async_otel_span_wrapper('broker.poll_guild_queue', kind=SpanKind.CLIENT,
-                                           attributes=_guild(guild_id))
-                   if self._trace_playback_loops else async_untraced_span())
-        async with span_cm:
-            body = self._validate(PollGuildQueueResponse, payload)
+        async with self.op_span('broker.poll_guild_queue', attributes=_guild(guild_id)):
+            payload = await self._http(route.method, url, patient=False, route=route,
+                                       idle=lambda status, _: status == _NO_CONTENT_STATUS)
+        if payload is None:
+            return None
+        body = self._validate(PollGuildQueueResponse, payload)
         return body.version, body.skip_for
 
     async def claim_next_track(self, guild_id: int, gateway_id: str) -> ClaimedDownload | None:
@@ -151,28 +136,13 @@ class HttpGuildQueueMixin:
         POST /guilds/{guild_id}/claim — take the next track and mark it as playing.
 
         While a guild's queue is empty the player asks once a second until its disconnect
-        timeout, and a miss carries nothing worth a span: left traced, ~950 misses (client,
-        retry and broker server span each) piled into one long-lived resume-session trace in
-        a night. So unless monitoring.tracing.trace_playback_loops is on, the request is
-        untraced end to end -- no retry span, and an unsampled traceparent so the broker drops
-        its span too -- and only a hit records a client span, after the fact. The cost is that a
-        hit has no broker-side child span; turn the toggle on to get the whole call back.
+        timeout; a miss marks its span idle so the collector drops it, and only a hit is stored.
         '''
-        attributes = _guild(guild_id)
-        if self._trace_playback_loops:
-            async with self.op_span('broker.claim_next_track',
-                                               attributes=attributes):
-                payload = await self._call_route(guild_queue_routes.CLAIM_TRACK,
-                                                 {'gateway_id': gateway_id}, guild_id=guild_id)
-                return self._claimed(payload)
-        payload = await self._call_route(guild_queue_routes.CLAIM_TRACK, {'gateway_id': gateway_id},
-                                         guild_id=guild_id, traced=False)
-        claimed = self._claimed(payload)
-        if claimed is not None:
-            async with self.op_span('broker.claim_next_track',
-                                               attributes=attributes):
-                pass
-        return claimed
+        async with self.op_span('broker.claim_next_track', attributes=_guild(guild_id)):
+            payload = await self._call_route(guild_queue_routes.CLAIM_TRACK, {'gateway_id': gateway_id},
+                                             patient=False, idle=lambda _, body: not (body or {}).get('claimed'),
+                                             guild_id=guild_id)
+        return self._claimed(payload)
 
     def _claimed(self, payload) -> ClaimedDownload | None:
         '''Parse a claim answer: the track and where to fetch it, or None for an empty queue.'''
@@ -191,17 +161,15 @@ class HttpGuildQueueMixin:
         '''
         POST /guilds/{guild_id}/playing/heartbeat.
 
-        Fires every few seconds for as long as a track plays, so it is untraced end to end unless
-        monitoring.tracing.trace_playback_loops is on: no client span, no retry span, and an
-        unsampled traceparent so the broker's server span is dropped too.
+        Fires every few seconds for as long as a track plays. An answer that the claim is alive is
+        routine, so its span is marked idle and the collector drops it; a lost claim or a failure
+        is stored.
         '''
-        span_cm = (async_otel_span_wrapper(
-            'broker.playing_heartbeat', kind=SpanKind.CLIENT,
-            attributes={**_guild(guild_id), 'music.media_request.uuid': uuid},
-        ) if self._trace_playback_loops else async_untraced_span())
-        async with span_cm:
+        async with self.op_span('broker.playing_heartbeat',
+                                attributes={**_guild(guild_id), 'music.media_request.uuid': uuid}):
             payload = await self._call_route(guild_queue_routes.PLAYING_HEARTBEAT, {'uuid': uuid},
-                                             guild_id=guild_id, traced=self._trace_playback_loops)
+                                             patient=False, idle=lambda _, body: bool((body or {}).get('alive')),
+                                             guild_id=guild_id)
         return self._validate(PlayingHeartbeatResponse, payload).alive
 
     async def skip_track(self, guild_id: int, uuid: str) -> str:

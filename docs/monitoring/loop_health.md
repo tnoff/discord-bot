@@ -89,10 +89,9 @@ is registered with loop health by the runner, which is what `worker_healthy` rep
 The phase is exported as the `pod_lifecycle_phase` gauge (0 to 4, label `pod`). A pod that was killed
 mid-drain leaves a last value below 4 (stopped), where before it left only a WARNING log.
 
-`pod_lifecycle_drain_seconds` (label `pod`) is how long the pod has spent draining: from DRAINING until STOPPED,
-time so far while it is still draining, absent before. A drain that reaches `terminationGracePeriodSeconds` is
-SIGKILLed, so compare it with the grace period (75s for most pods, 90s dispatcher, 270s downloader) to see a drain
-getting close before it is cut off; the series stays for a few minutes after the pod exits, holding the whole drain.
+How long a drain took is read off that gauge: the time the series spends at 2 (draining) or 3 (closing),
+e.g. `count_over_time((pod_lifecycle_phase > 1 < 4)[10m:15s]) * 15`. Compare it with the grace period (75s for most
+pods, 90s dispatcher, 270s downloader) to see a drain getting close before it is cut off.
 
 ## Configuration
 

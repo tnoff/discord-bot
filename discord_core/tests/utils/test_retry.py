@@ -120,7 +120,7 @@ async def test_broker_retry_4xx_propagates_immediately():
 
 
 # ---------------------------------------------------------------------------
-# async_retry_broker_command -- traced flag
+# async_retry_broker_command -- span and patience
 #
 # The span is emitted per CALL, so a fixed-interval poller emits at the poll
 # rate rather than per unit of work: two clients at 1Hz made this span ~99% of
@@ -138,35 +138,11 @@ async def test_broker_retry_is_traced_by_default(recording_tracer):
 
 
 @pytest.mark.asyncio
-async def test_broker_retry_untraced_emits_no_span(recording_tracer):
-    '''traced=False starts no span, and still returns the result.'''
-    tracer, exporter = recording_tracer
-    with patch('discord_core.utils.otel.TRACER', tracer):
-        result = await async_retry_broker_command(AsyncMock(return_value='ok'), traced=False)
-    assert result == 'ok'
-    assert not exporter.get_finished_spans()
-
-
-@pytest.mark.asyncio
-async def test_broker_retry_untraced_emits_no_span_on_exhausted_failure(recording_tracer):
-    '''The exhausted-retry path is the one that was stamping ERROR during a worker
-    restart, so it must emit nothing too -- and must still raise.'''
-    tracer, exporter = recording_tracer
-    func = AsyncMock(side_effect=ClientConnectionError())
-    with patch('discord_core.utils.otel.TRACER', tracer):
-        with patch('discord_core.utils.retry.async_sleep', new_callable=AsyncMock):
-            with pytest.raises(ClientConnectionError):
-                await async_retry_broker_command(func, max_retries=2, traced=False)
-    assert not exporter.get_finished_spans()
-    assert func.await_count == 3
-
-
-@pytest.mark.asyncio
-async def test_broker_retry_untraced_still_retries():
-    '''traced only controls the span; retry behaviour is unchanged.'''
+async def test_broker_retry_impatient_still_retries():
+    '''patient only controls the connection budget; 5xx and disconnect retries are unchanged.'''
     func = AsyncMock(side_effect=[ClientConnectionError(), 'recovered'])
     with patch('discord_core.utils.retry.async_sleep', new_callable=AsyncMock) as mock_sleep:
-        result = await async_retry_broker_command(func, max_retries=2, traced=False)
+        result = await async_retry_broker_command(func, max_retries=2, patient=False)
     assert result == 'recovered'
     mock_sleep.assert_awaited_once_with(1)
 
@@ -220,11 +196,11 @@ async def test_broker_retry_refused_connection_gives_up_after_budget(clock):
 
 
 @pytest.mark.asyncio
-async def test_broker_retry_untraced_refused_connection_keeps_short_retry(clock):
+async def test_broker_retry_impatient_refused_connection_keeps_short_retry(clock):
     '''Pollers tolerate a failed tick, so they do not block for the whole budget.'''
     func = AsyncMock(side_effect=_refused())
     with pytest.raises(ClientConnectorError):
-        await async_retry_broker_command(func, traced=False)
+        await async_retry_broker_command(func, patient=False)
     assert func.await_count == 4  # initial + 3 retries
     assert clock.sleeps == [1, 2, 4]
 

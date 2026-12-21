@@ -1,0 +1,1 @@
+- The manifest documents `discord.idle_poll` and a 200 status on the claim and heartbeat request spans, which the polls now carry (#1254).

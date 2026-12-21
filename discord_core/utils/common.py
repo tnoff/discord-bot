@@ -84,13 +84,10 @@ class MonitoringTracingConfig(BaseModel):
     # consumer loop, ~98% of the downloader's span volume at a rate set by the
     # poll interval rather than by anything happening.
     suppress_download_readiness_auto_instrumentation: bool = True
-    # clients/http_guild_queue.py: the heartbeat and queue-watch poll that run for as long as a
-    # track plays, and the once-a-second claim poll while a guild's queue is empty (a hit still
-    # records a client span), inside the long-lived gateway-intent span. One listening session put ~3500
-    # heartbeat spans into a single trace and pushed it past Tempo's max_bytes_per_trace
-    # (the "Tempo Discarding Spans" alert, reason=trace_too_large). A manual span, governed by
-    # traced= rather than suppress_instrumentation(), so a trace_* toggle with the inverted default. Turn ON to see the
-    # per-beat record while debugging a stuck now-playing record.
+    # Ignored since core 3.70.0 and kept only so a config that sets it still loads: the playback pollers
+    # (heartbeat, queue watch, claim polls) are always traced, and an idle tick is marked so the
+    # collector drops it before Tempo (the "Tempo Discarding Spans" alert, reason=trace_too_large, was
+    # one listening session's ~3500 heartbeat spans).
     trace_playback_loops: bool = False
 
 class MonitoringMemoryProfilingConfig(BaseModel):

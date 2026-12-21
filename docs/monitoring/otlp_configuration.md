@@ -104,7 +104,7 @@ The distinction that makes them different controls is lifecycle:
 
 | control | question | where |
 |---|---|---|
-| `traced=False` at the source | should this span exist at all? | code |
+| `mark_idle_poll` at the source | is this one span routine? | code, dropped by the collector |
 | `monitoring.tracing` | is this span noise *right now*? | this config |
 | collector OTTL filter | is this class of span noise fleet-wide? | `docker-apps` |
 
@@ -130,16 +130,10 @@ general:
       # interfaces/download_protocols.py — the readiness peek at the head of
       # the consumer loop, ~98% of the downloader's span volume.
       suppress_download_readiness_auto_instrumentation: true
-      # clients/http_guild_queue.py — the heartbeat and queue-watch poll that
-      # run every few seconds while a track plays, and the once-a-second claim
-      # poll while a guild's queue is empty (a claim hit still records a client
-      # span, without the broker-side child), under the long-lived
-      # gateway-intent span. One listening session put ~3500 heartbeat spans
-      # into a single trace and tripped Tempo's max_bytes_per_trace (the
-      # "Tempo Discarding Spans" alert, reason=trace_too_large). Off means no
-      # client span, no retry span, and an unsampled traceparent so the
-      # broker's server span is dropped too. Turn ON to debug a lapsing
-      # now-playing record.
+      # Ignored since core 3.70.0. The playback pollers (heartbeat, queue watch,
+      # claim polls) are always traced; an idle tick is marked and the
+      # collector drops it before Tempo, so a long listening session no longer
+      # grows one trace past max_bytes_per_trace.
       trace_playback_loops: false
 ```
 

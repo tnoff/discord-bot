@@ -360,10 +360,6 @@ def _is_scaffolding(module: str) -> bool:
 #: every image that speaks a seam reaches it. It is data and four small functions, and changes only when a pod
 #: moves to a new major or leaves the unversioned-path window.
 #:
-#: utils.api_requests arrived with #1297: every client and every server counts its pod-to-pod requests
-#: through it. It is a counter and one function with no route or seam knowledge in it, so its churn is
-#: near zero, which is the condition route.py and contract.py are in this set on.
-#:
 #: utils.retry arrived with #1358: the db pod now builds an HttpDispatchClient to fetch history for the markov
 #: loop it runs, which was the last image that reached none of the HTTP clients. It is the retry-with-backoff
 #: helper those clients share, and changes rarely.
@@ -392,7 +388,6 @@ ALL_IMAGES = frozenset({
     'discord_core.servers.health_server_base',
     'discord_core.types.media_request',
     'discord_core.types.search',
-    'discord_core.utils.api_requests',
     'discord_core.utils.circuit_breaker',
     'discord_core.utils.common',
     'discord_core.utils.discord_utils',

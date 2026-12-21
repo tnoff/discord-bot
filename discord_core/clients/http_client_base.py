@@ -1,6 +1,7 @@
 '''Shared aiohttp session helpers used by HTTP client classes.'''
 import logging
 import weakref
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 
 import aiohttp
@@ -11,9 +12,8 @@ from pydantic import ValidationError
 from discord_core.clients.seam_contract import SeamContractCheck
 from discord_core.exceptions import SeamResponseInvalid
 from discord_core.routes.route import Route, template_version
-from discord_core.utils.api_requests import CALLED, count_api_request
 from discord_core.utils.otel import (AttributeNaming, CLIENT_OPERATION_ATTRIBUTES, METER_PROVIDER, MetricNaming,
-                                    async_otel_span_wrapper, unsampled_context)
+                                    async_otel_span_wrapper, mark_idle_poll)
 from discord_core.utils.retry import async_retry_broker_command
 
 logger = logging.getLogger(__name__)
@@ -253,13 +253,10 @@ class HttpClientMixin:
                          'only. %s', seam, prefix, model.__name__, error)
             raise SeamResponseInvalid(seam, prefix, model, error) from error
 
-    def _trace_headers(self, traced: bool = True) -> dict[str, str]:
-        '''Return headers dict with W3C traceparent injected from the active span, if any.
-
-        traced=False injects an unsampled traceparent instead, so the peer records nothing for
-        the call either; see unsampled_context.'''
+    def _trace_headers(self) -> dict[str, str]:
+        '''Return headers dict with W3C traceparent injected from the active span, if any.'''
         headers: dict[str, str] = {}
-        inject(headers, context=None if traced else unsampled_context())
+        inject(headers)
         return headers
 
     @asynccontextmanager
@@ -276,7 +273,8 @@ class HttpClientMixin:
             return
         token = CLIENT_OPERATION_ATTRIBUTES.set(attributes)
         try:
-            yield trace.get_current_span()
+            # Not the ambient span: the caller's own span is not the operation's to stamp.
+            yield trace.INVALID_SPAN
         finally:
             CLIENT_OPERATION_ATTRIBUTES.reset(token)
 
@@ -304,16 +302,12 @@ class HttpClientMixin:
         shared `routes/<seam>.py` symbol, never a path literal, so the string
         the client requests and the string the server registered come from one
         definition.
-
-        Counts the call (api_requests, `called`) here for the same reason: several clients build
-        their own request from this URL rather than going through `_call_route`, and this is the one
-        step they all take.
         '''
-        count_api_request(CALLED, route.template)
         return f'{self._base_url}{route.path(**params)}'
 
     async def _call_route(self, route: Route, body: dict | None = None,
-                          traced: bool = True, **params: object):
+                          patient: bool = True, idle: Callable[[int, object], bool] | None = None,
+                          **params: object):
         '''Execute `route` against this client's peer; returns parsed JSON or None.
 
         Named `_call_route`, not `_call`: `HttpStoreBase._call` already exists on
@@ -324,43 +318,43 @@ class HttpClientMixin:
         Takes the method from the route rather than a separate argument — the
         verb was the second thing written twice on every seam, and it drifts the
         same way a path does. `**params` fills the route template, so a template
-        placeholder may not be named `body` or `traced`; none is.
+        placeholder may not be named `body`, `patient` or `idle`; none is.
         '''
-        return await self._http(route.method, self._route_url(route, **params), body, traced=traced,
-                                api_version=template_version(route.template), route=route)
+        return await self._http(route.method, self._route_url(route, **params), body, patient=patient,
+                                api_version=template_version(route.template), route=route, idle=idle)
 
     async def _http(self, method: str, url: str, body: dict | None = None,
-                    traced: bool = True, api_version: str | None = None, route: Route | None = None):
+                    patient: bool = True, api_version: str | None = None, route: Route | None = None,
+                    idle: Callable[[int, object], bool] | None = None):
         '''Execute an HTTP request with retry; returns parsed JSON or None.
 
-        traced=False suppresses the retry wrapper's span; see
-        async_retry_broker_command. api_version, when the caller knows it, goes on that span, and
-        with TRACE_REQUESTS so do the route, the status and the operation's attributes (`route` names
-        the span and is what `http.route` is).
-        An untraced call has no span of its own, and the ambient one is not ours to stamp: a
-        fixed-interval poller inherits whatever span was current when its task was created,
-        long since ended, and the SDK warns on every tick that an attribute was set on it.'''
+        patient=False is for a fixed-interval poller; see async_retry_broker_command. api_version,
+        when the caller knows it, goes on the call's span, and with TRACE_REQUESTS so do the route,
+        the status and the operation's attributes (`route` names the span and is what `http.route`
+        is). `idle(status, payload)` says the call found nothing to do; its span is then marked
+        (mark_idle_poll) and the collector keeps it out of Tempo unless the call failed.'''
         session = self._get_session()
         api_version = api_version or (template_version(route.template) if route is not None else None)
         by_route = self.TRACE_REQUESTS and route is not None
         async def _call():
             span = trace.get_current_span()
-            if api_version and traced:
+            if api_version:
                 span.set_attribute(AttributeNaming.API_VERSION.value, api_version)
-            if by_route and traced:
+            if by_route:
                 self._tag_request_span(route)
             async with session.request(
                 method, url,
-                headers=self._trace_headers(traced),
+                headers=self._trace_headers(),
                 json=body,
             ) as resp:
-                if by_route and traced:
+                if by_route:
                     self._tag_request_span(route, resp.status)
                 resp.raise_for_status()
-                if resp.content_type == 'application/json':
-                    return await resp.json()
-                return None
-        return await async_retry_broker_command(_call, traced=traced,
+                payload = await resp.json() if resp.content_type == 'application/json' else None
+                if idle is not None and idle(resp.status, payload):
+                    mark_idle_poll(span)
+                return payload
+        return await async_retry_broker_command(_call, patient=patient,
                                                 span_name=self._request_span_name(route) if by_route else None)
 
 

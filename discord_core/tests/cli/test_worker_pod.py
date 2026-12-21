@@ -345,7 +345,4 @@ async def test_main_loop_walks_the_lifecycle_in_order(captured_signals, no_lifec
     # Named after the pod, in the form its health server files pod_ready_check under, and left at 4 (stopped)
     [observation] = POD_LIFECYCLE.observations()
     assert (observation.value, observation.attributes) == (4, {'pod': 'search'})
-    # Both lifecycle gauges, and the drain was timed
-    assert [call.args[1] for call in no_lifecycle_gauge.call_args_list] == [
-        MetricNaming.POD_LIFECYCLE_PHASE.value, MetricNaming.POD_LIFECYCLE_DRAIN_SECONDS.value]
-    assert POD_LIFECYCLE.drain_observations()
+    assert [call.args[1] for call in no_lifecycle_gauge.call_args_list] == [MetricNaming.POD_LIFECYCLE_PHASE.value]

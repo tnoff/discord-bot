@@ -70,9 +70,8 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
                  session: aiohttp.ClientSession | None = None,
                  seam_contract=None, trace_playback_loops: bool = False):
         '''
-        trace_playback_loops : True restores the spans of the per-track heartbeat and queue-watch
-                        poll. Default False; see HttpGuildQueueMixin._trace_playback_loops and
-                        monitoring.tracing.trace_playback_loops.
+        trace_playback_loops : accepted and ignored since 3.70.0: the pollers are always traced and
+                        their idle ticks are dropped by the collector. Goes with the pods' pass-through.
         seam_contract : a SeamContractConfig enabling the peer route check.
                         Omitted in tests and anywhere the check is not wanted,
                         which makes start_seam_check a no-op rather than
@@ -82,6 +81,7 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
         self._bucket_name = bucket_name
         self._session = session
         self._seam_contract_config = seam_contract
+        # Kept only for the gateway's pass-through and its test; nothing reads it. Removed with them.
         self._trace_playback_loops = trace_playback_loops
 
 

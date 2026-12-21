@@ -296,10 +296,10 @@ which constructs it does and does not follow.
 
 | Source | Why | Expression |
 |---|---|---|
-| `discord_core/clients/http_client_base.py:274` | span name not statically determinable | `name` |
+| `discord_core/clients/http_client_base.py:271` | span name not statically determinable | `name` |
 | `discord_core/clients/http_store_base.py:99` | span name not statically determinable | `f'{self.SPAN_PREFIX}.{route}'` |
-| `discord_core/servers/base.py:136` | span name not statically determinable | `name` |
-| `discord_core/utils/retry.py:156` | span name not statically determinable | `span_name or f'{OTEL_SPAN_PREFIX}.retry_broker_command'` |
+| `discord_core/servers/base.py:133` | span name not statically determinable | `name` |
+| `discord_core/utils/retry.py:152` | span name not statically determinable | `span_name or f'{OTEL_SPAN_PREFIX}.retry_broker_command'` |
 | `discord_core/utils/track_queuer.py:54` | span name not statically determinable | `f'{self.span_prefix}.add_source_to_player'` |
 | `discord_gateway/clients/http_commands_client.py:99` | span name not statically determinable | `span_name` |
 | `discord_gateway/utils/otel_command.py:61` | span name not statically determinable | `span_name` |

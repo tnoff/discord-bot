@@ -28,9 +28,6 @@ What reads the phase, so the pod does not have to say it in several places:
 - The health server (``servers/health_server_base.py``): readiness is true only in RUNNING.
 - The ``pod_lifecycle_phase`` gauge (0-4), so a pod killed mid-drain is visible in metrics, not only in a
   WARNING log: its last exported value is below 4.
-- The ``pod_lifecycle_drain_seconds`` gauge: time spent from DRAINING until STOPPED (so far, while it is
-  still draining). A drain that reaches ``terminationGracePeriodSeconds`` is SIGKILLed, so this is what to
-  compare against the grace period, before it is exceeded rather than after.
 
 A pod opts in by calling ``begin``. Until it does, the pod is treated as ready (it has said nothing about
 starting) so a pod that has not adopted this never fails a readiness probe for lack of an ``advance``.
@@ -38,7 +35,6 @@ starting) so a pod that has not adopted this never fails a readiness probe for l
 One process is one pod, so this is process-wide state like ``LOOP_HEALTH``.
 '''
 import logging
-import time
 from enum import Enum, IntEnum
 
 from opentelemetry.metrics import Observation
@@ -88,10 +84,6 @@ class PodLifecycle:
         self._phase = Phase.STARTING
         self._pod: str | None = None
         self._gauge_registered = False
-        # time.monotonic() at the first moment the pod was draining, and at STOPPED. Wall-clock jumps
-        # (NTP) must not turn a drain negative.
-        self._drain_started: float | None = None
-        self._drain_ended: float | None = None
 
     @property
     def phase(self) -> Phase:
@@ -132,8 +124,6 @@ class PodLifecycle:
         if not self._gauge_registered:
             create_observable_gauge(METER_PROVIDER, MetricNaming.POD_LIFECYCLE_PHASE.value,
                                     self.observations, 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4 stopped')
-            create_observable_gauge(METER_PROVIDER, MetricNaming.POD_LIFECYCLE_DRAIN_SECONDS.value,
-                                    self.drain_observations, 'Seconds spent draining, until stopped', unit='s')
             self._gauge_registered = True
 
     def advance(self, to: Phase) -> Phase:
@@ -149,10 +139,6 @@ class PodLifecycle:
             logger.info('Lifecycle :: %s -> %s', self._phase.name, to.name)
             self._phase = to
             if self.draining:
-                if self._drain_started is None:
-                    self._drain_started = time.monotonic()
-                if to == Phase.STOPPED:
-                    self._drain_ended = time.monotonic()
                 # Every loop reads as stopped from here: the probe and the heartbeat gauge share one answer.
                 LOOP_HEALTH.set_draining(True)
         return self._phase
@@ -163,20 +149,11 @@ class PodLifecycle:
             return []
         return [Observation(int(self._phase), attributes={AttributeNaming.POD.value: self._pod})]
 
-    def drain_observations(self, _options=None) -> list[Observation]:
-        '''Gauge callback: seconds draining so far, or in all once STOPPED. Nothing before DRAINING.'''
-        if self._pod is None or self._drain_started is None:
-            return []
-        ended = self._drain_ended if self._drain_ended is not None else time.monotonic()
-        return [Observation(ended - self._drain_started, attributes={AttributeNaming.POD.value: self._pod})]
-
     def reset(self) -> None:
         '''Back to STARTING, unnamed and with no gauge registered. For tests: one process is one pod everywhere else.'''
         self._phase = Phase.STARTING
         self._pod = None
         self._gauge_registered = False
-        self._drain_started = None
-        self._drain_ended = None
         LOOP_HEALTH.set_draining(False)
 
 

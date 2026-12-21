@@ -11,9 +11,9 @@ from opentelemetry.propagate import extract
 
 from discord_core.routes import contract, versions
 from discord_core.routes.route import template_version
-from discord_core.utils.api_requests import SERVED, count_api_request
 from discord_core.utils.otel import (METER_PROVIDER, TRACER, AttributeNaming, MetricNaming, SERVED_API_VERSION,
-                                    create_observable_gauge, otel_span_wrapper, server_up_observations)
+                                    create_observable_gauge, otel_span_wrapper, server_up_observations,
+                                    set_ok_unless_already_set)
 
 logger = logging.getLogger(__name__)
 
@@ -97,10 +97,8 @@ class AiohttpServerBase:
                     app.router.add_route(route.method, template, counted)
 
     def _counted(self, handler, route, served_template: str):
-        '''`handler` wrapped to count the request and mark its API version, as the path it was
-        reached by says: `v1` for the prefixed spelling, `unversioned` for the legacy one. The
-        count is keyed by the route's own (prefixed) template so both spellings of one route
-        add up under one path and differ only in the version label.
+        '''`handler` wrapped to mark its API version, as the path it was reached by says: `v1` for the
+        prefixed spelling, `unversioned` for the legacy one.
 
         With TRACE_REQUESTS the request also gets its SERVER span here (see `_request_span`).'''
         version = template_version(served_template)
@@ -108,7 +106,6 @@ class AiohttpServerBase:
 
         @functools.wraps(handler)
         async def counted(request):
-            count_api_request(SERVED, route_template, version)
             token = SERVED_API_VERSION.set(version)
             try:
                 if not self.TRACE_REQUESTS:
@@ -160,7 +157,10 @@ class AiohttpServerBase:
                 response = await handler(request)
             except web.HTTPException as exc:
                 span.set_attribute('http.status_code', exc.status)
-                span.set_status(trace.StatusCode.ERROR if exc.status >= 500 else trace.StatusCode.OK)
+                if exc.status >= 500:
+                    span.set_status(trace.StatusCode.ERROR)
+                else:
+                    set_ok_unless_already_set(span)
                 raise
             except Exception as exc:
                 span.set_attribute('http.status_code', 500)
@@ -168,7 +168,10 @@ class AiohttpServerBase:
                 span.set_status(trace.StatusCode.ERROR)
                 raise
             span.set_attribute('http.status_code', response.status)
-            span.set_status(trace.StatusCode.ERROR if response.status >= 500 else trace.StatusCode.OK)
+            if response.status >= 500:
+                span.set_status(trace.StatusCode.ERROR)
+            else:
+                set_ok_unless_already_set(span)
             return response
 
     @property

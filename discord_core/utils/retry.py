@@ -20,7 +20,7 @@ from aiohttp.client_exceptions import ClientConnectionError, ClientOSError, Clie
 from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import StatusCode
 
-from discord_core.utils.otel import async_otel_span_wrapper, async_untraced_span, AttributeNaming
+from discord_core.utils.otel import async_otel_span_wrapper, AttributeNaming
 
 OTEL_SPAN_PREFIX = 'utils'
 
@@ -108,25 +108,21 @@ async def async_retry_command(func: Callable[[], Awaitable], max_retries: int = 
 
 
 async def async_retry_broker_command(func: Callable[[], Awaitable], max_retries: int = 3,
-                                    traced: bool = True, span_name: str | None = None):
+                                    patient: bool = True, span_name: str | None = None):
     '''
     Retry broker HTTP calls with per-exception handling:
       - ClientOSError (refused or reset connection, includes ClientConnectorError):
         capped exponential backoff for CONNECT_RETRY_BUDGET seconds, so a pod roll
-        is ridden out rather than failing the call. Only when traced: see below
+        is ridden out rather than failing the call. Only when patient: see below
       - other ClientConnectionError (ServerDisconnectedError, ServerTimeoutError):
         exponential backoff, max_retries times
       - ClientResponseError 5xx: exponential backoff, max_retries times
       - ClientResponseError 4xx: propagate immediately (client error, won't change on retry)
 
-    traced=False starts no span.  Reserved for fixed-interval background pollers,
-    whose ticks are emitted at the poll rate rather than per unit of work: at 1Hz
-    per client this span was ~99% of the bot's total span volume, and every tick
-    against a restarting worker pod also landed as an ERROR span for a failure
-    the poller already tolerates.  Callers that lose work when the call fails
-    stay traced.  The same split applies to the connection budget: a poller
-    tolerates a failed tick, so it keeps the short retry instead of blocking
-    for a minute.
+    patient=False is for fixed-interval background pollers: a poller tolerates a failed tick and
+    runs again on its next one, so a refused connection keeps the short retry instead of blocking
+    for a minute. Callers that lose work when the call fails stay patient. Every call is traced;
+    a poll that found nothing marks its span idle (mark_idle_poll) and the collector drops it.
 
     span_name replaces the span's default name: a client that names its calls by route passes
     `{METHOD} {route template}`, which makes this span the one CLIENT span of the call.
@@ -138,7 +134,7 @@ async def async_retry_broker_command(func: Callable[[], Awaitable], max_retries:
         nonlocal connect_started, failures
         if isinstance(ex, ClientResponseError) and ex.status < 500:
             return PROPAGATE
-        if traced and isinstance(ex, ClientOSError):
+        if patient and isinstance(ex, ClientOSError):
             now = monotonic()
             if connect_started is None:
                 connect_started = now
@@ -153,8 +149,7 @@ async def async_retry_broker_command(func: Callable[[], Awaitable], max_retries:
         failures += 1
         return 2 ** retry
 
-    span_cm = (async_otel_span_wrapper(span_name or f'{OTEL_SPAN_PREFIX}.retry_broker_command', kind=SpanKind.CLIENT)
-               if traced else async_untraced_span())
+    span_cm = async_otel_span_wrapper(span_name or f'{OTEL_SPAN_PREFIX}.retry_broker_command', kind=SpanKind.CLIENT)
     # The loop's own count is lifted out of the way: ``_handle`` decides when to stop.
     return await run_retry_loop(
         span_cm, func, sys.maxsize,
