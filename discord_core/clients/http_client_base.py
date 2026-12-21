@@ -1,6 +1,7 @@
 '''Shared aiohttp session helpers used by HTTP client classes.'''
 import logging
 import weakref
+from contextlib import asynccontextmanager
 
 import aiohttp
 from opentelemetry import trace
@@ -11,7 +12,8 @@ from discord_core.clients.seam_contract import SeamContractCheck
 from discord_core.exceptions import SeamResponseInvalid
 from discord_core.routes.route import Route, template_version
 from discord_core.utils.api_requests import CALLED, count_api_request
-from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, MetricNaming, unsampled_context
+from discord_core.utils.otel import (AttributeNaming, CLIENT_OPERATION_ATTRIBUTES, METER_PROVIDER, MetricNaming,
+                                    async_otel_span_wrapper, unsampled_context)
 from discord_core.utils.retry import async_retry_broker_command
 
 logger = logging.getLogger(__name__)
@@ -133,6 +135,11 @@ class HttpClientMixin:
     #: no-op for them rather than something each one has to know not to call.
     SEAM: str | None = None
     ROUTES_CALLED: tuple = ()
+    #: True: a call to a route has ONE CLIENT span, named `{METHOD} {route template}` (the retry wrapper's),
+    #: carrying http.route, api_version, http.status_code and the operation's own attributes; `op_span`
+    #: opens nothing of its own. False: the operation span and the retry span both open, as they did.
+    #: Mirrors AiohttpServerBase.TRACE_REQUESTS; a pod turns it on with enable_request_spans().
+    TRACE_REQUESTS: bool = False
     _seam_check: SeamContractCheck | None = None
     #: Captured at construction, which is synchronous; the probe task is
     #: started later from an async context. Splitting it this way is what
@@ -255,6 +262,41 @@ class HttpClientMixin:
         inject(headers, context=None if traced else unsampled_context())
         return headers
 
+    @asynccontextmanager
+    async def op_span(self, name: str, attributes: dict | None = None):
+        '''The span a client operation (`broker.bump_queued_track`) wraps its call in.
+
+        Without TRACE_REQUESTS that is the operation's own CLIENT span. With it there is no span here:
+        the call's single CLIENT span is the retry wrapper's, and `attributes` ride to it through
+        CLIENT_OPERATION_ATTRIBUTES, so the guild and the request uuid land on the span that is named
+        by route and sent to the peer as the traceparent.'''
+        if not self.TRACE_REQUESTS:
+            async with async_otel_span_wrapper(name, kind=trace.SpanKind.CLIENT, attributes=attributes) as span:
+                yield span
+            return
+        token = CLIENT_OPERATION_ATTRIBUTES.set(attributes)
+        try:
+            yield trace.get_current_span()
+        finally:
+            CLIENT_OPERATION_ATTRIBUTES.reset(token)
+
+    def _tag_request_span(self, route: Route, status: int | None = None) -> None:
+        '''Put the route, method, version, operation attributes and (once known) status on the CLIENT span
+        of the call in flight. A no-op without TRACE_REQUESTS, where the retry span keeps its old shape.'''
+        if not self.TRACE_REQUESTS:
+            return
+        attributes = {AttributeNaming.HTTP_ROUTE.value: route.template,
+                      AttributeNaming.HTTP_REQUEST_METHOD.value: route.method,
+                      AttributeNaming.API_VERSION.value: template_version(route.template),
+                      **(CLIENT_OPERATION_ATTRIBUTES.get() or {})}
+        if status is not None:
+            attributes['http.status_code'] = status
+        trace.get_current_span().set_attributes(attributes)
+
+    def _request_span_name(self, route: Route) -> str | None:
+        '''`{METHOD} {route template}` when requests are traced by route, else None (the default name).'''
+        return f'{route.method} {route.template}' if self.TRACE_REQUESTS else None
+
     def _route_url(self, route: Route, **params: object) -> str:
         '''Absolute URL for one call on `route`, with path parameters filled in.
 
@@ -285,28 +327,43 @@ class HttpClientMixin:
         placeholder may not be named `body` or `traced`; none is.
         '''
         return await self._http(route.method, self._route_url(route, **params), body, traced=traced,
-                                api_version=template_version(route.template))
+                                api_version=template_version(route.template), route=route)
 
     async def _http(self, method: str, url: str, body: dict | None = None,
-                    traced: bool = True, api_version: str | None = None):
+                    traced: bool = True, api_version: str | None = None, route: Route | None = None):
         '''Execute an HTTP request with retry; returns parsed JSON or None.
 
         traced=False suppresses the retry wrapper's span; see
-        async_retry_broker_command. api_version, when the caller knows it, goes on that span.
+        async_retry_broker_command. api_version, when the caller knows it, goes on that span, and
+        with TRACE_REQUESTS so do the route, the status and the operation's attributes (`route` names
+        the span and is what `http.route` is).
         An untraced call has no span of its own, and the ambient one is not ours to stamp: a
         fixed-interval poller inherits whatever span was current when its task was created,
         long since ended, and the SDK warns on every tick that an attribute was set on it.'''
         session = self._get_session()
+        api_version = api_version or (template_version(route.template) if route is not None else None)
+        by_route = self.TRACE_REQUESTS and route is not None
         async def _call():
+            span = trace.get_current_span()
             if api_version and traced:
-                trace.get_current_span().set_attribute(AttributeNaming.API_VERSION.value, api_version)
+                span.set_attribute(AttributeNaming.API_VERSION.value, api_version)
+            if by_route and traced:
+                self._tag_request_span(route)
             async with session.request(
                 method, url,
                 headers=self._trace_headers(traced),
                 json=body,
             ) as resp:
+                if by_route and traced:
+                    self._tag_request_span(route, resp.status)
                 resp.raise_for_status()
                 if resp.content_type == 'application/json':
                     return await resp.json()
                 return None
-        return await async_retry_broker_command(_call, traced=traced)
+        return await async_retry_broker_command(_call, traced=traced,
+                                                span_name=self._request_span_name(route) if by_route else None)
+
+
+def enable_request_spans() -> None:
+    '''Turn on route-named CLIENT spans for every HTTP client in this process (see TRACE_REQUESTS).'''
+    HttpClientMixin.TRACE_REQUESTS = True

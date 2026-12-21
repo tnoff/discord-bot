@@ -51,8 +51,8 @@ class HttpGuildQueueMixin:
 
     async def enqueue_track(self, guild_id: int, uuid: str, max_size: int = 0) -> str:
         '''POST /guilds/{guild_id}/queue — queue an AVAILABLE entry.  ok, closed, full or duplicate.'''
-        async with async_otel_span_wrapper(
-            'broker.enqueue_track', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.enqueue_track',
             attributes={**_guild(guild_id), 'music.media_request.uuid': uuid},
         ):
             payload = await self._call_route(guild_queue_routes.ENQUEUE_TRACK,
@@ -62,7 +62,7 @@ class HttpGuildQueueMixin:
 
     async def get_guild_queue(self, guild_id: int) -> GuildQueueSnapshot:
         '''GET /guilds/{guild_id}/queue — the queue, the playing track and the pending skip.'''
-        async with async_otel_span_wrapper('broker.get_guild_queue', kind=SpanKind.CLIENT,
+        async with self.op_span('broker.get_guild_queue',
                                            attributes=_guild(guild_id)):
             payload = await self._call_route(guild_queue_routes.GET_GUILD_QUEUE, guild_id=guild_id)
         body = self._validate(GuildQueueResponse, payload)
@@ -85,8 +85,8 @@ class HttpGuildQueueMixin:
 
     async def remove_queued_track(self, guild_id: int, uuid: str) -> MediaDownload | None:
         '''POST /guilds/{guild_id}/queue/remove — drop a queued track.  None if it was not queued.'''
-        async with async_otel_span_wrapper(
-            'broker.remove_queued_track', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.remove_queued_track',
             attributes={**_guild(guild_id), 'music.media_request.uuid': uuid},
         ):
             payload = await self._call_route(guild_queue_routes.REMOVE_QUEUED_TRACK, {'uuid': uuid},
@@ -96,8 +96,8 @@ class HttpGuildQueueMixin:
 
     async def bump_queued_track(self, guild_id: int, uuid: str) -> MediaDownload | None:
         '''POST /guilds/{guild_id}/queue/bump — move a queued track first.  None if not queued.'''
-        async with async_otel_span_wrapper(
-            'broker.bump_queued_track', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.bump_queued_track',
             attributes={**_guild(guild_id), 'music.media_request.uuid': uuid},
         ):
             payload = await self._call_route(guild_queue_routes.BUMP_QUEUED_TRACK, {'uuid': uuid},
@@ -107,14 +107,14 @@ class HttpGuildQueueMixin:
 
     async def shuffle_queue(self, guild_id: int) -> bool:
         '''POST /guilds/{guild_id}/queue/shuffle.'''
-        async with async_otel_span_wrapper('broker.shuffle_queue', kind=SpanKind.CLIENT,
+        async with self.op_span('broker.shuffle_queue',
                                            attributes=_guild(guild_id)):
             payload = await self._call_route(guild_queue_routes.SHUFFLE_QUEUE, guild_id=guild_id)
         return self._validate(ShuffleQueueResponse, payload).shuffled
 
     async def clear_queue(self, guild_id: int) -> int:
         '''POST /guilds/{guild_id}/queue/clear — returns how many tracks were dropped.'''
-        async with async_otel_span_wrapper('broker.clear_queue', kind=SpanKind.CLIENT,
+        async with self.op_span('broker.clear_queue',
                                            attributes=_guild(guild_id)):
             payload = await self._call_route(guild_queue_routes.CLEAR_QUEUE, guild_id=guild_id)
         return self._validate(ClearQueueResponse, payload).cleared
@@ -160,7 +160,7 @@ class HttpGuildQueueMixin:
         '''
         attributes = _guild(guild_id)
         if self._trace_playback_loops:
-            async with async_otel_span_wrapper('broker.claim_next_track', kind=SpanKind.CLIENT,
+            async with self.op_span('broker.claim_next_track',
                                                attributes=attributes):
                 payload = await self._call_route(guild_queue_routes.CLAIM_TRACK,
                                                  {'gateway_id': gateway_id}, guild_id=guild_id)
@@ -169,7 +169,7 @@ class HttpGuildQueueMixin:
                                          guild_id=guild_id, traced=False)
         claimed = self._claimed(payload)
         if claimed is not None:
-            async with async_otel_span_wrapper('broker.claim_next_track', kind=SpanKind.CLIENT,
+            async with self.op_span('broker.claim_next_track',
                                                attributes=attributes):
                 pass
         return claimed
@@ -206,8 +206,8 @@ class HttpGuildQueueMixin:
 
     async def skip_track(self, guild_id: int, uuid: str) -> str:
         '''POST /guilds/{guild_id}/skip — ok, no_player or not_current.'''
-        async with async_otel_span_wrapper(
-            'broker.skip_track', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.skip_track',
             attributes={**_guild(guild_id), 'music.media_request.uuid': uuid},
         ):
             payload = await self._call_route(guild_queue_routes.SKIP_TRACK, {'uuid': uuid},
@@ -216,8 +216,8 @@ class HttpGuildQueueMixin:
 
     async def finish_track(self, guild_id: int, uuid: str, skipped: bool, history_cap: int) -> None:
         '''POST /guilds/{guild_id}/finish.'''
-        async with async_otel_span_wrapper(
-            'broker.finish_track', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.finish_track',
             attributes={**_guild(guild_id), 'music.media_request.uuid': uuid},
         ):
             payload = await self._call_route(
@@ -228,14 +228,14 @@ class HttpGuildQueueMixin:
 
     async def get_guild_history(self, guild_id: int) -> list[dict]:
         '''GET /guilds/{guild_id}/history — oldest first.'''
-        async with async_otel_span_wrapper('broker.get_guild_history', kind=SpanKind.CLIENT,
+        async with self.op_span('broker.get_guild_history',
                                            attributes=_guild(guild_id)):
             payload = await self._call_route(guild_queue_routes.GET_GUILD_HISTORY, guild_id=guild_id)
         return self._validate(GuildHistoryResponse, payload).items
 
     async def close_guild(self, guild_id: int) -> int:
         '''POST /guilds/{guild_id}/close — returns how many entries were released.'''
-        async with async_otel_span_wrapper('broker.close_guild', kind=SpanKind.CLIENT,
+        async with self.op_span('broker.close_guild',
                                            attributes=_guild(guild_id)):
             payload = await self._call_route(guild_queue_routes.CLOSE_GUILD, guild_id=guild_id)
         return self._validate(CloseGuildResponse, payload).released
@@ -248,7 +248,7 @@ class HttpGuildQueueMixin:
         with another channel moves it), and requeues a track the previous owner started and never
         finished.  Returns that track's uuid, or None.
         '''
-        async with async_otel_span_wrapper('broker.open_guild', kind=SpanKind.CLIENT,
+        async with self.op_span('broker.open_guild',
                                            attributes={**_guild(guild_id), 'music.text_channel_id': text_channel_id}):
             payload = await self._call_route(guild_queue_routes.OPEN_GUILD,
                                              {'text_channel_id': text_channel_id}, guild_id=guild_id)

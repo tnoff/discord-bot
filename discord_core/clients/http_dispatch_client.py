@@ -217,9 +217,10 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
                 headers=self._trace_headers(),
                 json=body,
             ) as resp:
+                self._tag_request_span(route, resp.status)
                 resp.raise_for_status()
         try:
-            await _BREAKER.call(lambda: async_retry_broker_command(_call))
+            await _BREAKER.call(lambda: async_retry_broker_command(_call, span_name=self._request_span_name(route)))
             _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'success', AttributeNaming.PATH.value: path})
         except CircuitBreakerOpenError:
             _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: path})
@@ -245,10 +246,11 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
                 headers=self._trace_headers(),
                 json=params,
             ) as resp:
+                self._tag_request_span(route, resp.status)
                 resp.raise_for_status()
                 return await resp.json()
         try:
-            data = await _BREAKER.call(lambda: async_retry_broker_command(_call))
+            data = await _BREAKER.call(lambda: async_retry_broker_command(_call, span_name=self._request_span_name(route)))
         except CircuitBreakerOpenError:
             _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: path})
             raise
@@ -273,10 +275,12 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
                     self._route_url(dispatch_routes.GET_RESULT, request_id=request_id),
                     headers=self._trace_headers(),
                 ) as resp:
+                    self._tag_request_span(dispatch_routes.GET_RESULT, resp.status)
                     resp.raise_for_status()
                     return resp.status, await resp.json()
             try:
-                status, data = await _BREAKER.call(lambda: async_retry_broker_command(_call))
+                status, data = await _BREAKER.call(lambda: async_retry_broker_command(
+                    _call, span_name=self._request_span_name(dispatch_routes.GET_RESULT)))
             # These four keep the bare results label rather than the route template.
             # The template carries {request_id}, so switching to it would change an
             # existing series' label value and orphan the old one for no gain -- the

@@ -8,11 +8,9 @@ _call_route and _validate.
 Its route is declared in routes/cache_corrupt.py and is part of the broker seam: it is in
 routes/broker.py's ALL, so in HttpBrokerClient.ROUTES_CALLED, and the peer route check covers it.
 '''
-from opentelemetry.trace import SpanKind
 
 from discord_core.routes import cache_corrupt as corrupt_routes
 from discord_core.types.broker_responses import ReportCorruptCacheObjectResponse
-from discord_core.utils.otel import async_otel_span_wrapper
 
 
 class HttpCacheCorruptMixin:
@@ -28,8 +26,8 @@ class HttpCacheCorruptMixin:
         media_request : The request the object was fetched for; names the catalog row
         key : The object key that failed, e.g. `cache/youtube.<id>.sha256-<digest>.pcm`
         '''
-        async with async_otel_span_wrapper(
-            'broker.report_corrupt_cache_object', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.report_corrupt_cache_object',
             attributes={'music.media_request.uuid': str(media_request.uuid)},
         ):
             payload = await self._call_route(

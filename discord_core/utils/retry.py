@@ -108,7 +108,7 @@ async def async_retry_command(func: Callable[[], Awaitable], max_retries: int = 
 
 
 async def async_retry_broker_command(func: Callable[[], Awaitable], max_retries: int = 3,
-                                    traced: bool = True):
+                                    traced: bool = True, span_name: str | None = None):
     '''
     Retry broker HTTP calls with per-exception handling:
       - ClientOSError (refused or reset connection, includes ClientConnectorError):
@@ -127,6 +127,9 @@ async def async_retry_broker_command(func: Callable[[], Awaitable], max_retries:
     stay traced.  The same split applies to the connection budget: a poller
     tolerates a failed tick, so it keeps the short retry instead of blocking
     for a minute.
+
+    span_name replaces the span's default name: a client that names its calls by route passes
+    `{METHOD} {route template}`, which makes this span the one CLIENT span of the call.
     '''
     connect_started = None
     failures = 0
@@ -150,7 +153,7 @@ async def async_retry_broker_command(func: Callable[[], Awaitable], max_retries:
         failures += 1
         return 2 ** retry
 
-    span_cm = (async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.retry_broker_command', kind=SpanKind.CLIENT)
+    span_cm = (async_otel_span_wrapper(span_name or f'{OTEL_SPAN_PREFIX}.retry_broker_command', kind=SpanKind.CLIENT)
                if traced else async_untraced_span())
     # The loop's own count is lifted out of the way: ``_handle`` decides when to stop.
     return await run_retry_loop(

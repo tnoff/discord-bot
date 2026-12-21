@@ -14,9 +14,7 @@ served by broker_server.py, so /sessions* is the broker seam despite reading
 like persistence.
 '''
 import aiohttp
-from opentelemetry.trace import SpanKind
 
-from discord_core.utils.otel import async_otel_span_wrapper
 
 from discord_core.routes import broker as broker_routes
 from discord_core.types.player_session import PlayerSession
@@ -37,8 +35,8 @@ class HttpPlayerSessionMixin:
         where failing costs an aborted teardown, and succeeding-into-nowhere
         costs only that the next startup finds nothing to resume.
         '''
-        async with async_otel_span_wrapper(
-            'broker.save_player_session', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.save_player_session',
             attributes={'music.guild_id': session.guild_id},
         ):
             try:
@@ -56,7 +54,7 @@ class HttpPlayerSessionMixin:
         A 404 reads as "no sessions", so a bot on a newer image than the broker
         starts up normally with nothing to resume instead of failing its init.
         '''
-        async with async_otel_span_wrapper('broker.list_player_sessions', kind=SpanKind.CLIENT):
+        async with self.op_span('broker.list_player_sessions'):
             try:
                 payload = await self._call_route(broker_routes.LIST_SESSIONS)
             except aiohttp.ClientResponseError as error:
@@ -70,8 +68,8 @@ class HttpPlayerSessionMixin:
 
     async def delete_player_session(self, guild_id: int) -> None:
         '''DELETE /sessions/{guild_id}.  A 404 is a no-op for the same reason as save.'''
-        async with async_otel_span_wrapper(
-            'broker.delete_player_session', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.delete_player_session',
             attributes={'music.guild_id': guild_id},
         ):
             try:
