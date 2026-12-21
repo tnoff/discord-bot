@@ -5,12 +5,13 @@ import logging
 from typing import ClassVar
 
 from aiohttp import web
+from opentelemetry import trace
 from opentelemetry.propagate import extract
 
 from discord_core.routes import contract, versions
 from discord_core.routes.route import template_version
 from discord_core.utils.api_requests import SERVED, count_api_request
-from discord_core.utils.otel import (METER_PROVIDER, MetricNaming, SERVED_API_VERSION,
+from discord_core.utils.otel import (METER_PROVIDER, TRACER, AttributeNaming, MetricNaming, SERVED_API_VERSION,
                                     create_observable_gauge, server_up_observations)
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,11 @@ class AiohttpServerBase:
     # server a pod runs sets one, so "is its HTTP server accepting requests" is visible for every pod the same
     # way. A subclass that leaves it unset publishes nothing (a child of a composite, whose parent publishes).
     SERVER_NAME: ClassVar[str | None] = None
+    # True: every request opens ONE SERVER span here, named `{METHOD} {route template}` and carrying
+    # http.route, http.request.method and api_version, so the span count is the request count and a handler
+    # opens no SERVER span of its own. False: the handlers open theirs, as they did before this existed.
+    # A pod flips it together with removing its handlers' spans; the two cannot both be on.
+    TRACE_REQUESTS: ClassVar[bool] = False
 
     def __init__(self):
         self._draining: bool = False
@@ -83,29 +89,68 @@ class AiohttpServerBase:
                 # as itself, not shadowed by an alias of the current one.
                 if template != route.template and (route.method, template) in explicit:
                     continue
-                counted = self._counted(handler, route.template, template)
+                counted = self._counted(handler, route, template)
                 if route.method == 'GET':
                     app.router.add_get(template, counted)
                 else:
                     app.router.add_route(route.method, template, counted)
 
-    @staticmethod
-    def _counted(handler, route_template: str, served_template: str):
+    def _counted(self, handler, route, served_template: str):
         '''`handler` wrapped to count the request and mark its API version, as the path it was
         reached by says: `v1` for the prefixed spelling, `unversioned` for the legacy one. The
         count is keyed by the route's own (prefixed) template so both spellings of one route
-        add up under one path and differ only in the version label.'''
+        add up under one path and differ only in the version label.
+
+        With TRACE_REQUESTS the request also gets its SERVER span here (see `_request_span`).'''
         version = template_version(served_template)
+        route_template = route.template
 
         @functools.wraps(handler)
         async def counted(request):
             count_api_request(SERVED, route_template, version)
             token = SERVED_API_VERSION.set(version)
             try:
-                return await handler(request)
+                if not self.TRACE_REQUESTS:
+                    return await handler(request)
+                return await self._request_span(handler, request, route.method, route_template, version)
             finally:
                 SERVED_API_VERSION.reset(token)
         return counted
+
+    @staticmethod
+    async def _request_span(handler, request, method: str, route_template: str, version: str):
+        '''Run `handler` inside the one SERVER span of this request.
+
+        Named by method and route TEMPLATE, so the name set is the route list and no more, and a request
+        to either spelling of a route lands on one name. A response below 500 is OK, including a 4xx
+        raised as web.HTTPException: the pod answered, which is not it failing (the collector's status
+        transform treats http.status_code the same way). Anything else escaping the handler is an ERROR.
+
+        The parent is whatever traceparent the request carried, an unsampled one included, so a caller
+        that asked not to be recorded gets a non-recording span here and in every child.
+        '''
+        attributes = {
+            AttributeNaming.HTTP_ROUTE.value: route_template,
+            AttributeNaming.HTTP_REQUEST_METHOD.value: method,
+            AttributeNaming.API_VERSION.value: version,
+        }
+        with TRACER.start_as_current_span(f'{method} {route_template}', context=extract(request.headers),
+                                          kind=trace.SpanKind.SERVER, attributes=attributes,
+                                          record_exception=False, set_status_on_exception=False) as span:
+            try:
+                response = await handler(request)
+            except web.HTTPException as exc:
+                span.set_attribute('http.status_code', exc.status)
+                span.set_status(trace.StatusCode.ERROR if exc.status >= 500 else trace.StatusCode.OK)
+                raise
+            except Exception as exc:
+                span.set_attribute('http.status_code', 500)
+                span.record_exception(exc)
+                span.set_status(trace.StatusCode.ERROR)
+                raise
+            span.set_attribute('http.status_code', response.status)
+            span.set_status(trace.StatusCode.ERROR if response.status >= 500 else trace.StatusCode.OK)
+            return response
 
     @property
     def api_pod(self) -> str:
