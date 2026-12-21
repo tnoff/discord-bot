@@ -22,10 +22,8 @@ See types/database_wire for the full split.
 '''
 import logging
 
-from opentelemetry.trace import SpanKind
 
 from discord_core.clients.http_client_base import HttpClientMixin
-from discord_core.utils.otel import async_otel_span_wrapper
 
 from discord_core.types.database_wire import DatabaseResponse
 
@@ -98,5 +96,4 @@ class HttpStoreBase(HttpClientMixin):
         route : Route name, used as the span suffix
         attributes : Span attributes, or None
         '''
-        return async_otel_span_wrapper(f'{self.SPAN_PREFIX}.{route}',
-                                       kind=SpanKind.CLIENT, attributes=attributes)
+        return self.op_span(f'{self.SPAN_PREFIX}.{route}', attributes=attributes)

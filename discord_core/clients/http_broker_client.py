@@ -16,14 +16,12 @@ back-compat; that shim is gone.
 import logging
 
 import aiohttp
-from opentelemetry.trace import SpanKind
 
 from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import (MediaDownload, media_download_from_dict,
                                               media_download_to_dict)
 from discord_core.types.media_request import MediaRequest
-from discord_core.utils.otel import async_otel_span_wrapper
 from discord_core.clients.http_bundle_flow import HttpBundleFlowMixin
 from discord_core.clients.http_cache_corrupt import HttpCacheCorruptMixin
 from discord_core.clients.http_gateway_intents import HttpGatewayIntentsMixin
@@ -89,8 +87,8 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     async def register_request(self, media_request: MediaRequest) -> None:
         '''POST /requests/{uuid} — register a new MediaRequest with the remote broker.'''
-        async with async_otel_span_wrapper(
-            'broker.register_request', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.register_request',
             attributes={'music.media_request.uuid': str(media_request.uuid)},
         ):
             await self._call_route(broker_routes.REGISTER_REQUEST,
@@ -99,8 +97,8 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     async def update_request_status(self, uuid: str, update: LifecycleStatusUpdate) -> None:
         '''PUT /requests/{uuid}/status.'''
-        async with async_otel_span_wrapper(
-            'broker.update_status', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.update_status',
             attributes={'music.media_request.uuid': uuid},
         ):
             await self._call_route(broker_routes.UPDATE_STATUS, update.model_dump(), uuid=uuid)
@@ -108,7 +106,7 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
     async def register_download_result(self, result: DownloadResult) -> MediaDownload | None:
         '''POST /downloads — the broker stores success entries and queues every
         result for its own download-result worker.'''
-        async with async_otel_span_wrapper('broker.register_download', kind=SpanKind.CLIENT):
+        async with self.op_span('broker.register_download'):
             await self._call_route(broker_routes.REGISTER_DOWNLOAD, result.model_dump(mode='json'))
 
     def _log_missing_route(self, status: int, route: str) -> None:
@@ -124,8 +122,8 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
         leaves the S3 download to the caller.
         '''
         body: dict = {'guild_id': guild_id}
-        async with async_otel_span_wrapper(
-            'broker.checkout', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.checkout',
             attributes={'music.media_request.uuid': uuid, 'music.guild_id': guild_id},
         ):
             data = await self._call_route(broker_routes.CHECKOUT, body, uuid=uuid)
@@ -143,32 +141,32 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     async def release(self, uuid: str) -> None:
         '''POST /requests/{uuid}/release.'''
-        async with async_otel_span_wrapper(
-            'broker.release', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.release',
             attributes={'music.media_request.uuid': uuid},
         ):
             await self._call_route(broker_routes.RELEASE, uuid=uuid)
 
     async def remove(self, uuid: str) -> None:
         '''POST /requests/{uuid}/remove.'''
-        async with async_otel_span_wrapper(
-            'broker.remove', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.remove',
             attributes={'music.media_request.uuid': uuid},
         ):
             await self._call_route(broker_routes.REMOVE, uuid=uuid)
 
     async def discard(self, uuid: str) -> None:
         '''POST /requests/{uuid}/discard — drops entry and underlying file.'''
-        async with async_otel_span_wrapper(
-            'broker.discard', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.discard',
             attributes={'music.media_request.uuid': uuid},
         ):
             await self._call_route(broker_routes.DISCARD, uuid=uuid)
 
     async def register_download(self, media_download: MediaDownload) -> None:
         '''POST /downloads/register — persist a downloaded MediaDownload.'''
-        async with async_otel_span_wrapper(
-            'broker.register_download', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.register_download',
             attributes={'music.media_request.uuid': str(media_download.media_request.uuid)},
         ):
             await self._call_route(
@@ -178,8 +176,8 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     async def check_cache(self, media_request) -> MediaDownload | None:
         '''POST /cache/check — broker looks up its VideoCache for the request URL.'''
-        async with async_otel_span_wrapper(
-            'broker.check_cache', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.check_cache',
             attributes={'music.media_request.uuid': str(media_request.uuid)},
         ):
             payload = await self._call_route(
@@ -195,7 +193,7 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     async def cache_cleanup(self) -> bool:
         '''POST /cache/cleanup — broker evicts stale cache entries.'''
-        async with async_otel_span_wrapper('broker.cache_cleanup', kind=SpanKind.CLIENT):
+        async with self.op_span('broker.cache_cleanup'):
             payload = await self._call_route(broker_routes.CACHE_CLEANUP)
         if not payload:
             return False
@@ -203,7 +201,7 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     async def get_cache_count(self) -> int:
         '''GET /cache/count — current entry count in the broker's VideoCache.'''
-        async with async_otel_span_wrapper('broker.get_cache_count', kind=SpanKind.CLIENT):
+        async with self.op_span('broker.get_cache_count'):
             payload = await self._call_route(broker_routes.CACHE_COUNT)
         if not payload:
             return 0
@@ -221,7 +219,7 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
                 'input_string': input_string, 'has_search_banner': has_search_banner}
         if bundle_uuid is not None:
             body['uuid'] = bundle_uuid
-        async with async_otel_span_wrapper('broker.create_bundle', kind=SpanKind.CLIENT):
+        async with self.op_span('broker.create_bundle'):
             payload = await self._call_route(broker_routes.CREATE_BUNDLE, body)
         if payload is None or 'uuid' not in payload:
             raise RuntimeError('broker create_bundle returned no uuid')
@@ -232,29 +230,30 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     async def finalize_bundle(self, bundle_uuid: str) -> None:
         '''POST /bundles/{uuid}/finalize.'''
-        async with async_otel_span_wrapper(
-            'broker.finalize_bundle', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.finalize_bundle',
             attributes={'music.bundle.uuid': bundle_uuid},
         ):
             await self._call_route(broker_routes.FINALIZE_BUNDLE, uuid=bundle_uuid)
 
     async def delete_bundle(self, bundle_uuid: str) -> None:
         '''DELETE /bundles/{uuid}.'''
-        async with async_otel_span_wrapper(
-            'broker.delete_bundle', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.delete_bundle',
             attributes={'music.bundle.uuid': bundle_uuid},
         ):
             await self._call_route(broker_routes.DELETE_BUNDLE, uuid=bundle_uuid)
 
     async def list_bundles_for_guild(self, guild_id: int) -> list[str]:
         '''GET /bundles?guild_id=N — returns bundle uuids for the guild.'''
-        async with async_otel_span_wrapper(
-            'broker.list_bundles_for_guild', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.list_bundles_for_guild',
             attributes={'music.guild_id': guild_id},
         ):
             payload = await self._http(
                 broker_routes.LIST_BUNDLES.method,
-                f'{self._route_url(broker_routes.LIST_BUNDLES)}?guild_id={guild_id}')
+                f'{self._route_url(broker_routes.LIST_BUNDLES)}?guild_id={guild_id}',
+                route=broker_routes.LIST_BUNDLES)
         if payload is None:
             return []
         return list(payload.get('uuids', []))

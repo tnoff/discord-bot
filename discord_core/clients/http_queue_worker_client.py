@@ -21,12 +21,11 @@ import logging
 from typing import Callable, ClassVar
 
 from aiohttp import ClientResponseError
-from opentelemetry.trace import SpanKind
 
 from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import parse_media_request
-from discord_core.utils.otel import async_otel_span_wrapper, AttributeNaming
+from discord_core.utils.otel import AttributeNaming
 
 from discord_core.routes.queue_worker import QueueWorkerRoutes
 from discord_core.types.clear_guild_result import ClearGuildResult
@@ -102,7 +101,7 @@ class HttpQueueWorkerClient(HttpClientMixin):
         the pod split rather than surfacing a bare ClientResponseError.
         '''
         rejection: Exception | None = None
-        async with async_otel_span_wrapper(f'{self.SPAN_PREFIX}.submit', kind=SpanKind.CLIENT) as span:
+        async with self.op_span(f'{self.SPAN_PREFIX}.submit') as span:
             try:
                 await self._call_route(self.ROUTES.submit,
                                  self._build_submit_body(guild_id, media_request, priority))
@@ -120,7 +119,7 @@ class HttpQueueWorkerClient(HttpClientMixin):
 
     async def block_guild(self, guild_id: int) -> bool:
         '''POST {prefix}/block — refuse subsequent submits for this guild.'''
-        async with async_otel_span_wrapper(f'{self.SPAN_PREFIX}.block', kind=SpanKind.CLIENT):
+        async with self.op_span(f'{self.SPAN_PREFIX}.block'):
             await self._call_route(self.ROUTES.block, BlockRequestBody(guild_id=guild_id).model_dump())
         return True
 
@@ -139,7 +138,7 @@ class HttpQueueWorkerClient(HttpClientMixin):
         '''
         body = ClearRequestBody(guild_id=guild_id,
                                 preserve_playlist_adds=preserve_predicate is not None).model_dump()
-        async with async_otel_span_wrapper(f'{self.SPAN_PREFIX}.clear', kind=SpanKind.CLIENT):
+        async with self.op_span(f'{self.SPAN_PREFIX}.clear'):
             resp = await self._call_route(self.ROUTES.clear, body)
         resp = resp or {}
         return ClearGuildResult(

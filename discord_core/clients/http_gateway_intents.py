@@ -11,14 +11,12 @@ routes/broker.py's ALL, so in HttpBrokerClient.ROUTES_CALLED, and the peer route
 Like the guild-queue mixin, a 404 is NOT swallowed.  An intent that cannot be submitted means a
 command silently does nothing, so a broker that predates these routes should fail loudly.
 '''
-from opentelemetry.trace import SpanKind
 
 from discord_core.routes import gateway_intents as intent_routes
 from discord_core.types.broker_responses import (
     ClaimIntentsResponse, CompleteIntentResponse, IntentResultResponse, SubmitIntentResponse,
 )
 from discord_core.types.gateway_intents import GatewayIntent, IntentKind, IntentResult
-from discord_core.utils.otel import async_otel_span_wrapper
 
 _NO_CONTENT_STATUS = 204
 
@@ -28,8 +26,8 @@ class HttpGatewayIntentsMixin:
 
     async def submit_intent(self, guild_id: int, kind: IntentKind, params: dict | None = None) -> str:
         '''POST /guilds/{guild_id}/intents — ask the guild's gateway to act.  Returns the id.'''
-        async with async_otel_span_wrapper(
-            'broker.submit_intent', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.submit_intent',
             attributes={'music.guild_id': guild_id, 'music.intent.kind': IntentKind(kind).value},
         ):
             payload = await self._call_route(
@@ -54,7 +52,7 @@ class HttpGatewayIntentsMixin:
                 return []
             resp.raise_for_status()
             payload = await resp.json()
-        async with async_otel_span_wrapper('broker.claim_intents', kind=SpanKind.CLIENT,
+        async with self.op_span('broker.claim_intents',
                                            attributes={'music.gateway_id': gateway_id}):
             body = self._validate(ClaimIntentsResponse, payload)
         return [GatewayIntent(id=item.id, guild_id=item.guild_id, kind=IntentKind(item.kind),
@@ -62,8 +60,8 @@ class HttpGatewayIntentsMixin:
 
     async def complete_intent(self, intent_id: str, ok: bool, error: str | None = None) -> bool:
         '''POST /intents/{intent_id}/result — the gateway is done.  False if it had expired.'''
-        async with async_otel_span_wrapper(
-            'broker.complete_intent', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.complete_intent',
             attributes={'music.intent.id': intent_id},
         ):
             payload = await self._call_route(intent_routes.COMPLETE_INTENT,
@@ -72,8 +70,8 @@ class HttpGatewayIntentsMixin:
 
     async def get_intent_result(self, intent_id: str) -> IntentResult:
         '''GET /intents/{intent_id}/result — not done yet is an answer, not an error.'''
-        async with async_otel_span_wrapper(
-            'broker.get_intent_result', kind=SpanKind.CLIENT,
+        async with self.op_span(
+            'broker.get_intent_result',
             attributes={'music.intent.id': intent_id},
         ):
             payload = await self._call_route(intent_routes.GET_INTENT_RESULT, intent_id=intent_id)

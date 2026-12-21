@@ -29,6 +29,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 TRACE_LINKING_DOC = REPO_ROOT / 'docs' / 'monitoring' / 'trace_linking.md'
 
 _WRAPPER_NAMES = ('otel_span_wrapper', 'async_otel_span_wrapper')
+#: `HttpClientMixin.op_span(name, attributes)`: a client operation's span, always CLIENT (it takes no kind).
+_METHOD_NAMES = ('op_span',)
 _DEFAULT_KIND = 'INTERNAL'  # the wrapper functions' own default
 
 #: Package root -> the short pod label the hand-written docs already use.
@@ -63,12 +65,15 @@ class ExemptSpan:
 class _SpanVisitor(CallSiteVisitor):
     '''Finds every span-wrapper call.'''
     call_names = tuple(_WRAPPER_NAMES)
+    method_call_names = _METHOD_NAMES
 
 
 def _kind_of(call: ast.Call) -> str | None:
     '''`kind=SpanKind.X` or `kind=trace.SpanKind.X` -> `'X'`; omitted -> the
     wrapper's own INTERNAL default; any other shape -> unresolvable (None).
     '''
+    if isinstance(call.func, ast.Attribute) and call.func.attr in _METHOD_NAMES:
+        return 'CLIENT'
     kw = next((k.value for k in call.keywords if k.arg == 'kind'), None)
     if kw is None:
         return _DEFAULT_KIND

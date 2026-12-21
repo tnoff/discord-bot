@@ -306,6 +306,8 @@ class CallSiteVisitor(ast.NodeVisitor):
     `hits` is a list of (ast.Call, enclosing class name or None).
     '''
     call_names: tuple = ()
+    #: Method names matched as `<anything>.name(...)`, for a call that is a method rather than a bare function.
+    method_call_names: tuple = ()
 
     def __init__(self):
         self.class_stack: list[str] = []
@@ -318,6 +320,7 @@ class CallSiteVisitor(ast.NodeVisitor):
         self.class_stack.pop()
 
     def visit_Call(self, node):  # pylint: disable=invalid-name
-        if isinstance(node.func, ast.Name) and node.func.id in self.call_names:
+        if ((isinstance(node.func, ast.Name) and node.func.id in self.call_names)
+                or (isinstance(node.func, ast.Attribute) and node.func.attr in self.method_call_names)):
             self.hits.append((node, self.class_stack[-1] if self.class_stack else None))
         self.generic_visit(node)

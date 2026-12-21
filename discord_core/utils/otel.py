@@ -13,6 +13,10 @@ TRACER = trace.get_tracer(__name__)
 #: The API version of the request being handled, set by the server for the length of the
 #: handler so the SERVER span the handler opens can carry it (see tag_api_version).
 SERVED_API_VERSION: ContextVar[str | None] = ContextVar('served_api_version', default=None)
+#: Attributes a client operation (a guild, a request uuid) wants on the CLIENT span of the call it is about
+#: to make, set for the length of that operation. With request spans on, the call's retry span is the one
+#: client span, and this is how the operation reaches it without opening a span of its own.
+CLIENT_OPERATION_ATTRIBUTES: ContextVar[dict | None] = ContextVar('client_operation_attributes', default=None)
 METER_PROVIDER = get_meter_provider().get_meter(__name__, '0.0.1')
 
 class MetricNaming(Enum):
