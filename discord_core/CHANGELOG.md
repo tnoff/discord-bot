@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.68.0] - 2026-12-21
+
+### Changed
+
+- Adds `AiohttpServerBase.handler_span(name, ctx, attributes)` for handlers core shares between pods: the handler's own SERVER span until the server sets `TRACE_REQUESTS`, then the request's span with the attributes added and no second span. `QueueWorkerHttpServer`'s submit, clear and block handlers use it, so the downloader and search pods can opt in. No change for a server that has not. See #1254.
+
 ## [3.67.0] - 2026-12-21
 
 ### Changed

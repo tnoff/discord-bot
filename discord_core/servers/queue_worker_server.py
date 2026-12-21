@@ -20,11 +20,10 @@ import logging
 from typing import ClassVar
 
 from aiohttp import web
-from opentelemetry.trace import SpanKind
 from pydantic import ValidationError
 
 from discord_core.servers.base import AiohttpServerBase
-from discord_core.utils.otel import otel_span_wrapper, AttributeNaming
+from discord_core.utils.otel import AttributeNaming
 
 from discord_core.routes.queue_worker import QueueWorkerRoutes
 from discord_core.types import queue_worker_responses as qw_responses
@@ -99,7 +98,7 @@ class QueueWorkerHttpServer(AiohttpServerBase):
         except ValidationError as exc:
             raise web.HTTPUnprocessableEntity() from exc
         rejection: Exception | None = None
-        with otel_span_wrapper(f'{self.SPAN_PREFIX}.submit', context=ctx, kind=SpanKind.SERVER) as span:
+        with self.handler_span(f'{self.SPAN_PREFIX}.submit', ctx) as span:
             try:
                 await self._worker.submit(submitted.guild_id, submitted.media_request, priority=submitted.priority)
             except (PutsBlocked, QueueFull) as exc:
@@ -109,7 +108,7 @@ class QueueWorkerHttpServer(AiohttpServerBase):
                 # end-to-end test, which parametrises over that dict -- adding an
                 # entry there without adding it here fails the test.
                 #
-                # Caught INSIDE the span on purpose. otel_span_wrapper marks any
+                # Caught INSIDE the span on purpose. The handler's own span marks any
                 # escaping exception ERROR, and a queue refusal is an expected
                 # answer the cog handles -- letting it escape would make every
                 # blocked-guild submit read as a server fault on the error-rate
@@ -149,7 +148,7 @@ class QueueWorkerHttpServer(AiohttpServerBase):
                 return keep
         else:
             preserve = None
-        with otel_span_wrapper(f'{self.SPAN_PREFIX}.clear', context=ctx, kind=SpanKind.SERVER):
+        with self.handler_span(f'{self.SPAN_PREFIX}.clear', ctx):
             dropped = await self._worker.clear_guild_queue(cleared.guild_id, preserve_predicate=preserve)
         return web.json_response(
             qw_responses.ClearGuildResponse(
@@ -166,6 +165,6 @@ class QueueWorkerHttpServer(AiohttpServerBase):
             blocked = BlockRequestBody.model_validate(body)
         except ValidationError as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        with otel_span_wrapper(f'{self.SPAN_PREFIX}.block', context=ctx, kind=SpanKind.SERVER):
+        with self.handler_span(f'{self.SPAN_PREFIX}.block', ctx):
             await self._worker.block_guild(blocked.guild_id)
         return web.json_response(qw_responses.BlockResponse().model_dump(), status=200)

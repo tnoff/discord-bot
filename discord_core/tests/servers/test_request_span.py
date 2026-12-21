@@ -118,3 +118,50 @@ async def test_a_caller_that_asked_not_to_be_recorded_is_not(spans):
 async def test_a_server_that_has_not_opted_in_opens_no_span(spans):
     assert await _get(_UntracedServer(), '/v1/things/ada') == 200
     assert not spans.get_finished_spans()
+
+
+class _SharedHandlerServer(AiohttpServerBase):
+    '''A handler of the kind core shares between pods: it asks for a span rather than opening one.'''
+
+    def build_app(self) -> web.Application:
+        '''One route whose handler works under handler_span.'''
+        app = web.Application()
+        self.register_seam_routes(app, {Route('POST', '/v1/shared'): self._shared})
+        return app
+
+    async def _shared(self, request):
+        ctx, _ = await self._read_body(request)
+        with self.handler_span('shared.work', ctx, attributes={'k': 'v'}):
+            pass
+        return web.json_response({})
+
+
+class _SharedOptedIn(_SharedHandlerServer):
+    TRACE_REQUESTS = True
+
+
+async def _post(server):
+    async with TestClient(TestServer(server.build_app())) as client:
+        return (await client.post('/v1/shared', json={})).status
+
+
+@pytest.mark.asyncio
+async def test_a_shared_handler_opens_its_own_span_until_the_server_opts_in(spans, mocker):
+    tracer, handler_spans = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    assert await _post(_SharedHandlerServer()) == 200
+    (span,) = handler_spans.get_finished_spans()
+    assert (span.name, span.kind) == ('shared.work', SpanKind.SERVER)
+    assert span.attributes['k'] == 'v'
+    assert not spans.get_finished_spans()
+
+
+@pytest.mark.asyncio
+async def test_a_shared_handler_adds_to_the_request_span_once_the_server_opts_in(spans, mocker):
+    tracer, handler_spans = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    assert await _post(_SharedOptedIn()) == 200
+    (span,) = spans.get_finished_spans()
+    assert span.name == 'POST /v1/shared'
+    assert span.attributes['k'] == 'v'
+    assert not handler_spans.get_finished_spans()
