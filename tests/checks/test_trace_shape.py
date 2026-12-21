@@ -61,7 +61,7 @@ async def test_a_db_route_arrives_as_one_connected_tree(mocker, fake_engine):  #
     spans = await _capture_add_channel(mocker, fake_engine)
 
     root = assert_one_connected_trace(spans)
-    assert root.name == 'markov_store.add_channel'
+    assert root.name == 'POST /v2/database/markov/add_channel'
 
 
 @pytest.mark.asyncio

@@ -60,6 +60,7 @@ from functools import partial
 import click
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
@@ -98,6 +99,7 @@ logger = logging.getLogger('main')
                    'describe instead of refusing.')
 def main(config_file, copy_to, allow_extra_tables):
     '''Run the standalone persistence process (HTTP server over postgres or sqlite).'''
+    enable_request_spans()
     if allow_extra_tables and not copy_to:
         raise click.UsageError('--allow-extra-tables only applies with --copy-to-sqlite')
     settings, general_config = parse_and_validate_config(config_file)

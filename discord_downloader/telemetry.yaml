@@ -243,7 +243,6 @@ spans:
         values:
         - direct
         - search
-        - youtube
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
       retry_count:

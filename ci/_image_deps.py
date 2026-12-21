@@ -374,8 +374,15 @@ def _is_scaffolding(module: str) -> bool:
 #: utils.pod_lifecycle arrived with #1349: the health server every image runs reads the pod's phase (readiness is false
 #: unless it is RUNNING; no loop counts as stalled once it is DRAINING), so every image reaches it. It is an enum
 #: and one small class, imports only the shared otel enum, and changes only if a phase is added.
+#:
+#: clients.http_client_base (and clients.seam_contract, which it imports) arrived with #1254: every pod's `main` calls
+#: `enable_request_spans()` so that every HTTP client in the process names its CLIENT span by route. The switch is a
+#: class attribute on HttpClientMixin, so it lives with it. The module is the client base the HTTP clients already
+#: share; what is new is that the pods which build no client (db, downloader) now import it too.
 ALL_IMAGES = frozenset({
     'discord_core.cli._lib.common',
+    'discord_core.clients.http_client_base',
+    'discord_core.clients.seam_contract',
     'discord_core.cogs.music_helpers.common',
     'discord_core.cogs.schema',
     'discord_core.exceptions',

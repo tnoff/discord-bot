@@ -11,6 +11,7 @@ the contract declares. That the pod does the right thing with a body it accepts 
 
 import pytest
 
+from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.types import queue_worker_responses as out
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import PlaylistAddRequest
@@ -44,6 +45,11 @@ class QueueClientBase(QueueSuiteBase):
 
 class QueueClientSuite(QueueClientBase):
     '''The producer half every HTTP queue-worker client must pass: submit, clear and block.'''
+
+    @pytest.fixture(autouse=True)
+    def _request_spans(self, monkeypatch):
+        '''The suite asserts the spans a pod's client emits, and a pod's main turns request spans on.'''
+        monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', True)
 
     # -- submit ------------------------------------------------------------------------------
 
@@ -84,18 +90,19 @@ class QueueClientSuite(QueueClientBase):
         assert len(stub.calls_to(self.routes.submit)) == 1
 
     @pytest.mark.asyncio
-    async def test_a_refusal_leaves_the_submit_span_ok(self, mocker):
-        '''A refusal is a decision, not a fault: the client span must end OK or every blocked-guild submit reads as
-        an error on the seam error-rate panels.'''
+    async def test_a_refusal_is_recorded_on_the_client_span_as_the_status_the_pod_gave(self, mocker):
+        '''A refusal is answered, not failed: the call's CLIENT span records the 409 the pod gave.'''
         exporter = record_spans(mocker)
         stub = self.make_stub()
         stub.script(self.routes.submit, out.SubmitRejectedResponse(reason='PutsBlocked', detail='x'), status=409)
         async with serving(stub) as tc:
             with pytest.raises(Exception):
                 await self.make_client(tc).submit(7, self.request(7))
-        (span,) = [s for s in exporter.get_finished_spans() if s.name == f'{self.client_cls.SPAN_PREFIX}.submit']
-        assert span.status.status_code.name != 'ERROR'
-        assert span.attributes['queue.submit_rejection'] == 'PutsBlocked'
+        # The call's one CLIENT span is named by route and records what the pod answered; whether a refusal is a
+        # fault is the pod's call, and the pod's own request span (see the round-trip suite) ends OK with the reason.
+        (span,) = [s for s in exporter.get_finished_spans() if s.kind.name == 'CLIENT']
+        assert span.name.startswith('POST ')
+        assert span.attributes['http.status_code'] == 409
 
     # -- clear / block -----------------------------------------------------------------------
 

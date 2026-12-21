@@ -9,7 +9,7 @@ The database tests run on SQLite: `fake_db_dsn` hands each test a fresh file, an
 import fakeredis.aioredis
 import pytest
 
-from discord_core.clients.http_client_base import SEAM_CLIENTS
+from discord_core.clients.http_client_base import SEAM_CLIENTS, HttpClientMixin
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE
 
@@ -79,3 +79,15 @@ def reset_seam_clients():
     SEAM_CLIENTS.reset()
     yield
     SEAM_CLIENTS.reset()
+
+
+@pytest.fixture(autouse=True)
+def request_spans(request, monkeypatch):
+    '''Run every pod's (and the integration suites') tests with route-named client spans on.
+
+    Each pod's `main` calls enable_request_spans() before it builds a client, so a client in a running pod
+    always has them; testing it with them off would test a shape no pod emits, and its manifest would
+    document it. Core's own tests exercise both settings and choose per test.
+    '''
+    if 'discord_core' not in request.path.parts:
+        monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', True)
