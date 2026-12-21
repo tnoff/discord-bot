@@ -6,7 +6,7 @@ from opentelemetry.propagate import inject
 from opentelemetry.trace.status import StatusCode
 
 from discord_core.utils.otel import (
-    async_otel_span_wrapper, async_untraced_span, capture_span_context,
+    async_otel_span_wrapper, async_untraced_span, capture_span_context, mark_idle_poll,
     otel_span_wrapper, span_links_from_context, unsampled_context,
 )
 
@@ -209,3 +209,17 @@ def test_unsampled_context_mints_ids_when_there_is_no_active_span():
     inject(headers, context=unsampled_context())
     assert headers['traceparent'].split('-')[3] == '00'
     assert int(headers['traceparent'].split('-')[1], 16) != 0
+
+
+def test_mark_idle_poll_sets_the_attribute_the_collector_filters_on(mocker):
+    '''The collector drops OK spans with this attribute, by exactly this key.'''
+    span = mocker.Mock()
+    mark_idle_poll(span)
+    span.set_attribute.assert_called_once_with('discord.idle_poll', True)
+
+
+def test_mark_idle_poll_defaults_to_the_current_span(mocker):
+    span = mocker.Mock()
+    mocker.patch('discord_core.utils.otel.trace.get_current_span', return_value=span)
+    mark_idle_poll()
+    span.set_attribute.assert_called_once_with('discord.idle_poll', True)

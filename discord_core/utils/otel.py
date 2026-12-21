@@ -185,6 +185,13 @@ class AttributeNaming(Enum):
     API_VERSION = 'api_version'
     # Which end of a pod-to-pod request api_requests was counted at: `served` or `called`.
     API_SIDE = 'api_side'
+    # The route TEMPLATE a request matched (`/v1/guilds/{guild_id}/claim`), never the concrete path:
+    # bounded by the route list, which is what lets spanmetrics carry it as a dimension. Semconv name.
+    HTTP_ROUTE = 'http.route'
+    HTTP_REQUEST_METHOD = 'http.request.method'
+    # Set on the span of a poll that found nothing to do. The collector drops such spans (when OK) from
+    # what it stores, after spanmetrics has counted them: see docker-apps monitoring/collector.
+    IDLE_POLL = 'discord.idle_poll'
     EGRESS_HOSTNAME = 'egress.hostname'
     EGRESS_IP = 'egress.ip'
     # Why a queue submit was refused (PutsBlocked / QueueFull). Set on the
@@ -275,6 +282,11 @@ def _set_ok_unless_already_set(span) -> None:
     status = getattr(span, 'status', None)
     if status is None or status.status_code is StatusCode.UNSET:
         span.set_status(StatusCode.OK)
+
+def mark_idle_poll(span=None) -> None:
+    '''Mark `span` (default: the current one) as a poll that found nothing, so the collector keeps it out of
+    Tempo. Only an OK span is ever dropped; an ERROR keeps its trace whatever it carries.'''
+    (span or trace.get_current_span()).set_attribute(AttributeNaming.IDLE_POLL.value, True)
 
 def tag_api_version(span, kind) -> None:
     '''Put the served request's API version on a SERVER span, so a trace shows which path version
