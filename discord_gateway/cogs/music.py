@@ -583,8 +583,11 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         A cancelled resume is deliberately not an outcome. CancelledError is a BaseException,
         so it passes the handler below, which is why this is not a try/finally.
         '''
+        # The voice channel rides on the span so a resume's destination is visible even when
+        # the nested music.join_voice span or its log lines never reach the backend.
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.resume_player_session', kind=SpanKind.INTERNAL,
-                                           attributes={DiscordContextNaming.GUILD.value: session.guild_id}):
+                                           attributes={DiscordContextNaming.GUILD.value: session.guild_id,
+                                                       DiscordContextNaming.CHANNEL.value: session.voice_channel_id}):
             try:
                 resumed = await self._rejoin_from_session(session)
             except Exception:
@@ -630,7 +633,8 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
             await self._abandon_guild_state(session.guild_id)
             return False
 
-        self.logger.info(f'Resuming playback in guild {session.guild_id} with {waiting} item(s) queued')
+        self.logger.info(f'Resuming playback in guild {session.guild_id} in voice channel {voice_channel.id} '
+                         f'with {waiting} item(s) queued')
         player = await self.get_player(session.guild_id, join_channel=voice_channel,
                                        guild=guild, text_channel=text_channel)
         if player is None:
