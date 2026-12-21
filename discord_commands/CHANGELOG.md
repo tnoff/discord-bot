@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.4] - 2026-12-21
+
+### Changed
+
+- The manifest documents `discord.idle_poll` on the dispatch result poll, which marks a 202 "not yet" as idle (#1254).
+
 ## [0.23.3] - 2026-12-21
 
 ### Changed

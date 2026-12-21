@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.71.0] - 2026-12-21
+
+### Changed
+
+- `run_pod` takes `contexts` (async context managers entered after Redis and left after the closers, for a discord.py `Bot`) and `advance_running` (False for a pod that is not ready until something else says so). This is what lets the gateway and dispatcher pods run on the shared runner (#1254).
+- `HttpDispatchClient` makes its calls through `_call_route` like the other clients, so retries, the route-named span and idle marking are the shared ones; `_call_route` / `_http` take `want_status` for a caller that tells answers apart by status. The result poll marks a 202 "not yet" as idle.
+- The dispatch client tracks its fire-and-forget sends and fetches, and `close()` waits (up to 10s) for the ones in flight before closing its session, so a message accepted from a caller is not lost to a shutdown. `stop()`, which did nothing, is removed.
+
 ## [3.70.0] - 2026-12-21
 
 ### Changed
