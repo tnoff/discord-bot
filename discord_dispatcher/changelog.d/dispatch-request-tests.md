@@ -1,0 +1,1 @@
+- The dispatch client tests no longer assert the retired `dispatch_request` counter; they check what the client does (#1254).

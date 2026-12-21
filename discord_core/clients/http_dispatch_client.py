@@ -8,7 +8,7 @@ from opentelemetry import trace
 from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.routes.route import Route
 from discord_core.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
-from discord_core.utils.otel import AttributeNaming, DispatchNaming, METER_PROVIDER, MetricNaming
+from discord_core.utils.otel import DispatchNaming
 
 from discord_core.clients.dispatch_client_base import DispatchClientBase, DispatchRemoteError
 from discord_core.routes import dispatch as dispatch_routes
@@ -28,8 +28,6 @@ from discord_core.types.results import (
 )
 from discord_core.utils.dispatch_queue import dispatch_request_id
 
-_RESULTS_LABEL = f'{dispatch_routes.ROUTE_PREFIX}/results'
-
 logger = logging.getLogger(__name__)
 
 _POLL_INTERVAL_BASE = 0.5   # seconds — first poll delay
@@ -48,12 +46,6 @@ _BREAKER = CircuitBreaker(
     name='dispatch',
     failure_threshold=_BREAKER_FAILURE_THRESHOLD,
     recovery_timeout=_BREAKER_RECOVERY_TIMEOUT,
-)
-
-_REQUEST_COUNTER = METER_PROVIDER.create_counter(
-    name=MetricNaming.DISPATCH_REQUEST.value,
-    description='HttpDispatchClient request outcomes, by route template',
-    unit='1',
 )
 
 
@@ -214,20 +206,15 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
     async def _post(self, route: Route, body: dict) -> None:
         '''POST *body* on *route* with retry+breaker; logs and swallows errors so callers are fire-and-forget.
 
-        The `path` metric label stays the route TEMPLATE, which is byte-identical
-        to the literal it replaced -- these routes take no path parameters -- so
-        no existing series is orphaned.
+        The call's outcome is its CLIENT span's status, which the collector counts by route; there is no
+        counter of its own.
         '''
-        path = route.template
         try:
             await _BREAKER.call(lambda: self._call_route(route, body))
-            _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'success', AttributeNaming.PATH.value: path})
         except CircuitBreakerOpenError:
-            _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: path})
-            logger.error('HttpDispatchClient :: dispatch breaker open, dropping POST %s', path)
+            logger.error('HttpDispatchClient :: dispatch breaker open, dropping POST %s', route.template)
         except Exception as exc:
-            _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'failure', AttributeNaming.PATH.value: path})
-            logger.error('HttpDispatchClient :: POST %s failed: %s', path, exc)
+            logger.error('HttpDispatchClient :: POST %s failed: %s', route.template, exc)
 
     async def _submit_fetch(self, route: Route, params: dict, response_model) -> str:
         '''
@@ -238,16 +225,7 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         answer the same shape today, and the day one of them gains a field, the
         caller that asked for it is the one that should have to change.
         '''
-        path = route.template
-        try:
-            data = await _BREAKER.call(lambda: self._call_route(route, params))
-        except CircuitBreakerOpenError:
-            _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: path})
-            raise
-        except Exception:
-            _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'failure', AttributeNaming.PATH.value: path})
-            raise
-        _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'success', AttributeNaming.PATH.value: path})
+        data = await _BREAKER.call(lambda: self._call_route(route, params))
         # Through `self._validate`, not `model_validate` directly: the helper
         # reads `seam`/`prefix` off the client and emits seam_response_invalid,
         # which is the attribution #953 built. tests/checks/test_response_
@@ -259,24 +237,11 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         interval = _POLL_INTERVAL_BASE
         deadline = asyncio.get_running_loop().time() + _POLL_TIMEOUT
         while True:
-            try:
-                # A 202 is "not yet": an idle poll, kept out of Tempo by the collector like the other pollers.
-                status, data = await _BREAKER.call(lambda: self._call_route(
-                    dispatch_routes.GET_RESULT, want_status=True, idle=lambda code, _: code == 202,
-                    request_id=request_id))
-            # These four keep the bare results label rather than the route template.
-            # The template carries {request_id}, so switching to it would change an
-            # existing series' label value and orphan the old one for no gain -- the
-            # URL comes from the registry either way. It follows the registry's
-            # prefix, so it moves to /v1/dispatch/results with the rest of the seam.
-            except CircuitBreakerOpenError:
-                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: _RESULTS_LABEL})
-                raise
-            except Exception:
-                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'failure', AttributeNaming.PATH.value: _RESULTS_LABEL})
-                raise
+            # A 202 is "not yet": an idle poll, kept out of Tempo by the collector like the other pollers.
+            status, data = await _BREAKER.call(lambda: self._call_route(
+                dispatch_routes.GET_RESULT, want_status=True, idle=lambda code, _: code == 202,
+                request_id=request_id))
             if status == 200:
-                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'success', AttributeNaming.PATH.value: _RESULTS_LABEL})
                 return data
             # 202 means still pending -- back off and retry. Deliberately keyed on
             # the STATUS CODE, not on validating the body as ResultPendingResponse:
@@ -284,7 +249,6 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
             # would turn it into a raise. The model documents that body; it does
             # not gate the loop.
             if asyncio.get_running_loop().time() >= deadline:
-                _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'timeout', AttributeNaming.PATH.value: _RESULTS_LABEL})
                 raise DispatchRemoteError(f'poll timeout for request_id={request_id}')
             await asyncio.sleep(interval)
             interval = min(interval * 2, _POLL_INTERVAL_MAX)

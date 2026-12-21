@@ -120,7 +120,6 @@ class MetricNaming(Enum):
     # dotted, prefixed with a pod that emits a minority of its series, and
     # suffixed `_count` on a counter. tests/checks/test_metric_ownership.py now
     # fails any instrument named off-enum, so the next one cannot hide the same way.
-    DISPATCH_REQUEST = 'dispatch_request'
 
 class AttributeNaming(Enum):
     '''

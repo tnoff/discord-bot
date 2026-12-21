@@ -1,7 +1,7 @@
 '''HttpDispatchClient against a scripted dispatcher: sends, fetch polling, errors and the breaker.'''
 import asyncio
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
@@ -18,7 +18,6 @@ from discord_core.types.dispatch_request import (
 )
 from discord_core.types.dispatch_result import is_not_found_error
 from discord_core.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
-from discord_core.utils.otel import AttributeNaming
 from testing.api_paths import under
 
 D = dispatch_routes
@@ -55,12 +54,6 @@ def fixture_spawned(mocker):
     return lambda: list(tasks)
 
 
-@pytest.fixture(name='counter')
-def fixture_counter(mocker):
-    '''Replace the request counter so the recorded outcomes can be read back.'''
-    return mocker.patch.object(http_dispatch_client, '_REQUEST_COUNTER', MagicMock())
-
-
 @pytest.fixture(name='no_sleep')
 def fixture_no_sleep(mocker):
     '''Make the retry ladder instant.'''
@@ -73,12 +66,6 @@ def fixture_quick_polls(mocker):
     mocker.patch.object(http_dispatch_client, '_POLL_INTERVAL_BASE', 0.005)
     mocker.patch.object(http_dispatch_client, '_POLL_INTERVAL_MAX', 0.01)
     mocker.patch.object(http_dispatch_client, '_POLL_TIMEOUT', 0.1)
-
-
-def _outcomes(counter) -> list:
-    '''The (outcome, path) pairs the counter was incremented with, in order.'''
-    return [(call.args[1][AttributeNaming.OUTCOME.value], call.args[1][AttributeNaming.PATH.value])
-            for call in counter.add.call_args_list]
 
 
 def _server() -> ScriptedServer:
@@ -98,15 +85,14 @@ def _history_request(**overrides) -> FetchChannelHistoryRequest:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_start_does_nothing(counter):
+async def test_start_does_nothing():
     '''There is no background poller, so start is inert.'''
     client = HttpDispatchClient('http://dispatcher')
     assert await client.start() is None
-    counter.add.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_close_waits_for_a_send_that_is_still_in_flight(counter):
+async def test_close_waits_for_a_send_that_is_still_in_flight():
     '''A send is accepted before it reaches the dispatcher: closing under it would lose the message.'''
     server = _server()
     server.script(D.SEND, ok({'status': 'ok'}, status=202))
@@ -115,7 +101,6 @@ async def test_close_waits_for_a_send_that_is_still_in_flight(counter):
         client.send_message(1, 2, 'hello')
         await client.close()
     assert len(server.calls) == 1
-    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
@@ -130,7 +115,7 @@ async def test_close_cancels_a_call_that_outlives_its_drain_budget(mocker, caplo
 
 
 @pytest.mark.asyncio
-async def test_send_message_posts_the_full_body(spawned, counter):
+async def test_send_message_posts_the_full_body(spawned):
     '''send_message POSTs every field, including allow_404, and counts a success.'''
     server = _server()
     server.script(D.SEND, ok({'status': 'ok'}, status=202))
@@ -143,7 +128,6 @@ async def test_send_message_posts_the_full_body(spawned, counter):
     assert (call['method'], call['path']) == ('POST', under('discord_dispatcher', '/dispatch/send'))
     assert call['body'] == {'guild_id': 1, 'channel_id': 2, 'content': 'hi', 'delete_after': 30,
                             'allow_404': True, 'span_context': {'k': 'v'}}
-    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
@@ -216,7 +200,7 @@ async def test_update_mutable_channel_posts_the_new_channel(spawned):
 
 
 @pytest.mark.asyncio
-async def test_a_failed_post_is_logged_and_swallowed(spawned, counter, caplog):
+async def test_a_failed_post_is_logged_and_swallowed(spawned, caplog):
     '''A 4xx on a fire-and-forget call never reaches the caller; it is logged and counted.'''
     server = _server()
     server.script(D.SEND, ok({'detail': 'bad'}, status=400))
@@ -224,11 +208,10 @@ async def test_a_failed_post_is_logged_and_swallowed(spawned, counter, caplog):
         HttpDispatchClient(url, session=session).send_message(1, 2, 'hi')
         await asyncio.gather(*spawned())
     assert f"POST {under('discord_dispatcher', '/dispatch/send')} failed" in caplog.text
-    assert _outcomes(counter) == [('failure', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
-async def test_a_post_is_retried_through_a_server_error(spawned, no_sleep, counter):
+async def test_a_post_is_retried_through_a_server_error(spawned, no_sleep):
     '''A 503 is retried on the broker ladder and the call still counts as a success.'''
     server = _server()
     server.script(D.SEND, ok(None, status=503), ok({'status': 'ok'}, status=202))
@@ -237,11 +220,10 @@ async def test_a_post_is_retried_through_a_server_error(spawned, no_sleep, count
         await asyncio.gather(*spawned())
     assert len(server.calls) == 2
     assert no_sleep.await_count == 1
-    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
-async def test_an_open_breaker_drops_the_post_without_a_request(mocker, spawned, counter, caplog):
+async def test_an_open_breaker_drops_the_post_without_a_request(mocker, spawned, caplog):
     '''With the breaker open nothing is sent; the drop is logged and counted.'''
     mocker.patch.object(http_dispatch_client, '_BREAKER', _OpenAfter(0))
     server = _server()
@@ -250,7 +232,6 @@ async def test_an_open_breaker_drops_the_post_without_a_request(mocker, spawned,
         await asyncio.gather(*spawned())
     assert not server.calls
     assert f"breaker open, dropping POST {under('discord_dispatcher', '/dispatch/send')}" in caplog.text
-    assert _outcomes(counter) == [('breaker_open', under('discord_dispatcher', '/dispatch/send'))]
 
 
 @pytest.mark.asyncio
@@ -289,7 +270,7 @@ async def test_posts_carry_the_callers_trace(mocker, spawned):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('quick_polls')
-async def test_history_fetch_polls_until_the_result_is_ready(spawned, counter):
+async def test_history_fetch_polls_until_the_result_is_ready(spawned):
     '''A 202 pending is waited out; the 200 body is decoded and delivered to the cog queue.'''
     server = _server()
     server.script(D.FETCH_HISTORY, ok({'request_id': 'req-1'}, status=202))
@@ -313,7 +294,6 @@ async def test_history_fetch_polls_until_the_result_is_ready(spawned, counter):
     polls = server.calls_to(D.GET_RESULT)
     assert len(polls) == 3
     assert {call['path'] for call in polls} == {under('discord_dispatcher', '/dispatch/results/req-1')}
-    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/fetch_history')), ('success', under('discord_dispatcher', '/dispatch/results'))]
 
 
 @pytest.mark.asyncio
@@ -376,7 +356,7 @@ async def test_a_remote_error_without_detail_still_delivers(spawned):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('quick_polls')
-async def test_polling_gives_up_after_the_timeout(spawned, counter):
+async def test_polling_gives_up_after_the_timeout(spawned):
     '''A result that never completes ends as a delivered poll-timeout error and a timeout count.'''
     server = _server()
     server.script(D.FETCH_HISTORY, ok({'request_id': 'req-5'}, status=202))
@@ -389,12 +369,11 @@ async def test_polling_gives_up_after_the_timeout(spawned, counter):
     result = queue.get_nowait()
     assert str(result.error) == 'poll timeout for request_id=req-5'
     assert len(server.calls_to(D.GET_RESULT)) >= 3
-    assert _outcomes(counter)[-1] == ('timeout', under('discord_dispatcher', '/dispatch/results'))
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('no_sleep')
-async def test_a_failed_submit_is_raised_after_retries(spawned, counter):
+async def test_a_failed_submit_is_raised_after_retries(spawned):
     '''A persistently failing submit exhausts the ladder and fails the request task.'''
     server = _server()
     server.script(D.FETCH_HISTORY, ok(None, status=500))
@@ -408,7 +387,6 @@ async def test_a_failed_submit_is_raised_after_retries(spawned, counter):
     assert caught.value.status == 500
     assert len(server.calls) == 4
     assert queue.empty()
-    assert _outcomes(counter) == [('failure', under('discord_dispatcher', '/dispatch/fetch_history'))]
 
 
 @pytest.mark.asyncio
@@ -427,7 +405,7 @@ async def test_a_submit_reply_without_a_request_id_is_a_seam_error(spawned):
 
 
 @pytest.mark.asyncio
-async def test_a_submit_is_refused_while_the_breaker_is_open(mocker, spawned, counter):
+async def test_a_submit_is_refused_while_the_breaker_is_open(mocker, spawned):
     '''An open breaker fails the submit at once with the breaker error and counts it.'''
     mocker.patch.object(http_dispatch_client, '_BREAKER', _OpenAfter(0))
     server = _server()
@@ -439,12 +417,11 @@ async def test_a_submit_is_refused_while_the_breaker_is_open(mocker, spawned, co
         with pytest.raises(CircuitBreakerOpenError):
             await task
     assert not server.calls
-    assert _outcomes(counter) == [('breaker_open', under('discord_dispatcher', '/dispatch/fetch_history'))]
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('quick_polls')
-async def test_a_poll_failure_is_raised_and_counted(spawned, counter, no_sleep):
+async def test_a_poll_failure_is_raised_and_counted(spawned, no_sleep):
     '''A server error while polling surfaces from the request task and counts a failure.'''
     server = _server()
     server.script(D.FETCH_HISTORY, ok({'request_id': 'req-6'}, status=202))
@@ -457,13 +434,12 @@ async def test_a_poll_failure_is_raised_and_counted(spawned, counter, no_sleep):
         with pytest.raises(aiohttp.ClientResponseError) as caught:
             await task
     assert caught.value.status == 502
-    assert _outcomes(counter)[-1] == ('failure', under('discord_dispatcher', '/dispatch/results'))
     assert no_sleep.await_count == 3
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('quick_polls')
-async def test_the_breaker_opening_mid_poll_is_raised(mocker, spawned, counter):
+async def test_the_breaker_opening_mid_poll_is_raised(mocker, spawned):
     '''If the breaker opens between submit and poll, the poll raises and counts breaker_open.'''
     mocker.patch.object(http_dispatch_client, '_BREAKER', _OpenAfter(1))
     server = _server()
@@ -475,7 +451,6 @@ async def test_the_breaker_opening_mid_poll_is_raised(mocker, spawned, counter):
         task = spawned()[0]
         with pytest.raises(CircuitBreakerOpenError):
             await task
-    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/fetch_emojis')), ('breaker_open', under('discord_dispatcher', '/dispatch/results'))]
 
 
 @pytest.mark.asyncio
