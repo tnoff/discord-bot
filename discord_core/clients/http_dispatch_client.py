@@ -9,7 +9,6 @@ from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.routes.route import Route
 from discord_core.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
 from discord_core.utils.otel import AttributeNaming, DispatchNaming, METER_PROVIDER, MetricNaming
-from discord_core.utils.retry import async_retry_broker_command
 
 from discord_core.clients.dispatch_client_base import DispatchClientBase, DispatchRemoteError
 from discord_core.routes import dispatch as dispatch_routes
@@ -36,6 +35,9 @@ logger = logging.getLogger(__name__)
 _POLL_INTERVAL_BASE = 0.5   # seconds — first poll delay
 _POLL_INTERVAL_MAX = 10.0   # seconds — cap for exponential backoff
 _POLL_TIMEOUT = 300.0       # seconds — give up after this long
+
+# How long close() waits for the sends and fetches still in flight before cancelling them.
+_BACKGROUND_DRAIN_SECONDS = 10.0
 
 _BREAKER_FAILURE_THRESHOLD = 5
 _BREAKER_RECOVERY_TIMEOUT = 30.0  # seconds
@@ -77,13 +79,20 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         self._base_url = base_url.rstrip('/')
         self._session = session
         self._cog_queues: dict[str, asyncio.Queue] = {}
+        self._background: set[asyncio.Task] = set()
         self._seam_contract_config = seam_contract
 
     async def start(self) -> None:
         '''No-op — no background poller needed (polling happens per-request).'''
 
-    def stop(self) -> None:
-        '''No-op — nothing to cancel.'''
+    async def close(self) -> None:
+        '''Let the fire-and-forget sends and fetches in flight finish, then close the client.
+
+        A send is accepted from the caller before it has reached the dispatcher, so a pod that closed
+        the session under it would lose the message with no error anyone sees. The wait is bounded: past
+        it the stragglers are cancelled, logged.'''
+        await self._drain_background(_BACKGROUND_DRAIN_SECONDS)
+        await super().close()
 
     # ------------------------------------------------------------------
     # DispatchClientBase transport hooks
@@ -97,14 +106,14 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         # False anyway. Sending it explicitly is the same behaviour and one body
         # shape instead of two. It is the only deliberate byte change in this
         # seam; see projects/seam-body-typing.
-        asyncio.create_task(self._post(dispatch_routes.SEND, SendRequestBody(
+        self._spawn(self._post(dispatch_routes.SEND, SendRequestBody(
             guild_id=request.guild_id, channel_id=request.channel_id,
             content=request.content, delete_after=request.delete_after,
             span_context=request.span_context,
         ).model_dump()))
 
     def _handle_delete(self, request: DeleteRequest) -> None:
-        asyncio.create_task(self._post(dispatch_routes.DELETE, DeleteRequestBody(
+        self._spawn(self._post(dispatch_routes.DELETE, DeleteRequestBody(
             guild_id=request.guild_id, channel_id=request.channel_id,
             message_id=request.message_id, span_context=request.span_context,
         ).model_dump()))
@@ -122,7 +131,7 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         req_id = dispatch_request_id({'key': key, 'guild_id': guild_id, 't': str(asyncio.get_running_loop().time())})
         trace.get_current_span().set_attribute(DispatchNaming.REQUEST_ID.value, req_id)
         logger.debug('update_mutable: key=%s dispatch.request_id=%s', key, req_id)
-        asyncio.create_task(self._post(dispatch_routes.UPDATE_MUTABLE, UpdateMutableRequestBody(
+        self._spawn(self._post(dispatch_routes.UPDATE_MUTABLE, UpdateMutableRequestBody(
             key=key, guild_id=guild_id, content=content,
             channel_id=channel_id, sticky=sticky, delete_after=delete_after,
         ).model_dump()))
@@ -131,12 +140,12 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
     def remove_mutable(self, key: str):
         '''Fire-and-forget: POST /dispatch/remove_mutable.'''
         logger.debug('remove_mutable: key=%s', key)
-        asyncio.create_task(self._post(dispatch_routes.REMOVE_MUTABLE,
+        self._spawn(self._post(dispatch_routes.REMOVE_MUTABLE,
                                        RemoveMutableRequestBody(key=key).model_dump()))
 
     def update_mutable_channel(self, key: str, guild_id: int, new_channel_id: int):
         '''Fire-and-forget: POST /dispatch/update_mutable_channel.'''
-        asyncio.create_task(self._post(
+        self._spawn(self._post(
             dispatch_routes.UPDATE_MUTABLE_CHANNEL, UpdateMutableChannelRequestBody(
                 key=key, guild_id=guild_id, new_channel_id=new_channel_id,
             ).model_dump()))
@@ -145,7 +154,7 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
                      delete_after: int | None = None, allow_404: bool = False,
                      span_context: dict | None = None):
         '''Fire-and-forget: POST /dispatch/send.'''
-        asyncio.create_task(self._post(dispatch_routes.SEND, SendRequestBody(
+        self._spawn(self._post(dispatch_routes.SEND, SendRequestBody(
             guild_id=guild_id, channel_id=channel_id, content=content,
             delete_after=delete_after, allow_404=allow_404, span_context=span_context,
         ).model_dump()))
@@ -153,7 +162,7 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
     def delete_message(self, guild_id: int, channel_id: int, message_id: int,
                        span_context: dict | None = None):
         '''Fire-and-forget: POST /dispatch/delete.'''
-        asyncio.create_task(self._post(dispatch_routes.DELETE, DeleteRequestBody(
+        self._spawn(self._post(dispatch_routes.DELETE, DeleteRequestBody(
             guild_id=guild_id, channel_id=channel_id,
             message_id=message_id, span_context=span_context,
         ).model_dump()))
@@ -210,17 +219,8 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         no existing series is orphaned.
         '''
         path = route.template
-        session = self._get_session()
-        async def _call():
-            async with session.post(
-                self._route_url(route),
-                headers=self._trace_headers(),
-                json=body,
-            ) as resp:
-                self._tag_request_span(route, resp.status)
-                resp.raise_for_status()
         try:
-            await _BREAKER.call(lambda: async_retry_broker_command(_call, span_name=self._request_span_name(route)))
+            await _BREAKER.call(lambda: self._call_route(route, body))
             _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'success', AttributeNaming.PATH.value: path})
         except CircuitBreakerOpenError:
             _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: path})
@@ -239,18 +239,8 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         caller that asked for it is the one that should have to change.
         '''
         path = route.template
-        session = self._get_session()
-        async def _call():
-            async with session.post(
-                self._route_url(route),
-                headers=self._trace_headers(),
-                json=params,
-            ) as resp:
-                self._tag_request_span(route, resp.status)
-                resp.raise_for_status()
-                return await resp.json()
         try:
-            data = await _BREAKER.call(lambda: async_retry_broker_command(_call, span_name=self._request_span_name(route)))
+            data = await _BREAKER.call(lambda: self._call_route(route, params))
         except CircuitBreakerOpenError:
             _REQUEST_COUNTER.add(1, {AttributeNaming.OUTCOME.value: 'breaker_open', AttributeNaming.PATH.value: path})
             raise
@@ -266,21 +256,14 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
 
     async def _poll_result(self, request_id: str) -> dict:
         '''Poll GET /dispatch/results/{request_id} with exponential backoff until available.'''
-        session = self._get_session()
         interval = _POLL_INTERVAL_BASE
         deadline = asyncio.get_running_loop().time() + _POLL_TIMEOUT
         while True:
-            async def _call():
-                async with session.get(
-                    self._route_url(dispatch_routes.GET_RESULT, request_id=request_id),
-                    headers=self._trace_headers(),
-                ) as resp:
-                    self._tag_request_span(dispatch_routes.GET_RESULT, resp.status)
-                    resp.raise_for_status()
-                    return resp.status, await resp.json()
             try:
-                status, data = await _BREAKER.call(lambda: async_retry_broker_command(
-                    _call, span_name=self._request_span_name(dispatch_routes.GET_RESULT)))
+                # A 202 is "not yet": an idle poll, kept out of Tempo by the collector like the other pollers.
+                status, data = await _BREAKER.call(lambda: self._call_route(
+                    dispatch_routes.GET_RESULT, want_status=True, idle=lambda code, _: code == 202,
+                    request_id=request_id))
             # These four keep the bare results label rather than the route template.
             # The template carries {request_id}, so switching to it would change an
             # existing series' label value and orphan the old one for no gain -- the

@@ -98,12 +98,35 @@ def _history_request(**overrides) -> FetchChannelHistoryRequest:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_start_and_stop_do_nothing(counter):
-    '''There is no background poller, so start and stop are inert.'''
+async def test_start_does_nothing(counter):
+    '''There is no background poller, so start is inert.'''
     client = HttpDispatchClient('http://dispatcher')
     assert await client.start() is None
-    assert client.stop() is None
     counter.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_close_waits_for_a_send_that_is_still_in_flight(counter):
+    '''A send is accepted before it reaches the dispatcher: closing under it would lose the message.'''
+    server = _server()
+    server.script(D.SEND, ok({'status': 'ok'}, status=202))
+    async with serve(server) as (url, session):
+        client = HttpDispatchClient(url, session=session)
+        client.send_message(1, 2, 'hello')
+        await client.close()
+    assert len(server.calls) == 1
+    assert _outcomes(counter) == [('success', under('discord_dispatcher', '/dispatch/send'))]
+
+
+@pytest.mark.asyncio
+async def test_close_cancels_a_call_that_outlives_its_drain_budget(mocker, caplog):
+    '''Past the budget the straggler is cancelled and logged, so a hung peer cannot hold a pod open.'''
+    mocker.patch.object(http_dispatch_client, '_BACKGROUND_DRAIN_SECONDS', 0.01)
+    client = HttpDispatchClient('http://dispatcher')
+    stuck = client._spawn(asyncio.sleep(60))  # pylint:disable=protected-access
+    await client.close()
+    assert stuck.cancelled()
+    assert 'still running' in caplog.text
 
 
 @pytest.mark.asyncio

@@ -94,6 +94,12 @@ async def test_a_client_that_has_not_opted_in_keeps_its_two_spans(spans):
     assert client_spans == ['things.make', 'utils.retry_broker_command']
 
 
+def test_tagging_the_request_span_is_a_noop_for_a_client_that_has_not_opted_in():
+    '''A client that builds its own request (the gateway's commands client) tags unconditionally; the flag decides.'''
+    client = _Client('http://peer', None)
+    client._tag_request_span(THINGS, 200)  # pylint: disable=protected-access
+
+
 def test_enable_request_spans_turns_it_on_for_every_client(monkeypatch):
     monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', False)
     enable_request_spans()

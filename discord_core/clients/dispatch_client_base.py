@@ -85,6 +85,28 @@ class DispatchClientBase:
     '''Shared cog queue registration and fetch submission for dispatch clients.'''
 
     _cog_queues: dict[str, asyncio.Queue]  # initialised by subclass __init__
+    _background: set  # the fire-and-forget tasks in flight; initialised by subclass __init__
+
+    def _spawn(self, coro) -> asyncio.Task:
+        '''Schedule a fire-and-forget call and remember it, so `_drain_background` can wait for it.'''
+        task = asyncio.create_task(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+        return task
+
+    async def _drain_background(self, timeout: float) -> None:
+        '''Wait up to `timeout` for the calls in flight; cancel what is left, logged.'''
+        pending = [task for task in self._background if not task.done()]
+        if not pending:
+            return
+        logger.info('DispatchClient :: waiting for %d call(s) in flight', len(pending))
+        _, still_running = await asyncio.wait(pending, timeout=timeout)
+        for task in still_running:
+            task.cancel()
+        if still_running:
+            logger.warning('DispatchClient :: %d call(s) still running after %.0fs, cancelled',
+                           len(still_running), timeout)
+            await asyncio.gather(*still_running, return_exceptions=True)
 
     def register_cog_queue(self, cog_name: str) -> asyncio.Queue:
         '''Register a bounded result delivery queue for the named cog.'''
@@ -114,9 +136,9 @@ class DispatchClientBase:
         elif isinstance(request, DeleteRequest):
             self._handle_delete(request)
         elif isinstance(request, FetchChannelHistoryRequest):
-            asyncio.create_task(self._submit_history_request(request))
+            self._spawn(self._submit_history_request(request))
         elif isinstance(request, FetchGuildEmojisRequest):
-            asyncio.create_task(self._submit_emojis_request(request))
+            self._spawn(self._submit_emojis_request(request))
 
     def _handle_send(self, request: SendRequest) -> None:
         '''Dispatch a SendRequest; subclasses implement the transport.'''

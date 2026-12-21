@@ -1,0 +1,1 @@
+- The manifest documents `discord.idle_poll` on the dispatch result poll, which marks a 202 "not yet" as idle (#1254).

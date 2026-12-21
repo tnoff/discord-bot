@@ -6,6 +6,7 @@ every worker has finished the run it was on.
 '''
 import asyncio
 import signal
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -369,4 +370,48 @@ async def test_a_stop_that_outlives_the_budget_is_logged_and_the_pod_moves_on(ca
         await asyncio.wait_for(run_pod(PodSpec('p', workers=[
             Worker('owner', start, watched=False, stop=stuck_stop, drain_seconds=0.05)])), timeout=5)
     assert 'stop did not finish' in log.warning.call_args.args[0]
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio
+async def test_contexts_are_entered_before_the_start_steps_and_left_after_the_closers(captured_signals):
+    '''A bot's `async with` brackets the pod: set up before anything starts, torn down after the clients close.'''
+    events = []
+
+    @asynccontextmanager
+    async def bot():
+        events.append('entered')
+        try:
+            yield
+        finally:
+            events.append(f'left in {POD_LIFECYCLE.phase.name}')
+
+    def start(_stop, _health):
+        events.append('worker started')
+        return [_terminate_after(captured_signals)]
+
+    await asyncio.wait_for(run_pod(PodSpec(
+        'p', contexts=[bot()], workers=[Worker('loop', start)],
+        on_start=[AsyncMock(side_effect=lambda: events.append('on start'))],
+        closers=[AsyncMock(side_effect=lambda: events.append('closed'))])), timeout=5)
+    assert events == ['entered', 'on start', 'worker started', 'closed', 'left in CLOSING']
+
+
+@pytest.mark.asyncio
+async def test_a_pod_that_is_not_ready_until_told_stays_starting_until_it_advances_itself(captured_signals):
+    '''The gateway is ready when its bot is, not when its tasks are scheduled: the runner leaves RUNNING to it.'''
+    seen = {}
+
+    def start(_stop, _health):
+        async def connect_then_stop():
+            await asyncio.sleep(0)
+            seen['before'] = POD_LIFECYCLE.phase
+            POD_LIFECYCLE.advance(Phase.RUNNING)
+            seen['after'] = POD_LIFECYCLE.phase
+            captured_signals[signal.SIGTERM](signal.SIGTERM, None)
+        return [connect_then_stop()]
+
+    await asyncio.wait_for(run_pod(PodSpec('p', workers=[Worker('bot', start, watched=False)],
+                                           advance_running=False)), timeout=5)
+    assert seen == {'before': Phase.STARTING, 'after': Phase.RUNNING}
     assert POD_LIFECYCLE.phase == Phase.STOPPED
