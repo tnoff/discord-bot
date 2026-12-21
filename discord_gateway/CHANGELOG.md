@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.72] - 2026-12-21
+
+### Changed
+
+- Pins core 3.69.0. Calls to a peer have one CLIENT span, named by route like the peer's request span and its parent (`enable_request_spans()` at startup). See #1254.
+
 ## [3.17.70] - 2026-12-20
 
 ### Changed

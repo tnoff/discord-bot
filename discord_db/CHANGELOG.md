@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.2] - 2026-12-21
+
+### Changed
+
+- Pins core 3.69.0. Calls to a peer have one CLIENT span, named by route like the peer's request span and its parent (`enable_request_spans()` at startup). The HTTP server's requests each get one SERVER span from the base, named `{METHOD} {route}` with `http.route` and `api_version`; handlers no longer open their own SERVER spans (the `broker.checkout`-style names are gone). See #1254.
+
 ## [3.5.1] - 2026-12-20
 
 ### Changed
