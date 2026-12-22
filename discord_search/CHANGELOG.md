@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.12] - 2026-12-22
+
+### Changed
+
+- Each claimed `!play` input is processed under a `search.expand_input` CONSUMER span (`queue=search_input`), the track worker's `search.enqueue_media_request` and the YouTube Music driver's `music.search_youtube_music` are CONSUMER spans rather than INTERNAL and CLIENT (`queue=search_track` and `queue=search`), all linked to the span that sent the item. Pin discord-core to 3.77.0 (#1254).
+
 ## [3.7.11] - 2026-12-22
 
 ### Changed

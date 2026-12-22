@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.11] - 2026-12-22
+
+### Changed
+
+- Each history record is processed under a `broker.record_history_event` CONSUMER span carrying `queue=history_event`, so a failing record counts under the consumer error rate; a failed attempt, a give-up and a dropped record are ERROR. Pin discord-core to 3.77.0 (#1254).
+
 ## [3.14.10] - 2026-12-22
 
 ### Changed

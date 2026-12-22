@@ -1,1 +1,0 @@
-- Pin discord-core to 3.77.0 (#1254).

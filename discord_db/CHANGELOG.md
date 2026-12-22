@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.11] - 2026-12-22
+
+### Changed
+
+- Pin discord-core to 3.77.0 (#1254).
+
 ## [3.5.10] - 2026-12-22
 
 ### Changed

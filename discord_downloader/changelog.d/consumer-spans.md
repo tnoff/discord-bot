@@ -1,1 +1,0 @@
-- Each claimed download request is processed under a `downloader.process_request` CONSUMER span carrying `queue=download`, linked to the span that queued it. A terminal failure is ERROR, a user-caused rejection stays OK, and a request put back because every exit was busy is marked an idle poll. Pin discord-core to 3.77.0 (#1254).

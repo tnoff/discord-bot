@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.43] - 2026-12-22
+
+### Changed
+
+- The message workers' per-item spans (`message_dispatcher.send`, `delete`, `fetch_history`, `fetch_emojis`, `guild_roles`, `process_mutable`, `remove_mutable`, `update_mutable_channel`) are CONSUMER spans carrying `queue=dispatch` rather than INTERNAL. A fetch or roles call that fails and is stored as the result marks its span ERROR, unless it was a Discord 404. Pin discord-core to 3.77.0 (#1254).
+
 ## [3.3.42] - 2026-12-22
 
 ### Changed
