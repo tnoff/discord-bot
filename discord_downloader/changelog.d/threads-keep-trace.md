@@ -1,0 +1,1 @@
+- The download and the audio post-processing run with `asyncio.to_thread`, so `downloader.create_source` and `audio.edit_file` are children of the `downloader.process_request` span for the item instead of roots of traces of their own. Before, the worker's real job, the download, was in a separate trace from the span that counted it (#1254).

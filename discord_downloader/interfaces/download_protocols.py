@@ -1125,7 +1125,9 @@ class DownloadWorkerBase(ABC):
         try:
             to_run = partial(self.__prepare_data_source, media_request=media_request,
                              max_retries=max_retries, egress=egress)
-            result = await loop.run_in_executor(None, to_run)
+            # to_thread, not run_in_executor: it hands the thread this task's trace context, so the
+            # download's spans are children of the claimed item's span instead of roots of their own traces.
+            result = await asyncio.to_thread(to_run)
             # An unattempted request (proxy down) must not feed the exit's failure
             # ZSET or extend its backoff window: the exit did nothing wrong.
             if result.status.error_type == DownloadErrorType.NO_EXIT_AVAILABLE:
@@ -1137,7 +1139,7 @@ class DownloadWorkerBase(ABC):
             if result.status.success and result.file_name is not None:
                 try:
                     expected_duration = (result.ytdlp_data or {}).get('duration')
-                    pcm_path = await loop.run_in_executor(None, edit_audio_file, result.file_name, self.normalize_audio, self.logging_config, expected_duration)
+                    pcm_path = await asyncio.to_thread(edit_audio_file, result.file_name, self.normalize_audio, self.logging_config, expected_duration)
                     post_process_timestamp = datetime.now(timezone.utc)
                     self.logger.info(
                         'Audio post-processing complete: file=%s download_ts=%s post_process_ts=%s',

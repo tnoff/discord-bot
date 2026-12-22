@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from opentelemetry.trace import SpanKind
+
 from opentelemetry.trace.status import StatusCode
 from yt_dlp.utils import DownloadError
 from s3_client import content_digest, key_digest, key_with_digest
@@ -18,6 +19,7 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.types.download import DownloadErrorType, LifecycleEvent, DownloadResult, DownloadStatus as DlStatus, is_rejection
 from discord_core.types.playlist_add_request import PlaylistAddRequest
+from discord_core.utils.otel import otel_span_wrapper
 from discord_core.types.search import SearchResult
 
 from discord_core.types.queue import PutsBlocked
@@ -1932,6 +1934,29 @@ async def test_run_opens_a_consumer_span_that_is_error_only_for_a_fault(mocker, 
     assert span.kind is SpanKind.CONSUMER
     assert span.attributes['queue'] == 'download'
     assert span.status.status_code is expected
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_download_runs_under_the_consumer_span_not_in_a_trace_of_its_own(mocker):
+    '''The yt-dlp work runs in a thread. A span it opens must be a child of the claimed item's span: handed to the
+    thread without the trace context, it was the root of its own trace and nothing tied it to the item.'''
+    exporter = record_spans(mocker)
+    client = make_download_client(broker=AsyncMock())
+    mr = fake_source_dict(generate_fake_context())
+    await client.submit(mr.guild_id, mr)
+
+    def download_in_thread(*_args, **_kwargs):
+        with otel_span_wrapper('downloader.create_source', kind=SpanKind.CLIENT):
+            return DownloadResult(
+                status=DlStatus(success=False, error_type=DownloadErrorType.PRIVATE_VIDEO, error_detail='no'),
+                media_request=mr, ytdlp_data=None, file_name=None)
+
+    mocker.patch.object(DownloadWorkerBase, '_DownloadWorkerBase__prepare_data_source', download_in_thread)
+    await client.run(asyncio.Event())
+    (item,) = _process_request_spans(exporter)
+    (download,) = [span for span in exporter.get_finished_spans() if span.name == 'downloader.create_source']
+    assert download.context.trace_id == item.context.trace_id
+    assert download.parent.span_id == item.context.span_id
 
 
 @pytest.mark.asyncio(loop_scope="session")

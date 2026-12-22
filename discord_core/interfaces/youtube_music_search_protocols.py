@@ -22,7 +22,6 @@ time.
 import asyncio
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
-from functools import partial
 from random import randint, seed
 from time import time
 from typing import Callable, Protocol, runtime_checkable
@@ -98,10 +97,9 @@ class YoutubeMusicSearchWorkerBase(ABC):
         _record_search_failure hooks so a Redis-backed subclass can share both
         the failure count and the backoff window across pods.
         '''
-        loop = asyncio.get_running_loop()
         try:
-            video_id = await loop.run_in_executor(
-                None, partial(self._client.search, media_request.search_result.raw_search_string))
+            # to_thread carries the trace context into the thread; run_in_executor does not.
+            video_id = await asyncio.to_thread(self._client.search, media_request.search_result.raw_search_string)
         except YoutubeMusicRetryException as error:
             await self._record_search_failure(error)
             raise

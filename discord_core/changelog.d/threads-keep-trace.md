@@ -1,0 +1,1 @@
+- The YouTube Music search runs its blocking call with `asyncio.to_thread`, which hands the thread the caller's trace context, instead of `run_in_executor`, which does not. Its `youtube_music.search` span is now a child of the span that asked rather than the root of a trace of its own (#1254).
