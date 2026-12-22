@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.6] - 2026-12-22
+
+### Changed
+
+- Pinned `discord_core` to 3.72.0 (#1254).
+
 ## [3.20.5] - 2026-12-21
 
 ### Changed

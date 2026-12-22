@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.6] - 2026-12-22
+
+### Changed
+
+- Pinned `discord_core` to 3.72.0, which retires the `dispatch_request` counter; every dispatch call is a route-named CLIENT span (#1254).
+
 ## [0.23.5] - 2026-12-21
 
 ### Changed
