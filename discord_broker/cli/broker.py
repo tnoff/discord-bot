@@ -69,13 +69,13 @@ from discord_broker.clients.http_result_playlist_store import HttpResultPlaylist
 from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
 from discord_broker.servers.broker_health_server import BrokerHealthServer
 from discord_broker.servers.broker_server import BrokerHttpServer
-from discord_broker.workers.broker_metrics import BrokerMetrics
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
 from discord_broker.workers.download_result_claims import RESULT_WAKE_KEY, DownloadResultClaims
 from discord_broker.workers.download_result_worker import LOOP_DOWNLOAD_RESULT_WORKER, DownloadResultWorker
 from discord_broker.workers.gateway_intents import GatewayIntentRegistry
 from discord_broker.workers.guild_queue import GuildQueueBroker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
+from discord_broker.workers.broker_metrics import BrokerMetrics, DEFAULT_POLL_INTERVAL_SECONDS, LOOP_BROKER_METRICS
 from discord_broker.workers.history_worker import LOOP_HISTORY_WORKER, HistoryWorker
 from discord_broker.workers.redis_broker import RedisBroker
 from discord_broker.workers.waking_result_queue import WakingResultQueue
@@ -207,8 +207,9 @@ async def main_loop(broker_server: BrokerHttpServer, health_server, redis_manage
     A finishing play record or download result reports through Redis and the clients, so they stay open
     until the workers have stopped; ``run_pod`` closes them after the drain, and Redis last.
     '''
-    workers = [Worker('broker_metrics', lambda stop, _health: [broker_metrics.run(stop)],
-                      watched=False, drain_seconds=TASK_DRAIN_SECONDS)]
+    # Watched: a poller that stops refreshing leaves its gauges frozen on a pod that reads healthy.
+    workers = [Worker(LOOP_BROKER_METRICS, lambda stop, health: [broker_metrics.run(stop, health=health)],
+                      interval_seconds=DEFAULT_POLL_INTERVAL_SECONDS, drain_seconds=TASK_DRAIN_SECONDS)]
     if history_worker is not None:
         workers.append(Worker(LOOP_HISTORY_WORKER, lambda stop, health: [history_worker.run(stop, health)],
                               drain_seconds=TASK_DRAIN_SECONDS))
@@ -262,7 +263,7 @@ def run_broker(broker_server: BrokerHttpServer, health_server, redis_manager: Re
 
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the standalone broker process.'''
-    setup_observability(general_config)
+    setup_observability(general_config, PodName.BROKER)
     redis_manager = RedisManager.from_general_config(general_config)
     registry = RedisBrokerRegistry(redis_manager)
 

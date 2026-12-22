@@ -19,8 +19,10 @@ from collections import Counter
 
 from opentelemetry.metrics import Observation
 
+from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.otel import create_observable_gauge, METER_PROVIDER, AttributeNaming
 from discord_core.utils.queue_depth import WAITING, publish_queue_depth
+from discord_core.workers.poller import poll_until_stopped
 
 from discord_core.interfaces.result_queue import DownloadResultQueue
 
@@ -29,6 +31,9 @@ from discord_broker.workers.broker_registry import RedisBrokerRegistry
 logger = logging.getLogger(__name__)
 
 DEFAULT_POLL_INTERVAL_SECONDS = 15.0
+
+# LoopHealth registry key, which is the ``worker`` label on worker_healthy.
+LOOP_BROKER_METRICS = 'broker_metrics'
 # Zones always reported so a drop to zero is visible as 0, not an absent series.
 
 
@@ -100,19 +105,7 @@ class BrokerMetrics:
         self._entries_by_zone = dict(Counter(e.get('zone', 'unknown') for e in entries))
         self._bundle_count = len(await self._registry.all_bundles())
 
-    async def run(self, stop_event: asyncio.Event,
-                  interval: float = DEFAULT_POLL_INTERVAL_SECONDS) -> None:
-        '''Refresh on each tick until stop_event is set.
-
-        The inter-tick wait is a bounded wait on stop_event so a shutdown is
-        picked up immediately rather than after the full interval.
-        '''
-        while not stop_event.is_set():
-            try:
-                await self.refresh()
-            except Exception:
-                logger.exception('BrokerMetrics :: refresh failed; keeping last values')
-            try:
-                await asyncio.wait_for(stop_event.wait(), timeout=interval)
-            except asyncio.TimeoutError:
-                pass
+    async def run(self, stop_event: asyncio.Event, interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
+                  health: LoopHealth | None = None) -> None:
+        '''Refresh on each tick until stop_event is set, reporting into ``health`` when the pod watches it.'''
+        await poll_until_stopped(self.refresh, stop_event, interval, 'BrokerMetrics', health)

@@ -23,10 +23,6 @@ logs:
     fields: {}
     levels:
     - ERROR
-  discord_core.workers.queue_metrics:
-    fields: {}
-    levels:
-    - ERROR
   discord_core.workers.wake_signal:
     fields: {}
     levels:
@@ -111,6 +107,7 @@ metrics:
     labels:
       worker:
         values:
+        - download_metrics
         - downloader_worker
     type: gauge
     unit: '1'

@@ -1,0 +1,1 @@
+- Pins core 3.75.0. The pod builds its own `PodSpec` and calls `run_pod` like every other pod, instead of going through `worker_pod_main_loop`. The metrics poller is a watched worker (`download_metrics`); the egress probes stay unwatched, because an unreachable proxy must not restart a pod that is downloading fine (#1254).

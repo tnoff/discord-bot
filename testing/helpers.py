@@ -430,6 +430,9 @@ def fake_bot_yielder(start_sleep: int = 0, user: Optional[Any] = None, guilds: O
             self.loop = None
             self.voice_clients = []
 
+        def is_ready(self) -> bool:
+            return True
+
         async def fetch_channel(self, channel_id: int) -> Optional[Any]:
             for channel in self.channels:
                 if channel.id == channel_id:

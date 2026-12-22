@@ -352,7 +352,7 @@ gateway tries twice; if the pod stays unreachable it logs a warning and goes on
 restart skips the teardown: the queues are parked, not drained.
 
 **Shutdown.** Every background job in the pod follows the rule the queue-consumer
-pods get from `worker_pod_main_loop`: on SIGTERM it stops taking work, finishes
+pods get from the shared pod runner (`run_pod`): on SIGTERM it stops taking work, finishes
 what it holds within a budget, and only what is still running after that is
 cancelled, logged at WARNING (`discord_core.workers.drain.drain_tasks`). That covers
 teardowns in flight and the command executor, which runs the commands it already answered 202 for

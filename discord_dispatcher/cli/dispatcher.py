@@ -97,7 +97,7 @@ def run_bot(general_config: GeneralConfig, bot: Bot, redis_manager: RedisManager
 
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the dispatcher process.'''
-    setup_observability(general_config)
+    setup_observability(general_config, PodName.DISPATCHER)
 
     if not (general_config.redis_url or general_config.redis_sentinel):
         raise DiscordBotException('Redis required for dispatcher HA mode')

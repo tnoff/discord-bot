@@ -356,7 +356,8 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
             Worker(LOOP_CLEANUP_PLAYERS, loop(self.cleanup_players)),
             Worker(LOOP_PROCESS_GATEWAY_INTENTS, loop(self.process_gateway_intents, self.intents_logic.wait_idle)),
             # One-shot, not a loop: sessions are consumed once at startup. Nothing to drain, so a stop abandons it.
-            Worker('resume_player_sessions', once(self.resume_player_sessions), watched=False),
+            # Not essential: a session that cannot be resumed is logged, and is no reason to drop the live connection.
+            Worker('resume_player_sessions', once(self.resume_player_sessions), watched=False, essential=False),
         ]
 
     async def _run_until_stopped(self, stop: asyncio.Event, func, finish=None, abandon: bool = False):

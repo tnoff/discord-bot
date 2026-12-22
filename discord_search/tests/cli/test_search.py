@@ -9,7 +9,7 @@ import pytest
 from discord_core.cli._lib import pod_runner, worker_pod
 from discord_core.utils import otel
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodName
 
 from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.workers.search_input_worker import SearchInputWorker
@@ -91,7 +91,7 @@ def test_run_wires_collaborators(mocker):
     general = GeneralConfig()
     search_cli.run(_settings(), general)
 
-    mocks['setup_observability'].assert_called_once_with(general)
+    mocks['setup_observability'].assert_called_once_with(general, PodName.SEARCH)
     mocks['RedisManager'].from_general_config.assert_called_once_with(general)
     # No bucket_name: the search pod never checks media out of S3.
     mocks['HttpBrokerClient'].assert_called_once_with(
@@ -134,7 +134,7 @@ def test_run_wires_collaborators(mocker):
     # worker so the pod can sweep stale guild blocks before it serves.
     # No music.download_client.url in these settings, so the pod does not consume `!play` inputs.
     expansion_metrics = mocks['ExpansionMetrics'].return_value
-    assert run_kwargs == {'broker_client': broker_client, 'worker': worker, 'expansion_driver': None,
+    assert run_kwargs == {'broker_client': broker_client, 'worker': worker, 'expansion': None,
                           'expansion_metrics': expansion_metrics}
 
     # Both families are fronted on the one bind, and marking the composite up
@@ -258,11 +258,12 @@ async def test_main_loop_shutdown_drains_and_closes(mocker):
 @pytest.mark.asyncio
 async def test_main_loop_registers_the_search_loop_health(mocker):
     '''
-    The POD-side driver owns the search LoopHealth, and it is the only one here.
+    The POD-side driver owns the search LoopHealth, and the metrics poller has its own.
 
     The bot-side status poller deliberately registers none (a search-pod outage
     must not restart the bot pod); this loop is the one that genuinely wedges, so
-    a stalled one has to fail this pod's own probe.
+    a stalled one has to fail this pod's own probe. The poller is a worker too: a
+    stalled one leaves the queue gauges frozen.
     '''
     driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
     captured = capture_signals(mocker)
@@ -272,7 +273,7 @@ async def test_main_loop_registers_the_search_loop_health(mocker):
         fire_sigterm(captured),
     )
 
-    assert list(LOOP_HEALTH.snapshot()) == [search_cli.LOOP_SEARCH_WORKER]
+    assert list(LOOP_HEALTH.snapshot()) == [search_cli.LOOP_SEARCH_WORKER, search_cli.LOOP_SEARCH_METRICS]
 
 
 @pytest.mark.asyncio
@@ -296,9 +297,8 @@ async def test_main_loop_publishes_the_loop_heartbeat_gauge(mocker):
         fire_sigterm(captured),
     )
 
-    # Not asserting the arguments: tox runs the pods against the pinned core (3.65.0), whose runner still
-    # passes the deprecated (name, description); 3.66.0 passes none. Either way it is called once.
-    gauge.assert_called_once()
+    # Not asserting the arguments, which the core owns. Once per watched worker: the driver and the poller.
+    assert gauge.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -324,8 +324,8 @@ async def test_pod_loop_heartbeat_reports_the_registered_loop(mocker):
         fire_sigterm(captured, before=_read_gauge),
     )
 
-    [healthy] = observations['healthy']
-    assert (healthy.value, healthy.attributes['worker']) == (1, search_cli.LOOP_SEARCH_WORKER)
+    healthy = {observation.attributes['worker']: observation.value for observation in observations['healthy']}
+    assert healthy == {search_cli.LOOP_SEARCH_WORKER: 1, search_cli.LOOP_SEARCH_METRICS: 1}
 
 
 @pytest.mark.asyncio
@@ -423,7 +423,7 @@ def test_run_search_delegates_to_run_loop(mocker):
         object(), object(), object(), object(), object())
     search_cli.run_search(driver, server, health, redis_manager, metrics)
     main_loop.assert_called_once_with(driver, server, health, redis_manager, metrics,
-                                      broker_client=None, worker=None, expansion_driver=None,
+                                      broker_client=None, worker=None, expansion=None,
                                       expansion_metrics=None)
     run_loop.assert_called_once_with(sentinel)
 
@@ -475,7 +475,8 @@ def test_the_expansion_driver_is_built_over_the_downloader_and_the_play_queue_si
 
 
 @pytest.mark.asyncio
-async def test_both_workers_are_driven_and_the_downloader_client_closed_after(mocker):
+async def test_the_input_and_track_workers_are_each_watched_under_their_own_name(mocker):
+    '''Two different jobs, so two health entries: the pod must not read healthy while one of them is dead.'''
     stop_event = asyncio.Event()
     calls = []
 
@@ -493,30 +494,45 @@ async def test_both_workers_are_driven_and_the_downloader_client_closed_after(mo
         if {'input', 'track'} <= set(calls):
             stop_event.set()
 
-    input_worker = mocker.Mock(run_once=run_input)
-    track_worker = mocker.Mock(run_once=run_track)
-    download_client = mocker.Mock(close=mocker.AsyncMock())
-    health = mocker.Mock()
-    await search_cli.Expansion(input_worker, track_worker, download_client).drive(stop_event, health)
+    expansion = search_cli.Expansion(mocker.Mock(run_once=run_input), mocker.Mock(run_once=run_track),
+                                     mocker.Mock(close=mocker.AsyncMock()))
+    workers = expansion.workers()
+    assert [worker.name for worker in workers] == [search_cli.LOOP_SEARCH_INPUT_WORKER,
+                                                   search_cli.LOOP_SEARCH_TRACK_WORKER]
+    assert all(worker.watched for worker in workers)
+    health = [mocker.Mock(), mocker.Mock()]
+    await asyncio.gather(*(coro for worker, entry in zip(workers, health) for coro in worker.start(stop_event, entry)))
     assert set(calls) == {'input', 'track'}
-    download_client.close.assert_awaited_once()
+    assert all(entry.record_success.called for entry in health)
 
 
 @pytest.mark.asyncio
-async def test_main_loop_runs_the_expansion_driver_beside_the_search_loop(mocker):
+async def test_main_loop_runs_the_expansion_workers_beside_the_search_loop_and_closes_the_downloader_client(mocker):
+    '''Both `!play` jobs are registered and driven for the life of the pod; their client closes ahead of the broker's.'''
     driver, server, redis_manager, metrics = _shutdown_collaborators(mocker)
     captured = capture_signals(mocker)
     seen = {}
 
-    async def expansion(stop_event, health):
-        seen['health'] = health
+    async def wait_for_stop(stop_event):
         await stop_event.wait()
 
+    def read_registry():
+        seen['registered'] = list(LOOP_HEALTH.snapshot())
+
+    download_client = mocker.Mock(close=mocker.AsyncMock())
+    expansion = search_cli.Expansion(mocker.Mock(run_once=wait_for_stop), mocker.Mock(run_once=wait_for_stop),
+                                     download_client)
+    broker_client = mocker.Mock(close=mocker.AsyncMock())
+
     await asyncio.gather(
-        search_cli.main_loop(driver, server, None, redis_manager, metrics, expansion_driver=expansion),
-        fire_sigterm(captured),
+        search_cli.main_loop(driver, server, None, redis_manager, metrics, broker_client=broker_client,
+                             expansion=expansion),
+        fire_sigterm(captured, before=read_registry),
     )
-    assert seen['health'] is not None
+    assert seen['registered'] == [search_cli.LOOP_SEARCH_WORKER, search_cli.LOOP_SEARCH_METRICS,
+                                  search_cli.LOOP_SEARCH_INPUT_WORKER, search_cli.LOOP_SEARCH_TRACK_WORKER]
+    download_client.close.assert_awaited_once()
+    broker_client.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -526,8 +542,8 @@ async def test_main_loop_polls_the_expansion_queues_even_with_no_workers(mocker)
     captured = capture_signals(mocker)
     polled = []
 
-    async def run(stop_event):
-        polled.append(True)
+    async def run(stop_event, health=None):
+        polled.append(health)
         await stop_event.wait()
 
     await asyncio.gather(
@@ -535,4 +551,4 @@ async def test_main_loop_polls_the_expansion_queues_even_with_no_workers(mocker)
                              expansion_metrics=mocker.Mock(run=run)),
         fire_sigterm(captured),
     )
-    assert polled == [True]
+    assert polled == [LOOP_HEALTH.get(search_cli.LOOP_EXPANSION_METRICS)]
