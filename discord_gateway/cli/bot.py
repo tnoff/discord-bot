@@ -74,6 +74,26 @@ def main(config_file):
 UNLOAD_SECONDS = 45.0
 
 
+# The clients a cog builds for itself: the commands pod's, and the music cog's broker. Each owns an HTTP session.
+COG_CLIENT_ATTRIBUTES = ('commands_client', 'broker_client')
+
+
+def cog_client_closers(cog_list: list) -> list:
+    '''The ``close`` of every outbound client the cogs built, for the pod to close after the cogs unload.
+
+    A cog's players are cleaned up through these clients during unload, so they cannot close in it; the pod's
+    closers run after. Without them each cog's session was left for the garbage collector, which warned about it
+    at exit and, under test, in whichever test happened to be running when it collected.
+    '''
+    closers = []
+    for cog in cog_list:
+        for attribute in COG_CLIENT_ATTRIBUTES:
+            close = getattr(getattr(cog, attribute, None), 'close', None)
+            if close is not None:
+                closers.append(close)
+    return closers
+
+
 async def main_loop(bot: Bot, cog_list: list, token: str, health_server=None, closers=None):
     '''Run the gateway until SIGTERM/SIGINT or until the bot's connection ends, then unload it and close it.
 
@@ -219,7 +239,8 @@ def run(settings: dict, general_config: GeneralConfig):
     register_seam_checks(bot)
     register_lifecycle_ready(bot)
     run_bot(general_config, bot, cog_list,
-            health_server=setup_health_server(bot, general_config), closers=[http_dispatcher.close])
+            health_server=setup_health_server(bot, general_config),
+            closers=[http_dispatcher.close, *cog_client_closers(cog_list)])
 
 
 if __name__ == '__main__':  # pragma: no cover
