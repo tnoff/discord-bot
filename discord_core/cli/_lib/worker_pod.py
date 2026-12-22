@@ -80,6 +80,22 @@ def build_redis_health_server(general_config: GeneralConfig,
     )
 
 
+def stale_block_sweep(worker, pod_label: str) -> Callable[[], Awaitable]:
+    '''
+    The start step that clears the no-expiry guild blocks a previous build left in Redis, for ``PodSpec.on_start``.
+
+    Startup-only, and self-limiting: every block this build writes carries a TTL, so once the leftovers are gone
+    the sweep finds nothing on later starts. Cheap enough to leave in permanently, which is the point -- a restored
+    snapshot brings the leftovers back. It runs before the HTTP server accepts submits: after, and the pod would
+    spend the gap rejecting work for guilds it is about to unblock.
+    '''
+    async def sweep_stale_blocks():
+        removed = await worker.clear_stale_guild_blocks()
+        if removed:
+            logger.warning('Main :: %s cleared %s stale guild block(s) with no expiry', pod_label, removed)
+    return sweep_stale_blocks
+
+
 async def drive_loop(run_iteration: Callable[[asyncio.Event], Awaitable],
                      stop_event: asyncio.Event, driver_logger: logging.Logger,
                      health: LoopHealth, error_message: str) -> None:
@@ -152,15 +168,7 @@ async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisM
     outbound broker client and Redis stay open until the tasks are done, since a
     finishing item reports its result through them.
     '''
-    async def sweep_stale_blocks():
-        # Startup-only, and self-limiting: every block this build writes carries a
-        # TTL, so once the leftovers are gone the sweep finds nothing on later
-        # starts.  Cheap enough to leave in permanently, which is the point -- a
-        # restored snapshot brings the leftovers back.
-        removed = await worker.clear_stale_guild_blocks()
-        if removed:
-            logger.warning('Main :: %s cleared %s stale guild block(s) with no expiry',
-                           pod_label, removed)
+    sweep_stale_blocks = stale_block_sweep(worker, pod_label)
 
     await run_pod(PodSpec(
         name=pod_label.lower(),

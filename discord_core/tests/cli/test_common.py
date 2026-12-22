@@ -10,6 +10,7 @@ from discord_core.cli._lib.common import (
 )
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.pod_lifecycle import PodName
 
 
 def test_require_discord_token_returns_token():
@@ -155,3 +156,21 @@ def test_parse_and_validate_config_rejects_invalid_general_section(tmp_path, cap
     with pytest.raises(DiscordBotException, match='Invalid general config'):
         parse_and_validate_config(str(config_file))
     assert 'general section does not match schema' in capsys.readouterr().err
+
+
+def test_setup_observability_names_the_pod_on_the_lifecycle_when_given_one():
+    '''The pod is STARTING from the top of its entrypoint, not only from run_pod.'''
+    with patch('discord_core.cli._lib.common.setup_otlp'), patch('discord_core.cli._lib.common.setup_logging'), \
+            patch('discord_core.cli._lib.common.setup_profiling'), \
+            patch('discord_core.cli._lib.common.POD_LIFECYCLE') as lifecycle:
+        setup_observability(MagicMock(name='general_config'), PodName.DB)
+        lifecycle.begin.assert_called_once_with('db')
+
+
+def test_setup_observability_leaves_the_lifecycle_alone_without_a_pod():
+    '''A caller that has not adopted the lifecycle is not named.'''
+    with patch('discord_core.cli._lib.common.setup_otlp'), patch('discord_core.cli._lib.common.setup_logging'), \
+            patch('discord_core.cli._lib.common.setup_profiling'), \
+            patch('discord_core.cli._lib.common.POD_LIFECYCLE') as lifecycle:
+        setup_observability(MagicMock(name='general_config'))
+        lifecycle.begin.assert_not_called()

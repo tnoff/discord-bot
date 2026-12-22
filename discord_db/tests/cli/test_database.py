@@ -12,6 +12,7 @@ drives a route through the object `run()` actually built.
 # trufflehog's Lob detector matches `test_` + 35 chars, so a 40-char test
 # function name is reported as a VERIFIED secret and fails the secrets scan.
 import asyncio
+import contextlib
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -300,7 +301,10 @@ async def test_server_drains_even_if_serve_dies(mocker):
     server.serve.side_effect = OSError('address already in use')
     captured = capture_signals(mocker)
 
-    await asyncio.gather(database_cli.main_loop(server, None), fire_sigterm(captured))
+    # The runner now raises the failure once the pod has drained (core 3.75); older cores swallowed it. The drain
+    # is what this is about, and it must hold under both.
+    with contextlib.suppress(OSError):
+        await asyncio.gather(database_cli.main_loop(server, None), fire_sigterm(captured))
 
     server.drain_and_stop.assert_awaited_once()
 

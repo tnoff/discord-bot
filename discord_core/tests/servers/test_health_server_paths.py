@@ -111,3 +111,18 @@ async def test_serve_answers_http_over_a_real_socket():
     assert head.startswith(b'HTTP/1.1 200 OK')
     assert b'"who": "me"' in body
     assert b'"status": "ok"' in body
+
+
+@pytest.mark.asyncio
+async def test_is_serving_is_true_while_bound_and_false_before_and_after():
+    '''The pod runner waits on it before RUNNING: False until the port is bound, False again once the server ends.'''
+    port = _free_port()
+    health = _Healthy(port, '127.0.0.1')
+    assert health.is_serving is False
+    task = asyncio.create_task(health.serve())
+    try:
+        await wait_for_port(port)
+        assert health.is_serving is True
+    finally:
+        await cancel_task(task)
+    assert health.is_serving is False
