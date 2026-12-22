@@ -1,0 +1,1 @@
+- Documents the `discord_core.workers.poller` ERROR log: the queue metrics refresh loop moved there in core 3.75, and the old `queue_metrics` entry stays for the core this pod is pinned to (#1254).

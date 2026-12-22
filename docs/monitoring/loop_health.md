@@ -65,14 +65,16 @@ each phase stays its own rule; this is where the phase is kept, so it can be rea
 
 | Phase | Meaning | `/ready` | stalled loops fail `/health` and zero `worker_healthy` |
 |---|---|---|---|
-| `STARTING` | bringing up Redis, the startup sweeps, the seam checks | 503 | yes |
-| `RUNNING` | serving | 200 | yes |
+| `STARTING` | everything before the pod serves: building clients, migrations, Redis, the startup sweeps, the seam checks, binding the servers | 503 | yes |
+| `RUNNING` | every HTTP server (and the health server) is bound and accepting requests | 200 | yes |
 | `DRAINING` | no new work, in-flight jobs finish within their budget; clients and Redis still open | 503 | **no** |
 | `CLOSING` | jobs stopped; outbound clients close, then Redis | 503 | no |
 | `STOPPED` | nothing left to close | 503 | no |
 
 A pod opts in with `POD_LIFECYCLE.begin(pod)`, using the same `pod` its health server files
-`pod_ready_check` under. Until it does, it is treated as ready, so a pod that has not adopted this behaves
+`pod_ready_check` under. Entrypoints do it at the top, through `setup_observability(general_config, pod)`, so the
+work before `run_pod` (the db pod's migrations, building every client) reads as STARTING; `run_pod` names the pod
+again, which does nothing. Until it does, it is treated as ready, so a pod that has not adopted this behaves
 as before. While not ready the health payload carries `"phase"`. Every pod is on it now: the downloader and
 search pods through `worker_pod_main_loop`, the dispatcher and gateway through `bot_lifecycle(pod=...)`, the
 others directly.
@@ -85,6 +87,12 @@ servers are refusing, on every exit path, a failed startup included). The pod th
 run it was on, each within its own `drain_seconds`; only what is still running after that is cancelled and logged,
 since the termination grace period ends in a SIGKILL anyway. Clients and Redis close afterwards, in CLOSING. A `Worker`
 is registered with loop health by the runner, which is what `worker_healthy` reports, so a worker cannot be added unwatched.
+
+The runner also watches every task it starts. The pod moves to RUNNING only once every server it fronts is
+accepting requests. A server that cannot bind its port, the health server, or an essential worker that raises out of its
+loop ends the pod like a SIGTERM (drained and closed in order) and `run_pod` re-raises the failure, so the process exits
+non-zero and the kubelet restarts it. Without that, a pod with a dead server would sit RUNNING, NotReady, with nothing to
+restart it, since liveness only asks Redis. `Worker(essential=False)` is for a one-shot job whose failure is logged only.
 
 The phase is exported as the `pod_lifecycle_phase` gauge (0 to 4, label `pod`). A pod that was killed
 mid-drain leaves a last value below 4 (stopped), where before it left only a WARNING log.

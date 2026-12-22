@@ -13,6 +13,10 @@ logs:
     fields: {}
     levels:
     - WARNING
+  discord_core.workers.poller:
+    fields: {}
+    levels:
+    - ERROR
   discord_core.workers.queue_metrics:
     fields: {}
     levels:
