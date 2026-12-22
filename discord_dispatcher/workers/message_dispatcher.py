@@ -98,6 +98,20 @@ class DispatchPriority(IntEnum):
     NORMAL = 1  # one-off sends
     LOW = 2     # background reads (channel history, emojis)
 
+# What an item goes back on the work queue as when its worker is cancelled at shutdown: the priority it was queued
+# at, and whether it collapses with one already waiting (the same member queued again). The queue pops destructively,
+# so an item a worker holds when it is cancelled is otherwise gone.
+_REQUEUE_AS = (
+    (_MEMBER_MUTABLE, DispatchPriority.HIGH, True),
+    (_MEMBER_REMOVE, DispatchPriority.HIGH, True),
+    (_MEMBER_UPDATE_CHANNEL, DispatchPriority.HIGH, True),
+    (_MEMBER_SEND, DispatchPriority.NORMAL, False),
+    (_MEMBER_DELETE, DispatchPriority.NORMAL, True),
+    (_MEMBER_FETCH_HISTORY, DispatchPriority.LOW, False),
+    (_MEMBER_FETCH_EMOJIS, DispatchPriority.LOW, False),
+    (_MEMBER_GUILD_ROLES, DispatchPriority.LOW, False),
+)
+
 
 # ---------------------------------------------------------------------------
 # Mutable message tracking
@@ -578,7 +592,14 @@ class MessageDispatcher:
                         self._worker_health.record_success()
                     continue
                 member, payload = result
-                await self._dispatch_item(member, payload)
+                try:
+                    await self._dispatch_item(member, payload)
+                except asyncio.CancelledError:
+                    # Only the pod's shutdown cancels a worker, once its drain budget is spent. The dequeue took
+                    # the item off the queue, so put it back for this pool's next start or another pod. If its
+                    # Discord call had already landed, the retry repeats it: a rare duplicate beats a lost item.
+                    await asyncio.shield(self._requeue_cancelled(member, payload))
+                    raise
                 # Recorded after the dispatch, not after the dequeue: a worker
                 # that reads the queue fine but fails every item is not healthy.
                 if self._worker_health:
@@ -595,6 +616,25 @@ class MessageDispatcher:
                     await asyncio.wait_for(
                         self._shutdown.wait(), timeout=_WORKER_ERROR_BACKOFF_SECONDS,
                     )
+
+    async def _requeue_cancelled(self, member: str, payload: dict) -> None:
+        '''Put an item whose worker was cancelled mid-dispatch back on the work queue.'''
+        for prefix, priority, unique in _REQUEUE_AS:
+            if member.startswith(prefix):
+                break
+        else:
+            self.logger.error('MessageDispatcher :: cancelled on unknown queue member %s, dropped', member)
+            return
+        self.logger.warning('MessageDispatcher :: %s cancelled at shutdown, putting it back', member)
+        try:
+            if unique:
+                # overwrite=False: a newer payload for the same member may have been queued since the dequeue.
+                await self._work_queue.enqueue_unique(member, payload, priority, overwrite=False)
+            else:
+                await self._work_queue.enqueue(member, payload, priority)
+        except Exception as exc:
+            self.logger.error('MessageDispatcher :: could not put %s back, work item dropped: %s',
+                              member, exc, exc_info=True)
 
     async def _dispatch_item(self, member: str, payload: dict):
         '''Route a work queue item to the appropriate handler based on its member prefix.'''
