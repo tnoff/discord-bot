@@ -200,3 +200,24 @@ spans:
         unbounded: one per request; span attribute only, never a metric label
     description: Play one track in a guild
     kind: internal
+  music.player_stalled:
+    attributes:
+      discord.guild: *id001
+      music.media_download.video_url:
+        unbounded: the media URL being played; span attribute only, never a metric
+          label
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      music.stall.seconds:
+        unbounded: how long the voice client has not been playing; span attribute
+          only, never a metric label
+      music.stall.track_seconds:
+        unbounded: how long the player has believed the track playing; span attribute
+          only, never a metric label
+      music.stall.voice_connected:
+        values:
+        - 'False'
+        - 'True'
+    description: A track the player believes is playing while the voice client has
+      stopped, with no end-of-track callback (observation only; an ERROR span)
+    kind: internal

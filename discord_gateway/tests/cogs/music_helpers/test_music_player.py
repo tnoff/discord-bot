@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch, AsyncMock
 import pytest
 
 from discord.errors import ClientException
+from opentelemetry.trace import StatusCode
 from s3_client import ObjectDigestMismatch
 
 from discord_core.exceptions import ExitEarlyException
@@ -22,6 +23,7 @@ from testing.music_player_support import (  #pylint:disable=unused-import
     skip_the_playing_track, until,
 )
 from testing.helpers import FakeChannel, fake_context, fake_media_download, FakeVoiceClient #pylint:disable=unused-import
+from testing.tracing_support import record_spans
 
 
 @contextmanager
@@ -702,9 +704,9 @@ async def test_player_loop_slow_staging_logs_warning(fake_context): #pylint:disa
             def _fake_get_file(_bucket, _key, dest):
                 Path(dest).write_bytes(b'audio')
 
-            # monotonic: the idle deadline, then the start and end of the S3 fetch
+            # monotonic: the idle deadline, the start and end of the S3 fetch, then the moment the track starts
             with patch('discord_gateway.cogs.music_helpers.music_player.get_file_async', side_effect=_fake_get_file), \
-                 patch('discord_gateway.cogs.music_helpers.music_player.monotonic', side_effect=[0.0, 0.0, 7.0]):
+                 patch('discord_gateway.cogs.music_helpers.music_player.monotonic', side_effect=[0.0, 0.0, 7.0, 7.0]):
                 await player.player_loop()
             staging = [c for c in player.logger.warning.call_args_list if 'Play staging' in c.args[0]]
             assert len(staging) == 1
@@ -725,7 +727,7 @@ async def test_player_loop_fast_staging_logs_debug_not_warning(fake_context): #p
                 Path(dest).write_bytes(b'audio')
 
             with patch('discord_gateway.cogs.music_helpers.music_player.get_file_async', side_effect=_fake_get_file), \
-                 patch('discord_gateway.cogs.music_helpers.music_player.monotonic', side_effect=[0.0, 0.1, 0.3]):
+                 patch('discord_gateway.cogs.music_helpers.music_player.monotonic', side_effect=[0.0, 0.1, 0.3, 0.3]):
                 await player.player_loop()
             assert not [c for c in player.logger.warning.call_args_list if 'Play staging' in c.args[0]]
             assert [c for c in player.logger.debug.call_args_list if 'Play staging' in c.args[0]]
@@ -805,3 +807,107 @@ async def test_a_report_the_broker_declines_is_logged(fake_context): #pylint:dis
             await _play_a_corrupt_object(player, media_download, CORRUPT_KEY,
                                          report=AsyncMock(return_value=False))
             assert any('kept' in str(call) for call in player.logger.info.call_args_list)
+
+
+# ---------------------------------------------------------------------------
+# check_playback: a track the player believes is playing while the voice client is not
+# ---------------------------------------------------------------------------
+
+def _voice(playing=False, paused=False, connected=True):
+    voice = Mock()
+    voice.is_playing.return_value = playing
+    voice.is_paused.return_value = paused
+    voice.is_connected.return_value = connected
+    return voice
+
+
+@pytest.fixture(name='clock')
+def clock_fixture(mocker):
+    '''The player's monotonic clock, advanced by hand.'''
+    now = [1000.0]
+    mocker.patch.object(music_player_module, 'monotonic', side_effect=lambda: now[0])
+    return now
+
+
+def _playing_player(player, fake_context, voice, clock):  #pylint:disable=redefined-outer-name
+    '''A player whose track started at the current clock, with the given voice client.'''
+    fake_context['guild'].voice_client = voice
+    player._playing_since = clock[0]  #pylint:disable=protected-access
+    return player
+
+
+def test_a_player_that_is_not_playing_a_track_is_never_stalled(fake_context, clock):  #pylint:disable=redefined-outer-name
+    with with_music_player(fake_context) as player:
+        fake_context['guild'].voice_client = _voice()
+        clock[0] += 100
+        assert not player.check_playback(grace_seconds=1)
+
+
+def test_a_voice_client_that_is_playing_or_paused_is_not_stalled(fake_context, clock):  #pylint:disable=redefined-outer-name
+    with with_music_player(fake_context) as player:
+        for voice in (_voice(playing=True), _voice(paused=True)):
+            _playing_player(player, fake_context, voice, clock)
+            clock[0] += 100
+            assert not player.check_playback(grace_seconds=1)
+            clock[0] += 100
+            assert not player.check_playback(grace_seconds=1)
+
+
+def test_a_silent_voice_client_is_reported_once_after_the_grace_period(fake_context, clock, mocker):  #pylint:disable=redefined-outer-name
+    exporter = record_spans(mocker)
+    with with_music_player(fake_context) as player, \
+            fake_media_download(player.file_dir, fake_context=fake_context) as media_download:
+        _playing_player(player, fake_context, _voice(connected=True), clock)
+        player.current_media_download = media_download
+        assert not player.check_playback(grace_seconds=15)  # first sighting starts the clock
+        clock[0] += 14
+        assert not player.check_playback(grace_seconds=15)
+        clock[0] += 2
+        assert player.check_playback(grace_seconds=15)
+        clock[0] += 60
+        assert not player.check_playback(grace_seconds=15)  # once per track
+    (span,) = [span for span in exporter.get_finished_spans() if span.name == 'music.player_stalled']
+    assert span.status.status_code is StatusCode.ERROR
+    assert span.attributes['music.stall.voice_connected'] is True
+    assert span.attributes['music.stall.seconds'] == 16.0
+    assert span.attributes['music.stall.track_seconds'] == 16.0
+    assert span.attributes['discord.guild'] == fake_context['guild'].id
+
+
+def test_a_missing_voice_client_counts_as_not_playing(fake_context, clock):  #pylint:disable=redefined-outer-name
+    '''No voice client at all is the clearest case of a track that is not playing. Reports through the real
+    tracer, so the telemetry manifest sees the span with the track's attributes and a disconnected voice client.'''
+    with with_music_player(fake_context) as player, \
+            fake_media_download(player.file_dir, fake_context=fake_context) as media_download:
+        _playing_player(player, fake_context, None, clock)
+        player.current_media_download = media_download
+        player.check_playback(grace_seconds=5)
+        clock[0] += 6
+        assert player.check_playback(grace_seconds=5)
+
+
+def test_the_clock_restarts_when_the_voice_client_plays_again(fake_context, clock):  #pylint:disable=redefined-outer-name
+    '''A gap that ends is not a stall: the time not playing is counted from the latest silence.'''
+    with with_music_player(fake_context) as player:
+        voice = _playing_player(player, fake_context, _voice(), clock) and fake_context['guild'].voice_client
+        player.check_playback(grace_seconds=10)
+        clock[0] += 8
+        voice.is_playing.return_value = True
+        assert not player.check_playback(grace_seconds=10)
+        voice.is_playing.return_value = False
+        clock[0] += 8
+        assert not player.check_playback(grace_seconds=10)
+        clock[0] += 11
+        assert player.check_playback(grace_seconds=10)
+
+
+def test_a_track_that_is_ending_or_a_player_shutting_down_is_not_stalled(fake_context, clock):  #pylint:disable=redefined-outer-name
+    with with_music_player(fake_context) as player:
+        _playing_player(player, fake_context, _voice(), clock)
+        player.check_playback(grace_seconds=1)
+        clock[0] += 10
+        player.next.set()
+        assert not player.check_playback(grace_seconds=1)
+        player.next.clear()
+        player.shutdown_called = True
+        assert not player.check_playback(grace_seconds=1)
