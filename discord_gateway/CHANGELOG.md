@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.17.75] - 2026-12-22
+
+### Changed
+
+- The music cog's loops (cleanup, gateway intents, resume) are jobs of the pod runner (`Music.pod_workers`) instead of tasks the cog created and cancelled. DRAINING stops them first, with the connection up: each finishes the run it is on, and an intent already claimed is carried out (`GatewayIntentsLoop.wait_idle`) rather than cut off and handed out again. Only then are the cogs unloaded and the bot closed, so nothing new is claimed into a guild whose player is being torn down (#1254).
+- `music.gateway_intent` is a CONSUMER span, not INTERNAL: it carries out a claimed item, so it counts under the consumer error-rate rule.
+- Removed `CogHelperBase.gate_tasks_on_db_restore`, which nothing called (the `DatabaseBackup` cog it waited on is not in the gateway).
+
 ## [3.17.74] - 2026-12-21
 
 ### Changed
