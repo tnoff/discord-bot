@@ -610,8 +610,11 @@ spans:
           label
       music.media_request.uuid:
         unbounded: one per request; span attribute only, never a metric label
+      queue:
+        values:
+        - guild_queue
     description: Play one track in a guild
-    kind: internal
+    kind: consumer
   music.player_stalled:
     attributes:
       discord.guild: *id001
@@ -673,6 +676,13 @@ spans:
     description: A Discord user's `random-play` command in the music cog; origin=external,
       ERROR only if the command raised
     kind: server
+  music.reap_orphaned_voice_client:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+    description: Disconnect a voice client that has no player behind it; only opened
+      when the sweep finds one, ERROR if the disconnect fails
+    kind: internal
   music.remove:
     attributes:
       discord.author:

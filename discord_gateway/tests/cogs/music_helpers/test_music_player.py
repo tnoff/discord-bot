@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch, AsyncMock
 import pytest
 
 from discord.errors import ClientException
-from opentelemetry.trace import StatusCode
+from opentelemetry.trace import SpanKind, StatusCode
 from s3_client import ObjectDigestMismatch
 
 from discord_core.exceptions import ExitEarlyException
@@ -580,6 +580,22 @@ async def test_player_loop_skips_when_file_missing(fake_context): #pylint:disabl
             await player.player_loop()
             player.broker.finish_track.assert_awaited_once_with(
                 fake_context['guild'].id, str(media_download.media_request.uuid), True, 10)
+
+
+@pytest.mark.asyncio
+async def test_starting_a_claimed_track_is_a_consumer_span_of_the_guild_queue(mocker, fake_context): #pylint:disable=redefined-outer-name
+    """The player consumes the guild's queue, so a claimed track's start is a CONSUMER span, counted with
+    every other queue's failures, and linked to the request that queued it."""
+    exporter = record_spans(mocker)
+    fake_context['guild'].voice_client = FakeVoiceClient()
+    with with_mock_broker_player(fake_context) as player:
+        with fake_media_download(player.file_dir, fake_context=fake_context) as media_download:
+            media_download.file_path.unlink()
+            player.broker.claim_next_track.return_value = claimed(media_download)
+            await player.player_loop()
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'music.play_track']
+    assert span.kind is SpanKind.CONSUMER
+    assert span.attributes['queue'] == 'guild_queue'
 
 
 # ---------------------------------------------------------------------------

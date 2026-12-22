@@ -13,6 +13,7 @@ from uuid import uuid4
 from discord.ext.commands import Bot, Context, group, command
 from discord.errors import ClientException
 from opentelemetry.trace import SpanKind
+from opentelemetry.trace.status import StatusCode
 from opentelemetry.metrics import Observation
 from pydantic import BaseModel, Field
 
@@ -423,10 +424,14 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
             if guild is None or guild.id in self.players:
                 continue
             self.logger.warning(f'Found orphaned voice client in guild {guild.id} with no active player, disconnecting')
-            try:
-                await voice_client.disconnect()
-            except Exception as e:
-                self.logger.warning(f'Error disconnecting orphaned voice client in guild {guild.id}: {e}')
+            # The sweep runs every second and mostly finds nothing; a span only for a client it reaps.
+            async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.reap_orphaned_voice_client', kind=SpanKind.INTERNAL,
+                                               attributes={DiscordContextNaming.GUILD.value: guild.id}) as span:
+                try:
+                    await voice_client.disconnect()
+                except Exception as e:
+                    span.set_status(StatusCode.ERROR)
+                    self.logger.warning(f'Error disconnecting orphaned voice client in guild {guild.id}: {e}')
 
     async def cleanup_players(self):
         '''

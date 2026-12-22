@@ -11,6 +11,8 @@ from discord_core.types.fetched_message import FetchedMessage
 
 from discord_db.loop_logic.markov import MarkovLoop, clean_message
 
+from testing.tracing_support import record_spans
+
 GUILD = 11
 CHANNEL = 22
 NOW = datetime(2024, 12, 1, 12, tzinfo=timezone.utc)
@@ -235,3 +237,28 @@ async def test_request_scans_only_when_the_lease_is_taken(mocker, held, scans):
     loop.take_lease.assert_awaited_once_with()
     assert len(recorder.history_requests) == scans
     assert store.prune_relations_before.await_count == scans
+
+
+@pytest.mark.asyncio
+@freeze_time(NOW)
+async def test_a_scan_is_one_span_with_every_channel_check_and_the_prune_under_it(mocker):
+    exporter = record_spans(mocker)
+    mocker.patch('discord_db.loop_logic.markov.sleep')
+    channel = SimpleNamespace(server_id=GUILD, channel_id=CHANNEL, last_message_id=777)
+    loop, _, _ = make_loop(mocker, [channel])
+    await loop.request()
+    spans = {span.name: span for span in exporter.get_finished_spans()}
+    scan = spans['markov.scan']
+    assert spans['markov.channel_check'].parent.span_id == scan.context.span_id
+    assert spans['markov.message_delete'].parent.span_id == scan.context.span_id
+
+
+@pytest.mark.asyncio
+@freeze_time(NOW)
+async def test_a_scan_another_replica_holds_opens_no_span(mocker):
+    exporter = record_spans(mocker)
+    mocker.patch('discord_db.loop_logic.markov.sleep')
+    loop, _, _ = make_loop(mocker)
+    loop.take_lease = mocker.AsyncMock(return_value=False)
+    await loop.request()
+    assert not exporter.get_finished_spans()

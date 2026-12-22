@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
+from opentelemetry.trace import StatusCode
 
 from discord_core.exceptions import ExitEarlyException
 from discord_core.utils.discord_context import DiscordContextNaming
@@ -17,6 +18,7 @@ from testing.gateway_music_config import BASE_MUSIC_CONFIG
 from testing.gateway_music_config import fixture_teardown_guild  #pylint:disable=unused-import
 from testing.helpers import FakeGuild, FakeVoiceClient, fake_context  #pylint:disable=unused-import
 from testing.fakes.stub_cog_clients import attach_stub_broker
+from testing.tracing_support import record_spans
 
 @pytest.mark.asyncio
 async def test_cleanup_players_just_bot(mocker, fake_context):  #pylint:disable=redefined-outer-name
@@ -212,6 +214,30 @@ async def test_cleanup_orphaned_disconnect_error_swallowed(fake_context):  # pyl
 
     # Must not raise
     await cog._cleanup_orphaned_voice_clients()  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fails', [False, True], ids=['reaped', 'disconnect-failed'])
+async def test_reaping_an_orphan_is_a_span_error_only_when_the_disconnect_fails(mocker, fake_context, fails):  # pylint: disable=redefined-outer-name
+    """The sweep runs every second, so a span is opened only for a client it reaps."""
+    exporter = record_spans(mocker)
+    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
+    voice_client = FakeVoiceClient(guild=FakeGuild())
+    voice_client.disconnect = AsyncMock(side_effect=RuntimeError('boom') if fails else None)
+    cog.bot.voice_clients = [voice_client]
+    await cog._cleanup_orphaned_voice_clients()  # pylint: disable=protected-access
+    (span,) = exporter.get_finished_spans()
+    assert span.name == 'music.reap_orphaned_voice_client'
+    assert (span.status.status_code is StatusCode.ERROR) is fails
+
+
+@pytest.mark.asyncio
+async def test_a_sweep_that_finds_no_orphan_opens_no_span(mocker, fake_context):  # pylint: disable=redefined-outer-name
+    exporter = record_spans(mocker)
+    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
+    cog.bot.voice_clients = []
+    await cog._cleanup_orphaned_voice_clients()  # pylint: disable=protected-access
+    assert not exporter.get_finished_spans()
 
 
 def test_voice_clients_connected_gauge(fake_context):  # pylint: disable=redefined-outer-name

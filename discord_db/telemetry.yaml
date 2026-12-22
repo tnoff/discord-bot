@@ -729,6 +729,11 @@ spans:
     attributes: {}
     description: Handle a message the markov loop must forget
     kind: internal
+  markov.scan:
+    attributes: {}
+    description: 'One markov scan pass this replica holds the lease for: every channel
+      check and the prune run under it'
+    kind: internal
   sql_retry.retry_db_command:
     attributes:
       retry_count:
