@@ -5,7 +5,7 @@ from opentelemetry import trace
 from opentelemetry.trace.status import StatusCode
 
 from discord_core.utils.otel import (
-    async_otel_span_wrapper, async_untraced_span, capture_span_context, mark_idle_poll,
+    async_otel_span_wrapper, async_untraced_span, capture_span_context, consumer_span, mark_idle_poll,
     otel_span_wrapper, span_links_from_context,
 )
 
@@ -202,3 +202,53 @@ def test_mark_idle_poll_defaults_to_the_current_span(mocker):
     mocker.patch('discord_core.utils.otel.trace.get_current_span', return_value=span)
     mark_idle_poll()
     span.set_attribute.assert_called_once_with('discord.idle_poll', True)
+
+
+PRODUCER = {'trace_id': 0x000000000000000000000000DEADBEEF, 'span_id': 0x00000000DEADBEF0, 'trace_flags': 1}
+OTHER_PRODUCER = {'trace_id': 0x000000000000000000000000CAFEF00D, 'span_id': 0x00000000CAFEF00E, 'trace_flags': 1}
+
+
+@pytest.mark.asyncio
+async def test_consumer_span_is_a_consumer_span_that_names_its_queue(recording_tracer):
+    '''The kind and the queue come from the helper, so a worker cannot open the span as the wrong kind.'''
+    tracer, exporter = recording_tracer
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        async with consumer_span('worker.run', 'download', attributes={'music.guild_id': 7}):
+            pass
+    (finished,) = exporter.get_finished_spans()
+    assert finished.kind is trace.SpanKind.CONSUMER
+    assert finished.attributes == {'queue': 'download', 'music.guild_id': 7}
+    assert finished.status.status_code is StatusCode.OK
+
+
+@pytest.mark.asyncio
+async def test_consumer_span_links_every_producer_and_skips_a_missing_one(recording_tracer):
+    '''Each serialised context becomes a link; a payload that carried none is not an error.'''
+    tracer, exporter = recording_tracer
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        async with consumer_span('worker.run', 'download', span_contexts=[PRODUCER, None, OTHER_PRODUCER]):
+            pass
+    (finished,) = exporter.get_finished_spans()
+    assert [link.context.span_id for link in finished.links] == [PRODUCER['span_id'], OTHER_PRODUCER['span_id']]
+
+
+@pytest.mark.asyncio
+async def test_consumer_span_keeps_the_status_the_body_set(recording_tracer):
+    '''A handled failure that sets ERROR and returns stays ERROR, so the consumer error rate counts it.'''
+    tracer, exporter = recording_tracer
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        async with consumer_span('worker.run', 'download') as span:
+            span.set_status(StatusCode.ERROR)
+    (finished,) = exporter.get_finished_spans()
+    assert finished.status.status_code is StatusCode.ERROR
+
+
+@pytest.mark.asyncio
+async def test_consumer_span_records_an_escaping_exception(recording_tracer):
+    tracer, exporter = recording_tracer
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        with pytest.raises(RuntimeError):
+            async with consumer_span('worker.run', 'download'):
+                raise RuntimeError('boom')
+    (finished,) = exporter.get_finished_spans()
+    assert finished.status.status_code is StatusCode.ERROR

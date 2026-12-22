@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from contextvars import ContextVar
 from enum import Enum
 from contextlib import asynccontextmanager, contextmanager
@@ -346,6 +347,30 @@ async def async_otel_span_wrapper(span_name: str,
             span.set_status(StatusCode.ERROR)
             span.record_exception(e)
             raise
+
+@asynccontextmanager
+async def consumer_span(span_name: str, queue: str, attributes: dict | None = None,
+                        span_contexts: Iterable[dict | None] = ()):
+    '''
+    The span one claimed queue item is processed under: kind CONSUMER, with the queue it came from.
+
+    Every worker that takes an item off a queue opens one of these around that item, so the consumer
+    error-rate rule and the spanmetrics `queue` dimension see all of them, and nobody has to remember
+    which kind a worker's span should be. The item's own failure belongs on the span: leave a deliberate
+    rejection OK and set ERROR for a fault, as `async_otel_span_wrapper` does for an exception that
+    escapes the block.
+
+    span_name : Span name, `{prefix}.{what}`
+    queue : The queue the item came from, as it is named on `queue_depth`
+    attributes : Anything else the span should carry
+    span_contexts : Serialised span contexts (`capture_span_context`) of whatever produced the item,
+        each of which becomes a link; a missing one is skipped, so a payload that carries none still works
+    '''
+    links = [link for context in span_contexts for link in span_links_from_context(context)]
+    async with async_otel_span_wrapper(span_name, kind=trace.SpanKind.CONSUMER,
+                                       attributes={AttributeNaming.QUEUE.value: queue, **(attributes or {})},
+                                       links=links) as span:
+        yield span
 
 def create_observable_gauge(meter_provider, name: str, function, description: str, unit: str = '1'):
     '''
