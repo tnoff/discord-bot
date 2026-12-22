@@ -2,3 +2,4 @@
 - The pod moves to RUNNING once every server (and the health server) is accepting requests, not when they were scheduled, so `pod_lifecycle_phase`, the log line and `/ready` agree. `HealthServerBase.is_serving` is new.
 - `setup_observability(general_config, pod)` names the pod on the lifecycle from the top of its entrypoint, so startup work before `run_pod` reads as STARTING. The pod argument is optional.
 - New `discord_core.workers.poller.poll_until_stopped`, the one loop the metrics pollers share, which reports into `LoopHealth` so a poller that stops refreshing is a stalled worker. `QueueMetricsBase.run` takes an optional `health` and uses it (#1254).
+- New `discord_core.cli._lib.worker_pod.stale_block_sweep(worker, pod_label)`, the start step that clears no-expiry guild blocks, so a pod building its own `PodSpec` takes it as `on_start` instead of through `worker_pod_main_loop` (#1254).
