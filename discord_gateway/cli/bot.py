@@ -69,53 +69,69 @@ def main(config_file):
     run(settings, general_config)
 
 
-# What the bot gets, once DRAINING begins, to unload its cogs and close its connection. Inside the pod's
+# What unloading the cogs gets, once the loops have drained, before the bot is closed regardless. Inside the pod's
 # 75s termination grace period, which also covers the 15s the kubelet waits before the signal.
-BOT_DRAIN_SECONDS = 45.0
+UNLOAD_SECONDS = 45.0
 
 
 async def main_loop(bot: Bot, cog_list: list, token: str, health_server=None, closers=None):
     '''Run the gateway until SIGTERM/SIGINT or until the bot's connection ends, then unload it and close it.
 
     The pod is not ready until the bot is: ``register_lifecycle_ready`` moves it to RUNNING on ``on_ready``, so the
-    runner is told not to. The bot is the one job, run as a worker that owns its own stop. Draining unloads the
-    cogs first, while the connection is still up (a player leaves its voice channel through it), and only then
-    closes the bot, which is also what ends ``bot.start``.
+    runner is told not to.
 
-    ``closers`` are the pod's outbound clients, closed once the bot has drained.
+    The jobs are the cogs' loops (``pod_workers``) and the connection. DRAINING stops the loops first, each
+    finishing the run it is on, with the connection still up: an intent being carried out joins a voice channel
+    through it. Only then, in ``after_drain``, are the cogs unloaded (players cleaned up, directories removed) and
+    the bot closed, which is also what ends ``bot.start``. ``closers`` are the pod's outbound clients, closed after.
     '''
     logger = logging.getLogger('main')
     failure: list[BaseException] = []
+    connection: list[asyncio.Task] = []
 
     def start_bot(stop: asyncio.Event, _health):
         async def connect():
-            try:
-                logger.info('Main :: Starting bot in HA mode')
-                await bot.start(token)
-            except Exception as exc:  # pylint: disable=broad-except
+            logger.info('Main :: Starting bot in HA mode')
+            task = asyncio.create_task(bot.start(token))
+            connection.append(task)
+            stopped = asyncio.create_task(stop.wait())
+            await asyncio.wait({task, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            stopped.cancel()
+            if not task.done():
+                # Asked to stop: the connection stays up, running, until the drain has unloaded the cogs and
+                # ``close_bot`` closes it.
+                return
+            if not task.cancelled() and task.exception() is not None:
                 # The connection is gone for a reason other than being asked to close: end the pod, and re-raise
                 # once it has drained, so the process exits non-zero.
-                logger.error('Main :: Bot connection ended: %s', exc, exc_info=True)
-                failure.append(exc)
+                logger.error('Main :: Bot connection ended: %s', task.exception(), exc_info=task.exception())
+                failure.append(task.exception())
             if not stop.is_set():
                 signal.raise_signal(signal.SIGTERM)
         return [connect()]
 
-    async def drain_bot():
-        await unload_cogs(cog_list)
+    async def close_bot():
+        try:
+            await asyncio.wait_for(unload_cogs(cog_list), UNLOAD_SECONDS)
+        except asyncio.TimeoutError:
+            logger.warning('Main :: Cogs still unloading after %.0fs, closing the bot anyway', UNLOAD_SECONDS)
         if not bot.is_closed():
             await bot.close()
+        # Closing is what ends bot.start; wait for it so the connection is not left to be cancelled at exit.
+        await asyncio.gather(*connection, return_exceptions=True)
 
     async def add_cogs():
         for cog in cog_list:
             await bot.add_cog(cog)
 
+    cog_workers = [worker for cog in cog_list if hasattr(cog, 'pod_workers') for worker in cog.pod_workers()]
     await run_pod(PodSpec(
         POD_NAME,
         health_server=health_server,
-        workers=[Worker('bot', start_bot, watched=False, drain_seconds=BOT_DRAIN_SECONDS, stop=drain_bot)],
+        workers=cog_workers + [Worker('bot', start_bot, watched=False)],
         contexts=[bot],
         on_start=[add_cogs],
+        after_drain=[close_bot],
         closers=list(closers or []),
         advance_running=False,
     ))
