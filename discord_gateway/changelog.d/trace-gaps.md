@@ -1,2 +1,3 @@
 - A Discord user's command span is tagged `origin=external`, and every command now appears in the telemetry manifest and docs under its cog and command name (a test runs each registered command through the wrapper and fails on one that is not wrapped). The span stays a SERVER span (#1254).
 - The span for a gateway intent is a CONSUMER span on the `gateway_intent` queue that links back to the span that submitted the intent (#1254).
+- Pins discord-core 3.78.0.

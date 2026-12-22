@@ -1,1 +1,2 @@
 - The composite server records request spans, so a request none of its route families serves is visible as an unmatched-request span (#1254).
+- Pins discord-core 3.78.0.
