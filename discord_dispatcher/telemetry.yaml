@@ -17,6 +17,7 @@ metrics:
     labels:
       outcome:
         values:
+        - breaker_open
         - failure
         - success
         - timeout
