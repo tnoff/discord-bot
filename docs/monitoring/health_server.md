@@ -8,8 +8,7 @@ implementations:
 | Pod(s) | Class | What it checks |
 |---|---|---|
 | `discord-gateway` | `HealthServer` (`discord_gateway/servers/health_server.py`) | Discord connection (`is_ready` and not closed) + background-loop health. **No peer probes** |
-| `discord-commands` | `CommandsHealthServer` (`discord_commands/servers/commands_health_server.py`) | The process is serving + background-loop health |
-| `discord-dispatcher`, `discord-broker`, `discord-downloader`, `discord-search` | `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`, built via `discord_core/cli/_lib/worker_pod.py` for the two worker pods) | Liveness: the process is up and its background loops are making progress, **not** Redis. Readiness: a Redis `PING` |
+| `discord-dispatcher`, `discord-broker`, `discord-commands`, `discord-downloader`, `discord-search` | `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`, built via `discord_core/cli/_lib/worker_pod.py`) | Redis `PING` (both probes) plus background-loop health |
 | `discord-db` | `DatabasePingHealthServer` (`discord_db/servers/database_health_server.py`) | Database `SELECT 1` (postgres or SQLite) |
 
 ## Probes
@@ -18,8 +17,8 @@ The same on every pod, so they can be read the same way:
 
 | Kubernetes probe | Path (port 8080) | Means |
 |---|---|---|
-| liveness | `/health` | the process is alive and no registered background loop is stalled. Never asks a peer, and (except the db pod) never asks the pod's own infrastructure either, since a restart cannot fix that |
-| readiness | `/ready` | liveness, plus: the pod is RUNNING, every HTTP server it fronts is bound and accepting (`servers_not_serving` names the ones that are not), and the pod's own infrastructure answers (Redis for the Redis-backed pods, the database for the db pod, the Discord connection for the gateway) |
+| liveness | `/health` | the process is alive, no registered background loop is stalled, and the pod's own store answers (Redis, or the database for the db pod). Never asks a peer |
+| readiness | `/ready` | liveness, plus: the pod is RUNNING and every HTTP server it fronts is bound and accepting (`servers_not_serving` names the ones that are not). The gateway's own check is its Discord connection |
 
 No probe asks another pod. The 8080 server binds before the pod's service servers, which is why readiness checks
 them itself rather than relying on a TCP probe of the service port.
@@ -66,19 +65,10 @@ unreachable commands pod is answered with "Commands are unavailable right now".
 The bot holds no database engine, so there is no `SELECT 1` ping and no `"db"`
 key, and the payload carries no per-peer keys.
 
-## Commands pod (`discord-commands`)
+## Redis-backed pods (`discord-dispatcher`, `discord-broker`, `discord-commands`, `discord-downloader`, `discord-search`)
 
-`CommandsHealthServer` reports `200 {"status": "ok"}` while the process is
-serving and no registered loop is stalled. The pod holds no connection that can
-be down: its work is an in-memory queue per guild and HTTP calls made per
-command. Its `/health` starts answering before the commands HTTP server is
-listening, so the image's Docker `HEALTHCHECK` probes the commands port (8086)
-instead; Kubernetes uses `/health` on 8080 for liveness and `/ready` for readiness, which also waits for the commands server to be bound.
-
-## Redis-backed pods (`discord-dispatcher`, `discord-broker`, `discord-downloader`, `discord-search`)
-
-These four pods share `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`).
-It is identical across the four and checks no Discord or HTTP-peer state; the two worker pods
+These five pods share `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`).
+It is identical across them and checks no Discord or HTTP-peer state; the two worker pods
 (`discord-downloader`, `discord-search`) build it via
 `discord_core/cli/_lib/worker_pod.py`'s `build_redis_health_server`, the
 dispatcher and broker build it directly in their own `cli/*.py`.
@@ -100,25 +90,21 @@ Same path and port as the bot server, but the two probes do not run the same che
 
 | Probe | Path | Asks Redis? | 200 when | 503 when |
 |---|---|---|---|---|
-| Liveness | `/health` (and any path that is not a readiness one) | No | always, unless a background loop is stalled | a loop has had no successful iteration inside its staleness window |
-| Readiness | `/ready`, `/readyz`, `/readiness` | Yes, `PING` bounded to 0.8 s | the ping answers | the ping raises or does not answer in time, or a loop is stalled |
+| Liveness | `/health` (and any path that is not a readiness one) | Yes, `PING` bounded to 0.8 s | the ping answers and no background loop is stalled | the ping raises or does not answer in time, or a loop has had no successful iteration inside its staleness window |
+| Readiness | `/ready`, `/readyz`, `/readiness` | Yes, the same `PING` | liveness is ok, the pod is RUNNING and its servers are bound | any of those fails |
 
-**Why liveness does not ask Redis.** Redis being away is something a restart cannot
-fix, and the kubelet restarts a pod after three failed liveness probes (30 s apart on
-these pods). When liveness was the ping, a Redis outage longer than roughly 60 to 90
-seconds restarted the dispatcher, broker, downloader and search pods. On 2026-10-28,
-with Redis down for six minutes, all four were killed by their probes; a 62-second
-reschedule that evening failed two probes on three of them and survived by about three
-seconds. It was not enough to
-ignore the ping's result either: a ping against a Service with no ready endpoints
-hangs rather than refuses, and a probe that times out fails exactly like a 503. So
-liveness never waits on Redis at all.
+**Liveness asks Redis too.** A pod that cannot reach the store it works from is not healthy, and "alive" should not
+say otherwise (the db pod does the same with its database). The bound on the ping matters: a ping against a Service
+with no ready endpoints hangs rather than refuses, and a probe that times out is counted the same as a 503, so the
+0.8 s bound turns a hung Redis into a clean 503 inside the kubelet's one-second timeout.
 
-A long enough outage still restarts them, through the loops: they record an error for
-every failed Redis call, and a loop with no successful iteration for the staleness
-window (300 s by default, see [Background Loop Health](loop_health.md)) fails liveness.
-That is the same wedge detection every other pod has, and it takes about
-`stale_after_seconds` plus three probes.
+**How long an outage is ridden out is the kubelet's call.** On 2026-10-28, with Redis down for six minutes, the
+dispatcher, broker, downloader and search pods were restarted by liveness probes with a 90 second threshold (30 s
+apart, three failures), and a 62 second reschedule that evening failed two probes on three of them and survived by
+about three seconds. The restart does not repair Redis, so the liveness threshold on these pods should sit well past
+a reschedule: 30 s apart with four failures and a 5 s timeout gives two minutes, as the db pod has. The loops add a
+second path: they record an error for every failed Redis call, and a loop with no successful iteration for the
+staleness window (300 s by default, see [Background Loop Health](loop_health.md)) fails liveness too.
 
 **Readiness takes the pod out of its Service.** Every pod's Kubernetes readiness probe is `/ready` on 8080
 (see [Probes](#probes)). Besides the ping it needs the pod RUNNING (`/ready` is 503 while the pod is starting,

@@ -28,7 +28,7 @@ import click
 from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
-from discord_core.cli._lib.worker_pod import require_redis_manager
+from discord_core.cli._lib.worker_pod import build_redis_health_server, require_redis_manager
 from discord_core.clients.redis_client import RedisManager
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.exceptions import DiscordBotException
@@ -50,7 +50,6 @@ from discord_commands.command_logic.playlist import PlaylistCommands
 from discord_commands.command_logic.reply import dispatcher_reply
 from discord_commands.command_logic.role import RoleCommands
 from discord_commands.handlers import build_handlers
-from discord_commands.servers.commands_health_server import CommandsHealthServer
 from discord_commands.servers.commands_server import CommandsHttpServer
 from discord_commands.types.role_config import RoleConfig
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
@@ -189,13 +188,7 @@ def run(settings: dict, general_config: GeneralConfig):
         port=int(cfg.get('port', 8086)),
     )
 
-    health_server = None
-    if general_config.monitoring and general_config.monitoring.health_server \
-            and general_config.monitoring.health_server.enabled:
-        health_server = CommandsHealthServer(
-            port=general_config.monitoring.health_server.port,
-            bind_address=general_config.monitoring.health_server.bind_address,
-        )
+    health_server = build_redis_health_server(general_config, redis_manager, PodName.COMMANDS.value)
 
     closers = [markov_store.close, playlist_store.close, analytics_store.close, broker_client.close,
                download_client.close, youtube_music_search_client.close, media_search_client.close]
