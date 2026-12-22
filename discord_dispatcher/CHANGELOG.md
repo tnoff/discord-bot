@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.44] - 2026-12-22
+
+### Changed
+
+- Pins discord-core 3.78.0 (#1254).
+
 ## [3.3.43] - 2026-12-22
 
 ### Changed

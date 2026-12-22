@@ -1,4 +1,11 @@
 # Changelog
+## [0.23.12] - 2026-12-22
+
+### Changed
+
+- `commands.run` is opened through `consumer_span` and says its queue (#1254).
+- Pins discord-core 3.78.0.
+
 ## [0.23.11] - 2026-12-22
 
 ### Changed

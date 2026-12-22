@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.13] - 2026-12-22
+
+### Changed
+
+- A store failure marks the request's span ERROR. The response is still the 200 with an error envelope callers parse, so before this the server error rate never saw a failing store. The markov result handlers are opened through `consumer_span` and say their queue (#1254).
+- Pins discord-core 3.78.0.
+
 ## [3.5.12] - 2026-12-22
 
 ### Changed

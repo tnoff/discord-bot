@@ -1,2 +1,0 @@
-- `commands.run` is opened through `consumer_span` and says its queue (#1254).
-- Pins discord-core 3.78.0.
