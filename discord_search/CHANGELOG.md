@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.10] - 2026-12-22
+
+### Changed
+
+- Pin discord-core to 3.76.0, which drops the unused `worker_pod_main_loop` (#1254).
+
 ## [3.7.9] - 2026-12-22
 
 ### Changed
