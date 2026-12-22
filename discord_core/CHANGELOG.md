@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.77.0] - 2026-12-22
+
+### Changed
+
+- Added `consumer_span(name, queue, attributes, span_contexts)` in `discord_core.utils.otel`: the one way a worker opens the span for a claimed queue item. It is kind CONSUMER, carries a `queue` attribute and links every producer context it is given. The worker pods adopt it next (#1254).
+
 ## [3.76.0] - 2026-12-22
 
 ### Changed
