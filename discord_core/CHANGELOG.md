@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.78.0] - 2026-12-22
+
+### Changed
+
+- A request that matched no route (a 404, or a 405 for a wrong method) now gets a SERVER span on every server that opts in to request spans, named `{METHOD} unmatched` with `http.route=unmatched`, so it is visible instead of being a request no span or metric saw. The name never carries the path, and a method outside the standard set is `OTHER`, so the set of names stays bounded. A 4xx leaves the span OK, as for a route that matched (#1254).
+- A gateway intent carries the span that submitted it: `submit_intent` puts its span context in the intent's params (`SPAN_CONTEXT_PARAM`) and `claim_intents` moves it into the new `GatewayIntent.span_context`, so the gateway's span for the intent can link back. The broker stores params as they are and needs no change (#1254).
+- Added `AttributeNaming.ORIGIN` and `ORIGIN_EXTERNAL`, for tagging a SERVER span that serves work from outside the pods, such as a Discord user's command (#1254).
+
 ## [3.77.0] - 2026-12-22
 
 ### Changed

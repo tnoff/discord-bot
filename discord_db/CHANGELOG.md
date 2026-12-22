@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.12] - 2026-12-22
+
+### Changed
+
+- The telemetry manifest and docs list the `{METHOD} unmatched` server span that core 3.78.0 opens for a request that matched no route (#1254).
+
 ## [3.5.11] - 2026-12-22
 
 ### Changed

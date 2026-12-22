@@ -1,1 +1,0 @@
-- The telemetry manifest and docs list the `{METHOD} unmatched` server span that core 3.78.0 opens for a request that matched no route (#1254).
