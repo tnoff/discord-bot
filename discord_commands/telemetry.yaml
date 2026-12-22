@@ -42,21 +42,6 @@ metrics:
         - rerun
     type: counter
     unit: '1'
-  dispatch_request:
-    description: HttpDispatchClient request outcomes, by route template
-    labels:
-      outcome:
-        values:
-        - success
-      path:
-        values:
-        - /v1/dispatch/change_member_role
-        - /v1/dispatch/fetch_member
-        - /v1/dispatch/fetch_role_members
-        - /v1/dispatch/fetch_roles
-        - /v1/dispatch/results
-    type: counter
-    unit: '1'
   pod_lifecycle_phase:
     description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
       stopped'
