@@ -1,1 +1,0 @@
-- Documents the pod runner's ERROR log (a server or worker that dies ends the pod), which the new core logs and a test of this pod exercises (#1254).
