@@ -12,19 +12,25 @@ import asyncio
 from logging import Logger
 from uuid import NAMESPACE_URL, uuid5
 
+from opentelemetry import trace
+from opentelemetry.trace.status import StatusCode
+
 from discord_core.exceptions import SearchException
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.search import SearchCollection
 from discord_core.types.search_input import SearchInputRequest
-from discord_core.utils.otel import capture_span_context
+from discord_core.utils.otel import capture_span_context, consumer_span
 
 from discord_search.utils.search_client import SearchClient
 from discord_search.workers.redis_lease_queue import Claim
 from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.workers.search_track_queue import SearchTrackQueue
 
+OTEL_SPAN_PREFIX = 'search'
+# The queue this worker consumes, as `queue_depth` names it.
+SEARCH_INPUT_QUEUE = 'search_input'
 DEFAULT_LEASE_SECONDS = 120.0
 MAX_DELIVERIES = 3
 GAVE_UP_MESSAGE = 'Error searching input "{search}", the search backend is unavailable'
@@ -62,7 +68,12 @@ class SearchInputWorker:
             return
         search_input, claim = claimed
         try:
-            await self._handle(search_input, claim)
+            # One CONSUMER span per claimed input, linked to the command that sent it. The tracks it queues
+            # carry the input's own context (or this span's, when it had none), so they link back too.
+            async with consumer_span(f'{OTEL_SPAN_PREFIX}.expand_input', SEARCH_INPUT_QUEUE,
+                                     attributes={'discord.guild': search_input.guild_id},
+                                     span_contexts=[search_input.span_context]):
+                await self._handle(search_input, claim)
         except asyncio.CancelledError:
             await self.input_queue.release(claim)
             raise
@@ -72,6 +83,7 @@ class SearchInputWorker:
         '''Queue an input's tracks, or tell its channel why it cannot be.'''
         if claim.deliveries > MAX_DELIVERIES:
             self.logger.warning(f'Input "{search_input.request_id}" delivered {claim.deliveries} times, giving up')
+            trace.get_current_span().set_status(StatusCode.ERROR)
             await self.broker_client.fail_bundle_input(
                 search_input.bundle_uuid, GAVE_UP_MESSAGE.format(search=search_input.search or 'tracks'))
             return

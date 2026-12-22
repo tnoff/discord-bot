@@ -14,14 +14,14 @@ from discord.errors import HTTPException, NotFound
 from discord.ext.commands import Bot
 
 from opentelemetry import trace
+from opentelemetry.trace.status import StatusCode
 
 from discord_core.exceptions import CogMissingRequiredArg
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import (async_otel_span_wrapper, DispatchNaming, publish_worker_health,
-                                     span_links_from_context)
+from discord_core.utils.otel import consumer_span, DispatchNaming, publish_worker_health
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
-from discord_core.types.dispatch_result import encode_error
+from discord_core.types.dispatch_result import encode_error, is_not_found_error
 from discord_core.types.fetched_message import FetchedMessage
 from discord_core.types.results import (
     ChannelHistoryResultBody, DispatchErrorResultBody, GuildEmojisResultBody,
@@ -32,6 +32,9 @@ from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, Del
 from discord_dispatcher.workers.delete_schedule import DeleteSchedule, PendingDelete
 from discord_dispatcher.workers.guild_roles import GuildRolesCalls
 
+
+# The queue this worker consumes. Not on `queue_depth`: the dispatcher reports its own depth gauges.
+DISPATCH_QUEUE = 'dispatch'
 
 _DRAIN_TIMEOUT_SECONDS = 30
 
@@ -296,6 +299,18 @@ class MessageMutableBundle:
         bundle = cls(data['guild_id'], data['channel_id'], data.get('sticky_messages', True))
         bundle.message_contexts = [MessageContext(**ctx) for ctx in data.get('message_contexts', [])]
         return bundle
+
+
+def _mark_fault(exc: Exception) -> None:
+    '''
+    Mark the item's span ERROR for a failure that is stored as its result rather than raised.
+
+    The handler catches the exception so the caller gets an answer, which would leave the span OK and
+    the consumer error rate blind to it. A Discord 404 is the exception: the channel or message is gone,
+    which the caller reads and handles, so it is not a fault of this pod.
+    '''
+    if not is_not_found_error(exc):
+        trace.get_current_span().set_status(StatusCode.ERROR)
 
 
 class MessageDispatcher:
@@ -681,7 +696,7 @@ class MessageDispatcher:
                     'key=%s — prevented orphan re-create', key,
                 )
                 return
-            async with async_otel_span_wrapper('message_dispatcher.process_mutable',
+            async with consumer_span('message_dispatcher.process_mutable', DISPATCH_QUEUE,
                                                attributes={'key': key, 'discord.guild': payload.get('guild_id', 0)}):
                 bundle_dict = await self._bundle_store.load(key)
                 if bundle_dict is not None:
@@ -769,7 +784,7 @@ class MessageDispatcher:
                                                   DispatchPriority.HIGH, overwrite=False)
             return
         try:
-            async with async_otel_span_wrapper('message_dispatcher.remove_mutable', attributes={'key': key}):
+            async with consumer_span('message_dispatcher.remove_mutable', DISPATCH_QUEUE, attributes={'key': key}):
                 bundle_dict = await self._bundle_store.load(key)
                 found_bundle = bool(bundle_dict)
                 had_message_id = False
@@ -797,10 +812,10 @@ class MessageDispatcher:
     async def _process_send(self, payload: dict):
         '''Execute a send_message from queue payload.'''
         channel = self.bot.get_partial_messageable(payload['channel_id'])
-        async with async_otel_span_wrapper('message_dispatcher.send',
+        async with consumer_span('message_dispatcher.send', DISPATCH_QUEUE,
                                            attributes={'discord.channel': payload['channel_id'],
                                                        'discord.guild': payload['guild_id']},
-                                           links=span_links_from_context(payload.get('span_context'))):
+                                           span_contexts=[payload.get('span_context')]):
             message = await async_retry_discord_message_command(
                 partial(channel.send, content=payload['content']),
                 allow_404=payload.get('allow_404', False),
@@ -811,10 +826,10 @@ class MessageDispatcher:
 
     async def _process_delete(self, payload: dict):
         '''Execute a delete_message from queue payload.'''
-        async with async_otel_span_wrapper('message_dispatcher.delete',
+        async with consumer_span('message_dispatcher.delete', DISPATCH_QUEUE,
                                            attributes={'discord.channel': payload['channel_id'],
                                                        'discord.guild': payload['guild_id']},
-                                           links=span_links_from_context(payload.get('span_context'))):
+                                           span_contexts=[payload.get('span_context')]):
             try:
                 channel = await self.bot.fetch_channel(payload['channel_id'])
                 msg = channel.get_partial_message(payload['message_id'])
@@ -826,7 +841,7 @@ class MessageDispatcher:
 
     async def _process_update_channel(self, key: str, payload: dict):
         '''Move a bundle to a new channel and save updated state to the store.'''
-        async with async_otel_span_wrapper('message_dispatcher.update_mutable_channel',
+        async with consumer_span('message_dispatcher.update_mutable_channel', DISPATCH_QUEUE,
                                            attributes={'key': key, 'discord.guild': payload['guild_id'],
                                                        'discord.channel': payload['new_channel_id']}):
             bundle_dict = await self._bundle_store.load(key)
@@ -841,13 +856,14 @@ class MessageDispatcher:
 
     async def _process_fetch_history(self, request_id: str, payload: dict):
         '''Execute channel history fetch and store the result under request_id.'''
-        async with async_otel_span_wrapper('message_dispatcher.fetch_history',
+        async with consumer_span('message_dispatcher.fetch_history', DISPATCH_QUEUE,
                                            attributes={'discord.guild': payload['guild_id'],
                                                        'discord.channel': payload['channel_id']},
-                                           links=span_links_from_context(payload.get('span_context'))):
+                                           span_contexts=[payload.get('span_context')]):
             try:
                 result = await self._dispatch_history_and_collect(payload)
             except Exception as exc:
+                _mark_fault(exc)
                 # Intentional broad catch: result must always be written so callers do not hang.
                 self.logger.error('MessageDispatcher :: fetch history failed for channel %s in server %s: %s',
                                   payload['channel_id'], payload['guild_id'], exc, exc_info=True)
@@ -859,12 +875,13 @@ class MessageDispatcher:
 
     async def _process_fetch_emojis(self, request_id: str, payload: dict):
         '''Execute guild emoji fetch and store the result under request_id.'''
-        async with async_otel_span_wrapper('message_dispatcher.fetch_emojis',
+        async with consumer_span('message_dispatcher.fetch_emojis', DISPATCH_QUEUE,
                                            attributes={'discord.guild': payload['guild_id']},
-                                           links=span_links_from_context(payload.get('span_context'))):
+                                           span_contexts=[payload.get('span_context')]):
             try:
                 result = await self._dispatch_emojis_and_collect(payload)
             except Exception as exc:
+                _mark_fault(exc)
                 # Intentional broad catch: same reasoning as _process_fetch_history.
                 self.logger.error('MessageDispatcher :: fetch emojis failed for server %s: %s',
                                   payload['guild_id'], exc, exc_info=True)
@@ -876,13 +893,14 @@ class MessageDispatcher:
         '''Run one guild-roles call and store its result; a failure is stored as the result.'''
         kind = payload['kind']
         params = payload['params']
-        async with async_otel_span_wrapper('message_dispatcher.guild_roles',
+        async with consumer_span('message_dispatcher.guild_roles', DISPATCH_QUEUE,
                                            attributes={'discord.guild': params['guild_id'],
                                                        'dispatch.call': kind},
-                                           links=span_links_from_context(payload.get('span_context'))):
+                                           span_contexts=[payload.get('span_context')]):
             try:
                 result = await self._guild_roles.run(kind, params)
             except Exception as exc:
+                _mark_fault(exc)
                 # Intentional broad catch: same reasoning as _process_fetch_history.
                 self.logger.error('MessageDispatcher :: %s failed for server %s: %s',
                                   kind, params['guild_id'], exc, exc_info=True)

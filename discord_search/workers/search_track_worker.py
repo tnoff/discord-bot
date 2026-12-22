@@ -11,9 +11,6 @@ instead of being tried again, so one poison track cannot hold up the playlist or
 import asyncio
 from logging import Logger
 
-from opentelemetry.context import Context
-from opentelemetry.trace import SpanKind
-
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.interfaces.download_client_protocol import DownloadClient
@@ -22,7 +19,7 @@ from discord_core.types.download import LifecycleEvent
 from discord_core.types.media_request import MediaRequest, media_request_attributes
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.queue import PutsBlocked
-from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_context
+from discord_core.utils.otel import consumer_span
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 
@@ -30,6 +27,8 @@ from discord_search.workers.redis_lease_queue import Claim
 from discord_search.workers.search_track_queue import SearchTrackQueue, is_resolved
 
 OTEL_SPAN_PREFIX = 'search'
+# The queue this worker consumes, as `queue_depth` names it.
+SEARCH_TRACK_QUEUE = 'search_track'
 MAX_DELIVERIES = 3
 DEFAULT_LEASE_SECONDS = 60.0
 POISON_REASON = 'Unable to queue item, it failed repeatedly'
@@ -60,10 +59,10 @@ class SearchTrackWorker:
             return
         media_request, claim = claimed
         try:
-            # Each track is a trace of its own, linked back to the command, as the commands pod's loop did.
-            async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.enqueue_media_request', kind=SpanKind.INTERNAL,
-                                               context=Context(), attributes=media_request_attributes(media_request),
-                                               links=span_links_from_context(media_request.span_context)):
+            # Each claimed track is one CONSUMER span, linked back to the command, as the commands pod's loop did.
+            async with consumer_span(f'{OTEL_SPAN_PREFIX}.enqueue_media_request', SEARCH_TRACK_QUEUE,
+                                     attributes=media_request_attributes(media_request),
+                                     span_contexts=[media_request.span_context]):
                 finished = await self._route(media_request, claim)
         except asyncio.CancelledError:
             await self.track_queue.release(claim)

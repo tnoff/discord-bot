@@ -40,12 +40,12 @@ from s3_client.aio import upload_file_async
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.download import (
     DownloadErrorType, LifecycleEvent, DownloadResult, DownloadStatus, LifecycleStatusUpdate,
-    is_known_transient, normalize_ytdlp_error,
+    is_known_transient, is_rejection, normalize_ytdlp_error,
 )
 from discord_core.types.media_request import MediaRequest, media_request_attributes
 from discord_core.utils.common import get_logger, LoggingConfig
 from discord_core.utils.otel import (
-    AttributeNaming, capture_span_context,
+    AttributeNaming, capture_span_context, consumer_span, mark_idle_poll,
     otel_span_wrapper, span_links_from_context,
 )
 from discord_core.exceptions import DiscordBotException
@@ -156,6 +156,8 @@ class BotDownloadFlagged(RetryableException):
     '''
 
 OTEL_SPAN_PREFIX = 'downloader'
+# The queue this worker consumes, as `queue_depth` names it.
+DOWNLOAD_QUEUE = 'download'
 # Span attributes for the format yt-dlp chose (<prefix>.format_id, .acodec, .abr, .ext).
 # Plain strings here rather than AttributeNaming members: this pod installs
 # discord_core from its pinned tag, so a new member would need a core release first.
@@ -683,6 +685,22 @@ class DownloadWorkerBase(ABC):
                 await self._wait_for_work(shutdown_event)
                 return
 
+        # One CONSUMER span per claimed item, linked to the span that queued it, so the download's
+        # outcome is counted with every other queue's. Everything below happens under it.
+        async with consumer_span(f'{OTEL_SPAN_PREFIX}.process_request', DOWNLOAD_QUEUE,
+                                 attributes=media_request_attributes(media_request),
+                                 span_contexts=[media_request.span_context]) as span:
+            await self._process(media_request, span)
+
+    async def _process(self, media_request: MediaRequest, span) -> None:
+        '''
+        Download one claimed request and hand on what came of it.
+
+        A request that was never attempted (every exit busy) or is being retried is not a finished item:
+        the first is marked an idle poll so the collector drops it, and a retry leaves the span OK, because
+        what comes of it is reported when it ends. A download that ends in a fault is ERROR; one a user
+        caused (`is_rejection`) is a decision, and stays OK.
+        '''
         request_uuid = str(media_request.uuid)
         # IN_PROGRESS is pushed inside create_source once an exit is actually leased,
         # not here — else a request that finds every exit busy (NO_EXIT_AVAILABLE)
@@ -701,6 +719,7 @@ class DownloadWorkerBase(ABC):
             # Pure contention (every exit busy) or the egress proxy being down — the
             # item was never attempted and never left QUEUED. Re-queue it unchanged (no retry_count bump, no RETRY
             # UI); create_source already yielded so this isn't a tight loop.
+            mark_idle_poll(span)
             await self._enqueue_request(media_request.guild_id, media_request)
             return
 
@@ -734,6 +753,8 @@ class DownloadWorkerBase(ABC):
         # Report the finished result to the broker, which persists a successful
         # download (zone=AVAILABLE) and queues every result for its own result
         # worker to hand on (#1396). The 202 means the result is durably queued.
+        if not result.status.success and not is_rejection(result.status.error_type):
+            span.set_status(StatusCode.ERROR)
         if self._broker is not None:
             await self._report_result(media_request, result)
 

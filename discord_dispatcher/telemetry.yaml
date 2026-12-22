@@ -313,53 +313,77 @@ spans:
     attributes:
       discord.channel: *id002
       discord.guild: *id001
+      queue:
+        values:
+        - dispatch
     description: Delete a batch of Discord messages
-    kind: internal
+    kind: consumer
   message_dispatcher.fetch_emojis:
     attributes:
       discord.guild: *id001
+      queue:
+        values:
+        - dispatch
     description: Read a guild's custom emojis from Discord
-    kind: internal
+    kind: consumer
   message_dispatcher.fetch_history:
     attributes:
       discord.channel: *id002
       discord.guild: *id001
+      queue:
+        values:
+        - dispatch
     description: Read a channel's message history from Discord
-    kind: internal
+    kind: consumer
   message_dispatcher.guild_roles:
     attributes:
       discord.guild: *id001
       dispatch.call:
         values:
         - fetch_roles
+      queue:
+        values:
+        - dispatch
     description: Run one guild role call (dispatch.call says which) against Discord
-    kind: internal
+    kind: consumer
   message_dispatcher.process_mutable:
     attributes:
       discord.guild: *id001
       key: &id003
         unbounded: a mutable-message key built from a guild or request id; span attribute
           only, never a metric label
+      queue:
+        values:
+        - dispatch
     description: Create, edit or re-send one tracked editable message
-    kind: internal
+    kind: consumer
   message_dispatcher.remove_mutable:
     attributes:
       key: *id003
+      queue:
+        values:
+        - dispatch
     description: Forget one tracked editable message and delete it
-    kind: internal
+    kind: consumer
   message_dispatcher.send:
     attributes:
       discord.channel: *id002
       discord.guild: *id001
+      queue:
+        values:
+        - dispatch
     description: Send one batch of messages to a channel
-    kind: internal
+    kind: consumer
   message_dispatcher.update_mutable_channel:
     attributes:
       discord.channel: *id002
       discord.guild: *id001
       key: *id003
+      queue:
+        values:
+        - dispatch
     description: Move a tracked editable message to another channel
-    kind: internal
+    kind: consumer
   utils.message_send_async:
     attributes:
       retry_count:

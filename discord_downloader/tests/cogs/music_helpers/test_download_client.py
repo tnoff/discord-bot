@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from opentelemetry.trace import SpanKind
+from opentelemetry.trace.status import StatusCode
 from yt_dlp.utils import DownloadError
 from s3_client import content_digest, key_digest, key_with_digest
 
@@ -1905,6 +1906,56 @@ async def test_run_terminal_error_reports_result_to_broker():
     assert len(results) == 1
     assert not results[0].status.success
     assert results[0].status.error_type == DownloadErrorType.PRIVATE_VIDEO
+
+
+def _process_request_spans(exporter):
+    return [span for span in exporter.get_finished_spans() if span.name == 'downloader.process_request']
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize('error_type,expected', [
+    (DownloadErrorType.FILE_NOT_FOUND, StatusCode.ERROR),
+    (DownloadErrorType.PRIVATE_VIDEO, StatusCode.OK),
+])
+async def test_run_opens_a_consumer_span_that_is_error_only_for_a_fault(mocker, error_type, expected):
+    '''One CONSUMER span per claimed request, on the download queue. A download that failed is ERROR; one
+    the video was declined for (a rejection) is a decision and stays OK, as the broker's span treats it.'''
+    exporter = record_spans(mocker)
+    client = make_download_client(broker=AsyncMock())
+    mr = fake_source_dict(generate_fake_context())
+    await client.submit(mr.guild_id, mr)
+    failed = DownloadResult(status=DlStatus(success=False, error_type=error_type, error_detail='no'),
+                            media_request=mr, ytdlp_data=None, file_name=None)
+    mocker.patch.object(client, 'create_source', AsyncMock(return_value=failed))
+    await client.run(asyncio.Event())
+    (span,) = _process_request_spans(exporter)
+    assert span.kind is SpanKind.CONSUMER
+    assert span.attributes['queue'] == 'download'
+    assert span.status.status_code is expected
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_run_marks_a_request_put_back_for_want_of_an_exit_as_an_idle_poll(mocker):
+    '''A request that was never attempted is not an item the collector should keep a trace of.'''
+    exporter = record_spans(mocker)
+    client = make_download_client(broker=AsyncMock())
+    mocker.patch.object(client._egress, 'acquire', AsyncMock(return_value=None))
+    mocker.patch.object(download_protocols, 'sleep', AsyncMock())
+    mr = fake_source_dict(generate_fake_context())
+    await client.submit(mr.guild_id, mr)
+    await client.run(asyncio.Event())
+    (span,) = _process_request_spans(exporter)
+    assert span.attributes['discord.idle_poll'] is True
+    assert span.status.status_code is StatusCode.OK
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_run_with_an_empty_queue_opens_no_span(mocker):
+    '''Polling an empty queue is not an item: no consumer span, or it would be one per poll.'''
+    exporter = record_spans(mocker)
+    mocker.patch.object(download_protocols, 'sleep', AsyncMock())
+    await make_download_client(broker=AsyncMock()).run(asyncio.Event())
+    assert not _process_request_spans(exporter)
 
 
 @pytest.mark.asyncio(loop_scope="session")
