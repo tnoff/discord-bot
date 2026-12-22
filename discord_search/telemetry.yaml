@@ -110,6 +110,24 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  POST /v2/search/input:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/search/input
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+        - '503'
+    description: Serve a request to store a !play input for the search pod to expand
+    kind: server
   POST /v2/search/spotify:
     attributes:
       api_version:
