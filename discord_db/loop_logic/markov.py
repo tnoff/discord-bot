@@ -135,39 +135,42 @@ class MarkovLoop:
         if self.take_lease is not None and not await self.take_lease():
             self.logger.debug('Markov :: another replica holds this scan, skipping')
             return
-        retention_cutoff = datetime.now(timezone.utc) - timedelta(days=self.history_retention_days)
-        self.logger.debug(f'Entering message gather loop, using cutoff {retention_cutoff}')
+        # The pass this replica holds the lease for: every channel's checks and the prune are under it, so the
+        # periodic job is one trace rather than a span per channel with nothing joining them.
+        async with async_otel_span_wrapper('markov.scan', kind=SpanKind.INTERNAL):
+            retention_cutoff = datetime.now(timezone.utc) - timedelta(days=self.history_retention_days)
+            self.logger.debug(f'Entering message gather loop, using cutoff {retention_cutoff}')
 
-        # Entries, and the session is closed before the first dispatch. This used
-        # to iterate live rows inside `async with self.with_db_session()`, which
-        # held one postgres connection open across every emoji fetch and history
-        # request in the sweep -- under NullPool, for the whole fan-out.
-        markov_channels = await self.markov_store.list_channels()
-        for markov_channel in markov_channels:
-            guild_id = markov_channel.server_id
-            async with async_otel_span_wrapper('markov.channel_check', kind=SpanKind.INTERNAL,
-                                               attributes={DiscordContextNaming.CHANNEL.value: markov_channel.channel_id,
-                                                           DiscordContextNaming.GUILD.value: markov_channel.server_id}):
-                self.logger.debug(f'Checking channel id: {markov_channel.channel_id}, server id: {markov_channel.server_id}')
-                await self.request_emojis(guild_id, max_retries=5)
-                self.logger.info('Gathering markov messages for '
-                                f'channel {markov_channel.channel_id}')
-                if not markov_channel.last_message_id:
-                    await self.request_history(
-                        guild_id, markov_channel.channel_id,
-                        limit=self.message_check_limit,
-                        after=retention_cutoff,
-                    )
-                else:
-                    await self.request_history(
-                        guild_id, markov_channel.channel_id,
-                        limit=self.message_check_limit,
-                        after_message_id=markov_channel.last_message_id,
-                    )
+            # Entries, and the session is closed before the first dispatch. This used
+            # to iterate live rows inside `async with self.with_db_session()`, which
+            # held one postgres connection open across every emoji fetch and history
+            # request in the sweep -- under NullPool, for the whole fan-out.
+            markov_channels = await self.markov_store.list_channels()
+            for markov_channel in markov_channels:
+                guild_id = markov_channel.server_id
+                async with async_otel_span_wrapper('markov.channel_check', kind=SpanKind.INTERNAL,
+                                                   attributes={DiscordContextNaming.CHANNEL.value: markov_channel.channel_id,
+                                                               DiscordContextNaming.GUILD.value: markov_channel.server_id}):
+                    self.logger.debug(f'Checking channel id: {markov_channel.channel_id}, server id: {markov_channel.server_id}')
+                    await self.request_emojis(guild_id, max_retries=5)
+                    self.logger.info('Gathering markov messages for '
+                                    f'channel {markov_channel.channel_id}')
+                    if not markov_channel.last_message_id:
+                        await self.request_history(
+                            guild_id, markov_channel.channel_id,
+                            limit=self.message_check_limit,
+                            after=retention_cutoff,
+                        )
+                    else:
+                        await self.request_history(
+                            guild_id, markov_channel.channel_id,
+                            limit=self.message_check_limit,
+                            after_message_id=markov_channel.last_message_id,
+                        )
 
-        # Delete old records
-        async with async_otel_span_wrapper('markov.message_delete', kind=SpanKind.INTERNAL):
-            await self.markov_store.prune_relations_before(retention_cutoff)
+            # Delete old records
+            async with async_otel_span_wrapper('markov.message_delete', kind=SpanKind.INTERNAL):
+                await self.markov_store.prune_relations_before(retention_cutoff)
             self.logger.debug('Deleted expired/old markov relations')
 
     async def process_emojis_result(self, result: GuildEmojisResult):

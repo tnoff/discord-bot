@@ -15,7 +15,7 @@ from discord_core.types.media_download import MediaDownload, media_download_attr
 from discord_core.utils.common import get_logger, LoggingConfig
 from discord_core.utils.common import return_loop_runner
 from discord_core.utils.discord_context import DiscordContextNaming
-from discord_core.utils.otel import async_otel_span_wrapper, otel_span_wrapper, span_links_from_context
+from discord_core.utils.otel import async_otel_span_wrapper, consumer_span, otel_span_wrapper
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.types.guild_queue import ClaimedDownload
 
@@ -66,6 +66,9 @@ def cleanup_source(audio_source: PCMAudio):
         except ValueError:
             # Check if file is closed
             pass
+
+# The queue the player consumes: the guild's, held by the broker.
+GUILD_QUEUE = 'guild_queue'
 
 class MusicPlayer:
     '''
@@ -383,9 +386,10 @@ class MusicPlayer:
         # request that queued the track so the play correlates with its download.
         span_attributes = media_download_attributes(media_download)
         span_attributes[DiscordContextNaming.GUILD.value] = self.guild.id
-        async with async_otel_span_wrapper(
-                'music.play_track', kind=SpanKind.INTERNAL, attributes=span_attributes,
-                links=span_links_from_context(media_download.media_request.span_context)):
+        # A CONSUMER span: the player is the consumer of the guild's queue, and this is one claimed item of it, so
+        # a track that cannot be started counts with every other queue's failures.
+        async with consumer_span('music.play_track', GUILD_QUEUE, attributes=span_attributes,
+                                 span_contexts=[media_download.media_request.span_context]):
             # The claim already checked the entry out; its checkout says where the file is.
             # s3_key means the broker pod holds it in S3 and the bot must fetch it first.
             checkout_result = claimed.checkout
