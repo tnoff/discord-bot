@@ -1,0 +1,1 @@
+- Pins discord-core 3.78.0 (#1254).

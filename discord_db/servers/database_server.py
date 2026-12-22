@@ -232,13 +232,17 @@ class DatabaseHttpServer(AiohttpServerBase):
         span_name : Which store call this is, for the log line
         call : Zero-arg coroutine function running the store method
 
-        The failure is recorded on the request's span as an exception event. That is all it was
-        before the request span existed: the response is a 200, and the span ended OK.
+        The failure is recorded on the request's span as an exception event and marks it ERROR, though the
+        response is a 200: the status is the wire contract callers parse, the span is what the error rate reads.
         '''
         try:
             result = await call()
         except Exception as exc:
-            trace.get_current_span().record_exception(exc)
+            span = trace.get_current_span()
+            span.record_exception(exc)
+            # The wire answer below is a 200 with the failure in its body, which the callers read, so the request
+            # span would end OK and the server error rate would never see a failing store. Say so on the span.
+            span.set_status(trace.StatusCode.ERROR)
             logger.exception('database tier failed serving %s', span_name)
             return web.json_response(DatabaseResponse(
                 error=DatabaseErrorBody.from_exception(exc)).model_dump(mode='json'))

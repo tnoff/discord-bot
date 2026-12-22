@@ -1,0 +1,2 @@
+- The wake intent the download-result worker submits carries that worker's span, so the gateway's span for it links back to the result that queued the track. `broker.process_download_result` is opened through `consumer_span` and says its queue (#1254).
+- Pins discord-core 3.78.0.

@@ -1009,6 +1009,9 @@ spans:
         values:
         - direct
       music.media_request.uuid: *id003
+      queue:
+        values:
+        - download_result
       retry_count:
         values:
         - '0'

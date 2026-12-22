@@ -21,18 +21,17 @@ from contextlib import suppress
 from enum import Enum
 
 from opentelemetry.metrics import Observation
-from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import StatusCode
 
 from discord_core.types.download import DownloadResult, LifecycleEvent, LifecycleStatusUpdate, is_rejection
-from discord_core.types.gateway_intents import IntentKind
+from discord_core.types.gateway_intents import SPAN_CONTEXT_PARAM, IntentKind
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import media_request_attributes
 from discord_core.types.playlist import PlaylistItemAddStatus, PlaylistItemWrite
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.utils.loop_health import LoopHealth
-from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, async_otel_span_wrapper,
-                                     create_observable_gauge, span_links_from_context)
+from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, capture_span_context, consumer_span,
+                                     create_observable_gauge)
 
 from discord_broker.workers.broker_metrics import BrokerMetricNaming
 from discord_broker.workers.download_result_claims import DownloadResultClaims
@@ -45,6 +44,8 @@ logger = logging.getLogger(__name__)
 
 LOOP_DOWNLOAD_RESULT_WORKER = 'download_result_worker'
 OTEL_SPAN_PREFIX = 'broker'
+# The queue this worker consumes, as `queue_depth` names it.
+DOWNLOAD_RESULT_QUEUE = 'download_result'
 # Longest an idle worker waits for a wake token before it looks again. A token is left for every result added
 # or put back, so this only bounds how long the lease and the reaper go unserved (60s and 30s).
 DEFAULT_IDLE_INTERVAL_SECONDS = 5.0
@@ -190,16 +191,17 @@ class DownloadResultWorker:
             # Already queued, so the track will play; nothing to undo.
             logger.warning('"%s" was already queued in guild %s', media_download.webpage_url, guild_id)
         logger.info('Adding "%s" to queue in guild %s', media_download.webpage_url, guild_id)
-        await self._intents.submit(guild_id, IntentKind.WAKE.value, {})
+        # The wake carries this span, so the gateway's span for it links back to the result that queued the track.
+        wake_params = {SPAN_CONTEXT_PARAM: span_context} if (span_context := capture_span_context()) else {}
+        await self._intents.submit(guild_id, IntentKind.WAKE.value, wake_params)
         await self._push_state(request_uuid, LifecycleEvent.COMPLETED)
 
     async def hand_off(self, result: DownloadResult) -> None:
         '''Do what a finished download calls for; see the module docstring.'''
         media_request = result.media_request
-        links = span_links_from_context(media_request.span_context) + span_links_from_context(result.span_context)
-        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.process_download_result', kind=SpanKind.CONSUMER,
-                                           attributes=media_request_attributes(media_request),
-                                           links=links) as span:
+        async with consumer_span(f'{OTEL_SPAN_PREFIX}.process_download_result', DOWNLOAD_RESULT_QUEUE,
+                                 attributes=media_request_attributes(media_request),
+                                 span_contexts=[media_request.span_context, result.span_context]) as span:
             if not result.status.success:
                 rejected = is_rejection(result.status.error_type)
                 logger.info('Terminal error on "%s": %s', media_request, result.status.error_detail or '')

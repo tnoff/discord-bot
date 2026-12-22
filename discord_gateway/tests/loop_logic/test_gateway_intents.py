@@ -3,11 +3,14 @@ from logging import getLogger
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from opentelemetry.trace import SpanKind
 
 from discord_core.types.gateway_intents import GatewayIntent, IntentKind
 
 from discord_core.interfaces.player_gateway import EnsureResult
 from discord_gateway.loop_logic.gateway_intents import INTERNAL_ERROR, GatewayIntentsLoop
+
+from testing.tracing_support import record_spans
 
 
 def intent(intent_id, kind, guild_id=11, **params):
@@ -178,3 +181,18 @@ async def test_wait_idle_lets_an_intent_in_flight_finish_and_be_completed():
     release.set()
     await asyncio.wait_for(idle, timeout=1)
     broker.complete_intent.assert_awaited_once_with('a', True, None)
+
+
+@pytest.mark.asyncio
+async def test_an_intent_is_a_consumer_span_linked_to_the_span_that_submitted_it(mocker):
+    '''The gateway's span for an intent is a CONSUMER of the gateway_intent queue, and links to its producer.'''
+    exporter = record_spans(mocker)
+    producer = {'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331, 'trace_flags': 1}
+    loop, _broker, _gateway = make_loop([
+        GatewayIntent(id='a', guild_id=11, kind=IntentKind.WAKE, params={}, span_context=producer)])
+    await loop.poll()
+    await settle(loop)
+    (span,) = exporter.get_finished_spans()
+    assert span.kind is SpanKind.CONSUMER
+    assert span.attributes['queue'] == 'gateway_intent'
+    assert [link.context.trace_id for link in span.links] == [producer['trace_id']]

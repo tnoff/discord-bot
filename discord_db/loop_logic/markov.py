@@ -7,7 +7,7 @@ from typing import Awaitable, Callable, List
 from opentelemetry.trace import SpanKind
 
 from discord_core.utils.discord_context import DiscordContextNaming
-from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_context
+from discord_core.utils.otel import async_otel_span_wrapper, consumer_span
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult, is_not_found_error
 
 from discord_core.interfaces.database_protocols import MarkovStore
@@ -21,6 +21,9 @@ RequestEmojis = Callable[..., Awaitable[None]]
 RequestHistory = Callable[..., Awaitable[None]]
 # () -> bool: claim this scan. False means another db replica already holds it for this interval.
 TakeLease = Callable[[], Awaitable[bool]]
+
+# The queue the result handlers consume, as `queue_depth` names it.
+RESULT_QUEUE = 'cog_result'
 
 
 def clean_message(content: str, emojis: List[dict]):
@@ -176,9 +179,9 @@ class MarkovLoop:
         record_success() would let a run of upstream errors read as a wedged
         consumer, so this never raises on result.error.
         '''
-        async with async_otel_span_wrapper('markov.emojis_result', kind=SpanKind.CONSUMER,
-                                           attributes={DiscordContextNaming.GUILD.value: result.guild_id},
-                                           links=span_links_from_context(result.span_context)):
+        async with consumer_span('markov.emojis_result', RESULT_QUEUE,
+                                 attributes={DiscordContextNaming.GUILD.value: result.guild_id},
+                                 span_contexts=[result.span_context]):
             if result.error:
                 self.logger.error(f'Markov :: Failed to fetch emojis for server {result.guild_id}: {result.error}')
                 return
@@ -195,10 +198,10 @@ class MarkovLoop:
         guild_id = result.guild_id
         channel_id = result.channel_id
 
-        async with async_otel_span_wrapper('markov.history_result', kind=SpanKind.CONSUMER,
-                                           attributes={DiscordContextNaming.CHANNEL.value: channel_id,
-                                                       DiscordContextNaming.GUILD.value: guild_id},
-                                           links=span_links_from_context(result.span_context)):
+        async with consumer_span('markov.history_result', RESULT_QUEUE,
+                                 attributes={DiscordContextNaming.CHANNEL.value: channel_id,
+                                             DiscordContextNaming.GUILD.value: guild_id},
+                                 span_contexts=[result.span_context]):
             return await self._apply_history_result(result, guild_id, channel_id)
 
     async def _apply_history_result(self, result: ChannelHistoryResult,

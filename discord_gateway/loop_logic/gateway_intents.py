@@ -4,16 +4,17 @@ from collections import deque
 from logging import Logger
 from typing import Protocol
 
-from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import StatusCode
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.types.gateway_intents import GatewayIntent, IntentKind
-from discord_core.utils.otel import async_otel_span_wrapper
+from discord_core.utils.otel import consumer_span
 
 from discord_core.interfaces.player_gateway import EnsureResult
 
 OTEL_SPAN_PREFIX = 'music'
+# The queue this loop consumes. The broker holds intents, so it is not on `queue_depth`.
+INTENT_QUEUE = 'gateway_intent'
 
 # What a caller is told when handling an intent raised: the detail is in the gateway's own log.
 INTERNAL_ERROR = 'The bot hit an internal error'
@@ -115,8 +116,8 @@ class GatewayIntentsLoop:
         attributes = {'music.guild_id': intent.guild_id, 'music.intent.kind': intent.kind.value}
         # A claimed item of work from a queue, like a command the commands pod claims: a CONSUMER span, so it counts
         # under the consumer error-rate rule rather than going uncounted as INTERNAL.
-        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.gateway_intent', kind=SpanKind.CONSUMER,
-                                           attributes=attributes) as span:
+        async with consumer_span(f'{OTEL_SPAN_PREFIX}.gateway_intent', INTENT_QUEUE, attributes=attributes,
+                                 span_contexts=[intent.span_context]) as span:
             try:
                 ok, error = await self._handle(intent)
             except Exception:

@@ -110,6 +110,20 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  GET unmatched:
+    attributes:
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - unmatched
+      http.status_code:
+        values:
+        - '404'
+    description: A request that matched no route (a 404, or a 405 for a wrong method),
+      so a caller of something that is not there is visible
+    kind: server
   POST /v2/search/input:
     attributes:
       api_version:

@@ -16,6 +16,10 @@ logs:
     fields: {}
     levels:
     - ERROR
+  main:
+    fields: {}
+    levels:
+    - ERROR
 metrics:
   pod_lifecycle_phase:
     description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
@@ -706,12 +710,18 @@ spans:
   markov.emojis_result:
     attributes:
       discord.guild: *id001
+      queue:
+        values:
+        - cog_result
     description: Handle the emojis result the dispatcher returned for the markov loop
     kind: consumer
   markov.history_result:
     attributes:
       discord.channel: *id002
       discord.guild: *id001
+      queue:
+        values:
+        - cog_result
     description: Handle the channel history the dispatcher returned for the markov
       loop
     kind: consumer

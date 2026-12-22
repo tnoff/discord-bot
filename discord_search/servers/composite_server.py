@@ -35,6 +35,9 @@ logger = logging.getLogger(__name__)
 
 class CompositeHttpServer(AiohttpServerBase):
     '''Serve several AiohttpServerBase route families from a single TCP site.'''
+    # The children's handlers already carry their own request spans; this is for what none of them matched, which
+    # only the merged app can see (a request for a route no child has).
+    TRACE_REQUESTS = True
 
     def __init__(self, servers: list[AiohttpServerBase], host: str = '0.0.0.0',  # nosec B104
                  port: int = 8084):

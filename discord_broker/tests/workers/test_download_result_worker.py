@@ -18,7 +18,10 @@ from discord_core.types.search import SearchResult
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopStatus
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
+from discord_core.types.gateway_intents import SPAN_CONTEXT_PARAM
 from discord_core.workers.wake_signal import WakeSignal
+
+from testing.tracing_support import record_spans
 
 from discord_broker.workers import download_result_worker
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
@@ -214,6 +217,19 @@ async def test_a_queue_that_closes_underneath_discards_the_request_and_the_entry
 
     assert rig.states()[-1][1].event is LifecycleEvent.DISCARDED
     rig.broker.discard.assert_awaited_once_with(request_uuid)
+
+
+@pytest.mark.asyncio
+async def test_the_wake_carries_the_span_of_the_result_that_queued_the_track(mocker):
+    '''The gateway's span for the wake links back to the result's span, through the intent's params.'''
+    record_spans(mocker)
+    rig = Rig()
+    await _open_guild(rig)
+    await rig.push(_success())
+    await rig.worker.process_one()
+    (intent,) = await rig.intents.claim('gw')
+    assert set(intent['params']) == {SPAN_CONTEXT_PARAM}
+    assert intent['params'][SPAN_CONTEXT_PARAM]['trace_id']
 
 
 @pytest.mark.asyncio
