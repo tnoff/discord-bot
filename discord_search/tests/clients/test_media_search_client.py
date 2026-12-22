@@ -8,11 +8,14 @@ spotipy or youtube-client type escapes the client. That last part is what lets
 the two heavy providers leave the bot image later, so it is asserted directly.
 '''
 import pytest
+from opentelemetry import trace
 from spotipy.exceptions import SpotifyException, SpotifyOauthError
 
 from discord_core.exceptions import MediaSearchError
 
 from discord_core.types.catalog import CatalogResponse, CatalogItem
+
+from testing.tracing_support import recording_tracer
 
 from discord_search.utils.integrations.youtube import YoutubeApiError
 from discord_search.clients.media_search_client import (
@@ -193,3 +196,23 @@ def test_factory_without_a_youtube_key(mocker):
     client = build_media_search_client(spotify_client_id='cid', spotify_client_secret='s')
     youtube.assert_not_called()
     assert client.youtube_client is None
+
+
+class SpanSeeingSpotify(MockSpotify):
+    '''A Spotify whose call records which span it runs under.'''
+    span_id = None
+
+    def playlist_get(self, playlist_id):
+        self.span_id = trace.get_current_span().get_span_context().span_id
+        return super().playlist_get(playlist_id)
+
+
+@pytest.mark.asyncio
+async def test_a_provider_call_runs_in_the_trace_of_the_span_that_asked(mocker):
+    '''The call runs in a thread; its spans (spotify.*, youtube.*) must be children of the asking span, not roots.'''
+    tracer, _exporter = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    spotify = SpanSeeingSpotify()
+    with tracer.start_as_current_span('asker') as asker:
+        await LocalMediaSearchClient(spotify_client=spotify).spotify_source(playlist_id='abc')
+    assert spotify.span_id == asker.get_span_context().span_id

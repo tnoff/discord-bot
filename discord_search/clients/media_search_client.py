@@ -56,11 +56,10 @@ class LocalMediaSearchClient:
         '''
         Run a blocking provider call on the default executor.
 
-        Reads the running loop rather than taking one as an argument: inside a cog
-        command they are the same loop, and an explicit parameter would have to be
-        carried through the Protocol into the HTTP client, which has no use for it.
+        `to_thread` rather than `run_in_executor` so the call's spans (`spotify.*`, `youtube.*`) are children of the
+        span that asked, not roots of traces of their own; it also needs no loop passed in.
         '''
-        return await asyncio.get_running_loop().run_in_executor(None, func)
+        return await asyncio.to_thread(func)
 
     async def spotify_source(self, playlist_id: str = None, album_id: str = None,
                              track_id: str = None) -> CatalogResponse:
