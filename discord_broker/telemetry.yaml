@@ -327,6 +327,20 @@ spans:
         - '3'
     description: Serve a GET request on /v2/sessions
     kind: server
+  GET unmatched:
+    attributes:
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - unmatched
+      http.status_code:
+        values:
+        - '404'
+    description: A request that matched no route (a 404, or a 405 for a wrong method),
+      so a caller of something that is not there is visible
+    kind: server
   POST /v2/bundles:
     attributes:
       api_version:
@@ -922,6 +936,20 @@ spans:
         values:
         - '0'
     description: Serve a POST request on /v2/requests/{uuid}/remove
+    kind: server
+  POST unmatched:
+    attributes:
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - unmatched
+      http.status_code:
+        values:
+        - '404'
+    description: A request that matched no route (a 404, or a 405 for a wrong method),
+      so a caller of something that is not there is visible
     kind: server
   PUT /v2/requests/{uuid}/status:
     attributes:

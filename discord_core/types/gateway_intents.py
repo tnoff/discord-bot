@@ -13,9 +13,17 @@ that asks and the gateway that acts:
 - `wake`: no params.  A track was queued; claim it now instead of at the next claim poll.
 
 Every kind is idempotent, which is what makes redelivery after a lease expires safe.
+
+Any kind may also carry `span_context` in its params: the serialised span that submitted it, so the gateway's span
+for the intent can link back. It travels in `params` so the broker, which stores them as they are, needs no change;
+the client moves it in and out (`SPAN_CONTEXT_PARAM`), and a gateway never sees it as a param.
 '''
 from dataclasses import dataclass, field
 from enum import Enum
+
+
+#: The `params` key a submitter's span context travels under. Not a param of any kind: the client strips it.
+SPAN_CONTEXT_PARAM = 'span_context'
 
 
 class IntentKind(str, Enum):
@@ -33,6 +41,8 @@ class GatewayIntent:
     guild_id: int
     kind: IntentKind
     params: dict = field(default_factory=dict)
+    # The span that submitted it, for the gateway's span to link to; None when the submitter had none.
+    span_context: dict | None = None
 
 
 @dataclass

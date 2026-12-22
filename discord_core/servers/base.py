@@ -17,6 +17,12 @@ from discord_core.utils.otel import (METER_PROVIDER, TRACER, AttributeNaming, Me
 
 logger = logging.getLogger(__name__)
 
+#: What a request that matched no route is called, in a span name and as its `http.route`: one value, because
+#: the path is whatever the caller sent and a span name per path is a series per path.
+UNMATCHED_ROUTE = 'unmatched'
+#: The methods a span name may carry. Any other (a scanner's) is `OTHER`, for the same reason.
+_SPAN_METHODS = frozenset({'GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'})
+
 
 class AiohttpServerBase:
     '''Base class for aiohttp HTTP servers with a standard serve() lifecycle.'''
@@ -232,10 +238,35 @@ class AiohttpServerBase:
                                     text='Service is draining, try another instance')
             self._active_requests += 1
             try:
+                if self.TRACE_REQUESTS and request.match_info.http_exception is not None:
+                    return await self._unmatched_span(handler, request)
                 return await handler(request)
             finally:
                 self._active_requests -= 1
         return drain_middleware
+
+    @staticmethod
+    async def _unmatched_span(handler, request: web.Request):
+        '''
+        Run the handler aiohttp gives a request that matched no route (it raises the 404 or 405) inside a span.
+
+        Without this a wrong path or a wrong method is a request that no span and no metric ever saw: nothing
+        in the traces says a caller is calling something that is not there. Named `{METHOD} unmatched`, never
+        the path, so the set of names stays the set of routes plus this one. A 4xx is the caller's mistake and
+        leaves the span OK, as it does for a route that matched.
+        '''
+        method = request.method if request.method in _SPAN_METHODS else 'OTHER'
+        attributes = {AttributeNaming.HTTP_ROUTE.value: UNMATCHED_ROUTE,
+                      AttributeNaming.HTTP_REQUEST_METHOD.value: method}
+        with TRACER.start_as_current_span(f'{method} {UNMATCHED_ROUTE}', context=extract(request.headers),
+                                          kind=trace.SpanKind.SERVER, attributes=attributes,
+                                          record_exception=False, set_status_on_exception=False) as span:
+            try:
+                return await handler(request)
+            except web.HTTPException as exc:
+                span.set_attribute('http.status_code', exc.status)
+                set_ok_unless_already_set(span)
+                raise
 
     def set_serving(self, value: bool) -> None:
         '''

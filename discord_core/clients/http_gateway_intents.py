@@ -16,7 +16,8 @@ from discord_core.routes import gateway_intents as intent_routes
 from discord_core.types.broker_responses import (
     ClaimIntentsResponse, CompleteIntentResponse, IntentResultResponse, SubmitIntentResponse,
 )
-from discord_core.types.gateway_intents import GatewayIntent, IntentKind, IntentResult
+from discord_core.types.gateway_intents import SPAN_CONTEXT_PARAM, GatewayIntent, IntentKind, IntentResult
+from discord_core.utils.otel import capture_span_context
 
 _NO_CONTENT_STATUS = 204
 
@@ -30,8 +31,13 @@ class HttpGatewayIntentsMixin:
             'broker.submit_intent',
             attributes={'music.guild_id': guild_id, 'music.intent.kind': IntentKind(kind).value},
         ):
+            # The submitting span rides in the params, which the broker stores as they are, so the gateway's span
+            # for the intent can link back to this one. claim_intents takes it out again.
+            carried = dict(params or {})
+            if (span_context := capture_span_context()) is not None:
+                carried[SPAN_CONTEXT_PARAM] = span_context
             payload = await self._call_route(
-                intent_routes.SUBMIT_INTENT, {'kind': IntentKind(kind).value, 'params': params or {}},
+                intent_routes.SUBMIT_INTENT, {'kind': IntentKind(kind).value, 'params': carried},
                 guild_id=guild_id)
         return self._validate(SubmitIntentResponse, payload).intent_id
 
@@ -49,8 +55,15 @@ class HttpGatewayIntentsMixin:
         if payload is None:
             return []
         body = self._validate(ClaimIntentsResponse, payload)
-        return [GatewayIntent(id=item.id, guild_id=item.guild_id, kind=IntentKind(item.kind),
-                              params=item.params) for item in body.intents]
+        return [self._intent(item) for item in body.intents]
+
+    @staticmethod
+    def _intent(item) -> GatewayIntent:
+        '''One claimed intent, with the submitter's span context moved out of its params.'''
+        params = dict(item.params)
+        span_context = params.pop(SPAN_CONTEXT_PARAM, None)
+        return GatewayIntent(id=item.id, guild_id=item.guild_id, kind=IntentKind(item.kind),
+                             params=params, span_context=span_context)
 
     async def complete_intent(self, intent_id: str, ok: bool, error: str | None = None) -> bool:
         '''POST /intents/{intent_id}/result — the gateway is done.  False if it had expired.'''

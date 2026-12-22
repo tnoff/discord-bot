@@ -189,3 +189,52 @@ async def test_a_returned_5xx_is_an_error_span(spans):
     '''A 503 sent as a response, not raised, fails the request just as a raised one does.'''
     assert await _get(_TracedServer(), '/v1/returned-503') == 503
     assert spans.get_finished_spans()[0].status.status_code is StatusCode.ERROR
+
+
+class _GuardedServer(_TracedServer):
+    '''The same routes behind the middleware every pod's server installs, which is where unmatched requests are seen.'''
+
+    def build_app(self) -> web.Application:
+        app = super().build_app()
+        app.middlewares.append(self._get_drain_middleware())
+        return app
+
+
+class _UnguardedUntraced(_GuardedServer):
+    TRACE_REQUESTS = False
+
+
+async def _request(server, method, path):
+    async with TestClient(TestServer(server.build_app())) as client:
+        return (await client.request(method, path)).status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('method,path,status,name', [
+    ('GET', '/v1/no-such-route', 404, 'GET unmatched'),
+    ('POST', '/v1/things/ada', 405, 'POST unmatched'),
+    ('PROPFIND', '/anything', 404, 'OTHER unmatched'),
+])
+async def test_a_request_that_matched_no_route_gets_a_span_named_by_its_method_only(spans, method, path, status, name):
+    '''A wrong path and a wrong method are requests too. The name never carries the path or an odd method, or
+    every scanner's guess would be a new span name and a new series.'''
+    assert await _request(_GuardedServer(), method, path) == status
+    (span,) = spans.get_finished_spans()
+    assert span.name == name
+    assert span.kind is SpanKind.SERVER
+    assert span.status.status_code is StatusCode.OK
+    assert dict(span.attributes) == {
+        'http.route': 'unmatched', 'http.request.method': name.split()[0], 'http.status_code': status,
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_matched_request_is_still_one_span_behind_the_middleware(spans):
+    assert await _request(_GuardedServer(), 'GET', '/v1/things/ada') == 200
+    assert [s.name for s in spans.get_finished_spans()] == ['GET /v1/things/{name}']
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_did_not_opt_in_records_no_unmatched_span(spans):
+    assert await _request(_UnguardedUntraced(), 'GET', '/v1/no-such-route') == 404
+    assert not spans.get_finished_spans()

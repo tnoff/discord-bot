@@ -16,7 +16,8 @@ from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.clients.http_client_base import HttpClientMixin, SeamResponseInvalid
 from discord_core.interfaces.gateway_intent_client import GatewayIntentClient
 from discord_core.routes import gateway_intents as intent_routes
-from discord_core.types.gateway_intents import GatewayIntent, IntentKind, IntentResult
+from discord_core.types.gateway_intents import SPAN_CONTEXT_PARAM, GatewayIntent, IntentKind, IntentResult
+from discord_core.utils.otel import capture_span_context
 
 from discord_core.tests.clients.stub_broker import StubBrokerBase, connected
 from testing.tracing_support import recording_tracer
@@ -95,6 +96,22 @@ async def test_submit_without_params_sends_an_empty_dict():
 
 
 @pytest.mark.asyncio
+async def test_submit_carries_the_submitting_span_in_the_params(mocker):
+    '''The gateway's span for the intent links back to the span that asked for it.'''
+    tracer, _ = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    stub = StubBroker()
+    stub.answer(intent_routes.SUBMIT_INTENT, {'intent_id': 'i-3'})
+    async with _connected(stub) as client:
+        with tracer.start_as_current_span('caller'):
+            expected = capture_span_context()
+            await client.submit_intent(GUILD, IntentKind.STOP, {'text_channel_id': 6})
+    params = stub.last(intent_routes.SUBMIT_INTENT)['body']['params']
+    assert params['text_channel_id'] == 6
+    assert params[SPAN_CONTEXT_PARAM]['trace_id'] == expected['trace_id']
+
+
+@pytest.mark.asyncio
 async def test_a_broker_without_the_route_fails_loudly():
     '''A 404 is not swallowed: an intent that never reached the broker means a command did nothing.'''
     stub = StubBroker()
@@ -146,6 +163,21 @@ async def test_claim_returns_the_intents_in_order():
                       params={'voice_channel_id': 5, 'text_channel_id': 6}),
         GatewayIntent(id='b', guild_id=GUILD, kind=IntentKind.WAKE, params={}),
     ]
+
+
+@pytest.mark.asyncio
+async def test_claim_moves_the_submitters_span_context_out_of_the_params():
+    '''A gateway sees the params the kind defines, and the span context as its own field.'''
+    context = {'trace_id': 7, 'span_id': 8, 'trace_flags': 1}
+    stub = StubBroker()
+    stub.answer(intent_routes.CLAIM_INTENTS, {'intents': [
+        {'id': 'a', 'guild_id': GUILD, 'kind': 'stop',
+         'params': {'text_channel_id': 6, SPAN_CONTEXT_PARAM: context}},
+    ]})
+    async with _connected(stub) as client:
+        (claimed,) = await client.claim_intents(GATEWAY)
+    assert claimed.params == {'text_channel_id': 6}
+    assert claimed.span_context == context
 
 
 @pytest.mark.asyncio

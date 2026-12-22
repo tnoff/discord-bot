@@ -122,6 +122,10 @@ class MetricNaming(Enum):
     # suffixed `_count` on a counter. tests/checks/test_metric_ownership.py now
     # fails any instrument named off-enum, so the next one cannot hide the same way.
 
+#: The `origin` value for work that came from outside the pods: a Discord user's command.
+ORIGIN_EXTERNAL = 'external'
+
+
 class AttributeNaming(Enum):
     '''
     More generic span attribute constants
@@ -130,6 +134,10 @@ class AttributeNaming(Enum):
     BACKGROUND_JOB = 'background_job'
     WORKER = 'worker'
     QUEUE = 'queue'
+    # Where the work a SERVER span serves came from. Only the outside world sets it, as `external`: a Discord user's
+    # command is a SERVER span like a request from another pod, but it is not one of ours, and an error rate over it
+    # means something different. A span without it is a request from a pod of ours.
+    ORIGIN = 'origin'
     STATE = 'state'
     SERVER = 'server'
     OUTCOME = 'outcome'
