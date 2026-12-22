@@ -525,6 +525,20 @@ spans:
         - '200'
     description: Serve a request to drop video cache rows by id and object key
     kind: server
+  POST unmatched:
+    attributes:
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - unmatched
+      http.status_code:
+        values:
+        - '404'
+    description: A request that matched no route (a 404, or a 405 for a wrong method),
+      so a caller of something that is not there is visible
+    kind: server
   db.backup.run:
     attributes: {}
     description: 'One SQLite backup run: copy the database and upload it to the object
