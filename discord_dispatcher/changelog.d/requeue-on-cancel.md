@@ -1,1 +1,0 @@
-- A worker cancelled at shutdown (its 30s drain budget spent) puts the item it holds back on the work queue, at its original priority, instead of losing it: the queue pops destructively, so a send, delete, bundle update or fetch in hand was dropped. If its Discord call had already landed, the retry repeats it, so a rare duplicate replaces a lost item (#1254).
