@@ -118,6 +118,7 @@
         "discord_core.utils.retry",
         "discord_core.workers",
         "discord_core.workers.drain",
+        "discord_core.workers.poller",
         "discord_core.workers.redis_queues",
         "discord_core.workers.wake_signal"
       ]
@@ -273,7 +274,8 @@
         "discord_core.utils.retry",
         "discord_core.utils.track_queuer",
         "discord_core.workers",
-        "discord_core.workers.drain"
+        "discord_core.workers.drain",
+        "discord_core.workers.poller"
       ]
     },
     {

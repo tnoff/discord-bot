@@ -20,14 +20,19 @@ import asyncio
 import logging
 from enum import Enum
 
+from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.otel import METER_PROVIDER, AttributeNaming
 from discord_core.utils.queue_depth import HELD, WAITING, publish_queue_depth
+from discord_core.workers.poller import poll_until_stopped
 
 from discord_commands.workers.command_claims import CommandClaims
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_POLL_INTERVAL_SECONDS = 15.0
+
+# LoopHealth registry key, which is the ``worker`` label on worker_healthy.
+LOOP_COMMAND_METRICS = 'command_metrics'
 JOB_LABEL = 'commands'
 
 
@@ -86,14 +91,7 @@ class CommandMetrics:
         '''Read the current counts from Redis. Raises on a Redis error; run() keeps the last values.'''
         self._depth, self._held = await self._claims.counts()
 
-    async def run(self, stop_event: asyncio.Event, interval: float = DEFAULT_POLL_INTERVAL_SECONDS) -> None:
-        '''Refresh on each tick until stop_event is set, which is picked up at once rather than after a tick.'''
-        while not stop_event.is_set():
-            try:
-                await self.refresh()
-            except Exception:
-                logger.exception('CommandMetrics :: refresh failed; keeping last values')
-            try:
-                await asyncio.wait_for(stop_event.wait(), timeout=interval)
-            except asyncio.TimeoutError:
-                pass
+    async def run(self, stop_event: asyncio.Event, interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
+                  health: LoopHealth | None = None) -> None:
+        '''Refresh on each tick until stop_event is set, reporting into ``health`` when the pod watches it.'''
+        await poll_until_stopped(self.refresh, stop_event, interval, 'CommandMetrics', health)

@@ -206,7 +206,7 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     http_server.serve = AsyncMock(side_effect=lambda: order.append('serve'))
     http_server.drain_and_stop = AsyncMock(side_effect=lambda: order.append('drain'))
     redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: order.append('redis')), close=AsyncMock())
-    metrics = MagicMock(run=AsyncMock(side_effect=lambda _stop: order.append('metrics')))
+    metrics = MagicMock(run=AsyncMock(side_effect=lambda _stop, health=None: order.append('metrics')))
     executor = MagicMock(drain_seconds=1.0)
     executor.start = AsyncMock(side_effect=lambda: order.append('executor-start'))
     executor.close = AsyncMock(side_effect=lambda: order.append('close'))
@@ -310,8 +310,8 @@ def test_main_reads_the_config_file_and_runs(mocker):
 
 
 @pytest.mark.asyncio
-async def test_main_loop_watches_only_the_executor_and_hands_it_its_health(mocker):
-    '''The executor's maintenance task is the one worker-health signal; teardown and metrics are not gated on.'''
+async def test_main_loop_watches_the_executor_and_the_metrics_poller(mocker):
+    '''The executor and the metrics poller are watched; teardown is event-driven, a task per request, with no loop.'''
     run = mocker.patch.object(commands_cli, 'run_pod', new=AsyncMock())
     executor = MagicMock(drain_seconds=10.0, close=AsyncMock())
     teardown = MagicMock(grace=10.0, close=AsyncMock())
@@ -321,7 +321,7 @@ async def test_main_loop_watches_only_the_executor_and_hands_it_its_health(mocke
     spec = run.call_args.args[0]
     assert spec.name == 'commands'
     assert [(worker.name, worker.watched) for worker in spec.workers] == [
-        ('command_executor', True), ('guild_teardown', False), ('command_metrics', False)]
+        ('command_executor', True), ('guild_teardown', False), ('command_metrics', True)]
     health = MagicMock()
     spec.workers[0].start(asyncio.Event(), health)
     executor.watch.assert_called_once_with(health)
@@ -330,4 +330,9 @@ async def test_main_loop_watches_only_the_executor_and_hands_it_its_health(mocke
     await spec.workers[0].stop()
     executor.close.assert_awaited_once()
     assert spec.workers[1].stop is teardown.close
+    # The poller reports into its own health entry, and is judged on its own cadence.
+    spec.workers[2].start(asyncio.Event(), health)
+    metrics.run.assert_called_once()
+    assert metrics.run.call_args.kwargs == {'health': health}
+    assert spec.workers[2].interval_seconds == 15.0
     assert spec.on_start == [executor.start, teardown.start]

@@ -17,10 +17,6 @@ logs:
     fields: {}
     levels:
     - ERROR
-  discord_core.workers.queue_metrics:
-    fields: {}
-    levels:
-    - ERROR
   discord_core.workers.wake_signal:
     fields: {}
     levels:
@@ -29,10 +25,6 @@ logs:
     fields: {}
     levels:
     - WARNING
-  discord_search.workers.expansion_metrics:
-    fields: {}
-    levels:
-    - ERROR
   youtube_music_search:
     fields: {}
     levels:
@@ -110,6 +102,10 @@ metrics:
     labels:
       worker:
         values:
+        - expansion_metrics
+        - search_input_worker
+        - search_metrics
+        - search_track_worker
         - youtube_music_search
     type: gauge
     unit: '1'

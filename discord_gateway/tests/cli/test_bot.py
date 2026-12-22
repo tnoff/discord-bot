@@ -2,7 +2,7 @@
 import logging as stdlib_logging
 import asyncio
 from tempfile import NamedTemporaryFile
-from unittest.mock import MagicMock, AsyncMock
+from unittest.mock import MagicMock, AsyncMock, patch
 
 from click.testing import CliRunner
 import pytest
@@ -11,9 +11,12 @@ from yaml import dump
 
 from discord_core.cli._lib.gateway import build_bot
 from discord_core.cli._lib.pod_runner import Worker
+from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
+from discord_gateway.cli import bot as bot_cli
 from discord_gateway.cli.bot import cog_client_closers, main, main_loop, register_lifecycle_ready
 
 from testing.helpers import fake_bot_yielder, FakeGuild
@@ -162,24 +165,40 @@ async def test_run_config_with_intents(mocker):
 pytestmark = pytest.mark.usefixtures('quiet_pod_lifecycle')
 
 
-@pytest.fixture(autouse=True, name='bot_signals')
-def _bot_signals(mocker, sigterm):
-    '''A connection that ends on its own asks the pod to stop by raising SIGTERM at it: deliver it to the captured
-    handler, not the process.'''
-    mocker.patch('discord_gateway.cli.bot.signal.raise_signal',
-                 side_effect=lambda _signum: sigterm())
+@pytest.fixture(autouse=True, name='pod_failures')
+def _pod_failures(mocker):
+    '''
+    What the pod ends with. The fake bot's connection returns at once, so the pod ends on it and run_pod raises; in
+    the process that is the exit code, here it is collected, so no task is left holding an exception nobody read.
+    '''
+    failures = []
+    real_run_loop = bot_cli.run_loop
+
+    def run_loop(coro):
+        async def collect():
+            try:
+                await coro
+            except DiscordBotException as failure:
+                failures.append(failure)
+        real_run_loop(collect())
+    mocker.patch.object(bot_cli, 'run_loop', run_loop)
+    return failures
 
 
 class _Bot:
     '''A bot that notes what the pod does with it and connects until it is closed, as discord.py's does.'''
-    def __init__(self, events, on_start=None, fail=None):
+    def __init__(self, events, on_start=None, fail=None, ready=False):
         self.events = events
         self.on_start = on_start
         self.fail = fail
+        self.ready = ready
         self._closed = asyncio.Event()
 
     def is_closed(self):
         return self._closed.is_set()
+
+    def is_ready(self):
+        return self.ready
 
     async def start(self, token):
         self.events.append(f'start {token}')
@@ -309,9 +328,41 @@ async def test_a_connection_that_returns_without_being_asked_also_ends_the_pod()
     events = []
     bot = _Bot(events)
     bot._closed.set()  # pylint: disable=protected-access
-    await main_loop(bot, [], 'tok')
+    with pytest.raises(DiscordBotException, match='ended without being asked'):
+        await main_loop(bot, [], 'tok')
     assert events == ['bot entered', 'start tok', 'bot left']
     assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures('sigterm')
+async def test_a_connection_that_is_cancelled_also_ends_the_pod():
+    '''A cancelled bot.start is a connection gone like any other, not a quiet exit.'''
+    events = []
+    bot = _Bot(events, fail=asyncio.CancelledError())
+    with pytest.raises(DiscordBotException, match='was cancelled'):
+        await main_loop(bot, [], 'tok')
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_connection_is_a_watched_worker_that_is_healthy_while_the_bot_is_ready(sigterm):
+    '''worker_healthy has a series for the connection: it records success each check while the bot is ready.'''
+    events = []
+    seen = {}
+
+    async def look():
+        await asyncio.sleep(0.02)
+        health = LOOP_HEALTH.get('bot')
+        seen['registered'] = health is not None
+        seen['seconds since success'] = health.seconds_since_success
+        sigterm()
+
+    bot = _Bot(events, ready=True, on_start=look)
+    with patch('discord_gateway.cli.bot.CONNECTION_CHECK_SECONDS', 0.005):
+        await main_loop(bot, [], 'tok')
+    assert seen['registered']
+    assert seen['seconds since success'] < 0.5
 
 
 def test_every_client_a_cog_built_is_closed_by_the_pod():
@@ -332,7 +383,8 @@ async def test_main_loop_serves_the_health_server():
     health.serve = AsyncMock()
     bot = _Bot([])
     bot._closed.set()  # pylint: disable=protected-access
-    await main_loop(bot, [], 'token', health_server=health)
+    with pytest.raises(DiscordBotException):
+        await main_loop(bot, [], 'token', health_server=health)
     health.serve.assert_called_once()
 
 
@@ -349,7 +401,14 @@ async def test_a_second_signal_closes_the_bot_only_once(sigterm):
     assert events.count('close') == 1
 
 
-def test_main_runner_no_event_loop(mocker):
+def _assert_connection_ended(pod_failures):
+    '''The fake bot's connection returns at once, which ends the pod: the process would exit non-zero with that.'''
+    [failure] = pod_failures
+    assert isinstance(failure, DiscordBotException)
+    assert 'ended without being asked' in str(failure)
+
+
+def test_main_runner_no_event_loop(mocker, pod_failures):
     '''main_runner falls through to asyncio.run (lines 318-319, 325-326) when no loop is running'''
     with NamedTemporaryFile(suffix='.yml') as temp_config:
         config_data = {'general': {'discord_token': 'foo', 'dispatch_http_url': 'http://localhost:8082',
@@ -361,6 +420,7 @@ def test_main_runner_no_event_loop(mocker):
         runner = CliRunner()
         result = runner.invoke(main, [temp_config.name])
         assert result.exception is None
+        _assert_connection_ended(pod_failures)
 
 
 def _patch_otlp(mocker):
@@ -559,7 +619,7 @@ def test_bot_run_raises_when_dispatch_http_url_missing():
     assert 'dispatch_http_url required' in str(result.exception)
 
 
-def test_bot_run_needs_no_database_url(mocker):
+def test_bot_run_needs_no_database_url(mocker, pod_failures):
     '''cli/bot.py run() starts without database_http_url.
 
     The gateway holds no database client: the history playlist is the broker's to create when it
@@ -576,6 +636,7 @@ def test_bot_run_needs_no_database_url(mocker):
         runner = CliRunner()
         result = runner.invoke(main, [temp_config.name])
         assert result.exception is None
+        _assert_connection_ended(pod_failures)
         load_cogs.assert_called_once()
 
 

@@ -49,21 +49,20 @@ Configure with:
 '''
 import asyncio
 import logging
-from typing import Awaitable, Callable
-
 import click
 
 from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
+from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.cli._lib.worker_pod import (
-    build_redis_health_server, drive_loop, require_broker_url, require_redis_manager,
-    worker_pod_main_loop,
+    build_redis_health_server, drive_loop, require_broker_url, require_redis_manager, stale_block_sweep,
 )
 from discord_core.clients.redis_client import RedisManager
 from discord_core.servers.base import AiohttpServerBase
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.pod_lifecycle import PodName
+from discord_core.workers.queue_metrics import DEFAULT_POLL_INTERVAL_SECONDS
 
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.clients.http_download_client import HttpDownloadClient
@@ -100,6 +99,13 @@ logger = logging.getLogger(__name__)
 # `youtube_music_search_server` for its listener, so the pod's two liveness
 # signals (the consumer loop and the HTTP listener) stay distinct series.
 LOOP_SEARCH_WORKER = 'youtube_music_search'
+# The `!play` workers are different jobs, not a pool of one: each is its own entry, so the pod does not read
+# healthy while one of them is dead and another is working.
+LOOP_SEARCH_INPUT_WORKER = 'search_input_worker'
+LOOP_SEARCH_TRACK_WORKER = 'search_track_worker'
+# The two pollers, by the name ``worker_healthy`` reports them under.
+LOOP_SEARCH_METRICS = 'search_metrics'
+LOOP_EXPANSION_METRICS = 'expansion_metrics'
 
 DEFAULT_SEARCH_SERVER_PORT = 8084
 
@@ -130,11 +136,11 @@ async def _drive_search(driver: YoutubeMusicSearchDriver, stop_event: asyncio.Ev
 
 class Expansion:
     '''
-    The `!play` input worker and the track worker, driven side by side (#1356).
+    The `!play` input worker and the track worker (#1356).
 
-    Two loops, not one, so a long expansion never holds up routing tracks that are already stored. They share
-    the pod's one LoopHealth entry, as drive_loop allows. The downloader client is closed once both have
-    stopped, ahead of the broker client the main loop closes.
+    Two jobs, not one, so a long expansion never holds up routing tracks that are already stored, and each is
+    watched under its own name. The downloader client is closed once both have stopped, ahead of the broker
+    client.
     '''
 
     def __init__(self, input_worker: SearchInputWorker, track_worker: SearchTrackWorker,
@@ -143,16 +149,17 @@ class Expansion:
         self.track_worker = track_worker
         self.download_client = download_client
 
-    async def drive(self, stop_event: asyncio.Event, health: LoopHealth) -> None:
-        '''Drive both workers until shutdown.'''
-        try:
-            await asyncio.gather(
-                drive_loop(self.input_worker.run_once, stop_event, logger, health,
-                           'Search :: input worker loop error, backing off'),
-                drive_loop(self.track_worker.run_once, stop_event, logger, health,
-                           'Search :: track worker loop error, backing off'))
-        finally:
-            await self.download_client.close()
+    def workers(self) -> list[Worker]:
+        '''The two jobs, for the pod runner to start, watch and drain.'''
+        def drive_input(stop_event, health):
+            return [drive_loop(self.input_worker.run_once, stop_event, logger, health,
+                               'Search :: input worker loop error, backing off')]
+
+        def drive_track(stop_event, health):
+            return [drive_loop(self.track_worker.run_once, stop_event, logger, health,
+                               'Search :: track worker loop error, backing off')]
+
+        return [Worker(LOOP_SEARCH_INPUT_WORKER, drive_input), Worker(LOOP_SEARCH_TRACK_WORKER, drive_track)]
 
 
 async def main_loop(driver: YoutubeMusicSearchDriver,
@@ -160,45 +167,64 @@ async def main_loop(driver: YoutubeMusicSearchDriver,
                     health_server, redis_manager: RedisManager,
                     search_metrics: SearchMetrics, broker_client=None,
                     worker: RedisYoutubeMusicSearchWorker | None = None,
-                    expansion_driver: Callable[[asyncio.Event, LoopHealth], Awaitable] | None = None,
+                    expansion: Expansion | None = None,
                     expansion_metrics: ExpansionMetrics | None = None):
     '''
     Run the search pod until SIGTERM/SIGINT, then drain the HTTP server and Redis.
 
-    ONE consumer loop per pod: the 429 window is shared through Redis and keyed to
+    ONE consumer loop for ytmusic per pod: the 429 window is shared through Redis and keyed to
     the egress IP, so a second loop here would only race the first into the same
     rate limit.  Scale with pods if that ever changes — which is also where the
-    next provider's loop will slot in, as a second entry from this factory with
+    next provider's loop will slot in, as another entry in ``workers`` with
     its own LoopHealth.
     '''
-    def _tasks(stop_event, search_health):
-        tasks = [
-            _drive_search(driver, stop_event, logger, search_health),
-            # Metrics poller exits on its own when stop_event is set.
-            search_metrics.run(stop_event),
-        ]
-        if expansion_driver is not None:
-            tasks.append(expansion_driver(stop_event, search_health))
-        if expansion_metrics is not None:
-            # Polled even with no workers, which is when inputs piling up matters most.
-            tasks.append(expansion_metrics.run(stop_event))
-        return tasks
+    def drive_search(stop_event, search_health):
+        return [_drive_search(driver, stop_event, logger, search_health)]
 
-    await worker_pod_main_loop(search_http_server, health_server, redis_manager,
-                               LOOP_SEARCH_WORKER, 'Search', _tasks,
-                               broker_client=broker_client, worker=worker)
+    def poll_search(stop_event, metrics_health):
+        return [search_metrics.run(stop_event, health=metrics_health)]
+
+    workers = [
+        Worker(LOOP_SEARCH_WORKER, drive_search),
+        Worker(LOOP_SEARCH_METRICS, poll_search, interval_seconds=DEFAULT_POLL_INTERVAL_SECONDS),
+    ]
+    if expansion is not None:
+        workers += expansion.workers()
+    if expansion_metrics is not None:
+        # Polled even with no workers, which is when inputs piling up matters most.
+        workers.append(Worker(LOOP_EXPANSION_METRICS,
+                              lambda stop_event, metrics_health: [expansion_metrics.run(stop_event,
+                                                                                         health=metrics_health)],
+                              interval_seconds=DEFAULT_POLL_INTERVAL_SECONDS))
+
+    # Outbound first, then redis (run_pod closes it last): the workers have stopped, so these sessions have no
+    # in-flight work.
+    closers = []
+    if expansion is not None:
+        closers.append(expansion.download_client.close)
+    if broker_client is not None:
+        closers.append(broker_client.close)
+    await run_pod(PodSpec(
+        PodName.SEARCH.value,
+        redis_manager=redis_manager,
+        health_server=health_server,
+        servers=[search_http_server],
+        workers=workers,
+        on_start=[stale_block_sweep(worker, 'Search')] if worker is not None else [],
+        closers=closers,
+    ))
 
 
 def run_search(driver: YoutubeMusicSearchDriver,
                search_http_server: AiohttpServerBase,
                health_server, redis_manager: RedisManager, search_metrics: SearchMetrics,
                broker_client=None, worker: RedisYoutubeMusicSearchWorker | None = None,
-               expansion_driver: Callable[[asyncio.Event, LoopHealth], Awaitable] | None = None,
+               expansion: Expansion | None = None,
                expansion_metrics: ExpansionMetrics | None = None):
     '''Schedule main_loop on an event loop.'''
     run_loop(main_loop(driver, search_http_server, health_server, redis_manager,
                        search_metrics, broker_client=broker_client, worker=worker,
-                       expansion_driver=expansion_driver, expansion_metrics=expansion_metrics))
+                       expansion=expansion, expansion_metrics=expansion_metrics))
 
 
 def build_expansion_driver(settings: dict, general_config: GeneralConfig, broker_client: HttpBrokerClient,
@@ -230,7 +256,7 @@ def build_expansion_driver(settings: dict, general_config: GeneralConfig, broker
 
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the standalone search process.'''
-    setup_observability(general_config)
+    setup_observability(general_config, PodName.SEARCH)
 
     redis_manager = require_redis_manager(general_config, 'search')
     # No bucket_name: the search pod never checks out media, it only pushes
@@ -315,7 +341,7 @@ def run(settings: dict, general_config: GeneralConfig):
                                        media_search_client, input_queue, track_queue, queue_priority)
 
     run_search(driver, search_http_server, health_server, redis_manager, search_metrics,
-               broker_client=broker_client, worker=worker, expansion_driver=expansion.drive if expansion else None,
+               broker_client=broker_client, worker=worker, expansion=expansion,
                expansion_metrics=ExpansionMetrics(input_queue, track_queue))
 
 

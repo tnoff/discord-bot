@@ -234,7 +234,7 @@ def run_database(database_server: DatabaseHttpServer, health_server,
 
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the standalone persistence process.'''
-    setup_observability(general_config)
+    setup_observability(general_config, PodName.DB)
 
     # Before the engine, and long before anything binds a port. Two reasons, and
     # the second is the one that bites: a schema this process is about to serve

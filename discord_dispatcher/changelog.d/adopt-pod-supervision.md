@@ -1,0 +1,1 @@
+- Pins core 3.75.0, and the pod names itself on the lifecycle from the top of its entrypoint (#1254).
