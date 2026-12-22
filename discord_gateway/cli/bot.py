@@ -31,7 +31,6 @@ Configure with:
 '''
 import asyncio
 import logging
-import signal
 
 import click
 from discord.ext.commands import Bot

@@ -1,16 +1,13 @@
 import asyncio
-import signal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from discord_core.cli._lib import pod_runner, worker_pod
+from discord_core.cli._lib import worker_pod
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth
-from discord_core.utils.otel import MetricNaming
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 
 @pytest.fixture(autouse=True, name='no_lifecycle_gauge')

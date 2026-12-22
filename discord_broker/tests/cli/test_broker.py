@@ -196,7 +196,7 @@ def _poller_that_shuts_down(mocker, sigterm, then=None):
     '''A broker_metrics whose poller delivers SIGTERM as soon as the pod is running, and then does ``then``.'''
     broker_metrics = mocker.MagicMock()
 
-    async def run(_stop_event, health=None):
+    async def run(_stop_event, **_kwargs):
         sigterm()
         if then is not None:
             await then()
@@ -351,7 +351,7 @@ async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker, sigterm):
     guild_queue.wait_for_retired.side_effect = lambda: seen.setdefault('cleanups', POD_LIFECYCLE.phase)
     broker_metrics = mocker.MagicMock()
 
-    async def run(_stop_event, health=None):
+    async def run(_stop_event, **_kwargs):
         seen['running'] = POD_LIFECYCLE.phase
         sigterm()
     broker_metrics.run = run
