@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.14] - 2026-12-22
+
+### Changed
+
+- Spotify and YouTube provider calls run with `asyncio.to_thread`, so their `spotify.*` and `youtube.*` spans are children of the span that asked instead of roots of traces of their own (#1254).
+
 ## [3.7.13] - 2026-12-22
 
 ### Changed
