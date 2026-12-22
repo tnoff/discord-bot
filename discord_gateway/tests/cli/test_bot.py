@@ -10,6 +10,7 @@ from yaml import dump
 
 
 from discord_core.cli._lib.gateway import build_bot
+from discord_core.cli._lib.pod_runner import Worker
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -232,6 +233,50 @@ async def test_sigterm_unloads_every_cog_then_closes_the_bot_then_the_clients(si
 
 async def _deliver(sigterm):
     sigterm()
+
+
+class _LoopCog(_Cog):
+    '''A cog that runs a loop for the pod, as the music cog does.'''
+    def pod_workers(self):
+        def start(stop, _health):
+            async def run():
+                self.events.append('loop running')
+                await stop.wait()
+                await asyncio.sleep(0)  # the run it was on
+                self.events.append('loop stopped')
+            return [run()]
+        return [Worker('loop', start, watched=False)]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_cogs_loops_stop_before_the_cogs_unload_and_the_bot_closes(sigterm):
+    '''DRAINING stops what claims work first, with the connection up; only then are the players torn down.'''
+    events = []
+
+    async def terminate():
+        await asyncio.sleep(0.01)  # after the loops have started
+        sigterm()
+
+    bot = _Bot(events, on_start=terminate)
+    await main_loop(bot, [_LoopCog(events)], 'tok')
+    assert events == ['bot entered', 'add cog', 'loop running', 'start tok', 'loop stopped', 'unload cog', 'close',
+                      'bot left']
+
+
+class _HungCog(_Cog):
+    async def cog_unload(self):
+        await asyncio.Event().wait()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_cog_that_hangs_in_unload_is_given_up_on_and_the_bot_still_closes(sigterm, mocker, caplog):
+    '''The budget is inside the pod's grace period: past it the bot is closed regardless, and it is logged.'''
+    mocker.patch('discord_gateway.cli.bot.UNLOAD_SECONDS', 0.01)
+    events = []
+    bot = _Bot(events, on_start=lambda: _deliver(sigterm))
+    await main_loop(bot, [_HungCog(events)], 'tok')
+    assert events[-2:] == ['close', 'bot left']
+    assert 'still unloading' in caplog.text
 
 
 @pytest.mark.asyncio(loop_scope="session")

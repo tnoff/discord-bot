@@ -63,8 +63,6 @@ async def test_cog_unload_basic(mocker, fake_context):  #pylint:disable=redefine
     """Test basic cog unload functionality"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
 
-    # Mock the tasks to None (default state)
-    cog._cleanup_task = None  # pylint: disable=protected-access
 
     # Mock file operations at pathlib level
     mocker.patch('pathlib.Path.unlink')
@@ -78,12 +76,9 @@ async def test_cog_unload_basic(mocker, fake_context):  #pylint:disable=redefine
 
 
 @pytest.mark.asyncio()
-async def test_cog_unload_cancels_the_intent_task_and_closes_its_logic(mocker, fake_context):  #pylint:disable=redefined-outer-name
-    """cog_unload cancels the process_gateway_intents task and stops the per-guild intent workers."""
+async def test_cog_unload_closes_the_intent_logic(mocker, fake_context):  #pylint:disable=redefined-outer-name
+    """cog_unload stops the per-guild intent workers, which the drain has already let finish."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    cog._cleanup_task = None  # pylint: disable=protected-access
-    intent_task = mocker.Mock()
-    cog._intent_task = intent_task  # pylint: disable=protected-access
     cog.intents_logic.close = AsyncMock()
 
     mocker.patch('pathlib.Path.exists', return_value=False)
@@ -91,7 +86,6 @@ async def test_cog_unload_cancels_the_intent_task_and_closes_its_logic(mocker, f
 
     await cog.cog_unload()
 
-    intent_task.cancel.assert_called_once()
     cog.intents_logic.close.assert_awaited_once()
 
 
@@ -99,7 +93,6 @@ async def test_cog_unload_cancels_the_intent_task_and_closes_its_logic(mocker, f
 async def test_cog_unload_cancels_the_peer_wait(mocker, fake_context):  #pylint:disable=redefined-outer-name
     """cog_unload cancels the startup peer wait so a pod stopped mid-wait exits promptly."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    cog._cleanup_task = None  # pylint: disable=protected-access
     wait_task = mocker.Mock()
     cog._peers_ready_task = wait_task  # pylint: disable=protected-access
 
@@ -109,22 +102,6 @@ async def test_cog_unload_cancels_the_peer_wait(mocker, fake_context):  #pylint:
     await cog.cog_unload()
 
     wait_task.cancel.assert_called_once()
-
-
-@pytest.mark.asyncio()
-async def test_cog_unload_cancels_the_init_task(mocker, fake_context):  #pylint:disable=redefined-outer-name
-    """cog_unload cancels the startup init task if it is still running."""
-    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    cog._cleanup_task = None  # pylint: disable=protected-access
-    init_task = mocker.Mock()
-    cog._init_task = init_task  # pylint: disable=protected-access
-
-    mocker.patch('pathlib.Path.exists', return_value=False)
-    mocker.patch('discord_gateway.cogs.music.rm_tree')
-
-    await cog.cog_unload()
-
-    init_task.cancel.assert_called_once()
 
 def test_music_init_music_not_enabled(fake_context):  #pylint:disable=redefined-outer-name
     """Test Music initialization fails when music is not enabled"""
@@ -329,7 +306,6 @@ async def test_cog_unload_with_players(mocker, fake_context):  #pylint:disable=r
     mocker.patch('discord_gateway.cogs.music.rm_tree')
 
     # Set tasks to None to avoid cancellation
-    cog._cleanup_task = None  # pylint: disable=protected-access
 
     # Add fake players with mock destroy method
     player1 = mocker.Mock()
@@ -386,7 +362,6 @@ async def test_shutdown_calls_cleanup_per_guild(fake_context, mocker):  #pylint:
     mocker.patch('pathlib.Path.exists', return_value=False)
     mocker.patch('discord_gateway.cogs.music.rm_tree')
 
-    cog._cleanup_task = None  #pylint:disable=protected-access
 
     await cog.cog_unload()
 
@@ -406,39 +381,11 @@ async def test_shutdown_no_players(fake_context, mocker):  #pylint:disable=redef
     mocker.patch('pathlib.Path.exists', return_value=False)
     mocker.patch('discord_gateway.cogs.music.rm_tree')
 
-    cog._cleanup_task = None  #pylint:disable=protected-access
 
     await cog.cog_unload()
 
     cleanup_mock.assert_not_called()
     assert cog.bot_shutdown_event.is_set()
-
-@pytest.mark.asyncio
-async def test_task_cancellation_during_shutdown(fake_context, mocker):  #pylint:disable=redefined-outer-name
-    """Test that all tasks are properly cancelled during shutdown"""
-    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-
-    # Mock sleep
-    mocker.patch('discord_gateway.cogs.music.sleep')
-
-    # Create mock tasks
-    mock_cleanup_task = Mock()
-
-    # Set mock tasks  #pylint:disable=protected-access
-    cog._cleanup_task = mock_cleanup_task
-
-    # Mock other cleanup methods
-    mocker.patch('pathlib.Path.unlink')
-    mocker.patch('pathlib.Path.exists', return_value=False)
-    mocker.patch('discord_gateway.cogs.music.rm_tree')
-
-    # Ensure players dict is empty so timeout doesn't hang
-    cog.players = {}
-
-    await cog.cog_unload()
-
-    # Verify all tasks were cancelled
-    mock_cleanup_task.cancel.assert_called_once()
 
 @pytest.mark.asyncio
 async def test_directory_cleanup_during_shutdown(fake_context, mocker):  #pylint:disable=redefined-outer-name
@@ -453,8 +400,6 @@ async def test_directory_cleanup_during_shutdown(fake_context, mocker):  #pylint
     mocker.patch('pathlib.Path.exists', return_value=True)  # Don't store unused mock
     mock_rm_tree = mocker.patch('discord_gateway.cogs.music.rm_tree')
 
-    # Set tasks to None  #pylint:disable=protected-access
-    cog._cleanup_task = None
 
     await cog.cog_unload()
 
@@ -834,9 +779,10 @@ async def test_cog_load_loops_tolerate_peer_outage(fake_context, mocker):  #pyli
     """A broker outage must not fail liveness: every runner-driven loop opts in."""
     runner = mocker.patch('discord_gateway.cogs.music.return_loop_runner')
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    cog.bot.loop = Mock(create_task=create_task_that_closes_coroutines())
     cog.dispatcher = Mock()
-    await cog.cog_load()
+    for worker in cog.pod_workers():
+        for coroutine in worker.start(asyncio.Event(), None):
+            coroutine.close()
     assert runner.call_count == 2
     assert all(call.kwargs['peer_unavailable'] is is_peer_unavailable for call in runner.call_args_list)
 
@@ -932,8 +878,8 @@ async def test_cog_load_waits_only_on_the_broker_url(fake_context, mocker):  #py
     cog.bot.loop = Mock(create_task=create_task_that_closes_coroutines())
     await cog.cog_load()
     assert waited.call_args.args[0] == {'broker': 'http://broker:8084'}
-    # peer wait + cleanup + init + intents: no pollers, and the result loops run in the commands pod.
-    assert cog.bot.loop.create_task.call_count == 4
+    # Just the peer wait: the loops are the pod's, and no poller or result loop runs here.
+    assert cog.bot.loop.create_task.call_count == 1
 
 
 @pytest.mark.asyncio
@@ -967,3 +913,111 @@ def test_music_config_loads_without_the_client_blocks(fake_context):  #pylint:di
     """Only the broker url is required of the gateway's music config now."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
     assert cog.config.broker_client.url == 'http://broker-host:8081'
+
+
+def _gated_cog(fake_context, ready=True):  #pylint:disable=redefined-outer-name
+    '''A cog whose startup peer wait is already over, on a bot that is (or is not) ready.'''
+    cog = Music(fake_context['bot'], music_config({}), fake_context['dispatcher'])
+    cog._peers_ready_task = asyncio.ensure_future(asyncio.sleep(0))  #pylint:disable=protected-access
+    cog.bot.is_ready = Mock(return_value=ready)
+    return cog
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_loop_finishes_the_run_it_is_on_then_runs_its_finish_step(fake_context):  #pylint:disable=redefined-outer-name
+    '''The stop event is DRAINING: the loop is told to exit at its next iteration, and what it is mid-way
+    through is not cut off.'''
+    cog = _gated_cog(fake_context)
+    stop = asyncio.Event()
+    events = []
+    release = asyncio.Event()
+
+    async def loop_body():
+        events.append('running')
+        await release.wait()
+        events.append('run finished')
+
+    async def finish():
+        events.append('finish')
+
+    driver = asyncio.create_task(cog._run_until_stopped(stop, loop_body, finish))  #pylint:disable=protected-access
+    await asyncio.sleep(0.01)
+    assert events == ['running']
+    stop.set()
+    await asyncio.sleep(0.01)
+    assert cog.bot_shutdown_event.is_set()
+    assert not driver.done()  # waiting on the run in progress, not cancelling it
+    release.set()
+    await asyncio.wait_for(driver, timeout=1)
+    assert events == ['running', 'run finished', 'finish']
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_ends_on_its_own_returns_its_result_without_a_stop(fake_context):  #pylint:disable=redefined-outer-name
+    cog = _gated_cog(fake_context)
+
+    async def body():
+        return 'done'
+
+    result = await cog._run_until_stopped(asyncio.Event(), body)  #pylint:disable=protected-access
+    assert result == 'done'
+    assert not cog.bot_shutdown_event.is_set()
+
+
+@pytest.mark.asyncio
+async def test_a_one_shot_is_abandoned_on_stop(fake_context):  #pylint:disable=redefined-outer-name
+    '''The resume has no run worth finishing: stop cancels it, and does not wait for it.'''
+    cog = _gated_cog(fake_context)
+    stop = asyncio.Event()
+    started = asyncio.Event()
+    cancelled = []
+
+    async def resume():
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    driver = asyncio.create_task(cog._run_until_stopped(stop, resume, abandon=True))  #pylint:disable=protected-access
+    await started.wait()
+    stop.set()
+    await asyncio.wait_for(driver, timeout=1)
+    assert cancelled == [True]
+
+
+@pytest.mark.asyncio
+async def test_a_loop_on_a_bot_that_never_became_ready_is_cancelled_on_stop(fake_context):  #pylint:disable=redefined-outer-name
+    '''A loop still waiting for the bot to be ready has no iteration to finish: it would hold the drain for nothing.'''
+    cog = _gated_cog(fake_context, ready=False)
+    stop = asyncio.Event()
+    started = asyncio.Event()
+
+    async def waits_for_ready():
+        started.set()
+        await asyncio.Event().wait()
+
+    driver = asyncio.create_task(cog._run_until_stopped(stop, waits_for_ready))  #pylint:disable=protected-access
+    await started.wait()
+    stop.set()
+    await asyncio.wait_for(driver, timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_stopping_during_the_peer_wait_cancels_it_so_the_drain_is_prompt(fake_context):  #pylint:disable=redefined-outer-name
+    cog = Music(fake_context['bot'], music_config({}), fake_context['dispatcher'])
+    cog._peers_ready_task = asyncio.ensure_future(asyncio.Event().wait())  #pylint:disable=protected-access
+    cog.bot.is_ready = Mock(return_value=True)
+    stop = asyncio.Event()
+    ran = []
+
+    async def body():
+        ran.append(True)
+
+    driver = asyncio.create_task(cog._run_until_stopped(stop, body))  #pylint:disable=protected-access
+    await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(driver, timeout=1)
+    assert not ran
+    assert cog._peers_ready_task.cancelled()  #pylint:disable=protected-access

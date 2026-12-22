@@ -177,7 +177,7 @@ spans:
         - wake
     description: Carry out one gateway intent claimed from the broker (music.intent.kind
       says which)
-    kind: internal
+    kind: consumer
   music.get_player:
     attributes:
       discord.guild: *id001
