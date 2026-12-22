@@ -37,7 +37,6 @@ from discord_gateway.cogs.music_helpers.player_gateway import CogPlayerGateway
 from discord_gateway.types.cleanup_reason import CleanupReason
 from discord_gateway.utils.bot_metrics import BotMetricNaming
 from discord_gateway.utils.otel_command import command_wrapper
-from discord_gateway.utils.peer_probe import wait_for_peers
 
 # GLOBALS
 
@@ -121,9 +120,8 @@ _TEARDOWN_RETRY_DELAY_SECONDS = 1.0
 # taking over a guild anyway. The broker expires the record 15s after the last heartbeat.
 FOREIGN_PLAYER_WAIT_SECONDS = 20.0
 # How long the startup resume keeps asking a broker that is away for the stored player sessions
-# before giving up on them. The broker client already rides out a refused connection for a minute
-# and the startup peer wait holds for two more, so this only matters when the broker is down
-# longer than both: a node roll where its pod is still pulling an image (3.5 minutes on
+# before giving up on them. The broker client already rides out a refused connection for a minute,
+# so this only matters when the broker is down longer than that: a node roll where its pod is still pulling an image (3.5 minutes on
 # 2026-10-28, answering about 7 minutes after the gateway came up). Bounded so a broker that is
 # gone for good ends in an error instead of a task that waits forever.
 RESUME_BROKER_WAIT_SECONDS = 900.0
@@ -176,7 +174,6 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         self.commands_client = build_commands_client(settings)
 
         self.players = {}
-        self._peers_ready_task = None
         # Names this process in the broker's now-playing record, so a restarted gateway can tell
         # a heartbeat it did not make from its own.
         self.gateway_id = uuid4().hex
@@ -330,20 +327,15 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         # stop the cog from loading.
         #
         start_seam_checks()
-        # Every loop below calls the broker. A gateway that comes up first (a whole-namespace
-        # rollout) would otherwise open with a burst of connection errors, so they all wait on
-        # this one probe task; it gives up after a bounded wait and lets them start regardless.
-        self._peers_ready_task = self.bot.loop.create_task(wait_for_peers({
-            'broker': self.config.broker_client.url,
-        }, self.logger))
-        # The loops themselves are the pod's: see ``pod_workers``. No embedded BrokerHttpServer either: the
-        # broker pod serves that surface, and recording plays (analytics and the history playlist) is the
-        # broker's history worker.
+        # The loops are the pod's: see ``pod_workers``. A loop that starts before the broker is up does not wait
+        # for it: every call retries behind a breaker and an unreachable peer is a warning, not a stall (see
+        # ``return_loop_runner``). No embedded BrokerHttpServer either: the broker pod serves that surface, and
+        # recording plays (analytics and the history playlist) is the broker's history worker.
 
     def pod_workers(self) -> list[Worker]:
         '''The jobs this cog runs, for the pod runner to start, watch and drain like any other pod's.
 
-        Each waits on the startup peer probe first, runs until the pod's stop event, and then finishes the run it is
+        Each runs until the pod's stop event, and then finishes the run it is
         on: a stopped cleanup loop has not been cut off mid-guild, and an intent already claimed is carried out
         rather than handed out again when its lease lapses. Stopping them is the first thing DRAINING does, ahead of
         ``cog_unload`` tearing the players down, so nothing new is claimed into a guild that is going away.
@@ -368,10 +360,10 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         ]
 
     async def _run_until_stopped(self, stop: asyncio.Event, func, finish=None, abandon: bool = False):
-        '''Run ``func`` (after the peer wait) until ``stop`` is set, then let the run in progress finish.
+        '''Run ``func`` until ``stop`` is set, then let the run in progress finish.
 
         ``abandon`` cancels it instead, for a job with no run worth finishing. ``finish`` is awaited last.'''
-        job = asyncio.create_task(self._after_peers_ready(func))
+        job = asyncio.create_task(func())
         stopped = asyncio.create_task(stop.wait())
         await asyncio.wait({job, stopped}, return_when=asyncio.FIRST_COMPLETED)
         stopped.cancel()
@@ -379,10 +371,9 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
             return job.result()
         # The loops exit at the top of their next iteration once this is set.
         self.bot_shutdown_event.set()
+        # A loop still waiting for the bot to be ready has no iteration to finish.
         if abandon or not self.bot.is_ready():
             job.cancel()
-        if self._peers_ready_task and not self._peers_ready_task.done():
-            self._peers_ready_task.cancel()
         try:
             await job
         except asyncio.CancelledError:
@@ -390,14 +381,6 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         if finish is not None:
             await finish()
         return None
-
-    async def _after_peers_ready(self, func):
-        '''Await func() once the startup peer wait has finished (reachable or timed out).
-
-        Takes the function, not a coroutine, so a task cancelled during the wait never
-        leaves a created-but-unawaited coroutine behind.'''
-        await self._peers_ready_task
-        return await func()
 
     async def cog_unload(self):
         '''
@@ -413,9 +396,6 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
             for guild in [player.guild for player in self.players.values()]:
                 await self.cleanup(guild, reason=CleanupReason.BOT_SHUTDOWN)
 
-            self.logger.info('Cog unload: Cancelling the peer wait')
-            if self._peers_ready_task:
-                self._peers_ready_task.cancel()
             await self.intents_logic.close()
 
             self.logger.info('Cog unload: Removing directories')

@@ -2,7 +2,7 @@
 import asyncio
 import json
 import logging
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 
@@ -137,20 +137,6 @@ class TestHealthServerReadiness:
             assert status in health
             if status == '200 OK':
                 assert json.loads(ready.split('\r\n\r\n', 1)[1]) == {'status': 'ok'}
-        finally:
-            await cancel_task(task)
-
-    async def test_ready_does_not_depend_on_any_peer(self, mocker):
-        '''The peer probe is never called from /ready, so a dead peer cannot flip it.'''
-        probe = mocker.patch('discord_gateway.utils.peer_probe.tcp_probe', new=AsyncMock(return_value=False))
-        bot = _make_bot(is_ready=True, is_closed=False)
-        hs = HealthServer(bot, port=18101)
-        task = asyncio.create_task(hs.serve())
-        await wait_for_port(18101)
-        try:
-            response = await raw_request(18101, path='/ready')
-            assert '200 OK' in response
-            probe.assert_not_called()
         finally:
             await cancel_task(task)
 
