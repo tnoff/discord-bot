@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.17.86] - 2026-12-22
+
+### Changed
+
+- The player's start of a claimed track (`music.play_track`) is a CONSUMER span of the guild queue (`queue=guild_queue`), so a track that cannot be started counts with every other queue's failures. It was INTERNAL, which the consumer error-rate rule never saw.
+- Reaping an orphaned voice client opens a span (`music.reap_orphaned_voice_client`, ERROR if the disconnect fails). The sweep runs every second and mostly finds nothing, so a span is opened only when it reaps one (#1254).
+
 ## [3.17.85] - 2026-12-22
 
 ### Changed

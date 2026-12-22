@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.14] - 2026-12-22
+
+### Changed
+
+- A markov scan is one span, `markov.scan`, with every channel check and the prune under it. The channel checks and the prune were spans with nothing joining them. A scan another replica holds the lease for opens none (#1254).
+
 ## [3.5.13] - 2026-12-22
 
 ### Changed
