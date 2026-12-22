@@ -55,7 +55,8 @@ from discord_commands.types.role_config import RoleConfig
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
 from discord_commands.workers.command_claims import CommandClaims
 from discord_commands.workers.command_executor import CommandExecutor
-from discord_commands.workers.command_metrics import CommandMetrics
+from discord_commands.workers.command_metrics import (CommandMetrics, DEFAULT_POLL_INTERVAL_SECONDS,
+                                                       LOOP_COMMAND_METRICS)
 from discord_commands.workers.guild_teardown import GuildTeardown
 
 
@@ -107,7 +108,8 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
                drain_seconds=executor.drain_seconds + STOP_MARGIN_SECONDS),
         Worker('guild_teardown', lambda _stop, _health: None, watched=False, stop=teardown.close,
                drain_seconds=teardown.grace + STOP_MARGIN_SECONDS),
-        Worker('command_metrics', lambda stop, _health: [metrics.run(stop)], watched=False),
+        Worker(LOOP_COMMAND_METRICS, lambda stop, health: [metrics.run(stop, health=health)],
+               interval_seconds=DEFAULT_POLL_INTERVAL_SECONDS),
     ]
     # Redis first (run_pod): what a previous pod left on the lists is picked up before this one serves.
     await run_pod(PodSpec(
@@ -131,7 +133,7 @@ def _music_url(music: dict, client: str) -> str:
 
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the commands process.'''
-    logger = setup_observability(general_config)
+    logger = setup_observability(general_config, PodName.COMMANDS)
 
     dispatch_http_url = settings.get('general', {}).get('dispatch_http_url')
     if not dispatch_http_url:

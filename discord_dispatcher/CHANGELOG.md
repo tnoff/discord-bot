@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.40] - 2026-12-22
+
+### Changed
+
+- Pins core 3.75.0, and the pod names itself on the lifecycle from the top of its entrypoint (#1254).
+
 ## [3.3.39] - 2026-12-22
 
 ### Changed

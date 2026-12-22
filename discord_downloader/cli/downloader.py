@@ -52,14 +52,15 @@ import click
 
 from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
+from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.cli._lib.worker_pod import (
-    build_redis_health_server, drive_loop, require_broker_url, require_redis_manager,
-    worker_pod_main_loop,
+    build_redis_health_server, drive_loop, require_broker_url, require_redis_manager, stale_block_sweep,
 )
 from discord_core.clients.redis_client import RedisManager
 from discord_core.utils.common import GeneralConfig, resolve_tracing_config
 from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.pod_lifecycle import PodName
+from discord_core.workers.queue_metrics import DEFAULT_POLL_INTERVAL_SECONDS
 
 from discord_core.clients.http_broker_client import HttpBrokerClient
 
@@ -80,6 +81,10 @@ logger = logging.getLogger(__name__)
 # driver sat in a slow download — and in pool mode a driver blocked on a flagged
 # exit is routine, so that would turn ordinary exit flakiness into a restart loop.
 LOOP_DOWNLOADER_WORKER = 'downloader_worker'
+# The pod's other jobs, by the name ``worker_healthy`` reports them under.
+LOOP_DOWNLOAD_METRICS = 'download_metrics'
+LOOP_EXIT_PROBE = 'egress_exit_probe'
+LOOP_POOL_EXIT_IP_PROBE = 'pool_exit_ip_probe'
 
 # Keys that retry_cadence replaced. Ignored, so a config that still has them is warned
 # about at startup rather than silently getting the default cadence.
@@ -148,29 +153,46 @@ async def main_loop(worker: RedisDownloadWorker, download_http_server: DownloadH
     slow download (routine in pool mode, where a driver can block on a flagged
     exit).
     '''
-    def _tasks(stop_event, worker_health):
+    def drive(stop_event, worker_health):
         # In-pod consumer loops draining the shared Redis queue.  Pool (socks5)
         # mode fans out across driver_count concurrent drivers, each popping and
         # reserving a distinct exit so downloads run in parallel; fixed-proxy
         # mode runs a single driver.
-        tasks = [_drive_worker(worker, stop_event, logger, worker_health) for _ in range(driver_count)]
-        # Metrics poller exits on its own when stop_event is set.
-        tasks.append(download_metrics.run(stop_event))
-        # Egress exit probe (optional): refreshes the cached exit through the
-        # proxy; failures never propagate into the download path.
-        if exit_probe is not None:
-            tasks.append(exit_probe.run(stop_event))
-        # Pool modes get the per-exit variant instead — one cached IP per leased
-        # exit, resolved through that exit's own client. Built by the worker (it
-        # owns the egress strategy), scheduled here like any other poller.
-        if worker.pool_exit_ip_probe is not None:
-            tasks.append(worker.pool_exit_ip_probe.run(stop_event))
-        return tasks
+        return [_drive_worker(worker, stop_event, logger, worker_health) for _ in range(driver_count)]
 
-    await worker_pod_main_loop(download_http_server, health_server, redis_manager,
-                               LOOP_DOWNLOADER_WORKER, 'Downloader', _tasks,
-                               broker_client=broker_client, worker=worker,
-                               task_drain_seconds=shutdown_drain_seconds)
+    def poll_metrics(stop_event, metrics_health):
+        return [download_metrics.run(stop_event, health=metrics_health)]
+
+    workers = [
+        # The drivers' own budget: a download still running after it is cancelled and put back on the queue.
+        Worker(LOOP_DOWNLOADER_WORKER, drive, drain_seconds=shutdown_drain_seconds),
+        # Watched: a poller that stops refreshing leaves queue_depth frozen at its last value.
+        Worker(LOOP_DOWNLOAD_METRICS, poll_metrics, interval_seconds=DEFAULT_POLL_INTERVAL_SECONDS),
+    ]
+    # The egress probes are best-effort: a proxy that is away is expected, and is reported through the egress
+    # metrics. They are not watched, because a stalled probe must not restart a pod that is downloading fine.
+    # Supervision still sees one that dies outright.
+    if exit_probe is not None:
+        # Refreshes the cached exit through the proxy; failures never propagate into the download path.
+        workers.append(Worker(LOOP_EXIT_PROBE, lambda stop_event, _health: [exit_probe.run(stop_event)],
+                              watched=False))
+    if worker.pool_exit_ip_probe is not None:
+        # Pool modes get the per-exit variant instead: one cached IP per leased exit, resolved through that
+        # exit's own client. Built by the worker (it owns the egress strategy), scheduled here like any other.
+        workers.append(Worker(LOOP_POOL_EXIT_IP_PROBE,
+                              lambda stop_event, _health: [worker.pool_exit_ip_probe.run(stop_event)],
+                              watched=False))
+
+    await run_pod(PodSpec(
+        PodName.DOWNLOADER.value,
+        redis_manager=redis_manager,
+        health_server=health_server,
+        servers=[download_http_server],
+        workers=workers,
+        on_start=[stale_block_sweep(worker, 'Downloader')] if worker is not None else [],
+        # The drivers have stopped, so the broker session has no in-flight work; it closes before Redis.
+        closers=[broker_client.close] if broker_client is not None else [],
+    ))
 
 
 def run_downloader(worker: RedisDownloadWorker, download_http_server: DownloadHttpServer,
@@ -187,7 +209,7 @@ def run_downloader(worker: RedisDownloadWorker, download_http_server: DownloadHt
 
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the standalone downloader process.'''
-    setup_observability(general_config)
+    setup_observability(general_config, PodName.DOWNLOADER)
 
     redis_manager = require_redis_manager(general_config, 'downloader')
     broker_url = require_broker_url(settings, 'downloader')

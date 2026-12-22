@@ -15,10 +15,6 @@ logs:
     fields: {}
     levels:
     - WARNING
-  discord_broker.workers.broker_metrics:
-    fields: {}
-    levels:
-    - ERROR
   discord_broker.workers.broker_registry:
     fields: {}
     levels:
@@ -54,6 +50,10 @@ logs:
     fields: {}
     levels:
     - WARNING
+  discord_core.workers.poller:
+    fields: {}
+    levels:
+    - ERROR
   discord_core.workers.wake_signal:
     fields: {}
     levels:
@@ -129,6 +129,7 @@ metrics:
     labels:
       worker:
         values:
+        - broker_metrics
         - download_result_worker
         - history_worker
     type: gauge

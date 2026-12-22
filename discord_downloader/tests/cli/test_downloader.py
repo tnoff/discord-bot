@@ -10,7 +10,7 @@ from discord_core.cli._lib import worker_pod
 from discord_core.cli._lib import common as cli_common
 from discord_core.exceptions import ExitEarlyException
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth, LoopStatus
-from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodName
 
 from discord_downloader.cli import downloader as downloader_cli
 
@@ -105,7 +105,7 @@ def test_run_wires_collaborators(mocker):
     general = GeneralConfig()
     downloader_cli.run(settings, general)
 
-    mocks['setup_observability'].assert_called_once_with(general)
+    mocks['setup_observability'].assert_called_once_with(general, PodName.DOWNLOADER)
     mocks['RedisManager'].from_general_config.assert_called_once_with(general)
     mocks['HttpBrokerClient'].assert_called_once_with(
         'http://broker:8081', bucket_name='media-bucket',
@@ -206,11 +206,13 @@ def test_run_reads_the_shutdown_drain_budget_from_config(mocker):
 
 @pytest.mark.asyncio
 async def test_main_loop_hands_the_drain_budget_to_the_pod_loop(mocker):
-    '''The budget reaches worker_pod_main_loop, which waits on the drivers for that long.'''
-    pod_loop = mocker.patch.object(downloader_cli, 'worker_pod_main_loop', mocker.AsyncMock())
+    '''The budget is the drivers' own: the pod waits on them for that long, and the pollers are not held to it.'''
+    run = mocker.patch.object(downloader_cli, 'run_pod', mocker.AsyncMock())
     await downloader_cli.main_loop(_pod_worker(mocker), mocker.Mock(), None, mocker.Mock(),
                                    mocker.Mock(), None, shutdown_drain_seconds=123)
-    assert pod_loop.await_args.kwargs['task_drain_seconds'] == 123
+    drivers, metrics = run.await_args.args[0].workers[:2]
+    assert (drivers.name, drivers.drain_seconds) == (downloader_cli.LOOP_DOWNLOADER_WORKER, 123)
+    assert (metrics.name, metrics.watched) == (downloader_cli.LOOP_DOWNLOAD_METRICS, True)
 
 
 def test_run_http_proxy_mode_is_single_driver(mocker):
@@ -387,7 +389,9 @@ async def test_main_loop_registers_one_shared_health_for_the_driver_pool(mocker)
     # Three drivers, one shared handle, one registry entry.
     assert len(handles) == 3
     assert all(h is handles[0] for h in handles)
-    assert list(LOOP_HEALTH.snapshot()) == [downloader_cli.LOOP_DOWNLOADER_WORKER]
+    # The metrics poller is watched under its own name; the drivers are the one entry.
+    assert list(LOOP_HEALTH.snapshot()) == [downloader_cli.LOOP_DOWNLOADER_WORKER,
+                                            downloader_cli.LOOP_DOWNLOAD_METRICS]
 
 
 @pytest.mark.asyncio

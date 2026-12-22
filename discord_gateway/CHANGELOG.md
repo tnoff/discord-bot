@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.82] - 2026-12-22
+
+### Changed
+
+- Pins core 3.75.0. The Discord connection is a watched worker (`worker_healthy{worker="bot"}`) that reports healthy while the bot is ready, and a connection that ends ends the pod through the runner's supervision, which exits non-zero, instead of by raising SIGTERM at itself. Resuming player sessions at startup is non-essential: a failure there is logged and no longer ends the pod (#1254).
+
 ## [3.17.81] - 2026-12-22
 
 ### Changed

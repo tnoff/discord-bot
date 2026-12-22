@@ -1,14 +1,12 @@
 '''
 Shared scaffolding for the queue-consumer worker pods (downloader, search).
 
-Both pods have the same skeleton — validate redis + a broker URL, build an
-optional redis-ping health server, start the HTTP server and one or more guarded
-consumer loops under a LoopHealth entry, then drain on SIGTERM — and differ only
-in which worker they drive and what extra background tasks they run.  With the
-skeleton copied per pod, pylint's R0801 rejected the second copy (and a disable
-is not the fix); more to the point, the parts most worth getting right are the
-ones a copy silently drifts on: the broad-except loop guard, and marking the loop
-stopped on a deliberate drain so a draining pod doesn't fail its own probe.
+Both pods validate redis + a broker URL, build an optional redis-ping health
+server, and drive guarded consumer loops under a LoopHealth entry. The skeleton
+they run under is the shared pod runner (``pod_runner.run_pod``) like every other
+pod; what lives here is the part the two would otherwise copy, and the parts most
+worth getting right are the ones a copy silently drifts on: the broad-except loop
+guard, and the start-up sweep of the no-expiry guild blocks.
 
 Same call, and the same reason, as MR 4's QueueWorkerHttpServer /
 HttpQueueWorkerClient bases: the two tiers are the same shape, so the shape
@@ -16,9 +14,8 @@ belongs in one place.
 '''
 import asyncio
 import logging
-from typing import Awaitable, Callable, Iterable
+from typing import Awaitable, Callable
 
-from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.servers.redis_health_server import RedisPingHealthServer
@@ -26,10 +23,6 @@ from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LoopHealth
 
 logger = logging.getLogger(__name__)
-
-# How long a pod gives its consumer tasks to finish what they hold once SIGTERM lands.
-# Pods whose items are quick can live with this; the downloader passes a longer one.
-DEFAULT_TASK_DRAIN_SECONDS = 30.0
 
 
 def require_redis_manager(general_config: GeneralConfig, mode_label: str) -> RedisManager:
@@ -126,59 +119,3 @@ async def drive_loop(run_iteration: Callable[[asyncio.Event], Awaitable],
             health.record_error()
             driver_logger.exception(error_message)
             await asyncio.sleep(1)
-
-
-async def worker_pod_main_loop(http_server, health_server, redis_manager: RedisManager,
-                               loop_name: str, pod_label: str,
-                               task_factory: Callable[[asyncio.Event, LoopHealth],
-                                                      Iterable[Awaitable]],
-                               broker_client=None, worker=None,
-                               task_drain_seconds: float = DEFAULT_TASK_DRAIN_SECONDS):
-    '''
-    Run a worker pod until SIGTERM/SIGINT, then drain the HTTP server and Redis.
-
-    ``task_factory`` is called once with the pod's shutdown event and the
-    LoopHealth entry registered for ``loop_name``, and returns the coroutines to
-    schedule: the consumer driver(s) plus whatever else that pod runs (a metrics
-    poller, an egress probe).  Registering the health entry here — before any
-    driver starts — is what lets a pool share one entry.
-
-    Registering the entry also publishes its ``heartbeat`` gauge (see below), so
-    every worker pod's consumer loop is observable the same way a cog loop is.
-
-    ``broker_client`` is the pod's outbound HttpBrokerClient. Its peer-route
-    seam check is started here and it is closed on the way out, which stops the
-    check with it.  Both pods hold one for the whole process lifetime and neither used to
-    close it, so aiohttp logged ``Unclosed client session`` at ERROR on every
-    single pod roll.  Harmless in itself — the process is exiting — but it is
-    recurring ERROR-level noise in the exact window an operator reads logs during
-    a rollout, which is how a real shutdown error gets missed.
-
-    ``worker`` is the pod's queue worker.  It is taken here only to sweep the
-    legacy no-expiry guild blocks out of Redis before the HTTP server starts
-    accepting submits -- do it after, and the pod spends the gap rejecting work
-    for guilds it is about to unblock.  Passed explicitly rather than reached for
-    through ``http_server``: the server owns the worker as private state, and the
-    sweep is a pod-startup concern, not an HTTP one.
-
-    ``task_drain_seconds`` is how long the scheduled tasks get, after the shutdown
-    event, to finish the item each is working on before they are cancelled.  The
-    tasks used to be fire-and-forget, so the drain below only waited on HTTP
-    requests and the process exited under any download still running.  The
-    outbound broker client and Redis stay open until the tasks are done, since a
-    finishing item reports its result through them.
-    '''
-    sweep_stale_blocks = stale_block_sweep(worker, pod_label)
-
-    await run_pod(PodSpec(
-        name=pod_label.lower(),
-        redis_manager=redis_manager,
-        health_server=health_server,
-        servers=[http_server],
-        workers=[Worker(loop_name, task_factory, drain_seconds=task_drain_seconds)],
-        on_start=[sweep_stale_blocks] if worker is not None else [],
-        # Outbound first, then redis (run_pod closes it last): the drivers have stopped, so the broker
-        # session has no in-flight work, and closing it before redis keeps the teardown order the mirror
-        # of startup.
-        closers=[broker_client.close] if broker_client is not None else [],
-    ))

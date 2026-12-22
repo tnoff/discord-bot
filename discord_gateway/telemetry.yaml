@@ -16,6 +16,10 @@ logs:
     levels:
     - INFO
     - WARNING
+  discord_core.cli._lib.pod_runner:
+    fields: {}
+    levels:
+    - ERROR
   discord_core.clients.http_client_base:
     fields: {}
     levels:
@@ -114,6 +118,7 @@ metrics:
     labels:
       worker:
         values:
+        - bot
         - cleanup_players
         - process_gateway_intents
     type: gauge

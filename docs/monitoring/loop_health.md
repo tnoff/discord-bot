@@ -75,9 +75,7 @@ A pod opts in with `POD_LIFECYCLE.begin(pod)`, using the same `pod` its health s
 `pod_ready_check` under. Entrypoints do it at the top, through `setup_observability(general_config, pod)`, so the
 work before `run_pod` (the db pod's migrations, building every client) reads as STARTING; `run_pod` names the pod
 again, which does nothing. Until it does, it is treated as ready, so a pod that has not adopted this behaves
-as before. While not ready the health payload carries `"phase"`. Every pod is on it now: the downloader and
-search pods through `worker_pod_main_loop`, the dispatcher and gateway through `bot_lifecycle(pod=...)`, the
-others directly.
+as before. While not ready the health payload carries `"phase"`. Every pod is on it now, through `run_pod`.
 
 `discord_core/cli/_lib/pod_runner.py` is how a pod walks these phases: it hands `run_pod` a `PodSpec` (its Redis manager,
 health server, HTTP servers, `Worker`s, start steps and closers) and the same code starts, drains and closes every pod

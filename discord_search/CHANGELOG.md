@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.9] - 2026-12-22
+
+### Changed
+
+- Pins core 3.75.0. The pod builds its own `PodSpec` and calls `run_pod` like every other pod. The search driver, the `!play` input worker and the track worker are each watched under their own name (`youtube_music_search`, `search_input_worker`, `search_track_worker`), where they shared one entry that read healthy while any of them worked. Both metrics pollers are watched too (#1254).
+
 ## [3.7.8] - 2026-12-22
 
 ### Changed

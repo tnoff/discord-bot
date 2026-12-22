@@ -12,7 +12,7 @@ logs:
     levels:
     - ERROR
     - WARNING
-  discord_commands.workers.command_metrics:
+  discord_core.workers.poller:
     fields: {}
     levels:
     - ERROR
@@ -80,6 +80,7 @@ metrics:
       worker:
         values:
         - command_executor
+        - command_metrics
     type: gauge
     unit: '1'
 spans:

@@ -31,7 +31,6 @@ Configure with:
 '''
 import asyncio
 import logging
-import signal
 
 import click
 from discord.ext.commands import Bot
@@ -73,6 +72,9 @@ def main(config_file):
 # 75s termination grace period, which also covers the 15s the kubelet waits before the signal.
 UNLOAD_SECONDS = 45.0
 
+# How often the connection worker looks at the bot, to report it healthy while it is ready.
+CONNECTION_CHECK_SECONDS = 5.0
+
 
 # The clients a cog builds for itself: the commands pod's, and the music cog's broker. Each owns an HTTP session.
 COG_CLIENT_ATTRIBUTES = ('commands_client', 'broker_client')
@@ -106,28 +108,33 @@ async def main_loop(bot: Bot, cog_list: list, token: str, health_server=None, cl
     the bot closed, which is also what ends ``bot.start``. ``closers`` are the pod's outbound clients, closed after.
     '''
     logger = logging.getLogger('main')
-    failure: list[BaseException] = []
     connection: list[asyncio.Task] = []
 
-    def start_bot(stop: asyncio.Event, _health):
+    def start_bot(stop: asyncio.Event, health):
         async def connect():
             logger.info('Main :: Starting bot in HA mode')
             task = asyncio.create_task(bot.start(token))
             connection.append(task)
             stopped = asyncio.create_task(stop.wait())
-            await asyncio.wait({task, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            # The connection is watched like any worker: it is healthy while the bot is connected and ready, and
+            # a reconnect that drags on goes stale instead of reading as healthy.
+            while not (task.done() or stopped.done()):
+                if bot.is_ready():
+                    health.record_success()
+                await asyncio.wait({task, stopped}, timeout=CONNECTION_CHECK_SECONDS,
+                                   return_when=asyncio.FIRST_COMPLETED)
             stopped.cancel()
             if not task.done():
                 # Asked to stop: the connection stays up, running, until the drain has unloaded the cogs and
                 # ``close_bot`` closes it.
                 return
-            if not task.cancelled() and task.exception() is not None:
-                # The connection is gone for a reason other than being asked to close: end the pod, and re-raise
-                # once it has drained, so the process exits non-zero.
-                logger.error('Main :: Bot connection ended: %s', task.exception(), exc_info=task.exception())
-                failure.append(task.exception())
-            if not stop.is_set():
-                signal.raise_signal(signal.SIGTERM)
+            # The connection is gone for a reason other than being asked to close. Raising ends the pod, which
+            # run_pod drains and then re-raises, so the process exits non-zero.
+            if task.cancelled():
+                raise DiscordBotException('The Discord connection was cancelled')
+            if task.exception() is not None:
+                raise task.exception()
+            raise DiscordBotException('The Discord connection ended without being asked to')
         return [connect()]
 
     async def close_bot():
@@ -148,15 +155,13 @@ async def main_loop(bot: Bot, cog_list: list, token: str, health_server=None, cl
     await run_pod(PodSpec(
         POD_NAME,
         health_server=health_server,
-        workers=cog_workers + [Worker('bot', start_bot, watched=False)],
+        workers=cog_workers + [Worker('bot', start_bot)],
         contexts=[bot],
         on_start=[add_cogs],
         after_drain=[close_bot],
         closers=list(closers or []),
         advance_running=False,
     ))
-    if failure:
-        raise failure[0]
 
 
 def run_bot(general_config: GeneralConfig, bot: Bot, cog_list: list, health_server=None, closers=None):
@@ -215,7 +220,7 @@ def register_lifecycle_ready(bot: Bot) -> None:
 
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the bot process.'''
-    logger = setup_observability(general_config)
+    logger = setup_observability(general_config, PodName.GATEWAY)
 
     general_settings = settings.get('general', {})
     dispatch_http_url = general_settings.get('dispatch_http_url')
