@@ -18,6 +18,7 @@ on:
     types: [completed]
 
 # discord-notify.yml posts to a webhook and never touches the GitHub API.
+# The `record` job asks for what it needs on the job itself.
 permissions: {}
 
 jobs:
@@ -57,3 +58,30 @@ jobs:
         a checks list for this one, which is why it is here.
     secrets:
       discord_webhook_url: ${{ secrets.DISCORD_WEBHOOK_URL }}
+
+  # Agent-readable copy of the same failure: a JSON record in the ci_failures bucket
+  # (github-workflows#173). A separate job with no `needs` on `notify`, so the Discord post
+  # never waits on it and a failure here cannot hide the alert.
+  record:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.name != 'Notify on failure'
+    permissions:
+      actions: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/ci-failure-record.yml@ffcb505c9981cd3ba7e43693af2ea5c12c5b6996  # ci-failure-record-v1.0.0
+    with:
+      source_run_id: ${{ github.event.workflow_run.id }}
+      source_run_attempt: ${{ github.event.workflow_run.run_attempt }}
+      source_run_url: ${{ github.event.workflow_run.html_url }}
+      source_workflow: ${{ github.event.workflow_run.name }}
+      source_event: ${{ github.event.workflow_run.event }}
+      source_branch: ${{ github.event.workflow_run.head_branch }}
+      source_actor: ${{ github.event.workflow_run.actor.login }}
+      source_sha: ${{ github.event.workflow_run.head_sha }}
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
