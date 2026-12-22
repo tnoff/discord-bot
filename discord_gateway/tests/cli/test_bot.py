@@ -14,7 +14,7 @@ from discord_core.cli._lib.pod_runner import Worker
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
-from discord_gateway.cli.bot import main, main_loop, register_lifecycle_ready
+from discord_gateway.cli.bot import cog_client_closers, main, main_loop, register_lifecycle_ready
 
 from testing.helpers import fake_bot_yielder, FakeGuild
 from testing.pod_cli_support import invoke_main_with_health_server, invoke_with_config
@@ -312,6 +312,17 @@ async def test_a_connection_that_returns_without_being_asked_also_ends_the_pod()
     await main_loop(bot, [], 'tok')
     assert events == ['bot entered', 'start tok', 'bot left']
     assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+def test_every_client_a_cog_built_is_closed_by_the_pod():
+    '''The commands pod's client and the music cog's broker client each own a session; the pod closes them.'''
+    commands, broker, other = MagicMock(), MagicMock(), MagicMock()
+    music = MagicMock(commands_client=commands, broker_client=broker)
+    role = MagicMock(commands_client=other, spec=['commands_client'])
+    bare = MagicMock(spec=[])
+    stub = MagicMock(commands_client=MagicMock(spec=[]), spec=['commands_client'])
+
+    assert cog_client_closers([music, role, bare, stub]) == [commands.close, broker.close, other.close]
 
 
 @pytest.mark.asyncio(loop_scope="session")

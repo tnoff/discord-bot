@@ -48,9 +48,13 @@ async def test_cog_load_starts_no_tasks_of_its_own(fake_context):  # pylint: dis
     fake_context['bot'].loop = loop_mock
     fake_context['bot'].get_cog = MagicMock(return_value=MagicMock())
 
-    await cog.cog_load()
-
-    loop_mock.create_task.assert_not_called()
+    try:
+        await cog.cog_load()
+        loop_mock.create_task.assert_not_called()
+    finally:
+        # cog_load started the seam probes, which open sessions on these clients; the pod closes them at exit.
+        await cog.broker_client.close()
+        await cog.commands_client.close()
 
 
 def test_the_cog_hands_the_pod_its_loops(fake_context):  # pylint: disable=redefined-outer-name

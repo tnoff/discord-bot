@@ -1,0 +1,1 @@
+- The pod now closes the HTTP clients its cogs built (the commands client every cog forwards through, and the music cog's broker client) after the cogs unload, as it already did the dispatch client. Their sessions were left open, which warned about an unclosed client session at exit and made a gateway test fail at random when the garbage collector ran inside it (#1254).
