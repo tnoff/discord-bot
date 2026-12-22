@@ -93,6 +93,7 @@ async def test_startup_runs_in_order_and_the_pod_walks_the_lifecycle(captured_si
     assert observation.attributes == {'pod': 'search'}
     health.serve.assert_awaited_once()
     http.serve.assert_awaited_once()
+    health.track_servers.assert_called_once_with([http])
 
 
 @pytest.mark.asyncio

@@ -176,6 +176,7 @@ async def run_pod(spec: PodSpec) -> None:
             # first async context.
             start_seam_checks()
             if spec.health_server:
+                spec.health_server.track_servers(spec.servers)
                 asyncio.create_task(spec.health_server.serve())
             for server in spec.servers:
                 asyncio.create_task(server.serve())

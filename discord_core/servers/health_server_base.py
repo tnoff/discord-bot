@@ -25,7 +25,7 @@ from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, MetricNamin
 # instrument, one place.
 _POD_READY_CHECK_COUNTER = METER_PROVIDER.create_counter(
     name=MetricNaming.POD_READY_CHECK.value,
-    description='Pod readiness probe outcomes, by pod',
+    description='Pod health probe outcomes, by pod and by probe (liveness or readiness)',
     unit='1',
 )
 
@@ -69,6 +69,7 @@ class HealthServerBase:
 
     def __init__(self, port: int, bind_address: str, pod: str | None = None):
         self.pod = pod or self.POD_NAME
+        self._tracked_servers: list = []
         self.port = port
         self.bind_address = bind_address
 
@@ -80,12 +81,27 @@ class HealthServerBase:
         """Return (overall_ok, extra_payload_fields) for readiness; defaults to _check()."""
         return await self._check()
 
-    def record_readiness(self, ok: bool) -> str:
-        '''Record one readiness outcome for this pod, and return it.'''
+    def track_servers(self, servers: list) -> None:
+        '''
+        Name the HTTP servers this pod's readiness stands for. The pod runner calls it with the pod's servers.
+
+        The health server binds before the others and the lifecycle moves to RUNNING as soon as they are
+        scheduled, so without this a pod would answer ready for the moments before its own service port is
+        bound, which is what a TCP probe on that port used to guard.
+        '''
+        self._tracked_servers = list(servers)
+
+    def servers_not_serving(self) -> list[str]:
+        '''The tracked servers that are not accepting requests, by class name.'''
+        return [type(server).__name__ for server in self._tracked_servers if not server.is_serving]
+
+    def record_readiness(self, ok: bool, probe: str = 'readiness') -> str:
+        '''Record one probe outcome for this pod, and return it.'''
         outcome = 'ok' if ok else 'unavailable'
         _POD_READY_CHECK_COUNTER.add(1, {
             AttributeNaming.POD.value: self.pod,
             AttributeNaming.OUTCOME.value: outcome,
+            AttributeNaming.PROBE.value: probe,
         })
         return outcome
 
@@ -129,10 +145,16 @@ class HealthServerBase:
                 if line in (b'\r\n', b'\n', b''):
                     break
 
-            if path in _READINESS_PATHS:
+            readiness = path in _READINESS_PATHS
+            if readiness:
                 ok, extra = await self._readiness_check()
                 # Ready only while RUNNING: not before it has finished starting, not once it stops taking work.
                 ok = ok and POD_LIFECYCLE.ready
+                # And only while every HTTP server the pod fronts is bound and accepting.
+                silent = self.servers_not_serving()
+                if silent:
+                    ok = False
+                    extra = {**extra, 'servers_not_serving': silent}
             else:
                 ok, extra = await self._check()
             ok, extra = self._apply_loop_health(ok, extra)
@@ -145,7 +167,7 @@ class HealthServerBase:
             # after _apply_loop_health means pod_ready_check and the HTTP status
             # can no longer disagree, and every pod reports rather than the two
             # that happened to have an override.
-            self.record_readiness(ok)
+            self.record_readiness(ok, 'readiness' if readiness else 'liveness')
             if ok:
                 status_line = b'HTTP/1.1 200 OK\r\n'
                 payload = {'status': 'ok'}
