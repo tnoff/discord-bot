@@ -1,11 +1,7 @@
 '''
-RedisPingHealthServer: liveness does not ask Redis, readiness does.
+RedisPingHealthServer: liveness and readiness both ask Redis, bounded so a hung Redis answers 503.
 
-The kubelet restarts a pod after three failed liveness probes. When liveness was the
-Redis ping, a Redis that was away for a minute or more restarted the dispatcher, broker,
-downloader and search pods for a fault a restart cannot fix, and a ping against a Service
-with no ready endpoints hangs rather than refuses, so a probe that merely timed out was
-enough. These tests pin the split, including the hang.
+How long an outage is ridden out before the pod is restarted is the kubelet's liveness threshold, not this class.
 '''
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
@@ -37,34 +33,38 @@ async def _never_answers():
 
 
 @pytest.mark.asyncio
-async def test_liveness_is_ok_while_redis_is_down():
-    '''Redis refusing connections must not fail the probe that restarts the pod.'''
+async def test_liveness_fails_while_redis_is_down():
+    '''Both probes ask Redis: a pod that cannot reach the store it works from is not healthy.'''
     ping = AsyncMock(side_effect=ConnectionError('redis is away'))
 
     status, payload = await _probe(_server(ping), b'/health')
 
-    assert (status, payload) == (200, {'status': 'ok'})
+    assert (status, payload) == (503, {'status': 'unavailable', 'redis': 'unavailable'})
 
 
 @pytest.mark.asyncio
-async def test_liveness_never_waits_on_redis():
-    '''A Service with no ready endpoints hangs the connect. Liveness must not wait on it at all,
-    or the probe times out, which the kubelet counts as a failure.'''
-    ping = AsyncMock(side_effect=_never_answers)
+async def test_liveness_is_ok_while_redis_answers():
+    assert await _probe(_server(AsyncMock(return_value=True)), b'/health') == (200, {'status': 'ok'})
 
-    status, _ = await asyncio.wait_for(_probe(_server(ping), b'/health'), timeout=2)
 
-    assert status == 200
-    ping.assert_not_awaited()
+@pytest.mark.asyncio
+async def test_liveness_does_not_wait_on_a_redis_that_hangs(mocker):
+    '''A Service with no ready endpoints hangs the connect. The bound turns that into a 503 inside the probe
+    timeout, rather than a probe that times out and is counted the same way.'''
+    mocker.patch.object(redis_health_server, 'READINESS_PING_TIMEOUT_SECONDS', 0.05)
+
+    status, _ = await asyncio.wait_for(_probe(_server(AsyncMock(side_effect=_never_answers)), b'/health'), timeout=2)
+
+    assert status == 503
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('path', [b'/health', b'/', b'/anything'])
 async def test_every_non_readiness_path_is_liveness(path):
-    '''HealthServerBase treats any path that is not a readiness one as liveness.'''
+    '''HealthServerBase treats any path that is not a readiness one as liveness, and it asks Redis too.'''
     status, _ = await _probe(_server(AsyncMock(side_effect=ConnectionError('redis is away'))), path)
 
-    assert status == 200
+    assert status == 503
 
 
 @pytest.mark.asyncio
@@ -82,7 +82,7 @@ async def test_readiness_is_ok_when_redis_answers(path):
 async def test_readiness_is_unavailable_when_redis_raises():
     status, payload = await _probe(_server(AsyncMock(side_effect=ConnectionError('redis is away'))), b'/ready')
 
-    assert (status, payload) == (503, {'status': 'unavailable'})
+    assert (status, payload) == (503, {'status': 'unavailable', 'redis': 'unavailable'})
 
 
 @pytest.mark.asyncio
@@ -93,12 +93,12 @@ async def test_readiness_is_unavailable_when_redis_hangs(mocker):
     status, payload = await asyncio.wait_for(
         _probe(_server(AsyncMock(side_effect=_never_answers)), b'/ready'), timeout=2)
 
-    assert (status, payload) == (503, {'status': 'unavailable'})
+    assert (status, payload) == (503, {'status': 'unavailable', 'redis': 'unavailable'})
 
 
 @pytest.mark.asyncio
 async def test_a_stalled_loop_still_fails_liveness(loops):
-    '''Ignoring Redis must not make the pod unkillable: a wedged consumer loop is what liveness is for.'''
+    '''A wedged consumer loop fails liveness even while Redis answers.'''
     health = loops.register('consumer', stale_after_seconds=0)
     health.mark_running()
     await asyncio.sleep(0.01)

@@ -150,7 +150,6 @@
         "discord_commands.command_logic.urban",
         "discord_commands.handlers",
         "discord_commands.servers",
-        "discord_commands.servers.commands_health_server",
         "discord_commands.servers.commands_server",
         "discord_commands.servers.guild_teardown_handlers",
         "discord_commands.types",
