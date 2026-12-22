@@ -21,7 +21,7 @@ from discord_gateway.utils.bot_metrics import BotMetricNaming
 
 from testing.pod_state_support import worker_healthy_of
 from testing.helpers import fake_context  #pylint:disable=unused-import
-from testing.helpers import FakeChannel, create_task_that_closes_coroutines
+from testing.helpers import FakeChannel
 from testing.gateway_music_config import BASE_MUSIC_CONFIG, LEGACY_CLIENT_BLOCKS, music_config, music_download_config
 from testing.gateway_music_config import fixture_teardown_guild  #pylint:disable=unused-import
 from testing.fakes.stub_cog_clients import attach_stub_broker
@@ -88,20 +88,6 @@ async def test_cog_unload_closes_the_intent_logic(mocker, fake_context):  #pylin
 
     cog.intents_logic.close.assert_awaited_once()
 
-
-@pytest.mark.asyncio()
-async def test_cog_unload_cancels_the_peer_wait(mocker, fake_context):  #pylint:disable=redefined-outer-name
-    """cog_unload cancels the startup peer wait so a pod stopped mid-wait exits promptly."""
-    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    wait_task = mocker.Mock()
-    cog._peers_ready_task = wait_task  # pylint: disable=protected-access
-
-    mocker.patch('pathlib.Path.exists', return_value=False)
-    mocker.patch('discord_gateway.cogs.music.rm_tree')
-
-    await cog.cog_unload()
-
-    wait_task.cancel.assert_called_once()
 
 def test_music_init_music_not_enabled(fake_context):  #pylint:disable=redefined-outer-name
     """Test Music initialization fails when music is not enabled"""
@@ -837,49 +823,12 @@ def test_missing_search_client_config_is_fatal_not_a_cog_skip(fake_context):  #p
     assert 'Invalid music config' in str(exc_info.value)
     assert not isinstance(exc_info.value, CogMissingRequiredArg)
 
-@pytest.mark.asyncio
-async def test_loops_wait_for_the_peer_gate_before_running(fake_context):  #pylint:disable=redefined-outer-name
-    """No loop body runs until the startup peer wait has finished, then each one does."""
-    cog = Music(fake_context['bot'], music_config({}), fake_context['dispatcher'])
-    gate = asyncio.Event()
-
-    async def peers_ready():
-        await gate.wait()
-
-    cog._peers_ready_task = asyncio.ensure_future(peers_ready())  #pylint:disable=protected-access
-    ran = []
-
-    async def loop_body():
-        ran.append(True)
-        return 'done'
-
-    task = asyncio.ensure_future(cog._after_peers_ready(loop_body))  #pylint:disable=protected-access
-    await asyncio.sleep(0)
-    assert not ran
-    gate.set()
-    assert await task == 'done'
-    assert ran == [True]
-
 
 def test_music_requires_the_commands_url(fake_context):  #pylint:disable=redefined-outer-name
     '''The playlist stubs forward to the commands pod, so a music cog without its url is fatal.'''
     config = music_config({'general': {'commands_http_url': None}})
     with pytest.raises(DiscordBotException, match='commands_http_url'):
         Music(fake_context['bot'], config, fake_context['dispatcher'])
-
-
-@pytest.mark.asyncio
-async def test_cog_load_waits_only_on_the_broker_url(fake_context, mocker):  #pylint:disable=redefined-outer-name
-    """The startup gate probes the one peer the gateway's loops call. It reaches neither the downloader
-    nor the search pod, even when its config still names them."""
-    waited = mocker.patch('discord_gateway.cogs.music.wait_for_peers', new=AsyncMock(return_value=None))
-    config = music_config(LEGACY_CLIENT_BLOCKS, {'music': {'broker_client': {'url': 'http://broker:8084'}}})
-    cog = Music(fake_context['bot'], config, fake_context['dispatcher'])
-    cog.bot.loop = Mock(create_task=create_task_that_closes_coroutines())
-    await cog.cog_load()
-    assert waited.call_args.args[0] == {'broker': 'http://broker:8084'}
-    # Just the peer wait: the loops are the pod's, and no poller or result loop runs here.
-    assert cog.bot.loop.create_task.call_count == 1
 
 
 @pytest.mark.asyncio
@@ -916,9 +865,8 @@ def test_music_config_loads_without_the_client_blocks(fake_context):  #pylint:di
 
 
 def _gated_cog(fake_context, ready=True):  #pylint:disable=redefined-outer-name
-    '''A cog whose startup peer wait is already over, on a bot that is (or is not) ready.'''
+    '''A cog on a bot that is (or is not) ready.'''
     cog = Music(fake_context['bot'], music_config({}), fake_context['dispatcher'])
-    cog._peers_ready_task = asyncio.ensure_future(asyncio.sleep(0))  #pylint:disable=protected-access
     cog.bot.is_ready = Mock(return_value=ready)
     return cog
 
@@ -1002,22 +950,3 @@ async def test_a_loop_on_a_bot_that_never_became_ready_is_cancelled_on_stop(fake
     await started.wait()
     stop.set()
     await asyncio.wait_for(driver, timeout=1)
-
-
-@pytest.mark.asyncio
-async def test_stopping_during_the_peer_wait_cancels_it_so_the_drain_is_prompt(fake_context):  #pylint:disable=redefined-outer-name
-    cog = Music(fake_context['bot'], music_config({}), fake_context['dispatcher'])
-    cog._peers_ready_task = asyncio.ensure_future(asyncio.Event().wait())  #pylint:disable=protected-access
-    cog.bot.is_ready = Mock(return_value=True)
-    stop = asyncio.Event()
-    ran = []
-
-    async def body():
-        ran.append(True)
-
-    driver = asyncio.create_task(cog._run_until_stopped(stop, body))  #pylint:disable=protected-access
-    await asyncio.sleep(0.01)
-    stop.set()
-    await asyncio.wait_for(driver, timeout=1)
-    assert not ran
-    assert cog._peers_ready_task.cancelled()  #pylint:disable=protected-access

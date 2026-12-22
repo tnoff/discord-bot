@@ -39,8 +39,8 @@ async def test_get_player_no_create(mocker, fake_context):  # pylint: disable=re
 
 
 @pytest.mark.asyncio
-async def test_cog_load_starts_only_the_peer_wait(fake_context):  # pylint: disable=redefined-outer-name
-    """cog_load starts the one startup probe; the loops are the pod's, started by the runner."""
+async def test_cog_load_starts_no_tasks_of_its_own(fake_context):  # pylint: disable=redefined-outer-name
+    """cog_load starts nothing: the loops are the pod's, started by the runner."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
     cog.dispatcher = MagicMock()
     loop_mock = MagicMock()
@@ -50,8 +50,7 @@ async def test_cog_load_starts_only_the_peer_wait(fake_context):  # pylint: disa
 
     await cog.cog_load()
 
-    assert loop_mock.create_task.call_count == 1
-    assert cog._peers_ready_task is loop_mock.create_task.task  # pylint: disable=protected-access
+    loop_mock.create_task.assert_not_called()
 
 
 def test_the_cog_hands_the_pod_its_loops(fake_context):  # pylint: disable=redefined-outer-name
