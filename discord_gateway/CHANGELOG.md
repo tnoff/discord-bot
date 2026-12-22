@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.81] - 2026-12-22
+
+### Changed
+
+- Pin discord-core to 3.74.0: liveness pings Redis, `/ready` waits for tracked servers, `pod_ready_check` carries a `probe` label.
+
 ## [3.17.80] - 2026-12-22
 
 ### Changed
