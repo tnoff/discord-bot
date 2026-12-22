@@ -1,0 +1,1 @@
+- Pin discord-core to 3.76.0, which drops the unused `worker_pod_main_loop` (#1254).
