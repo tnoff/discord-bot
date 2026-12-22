@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.7] - 2026-12-22
+
+### Changed
+
+- The health endpoint is the shared `RedisPingHealthServer` (as `pod="commands"`) instead of `CommandsHealthServer`: the pod holds a Redis connection, so a Redis that does not answer now fails its probes. Takes effect once the pod pins `discord_core` 3.74 (#1254).
+
 ## [0.23.6] - 2026-12-22
 
 ### Changed

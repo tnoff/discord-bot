@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.38] - 2026-12-22
+
+### Changed
+
+- Tests: dropped the check that liveness ignores Redis; it asks Redis from `discord_core` 3.74, where the behaviour is tested (#1254).
+
 ## [3.3.37] - 2026-12-22
 
 ### Changed
