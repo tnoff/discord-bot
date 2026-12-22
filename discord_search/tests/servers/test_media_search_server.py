@@ -9,16 +9,19 @@ reported.
 # NOTE: test names here deliberately avoid being exactly 40 characters long.
 # trufflehog's Lob detector matches `test_` + 35 chars, so a 40-char test
 # function name is reported as a VERIFIED secret and fails pr-check:secrets.
+import fakeredis.aioredis
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from pydantic import ValidationError
 
+from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import MediaSearchError
 from discord_core.routes import media_search as routes
 from discord_core.types.catalog import CatalogResponse
 from discord_core.types.media_search import MediaSearchResponse
 
 from discord_search.servers.media_search_server import MediaSearchHttpServer
+from discord_search.workers.search_input_queue import SearchInputQueue
 
 from testing.contracts.media_search import CONTRACTS
 from testing.fakes.media_search_providers import FakeProviders
@@ -163,3 +166,43 @@ async def test_draining_server_refuses_new_requests():
         resp = await tc.post(routes.YOUTUBE.template, json={'playlist_id': 'PL1'})
     assert resp.status == 503
     assert not providers.youtube_calls
+
+
+INPUT = {'request_id': 'in-1', 'guild_id': 1, 'channel_id': 2, 'requester_id': 3, 'requester_name': 'Ada',
+         'bundle_uuid': 'b1', 'search': 'a song'}
+
+
+def _served_with_inputs():
+    '''The server over the real input queue, which is what the search pod hands it.'''
+    sink = SearchInputQueue(RedisManager.from_client(fakeredis.aioredis.FakeRedis(decode_responses=True)))
+    return TestClient(TestServer(MediaSearchHttpServer(FakeProviders(), input_sink=sink).build_app()))
+
+
+@pytest.mark.asyncio
+async def test_an_input_is_accepted_and_a_repeat_is_flagged_as_a_duplicate():
+    '''`/search/input` stores the `!play` input and answers 202; the same request id again is the same input.'''
+    async with _served_with_inputs() as tc:
+        first = await tc.post(routes.INPUT.template, json=INPUT)
+        again = await tc.post(routes.INPUT.template, json=INPUT)
+        first_body, again_body = await first.json(), await again.json()
+    assert (first.status, again.status) == (202, 202)
+    assert (first_body['duplicate'], again_body['duplicate']) == (False, True)
+    assert first_body['request_id'] == 'in-1'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('body', [{}, {**INPUT, 'tracks': []}, {**INPUT, 'search': None}])
+async def test_an_input_that_is_not_a_search_or_tracks_is_refused(body):
+    '''A body the request model rejects never reaches the queue.'''
+    async with _served_with_inputs() as tc:
+        resp = await tc.post(routes.INPUT.template, json=body)
+    assert resp.status == 422
+
+
+@pytest.mark.asyncio
+async def test_a_pod_with_no_input_queue_answers_503():
+    '''A pod built without a sink says so, rather than accepting an input nothing will expand.'''
+    _, client = _served(FakeProviders())
+    async with client as tc:
+        resp = await tc.post(routes.INPUT.template, json=INPUT)
+    assert resp.status == 503
