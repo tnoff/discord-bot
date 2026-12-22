@@ -1,1 +1,0 @@
-- The telemetry manifest and docs now list all 29 routes the database server serves (it listed two): every route is sent once in `tests/servers/test_database_server_routes.py` (#1254).

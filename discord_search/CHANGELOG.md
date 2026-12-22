@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.11] - 2026-12-22
+
+### Changed
+
+- The telemetry manifest and docs now list `POST /v2/search/input`, which no test sent before (#1254).
+
 ## [3.7.10] - 2026-12-22
 
 ### Changed

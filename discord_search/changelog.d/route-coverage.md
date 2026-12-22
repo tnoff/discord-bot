@@ -1,1 +1,0 @@
-- The telemetry manifest and docs now list `POST /v2/search/input`, which no test sent before (#1254).
