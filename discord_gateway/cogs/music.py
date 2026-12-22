@@ -16,13 +16,13 @@ from opentelemetry.trace import SpanKind
 from opentelemetry.metrics import Observation
 from pydantic import BaseModel, Field
 
+from discord_core.cli._lib.pod_runner import Worker
 from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.exceptions import CogMissingRequiredArg, DiscordBotException, ExitEarlyException
 from discord_core.utils.common import (is_peer_unavailable, rm_tree,
                                       return_loop_runner,
                                       seam_contract_from_settings)
 from discord_core.utils.discord_context import DiscordContextNaming
-from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import async_otel_span_wrapper, AttributeNaming, METER_PROVIDER, create_observable_gauge, publish_worker_health
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.interfaces.broker_client_protocol import BrokerClient
@@ -176,9 +176,6 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         self.commands_client = build_commands_client(settings)
 
         self.players = {}
-        self._cleanup_task = None
-        self._intent_task = None
-        self._init_task = None
         self._peers_ready_task = None
         # Names this process in the broker's now-playing record, so a restarted gateway can tell
         # a heartbeat it did not make from its own.
@@ -339,25 +336,60 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         self._peers_ready_task = self.bot.loop.create_task(wait_for_peers({
             'broker': self.config.broker_client.url,
         }, self.logger))
-        self._cleanup_task = self.bot.loop.create_task(
-            self._after_peers_ready(return_loop_runner(
-                self.cleanup_players, self.bot, self.logger,
-                health=LOOP_HEALTH.register(LOOP_CLEANUP_PLAYERS),
-                peer_unavailable=is_peer_unavailable))
-        )
-        # One-shot, not a loop: sessions are consumed once at startup.  It waits
-        # on the gateway itself rather than going through return_loop_runner,
-        # which would re-run it forever.
-        self._init_task = self.bot.loop.create_task(
-            self._after_peers_ready(self.resume_player_sessions))
-        self._intent_task = self.bot.loop.create_task(
-            self._after_peers_ready(return_loop_runner(
-                self.process_gateway_intents, self.bot, self.logger,
-                health=LOOP_HEALTH.register(LOOP_PROCESS_GATEWAY_INTENTS),
-                peer_unavailable=is_peer_unavailable))
-        )
-        # No embedded BrokerHttpServer: the broker pod serves that surface. Recording plays
-        # (analytics and the history playlist) is the broker's history worker now.
+        # The loops themselves are the pod's: see ``pod_workers``. No embedded BrokerHttpServer either: the
+        # broker pod serves that surface, and recording plays (analytics and the history playlist) is the
+        # broker's history worker.
+
+    def pod_workers(self) -> list[Worker]:
+        '''The jobs this cog runs, for the pod runner to start, watch and drain like any other pod's.
+
+        Each waits on the startup peer probe first, runs until the pod's stop event, and then finishes the run it is
+        on: a stopped cleanup loop has not been cut off mid-guild, and an intent already claimed is carried out
+        rather than handed out again when its lease lapses. Stopping them is the first thing DRAINING does, ahead of
+        ``cog_unload`` tearing the players down, so nothing new is claimed into a guild that is going away.
+        '''
+        def loop(func, finish=None):
+            def start(stop: asyncio.Event, health):
+                runner = return_loop_runner(func, self.bot, self.logger, health=health,
+                                            peer_unavailable=is_peer_unavailable)
+                return [self._run_until_stopped(stop, runner, finish)]
+            return start
+
+        def once(func):
+            def start(stop: asyncio.Event, _health):
+                return [self._run_until_stopped(stop, func, abandon=True)]
+            return start
+
+        return [
+            Worker(LOOP_CLEANUP_PLAYERS, loop(self.cleanup_players)),
+            Worker(LOOP_PROCESS_GATEWAY_INTENTS, loop(self.process_gateway_intents, self.intents_logic.wait_idle)),
+            # One-shot, not a loop: sessions are consumed once at startup. Nothing to drain, so a stop abandons it.
+            Worker('resume_player_sessions', once(self.resume_player_sessions), watched=False),
+        ]
+
+    async def _run_until_stopped(self, stop: asyncio.Event, func, finish=None, abandon: bool = False):
+        '''Run ``func`` (after the peer wait) until ``stop`` is set, then let the run in progress finish.
+
+        ``abandon`` cancels it instead, for a job with no run worth finishing. ``finish`` is awaited last.'''
+        job = asyncio.create_task(self._after_peers_ready(func))
+        stopped = asyncio.create_task(stop.wait())
+        await asyncio.wait({job, stopped}, return_when=asyncio.FIRST_COMPLETED)
+        stopped.cancel()
+        if job.done():
+            return job.result()
+        # The loops exit at the top of their next iteration once this is set.
+        self.bot_shutdown_event.set()
+        if abandon or not self.bot.is_ready():
+            job.cancel()
+        if self._peers_ready_task and not self._peers_ready_task.done():
+            self._peers_ready_task.cancel()
+        try:
+            await job
+        except asyncio.CancelledError:
+            pass
+        if finish is not None:
+            await finish()
+        return None
 
     async def _after_peers_ready(self, func):
         '''Await func() once the startup peer wait has finished (reachable or timed out).
@@ -381,15 +413,9 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
             for guild in [player.guild for player in self.players.values()]:
                 await self.cleanup(guild, reason=CleanupReason.BOT_SHUTDOWN)
 
-            self.logger.info('Cog unload: Cancelling main tasks')
+            self.logger.info('Cog unload: Cancelling the peer wait')
             if self._peers_ready_task:
                 self._peers_ready_task.cancel()
-            if self._init_task:
-                self._init_task.cancel()
-            if self._cleanup_task:
-                self._cleanup_task.cancel()
-            if self._intent_task:
-                self._intent_task.cancel()
             await self.intents_logic.close()
 
             self.logger.info('Cog unload: Removing directories')

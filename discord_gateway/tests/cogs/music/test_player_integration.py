@@ -39,25 +39,8 @@ async def test_get_player_no_create(mocker, fake_context):  # pylint: disable=re
 
 
 @pytest.mark.asyncio
-async def test_cog_load_creates_background_tasks(fake_context):  # pylint: disable=redefined-outer-name
-    """cog_load sets up the dispatcher and creates background loop tasks."""
-    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    cog.dispatcher = MagicMock()
-    # Provide a real (or mock) event loop so create_task doesn't fail
-    loop_mock = MagicMock()
-    loop_mock.create_task = create_task_that_closes_coroutines()
-    fake_context['bot'].loop = loop_mock
-    # get_cog returns a fake dispatcher
-    fake_context['bot'].get_cog = MagicMock(return_value=MagicMock())
-
-    await cog.cog_load()
-
-    assert loop_mock.create_task.call_count >= 3  # cleanup, download, youtube_search
-
-
-@pytest.mark.asyncio
-async def test_cog_load_starts_the_resume_task(fake_context):  # pylint: disable=redefined-outer-name
-    """cog_load starts the one-shot that picks guilds back up after a restart."""
+async def test_cog_load_starts_only_the_peer_wait(fake_context):  # pylint: disable=redefined-outer-name
+    """cog_load starts the one startup probe; the loops are the pod's, started by the runner."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
     cog.dispatcher = MagicMock()
     loop_mock = MagicMock()
@@ -67,7 +50,13 @@ async def test_cog_load_starts_the_resume_task(fake_context):  # pylint: disable
 
     await cog.cog_load()
 
-    # peer wait, cleanup, resume, gateway intents: the result loops run in the commands pod, and no loop
-    # records plays any more
-    assert loop_mock.create_task.call_count == 4
-    assert cog._init_task is loop_mock.create_task.task  # pylint: disable=protected-access
+    assert loop_mock.create_task.call_count == 1
+    assert cog._peers_ready_task is loop_mock.create_task.task  # pylint: disable=protected-access
+
+
+def test_the_cog_hands_the_pod_its_loops(fake_context):  # pylint: disable=redefined-outer-name
+    """Cleanup and intents are watched loops; the resume one-shot is not, since nothing is waiting on it."""
+    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
+    workers = {worker.name: worker for worker in cog.pod_workers()}
+    assert {name: worker.watched for name, worker in workers.items()} == {
+        'cleanup_players': True, 'process_gateway_intents': True, 'resume_player_sessions': False}

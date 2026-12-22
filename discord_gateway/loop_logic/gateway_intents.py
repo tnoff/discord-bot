@@ -1,3 +1,4 @@
+import asyncio
 from asyncio import CancelledError, Task, create_task
 from collections import deque
 from logging import Logger
@@ -72,6 +73,14 @@ class GatewayIntentsLoop:
             taken += 1
         return taken
 
+    async def wait_idle(self):
+        '''Return once every intent already claimed has been carried out. Claims nothing: ``poll`` does that.
+
+        What a draining pod calls after its poll loop has stopped, so an intent half-done (a join in
+        flight) finishes instead of being cut off by ``close`` and handed out again.'''
+        while self._workers:
+            await asyncio.gather(*list(self._workers.values()), return_exceptions=True)
+
     async def close(self):
         '''Stop working on intents. Whatever was unfinished is handed out again by the broker.'''
         workers = list(self._workers.values())
@@ -104,7 +113,9 @@ class GatewayIntentsLoop:
     async def _run(self, intent: GatewayIntent):
         '''Carry out one intent and record how it went.'''
         attributes = {'music.guild_id': intent.guild_id, 'music.intent.kind': intent.kind.value}
-        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.gateway_intent', kind=SpanKind.INTERNAL,
+        # A claimed item of work from a queue, like a command the commands pod claims: a CONSUMER span, so it counts
+        # under the consumer error-rate rule rather than going uncounted as INTERNAL.
+        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.gateway_intent', kind=SpanKind.CONSUMER,
                                            attributes=attributes) as span:
             try:
                 ok, error = await self._handle(intent)

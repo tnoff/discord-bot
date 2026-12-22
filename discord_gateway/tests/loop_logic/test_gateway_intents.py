@@ -29,8 +29,7 @@ def make_loop(*batches):
 
 async def settle(loop):
     '''Let every guild's worker run to the end.'''
-    while loop._workers:  # pylint: disable=protected-access
-        await asyncio.gather(*loop._workers.values())  # pylint: disable=protected-access
+    await loop.wait_idle()
 
 
 @pytest.mark.asyncio
@@ -150,3 +149,32 @@ async def test_close_cancels_unfinished_work():
     await loop.close()
     broker.complete_intent.assert_not_called()
     assert not loop._workers and not loop._in_flight  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_wait_idle_returns_at_once_when_nothing_is_claimed():
+    loop, _, _ = make_loop()
+    await asyncio.wait_for(loop.wait_idle(), timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_wait_idle_lets_an_intent_in_flight_finish_and_be_completed():
+    '''What a draining gateway does after its poll loop stops: the join already claimed is carried out.'''
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def slow_ensure(*_):
+        started.set()
+        await release.wait()
+        return EnsureResult(ok=True)
+
+    loop, broker, gateway = make_loop([intent('a', IntentKind.JOIN, voice_channel_id=5, text_channel_id=6)])
+    gateway.ensure.side_effect = slow_ensure
+    await loop.poll()
+    await started.wait()
+    idle = asyncio.create_task(loop.wait_idle())
+    await asyncio.sleep(0)
+    assert not idle.done()
+    release.set()
+    await asyncio.wait_for(idle, timeout=1)
+    broker.complete_intent.assert_awaited_once_with('a', True, None)
