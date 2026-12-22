@@ -24,7 +24,7 @@ def _pod_worker(mocker):
     '''
     Worker mock for the pod loops.
 
-    ``worker_pod_main_loop`` awaits the stale-block sweep before it starts
+    The pod's ``stale_block_sweep`` start step awaits the stale-block sweep before it starts
     serving, so a bare Mock (whose attributes are not awaitable) fails there
     rather than in the code under test.
     '''
