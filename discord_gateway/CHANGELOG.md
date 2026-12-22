@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.77] - 2026-12-22
+
+### Changed
+
+- `MusicPlayer.check_playback`, called every second from the cleanup loop, reports a track the player believes is playing while the voice client has been neither playing nor paused for 15s as an ERROR `music.player_stalled` span (once per track). The loop learns a track ended only from the voice client's `after` callback and the heartbeat is a separate task, so if the audio stopped without that callback nothing noticed. Observation only: it does not end the track, so the span shows whether this ever happens before anything acts on it (#1254).
+
 ## [3.17.76] - 2026-12-22
 
 ### Changed
