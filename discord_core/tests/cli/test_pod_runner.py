@@ -416,3 +416,136 @@ async def test_a_pod_that_is_not_ready_until_told_stays_starting_until_it_advanc
                                            advance_running=False)), timeout=5)
     assert seen == {'before': Phase.STARTING, 'after': Phase.RUNNING}
     assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+def _binding_server(serving_after=0.02):
+    '''A fake server that is not accepting requests until ``serving_after`` seconds after it starts to serve.'''
+    server = _server()
+    server.is_serving = False
+
+    async def serve():
+        await asyncio.sleep(serving_after)
+        server.is_serving = True
+    server.serve = serve
+    return server
+
+
+@pytest.mark.asyncio
+async def test_running_waits_for_the_servers_to_be_bound(captured_signals):
+    '''The lifecycle reads STARTING until every server is accepting requests, and RUNNING from then on.'''
+    server = _binding_server()
+    health = _binding_server(serving_after=0.04)
+    seen = []
+
+    def start(_stop, _health):
+        async def watcher():
+            seen.append(POD_LIFECYCLE.phase)
+            while not (server.is_serving and health.is_serving):
+                await asyncio.sleep(0.005)
+            await asyncio.sleep(0.05)
+            seen.append(POD_LIFECYCLE.phase)
+            captured_signals[signal.SIGTERM](signal.SIGTERM, None)
+        return [watcher()]
+
+    await asyncio.wait_for(run_pod(PodSpec(
+        'p', health_server=health, servers=[server], workers=[Worker('loop', start)])), timeout=5)
+    assert seen == [Phase.STARTING, Phase.RUNNING]
+
+
+@pytest.mark.asyncio
+async def test_a_pod_told_to_stop_while_starting_never_reads_running(captured_signals):
+    '''A SIGTERM before the server is bound ends the wait: the pod goes STARTING to DRAINING without RUNNING.'''
+    server = _binding_server(serving_after=60)
+    phases = []
+    server.drain_and_stop = AsyncMock(side_effect=lambda: phases.append(POD_LIFECYCLE.phase))
+
+    def start(_stop, _health):
+        return [_terminate_after(captured_signals, 0.02)]
+
+    with patch.object(POD_LIFECYCLE, 'advance', wraps=POD_LIFECYCLE.advance) as advance:
+        await asyncio.wait_for(run_pod(PodSpec('p', servers=[server], workers=[Worker('loop', start)])), timeout=5)
+    assert Phase.RUNNING not in [call.args[0] for call in advance.call_args_list]
+    assert phases == [Phase.DRAINING]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('captured_signals')
+async def test_a_server_that_cannot_bind_ends_the_pod_and_the_failure_is_raised():
+    '''A serve() that raises (the port is taken) is not left to die unseen: the pod drains and exits with the error.'''
+    server = _server()
+    server.is_serving = False
+    server.serve = AsyncMock(side_effect=OSError('address already in use'))
+    stopped = []
+
+    def start(stop, _health):
+        async def worker():
+            await stop.wait()
+            stopped.append('worker stopped')
+        return [worker()]
+
+    with pytest.raises(OSError, match='address already in use'):
+        await asyncio.wait_for(run_pod(PodSpec('p', servers=[server], workers=[Worker('loop', start)])), timeout=5)
+    server.drain_and_stop.assert_awaited_once()
+    assert stopped == ['worker stopped']
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('captured_signals')
+async def test_a_health_server_that_cannot_bind_ends_the_pod():
+    '''The health server is watched like any other: a pod no probe can reach is not left running.'''
+    health = _server()
+    health.is_serving = False
+    health.serve = AsyncMock(side_effect=OSError('address already in use'))
+    with pytest.raises(OSError, match='address already in use'):
+        await asyncio.wait_for(run_pod(PodSpec('p', health_server=health)), timeout=5)
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('captured_signals')
+async def test_a_worker_that_raises_out_of_its_loop_ends_the_pod():
+    '''An essential worker that dies takes the pod down, drained in order, rather than leaving it RUNNING without it.'''
+    closed = []
+
+    def start(_stop, _health):
+        async def worker():
+            await asyncio.sleep(0.01)
+            raise RuntimeError('the loop is gone')
+        return [worker()]
+
+    with pytest.raises(RuntimeError, match='the loop is gone'):
+        await asyncio.wait_for(run_pod(PodSpec(
+            'p', workers=[Worker('loop', start)], closers=[AsyncMock(side_effect=lambda: closed.append('closed'))])),
+            timeout=5)
+    assert closed == ['closed']
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio
+async def test_a_worker_that_is_not_essential_fails_without_ending_the_pod(captured_signals):
+    '''A one-shot startup job that raises is logged; the pod keeps running until it is told to stop.'''
+    def start(_stop, _health):
+        async def once():
+            raise RuntimeError('resume failed')
+        return [once(), _terminate_after(captured_signals, 0.05)]
+
+    with patch.object(pod_runner, 'logger') as log:
+        await asyncio.wait_for(run_pod(PodSpec('p', workers=[Worker('once', start, watched=False, essential=False)])),
+                               timeout=5)
+    assert any('once worker failed' in call.args[0] % call.args[1:] for call in log.error.call_args_list)
+    assert POD_LIFECYCLE.phase == Phase.STOPPED
+
+
+@pytest.mark.asyncio
+async def test_a_task_that_fails_while_the_pod_is_stopping_is_logged_and_not_raised(captured_signals):
+    '''Once the stop event is set the pod is already ending: what a task raises on the way out is not a new failure.'''
+    def start(stop, _health):
+        async def worker():
+            await stop.wait()
+            raise RuntimeError('broke while draining')
+        return [worker(), _terminate_after(captured_signals)]
+
+    with patch.object(pod_runner, 'logger') as log:
+        await asyncio.wait_for(run_pod(PodSpec('p', workers=[Worker('loop', start)])), timeout=5)
+    assert log.error.called

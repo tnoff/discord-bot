@@ -38,6 +38,7 @@ from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import get_logger, GeneralConfig
 from discord_core.utils.gc_census import GcCensusProfiler
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, PodName
 from discord_core.utils.loop_lag import EventLoopLagMonitor
 # HealthServer is intentionally NOT imported here — it transitively pulls in
 # sqlalchemy, which the dispatcher image (base extras only) does not install.
@@ -234,12 +235,20 @@ def setup_loop_health(general_config: GeneralConfig) -> None:
         LOOP_HEALTH.configure(general_config.monitoring.loop_health.stale_after_seconds)
 
 
-def setup_observability(general_config: GeneralConfig) -> logging.Logger:
-    '''Configure OTLP, logging, and profiling. Returns the main logger.'''
+def setup_observability(general_config: GeneralConfig, pod: PodName | None = None) -> logging.Logger:
+    '''
+    Configure OTLP, logging, and profiling. Returns the main logger.
+
+    ``pod`` names the pod on the lifecycle gauge from here, so everything the entrypoint does before ``run_pod`` (the
+    db pod's migrations, building every client) reads as STARTING instead of as no pod at all. ``run_pod`` names it
+    again, which does nothing.
+    '''
     logger_provider = setup_otlp(general_config)
     logger = setup_logging(general_config, logger_provider=logger_provider)
     setup_profiling(general_config, logger)
     setup_loop_health(general_config)
+    if pod is not None:
+        POD_LIFECYCLE.begin(pod.value)
     return logger
 
 

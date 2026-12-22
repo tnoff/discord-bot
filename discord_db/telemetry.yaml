@@ -12,6 +12,10 @@ logs:
     fields: {}
     levels:
     - INFO
+  discord_core.cli._lib.pod_runner:
+    fields: {}
+    levels:
+    - ERROR
 metrics:
   pod_lifecycle_phase:
     description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4

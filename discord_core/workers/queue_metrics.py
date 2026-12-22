@@ -20,9 +20,11 @@ from typing import ClassVar
 
 from opentelemetry.metrics import Observation
 
+from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.otel import (create_observable_gauge, METER_PROVIDER,
                                      AttributeNaming)
 from discord_core.utils.queue_depth import WAITING, publish_queue_depth
+from discord_core.workers.poller import poll_until_stopped
 
 logger = logging.getLogger(__name__)
 
@@ -85,20 +87,7 @@ class QueueMetricsBase:
         self._backoff_seconds = snapshot['backoff_seconds_remaining'] or 0
         self._failure_count = snapshot['failure_count']
 
-    async def run(self, stop_event: asyncio.Event,
-                  interval: float = DEFAULT_POLL_INTERVAL_SECONDS) -> None:
-        '''Refresh on each tick until stop_event is set.
-
-        The inter-tick wait is a bounded wait on stop_event so a shutdown is
-        picked up immediately rather than after the full interval.
-        '''
-        while not stop_event.is_set():
-            try:
-                await self.refresh()
-            except Exception:
-                logger.exception('%s :: refresh failed; keeping last values',
-                                 self.__class__.__name__)
-            try:
-                await asyncio.wait_for(stop_event.wait(), timeout=interval)
-            except asyncio.TimeoutError:
-                pass
+    async def run(self, stop_event: asyncio.Event, interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
+                  health: LoopHealth | None = None) -> None:
+        '''Refresh on each tick until stop_event is set, reporting into ``health`` when the pod watches it.'''
+        await poll_until_stopped(self.refresh, stop_event, interval, self.__class__.__name__, health)

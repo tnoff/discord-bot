@@ -70,6 +70,7 @@ class HealthServerBase:
     def __init__(self, port: int, bind_address: str, pod: str | None = None):
         self.pod = pod or self.POD_NAME
         self._tracked_servers: list = []
+        self._serving = False
         self.port = port
         self.bind_address = bind_address
 
@@ -85,9 +86,9 @@ class HealthServerBase:
         '''
         Name the HTTP servers this pod's readiness stands for. The pod runner calls it with the pod's servers.
 
-        The health server binds before the others and the lifecycle moves to RUNNING as soon as they are
-        scheduled, so without this a pod would answer ready for the moments before its own service port is
-        bound, which is what a TCP probe on that port used to guard.
+        The health server binds before the others, so without this a pod could answer ready for the moments
+        before its own service port is bound, which is what a TCP probe on that port used to guard. It also
+        keeps answering for them later: a server that stops accepting makes the pod not ready.
         '''
         self._tracked_servers = list(servers)
 
@@ -123,12 +124,21 @@ class HealthServerBase:
             logger.warning('Health probe failing: stalled background loops: %s', ', '.join(stalled))
         return ok and not stalled, {**extra, 'loops': loops}
 
+    @property
+    def is_serving(self) -> bool:
+        """True while the endpoint is bound and accepting requests; the pod runner waits on it before RUNNING."""
+        return self._serving
+
     async def serve(self):
         """Asyncio coroutine — schedule with asyncio.create_task()."""
         server = await asyncio.start_server(self._handle, self.bind_address, self.port)
+        self._serving = True
         logger.info(f'{type(self).__name__} listening on {self.bind_address}:{self.port}')
-        async with server:
-            await server.serve_forever()
+        try:
+            async with server:
+                await server.serve_forever()
+        finally:
+            self._serving = False
 
     async def _handle(self, reader, writer):
         """Handle a single HTTP request and write the response."""
