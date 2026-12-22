@@ -33,10 +33,10 @@ class RedisPingHealthServer(HealthServerBase):
     times out counts the same as one that fails.
 
     ``/ready``, ``/readyz`` and ``/readiness`` answer 200 when Redis answers a PING
-    within READINESS_PING_TIMEOUT_SECONDS and 503 otherwise. Nothing in Kubernetes
-    probes them today (the Services' readiness probes are TCP checks on the service
-    ports), so this is the probe to point at if a pod should leave its Service while
-    Redis is away. Every probe is counted on pod_ready_check either way.
+    within READINESS_PING_TIMEOUT_SECONDS, the pod is RUNNING and every HTTP server it
+    fronts is bound, and 503 otherwise. This is what each pod's Kubernetes readiness
+    probe asks, so a pod leaves its Service while Redis is away or its service port is
+    not yet bound. Every probe is counted on pod_ready_check, by outcome and by probe.
     '''
 
     # bandit B104: '0.0.0.0' default is intentional — health endpoint must be reachable from outside the container; override via MonitoringHealthServerConfig.bind_address

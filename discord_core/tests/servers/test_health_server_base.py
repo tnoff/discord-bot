@@ -14,6 +14,7 @@ import pytest
 
 from discord_core.servers.health_server_base import HealthServerBase
 from discord_core.utils.otel import AttributeNaming
+from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 
 class _AlwaysOk(HealthServerBase):
@@ -92,3 +93,44 @@ async def test_one_observation_per_probe(mocker):
     counter = mocker.patch('discord_core.servers.health_server_base._POD_READY_CHECK_COUNTER')
     await _probe(_AlwaysOk(port=0, bind_address='127.0.0.1', pod='bot'), path=b'/ready')
     assert counter.add.call_count == 1
+
+
+class _Server:
+    '''Stands in for one of the pod's HTTP servers.'''
+
+    def __init__(self, serving):
+        self.is_serving = serving
+
+
+@pytest.mark.asyncio
+async def test_readiness_waits_for_the_pods_servers_to_be_bound(mocker):
+    '''RUNNING is advanced as soon as the servers are scheduled, so readiness also asks that each is accepting.'''
+    mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
+    POD_LIFECYCLE.begin('broker')
+    POD_LIFECYCLE.advance(Phase.RUNNING)
+    bound = _Server(serving=False)
+    server = _AlwaysOk(port=0, bind_address='127.0.0.1', pod='broker')
+    server.track_servers([bound])
+    assert await _probe(server, b'/ready') == (503, {'status': 'unavailable', 'servers_not_serving': ['_Server']})
+    bound.is_serving = True
+    assert await _probe(server, b'/ready') == (200, {'status': 'ok'})
+
+
+@pytest.mark.asyncio
+async def test_liveness_does_not_ask_whether_the_servers_are_bound(mocker):
+    '''A server still binding must not get the pod killed.'''
+    mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
+    server = _AlwaysOk(port=0, bind_address='127.0.0.1', pod='broker')
+    server.track_servers([_Server(serving=False)])
+    assert (await _probe(server, b'/health'))[0] == 200
+
+
+@pytest.mark.asyncio
+async def test_each_probe_is_counted_under_the_probe_it_answered(mocker):
+    '''A liveness check is not a readiness check: the series says which one failed.'''
+    counter = mocker.patch('discord_core.servers.health_server_base._POD_READY_CHECK_COUNTER')
+    server = _AlwaysOk(port=0, bind_address='127.0.0.1', pod='search')
+    await _probe(server, b'/health')
+    await _probe(server, b'/ready')
+    assert [call.args[1][AttributeNaming.PROBE.value] for call in counter.add.call_args_list] == [
+        'liveness', 'readiness']

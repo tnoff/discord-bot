@@ -132,6 +132,8 @@ class AttributeNaming(Enum):
     STATE = 'state'
     SERVER = 'server'
     OUTCOME = 'outcome'
+    # Which probe a health check answered: liveness (/health) or readiness (/ready).
+    PROBE = 'probe'
     # The route TEMPLATE a client called ('/dispatch/send'), never a filled-in
     # path: templates are bounded by the route table, request ids are not.
     PATH = 'path'

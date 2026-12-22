@@ -1,0 +1,1 @@
+- `pod_ready_check` is documented with its new `probe` label (liveness or readiness) from `discord_core` 3.73 (#1254).
