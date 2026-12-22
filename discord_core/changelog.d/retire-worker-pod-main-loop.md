@@ -1,1 +1,0 @@
-- Removed `worker_pod_main_loop`: the downloader and search pods build their own `PodSpec` and call `run_pod`, like every other pod, so each declares its jobs as `Worker`s watched under their own names. `worker_pod` keeps the shared pieces (`require_redis_manager`, `require_broker_url`, `build_redis_health_server`, `drive_loop`, `stale_block_sweep`) (#1254).

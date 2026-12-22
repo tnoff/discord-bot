@@ -1,1 +1,0 @@
-- Pins core 3.75.0. The metrics poller is a watched worker (`worker_healthy{worker="command_metrics"}`), and the pod names itself on the lifecycle from the top of its entrypoint. `guild_teardown` stays unwatched: it is a task per request, with no loop to stall (#1254).

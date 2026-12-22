@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.9] - 2026-12-22
+
+### Changed
+
+- Pins core 3.75.0. The metrics poller is a watched worker (`worker_healthy{worker="broker_metrics"}`), so gauges frozen by a dead poller read as a stalled worker, and the pod names itself on the lifecycle from the top of its entrypoint (#1254).
+
 ## [3.14.8] - 2026-12-22
 
 ### Changed

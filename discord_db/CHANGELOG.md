@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.8] - 2026-12-22
+
+### Changed
+
+- Pins core 3.75.0, and the pod names itself on the lifecycle before it migrates the database, so the migrations read as STARTING instead of as no pod at all (#1254).
+
 ## [3.5.7] - 2026-12-22
 
 ### Changed
