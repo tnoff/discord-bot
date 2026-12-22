@@ -745,6 +745,9 @@ spans:
         unbounded: one per command request; span attribute only, never a metric label
       music.guild_id:
         unbounded: a Discord guild id; span attribute only, never a metric label
+      queue:
+        values:
+        - commands
     description: Run one command taken off the command queue for a guild; command.name
       says which
     kind: consumer

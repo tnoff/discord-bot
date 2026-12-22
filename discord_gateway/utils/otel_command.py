@@ -23,7 +23,7 @@ from opentelemetry import trace
 from discord.ext.commands import Context
 
 from discord_core.utils.discord_context import DiscordContextNaming
-from discord_core.utils.otel import async_otel_span_wrapper
+from discord_core.utils.otel import ORIGIN_EXTERNAL, AttributeNaming, async_otel_span_wrapper
 
 
 def command_span_attributes(ctx: Context) -> dict:
@@ -58,6 +58,11 @@ def command_wrapper(function):
         if ctx:
             span_name = f'{ctx.command.cog.qualified_name.lower()}.{ctx.command.name}'
         attributes = command_span_attributes(ctx) if ctx else None
+        # A SERVER span, as a request to a pod is, but the request is a Discord user's: tag it, so an error rate
+        # over these can be told apart from the pods' own and nobody has to know it by its service.
+        attributes = {**(attributes or {}), AttributeNaming.ORIGIN.value: ORIGIN_EXTERNAL}
         async with async_otel_span_wrapper(span_name, attributes=attributes, kind=trace.SpanKind.SERVER):
             return await function(*args, **kwargs)
+    # Marks the command as wrapped, so a test can check that every command a cog registers goes through it.
+    _wrapper.command_wrapped = True
     return _wrapper

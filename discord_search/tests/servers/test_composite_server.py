@@ -17,6 +17,8 @@ from discord_core.servers.base import AiohttpServerBase
 
 from discord_search.servers.composite_server import CompositeHttpServer
 
+from testing.tracing_support import record_spans
+
 
 class _RouteFamily(AiohttpServerBase):
     '''Minimal AiohttpServerBase with one GET route, for merge tests.'''
@@ -138,3 +140,13 @@ async def test_serve_marks_children_up_then_down():
     await composite.drain_and_stop(timeout=1.0)
     await asyncio.wait_for(task, timeout=5)
     assert child.heartbeat_value() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_request_no_family_serves_is_an_unmatched_span(mocker):
+    '''Only the merged app can see a request no child has a route for.'''
+    exporter = record_spans(mocker)
+    composite = CompositeHttpServer([_RouteFamily('/search/spotify', 'spotify')])
+    async with TestClient(TestServer(composite.build_app())) as tc:
+        assert (await tc.get('/search/nothing')).status == 404
+    assert [span.name for span in exporter.get_finished_spans()] == ['GET unmatched']

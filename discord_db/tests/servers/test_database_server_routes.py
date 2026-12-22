@@ -16,6 +16,7 @@ from functools import partial
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
+from opentelemetry.trace import StatusCode
 
 from discord_core.routes import database as database_routes
 from discord_core.types.database_requests import REQUESTS
@@ -28,6 +29,7 @@ from discord_db.servers.database_server import DatabaseHttpServer
 
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 from testing.db_helpers import async_mock_session
+from testing.tracing_support import record_spans
 
 GUILD = 4101
 CHANNEL = 4102
@@ -111,3 +113,20 @@ async def test_each_route_is_served(fake_engine, route):  #pylint:disable=redefi
         payload = await response.json()
     assert response.status == 200
     assert payload['error'] is None
+
+
+@pytest.mark.asyncio
+async def test_a_store_failure_is_a_200_envelope_and_an_error_span(mocker, fake_engine):  #pylint:disable=redefined-outer-name
+    '''The wire answer is the contract callers parse; the span is what the server error rate reads, and a
+    failing store has to show in it. A second playlist of the same name breaks the unique constraint.'''
+    exporter = record_spans(mocker)
+    server = await _server(fake_engine)
+    route = next(r for r in database_routes.ALL if _key(r) == ('playlist', 'create_playlist'))
+    async with TestClient(TestServer(server.build_app())) as client:
+        response = await client.request(route.method, route.template, json={'guild_id': GUILD, 'name': 'seed'})
+        payload = await response.json()
+    assert response.status == 200
+    assert payload['error'] is not None
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == f'{route.method} {route.template}']
+    assert span.status.status_code is StatusCode.ERROR
+    assert span.attributes['http.status_code'] == 200

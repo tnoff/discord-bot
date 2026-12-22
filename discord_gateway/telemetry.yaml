@@ -162,6 +162,166 @@ spans:
         - '503'
     description: Serve or call POST /v1/guilds/{guild_id}/teardown
     kind: client
+  general.hello:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - hello
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `hello` command in the general cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  general.meta:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - meta
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `meta` command in the general cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  general.roll:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - roll
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `roll` command in the general cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  markov.list-channels:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - list-channels
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `list-channels` command in the markov cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  markov.off:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - 'off'
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `off` command in the markov cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  markov.on:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - 'on'
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `on` command in the markov cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  markov.speak:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - speak
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `speak` command in the markov cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.bump:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - bump
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `bump` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
   music.cleanup:
     attributes:
       discord.guild: &id001
@@ -169,11 +329,71 @@ spans:
     description: 'Tear down one guild: stop its player, drop its queue and leave the
       voice channel'
     kind: consumer
+  music.clear:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - clear
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `clear` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
   music.cog_unload:
     attributes: {}
     description: 'Shut the music cog down: clean up every guild and stop the background
       tasks'
     kind: internal
+  music.create:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - create
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `create` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.delete:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - delete
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `delete` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
   music.gateway_intent:
     attributes:
       music.guild_id:
@@ -184,6 +404,9 @@ spans:
         - move_messages
         - stop
         - wake
+      queue:
+        values:
+        - gateway_intent
     description: Carry out one gateway intent claimed from the broker (music.intent.kind
       says which)
     kind: consumer
@@ -192,6 +415,86 @@ spans:
       discord.guild: *id001
     description: Find or create the player for one guild
     kind: internal
+  music.history:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - history
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `history` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.item-add:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - item-add
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `item-add` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.item-remove:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - item-remove
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `item-remove` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.join:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - join
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `join` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
   music.join_voice:
     attributes:
       discord.channel:
@@ -199,6 +502,106 @@ spans:
       discord.guild: *id001
     description: Join a guild voice channel
     kind: client
+  music.list:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - list
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `list` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.merge:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - merge
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `merge` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.move-messages:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - move-messages
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `move-messages` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.music-stats:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - music-stats
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `music-stats` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.play:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - play
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `play` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
   music.play_track:
     attributes:
       discord.guild: *id001
@@ -230,3 +633,323 @@ spans:
     description: A track the player believes is playing while the voice client has
       stopped, with no end-of-track callback (observation only; an ERROR span)
     kind: internal
+  music.queue:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - queue
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `queue` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.random-play:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - random-play
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `random-play` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.remove:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - remove
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `remove` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.rename:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - rename
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `rename` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.save-history:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - save-history
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `save-history` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.save-queue:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - save-queue
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `save-queue` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.show:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - show
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `show` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.shuffle:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - shuffle
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `shuffle` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.skip:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - skip
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `skip` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  music.stop:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - stop
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `stop` command in the music cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  roleassignment.add:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - add
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `add` command in the role cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  roleassignment.available:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - available
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `available` command in the role cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  roleassignment.list:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - list
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `list` command in the role cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  roleassignment.remove:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - remove
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `remove` command in the role cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  roleassignment.users:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - users
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `users` command in the role cog; origin=external,
+      ERROR only if the command raised
+    kind: server
+  urbandictionary.urban:
+    attributes:
+      discord.author:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      discord.context.command:
+        values:
+        - urban
+      discord.context.message:
+        unbounded: the text the user typed after the command; span attribute only,
+          never a metric label
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      origin:
+        values:
+        - external
+    description: A Discord user's `urban` command in the urban dictionary cog; origin=external,
+      ERROR only if the command raised
+    kind: server

@@ -303,6 +303,6 @@ which constructs it does and does not follow.
 | `discord_core/utils/retry.py:152` | span name not statically determinable | `span_name or f'{OTEL_SPAN_PREFIX}.retry_broker_command'` |
 | `discord_core/utils/track_queuer.py:54` | span name not statically determinable | `f'{self.span_prefix}.add_source_to_player'` |
 | `discord_gateway/clients/http_commands_client.py:99` | span name not statically determinable | `span_name` |
-| `discord_gateway/utils/otel_command.py:61` | span name not statically determinable | `span_name` |
+| `discord_gateway/utils/otel_command.py:64` | span name not statically determinable | `span_name` |
 
 <!-- END GENERATED(exempt-span-appendix) -->

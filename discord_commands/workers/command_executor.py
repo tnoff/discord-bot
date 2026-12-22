@@ -31,14 +31,13 @@ from asyncio import CancelledError, Task, create_task
 from logging import Logger, getLogger
 from typing import Awaitable, Callable
 
-from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import StatusCode
 from pydantic import BaseModel
 
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import parse_args
 from discord_core.utils.loop_health import LoopHealth
-from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_context
+from discord_core.utils.otel import consumer_span
 from discord_core.workers.drain import drain_tasks
 
 from discord_commands.workers.command_claims import CommandClaims
@@ -46,6 +45,8 @@ from discord_commands.workers.command_metrics import CommandOutcome, record_disc
 from discord_commands.workers.redelivery import INTERRUPTED_MESSAGE, reruns
 
 OTEL_SPAN_PREFIX = 'commands'
+# The queue this executor consumes, as `queue_depth` names it.
+COMMANDS_QUEUE = 'commands'
 # The budget a job gets to finish what it holds once SIGTERM lands, when it names none. The whole shutdown
 # runs inside the pod's termination grace period, so the jobs drain side by side (cli/commands.py).
 DEFAULT_DRAIN_SECONDS = 10.0
@@ -231,9 +232,8 @@ class CommandExecutor:
         '''Run one command's handler inside a span linked to the gateway span that sent it.'''
         attributes = {'music.guild_id': envelope.guild_id, 'command.name': command,
                       'command.request_id': request_id}
-        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.run', kind=SpanKind.CONSUMER,
-                                           attributes=attributes,
-                                           links=span_links_from_context(span_context)) as span:
+        async with consumer_span(f'{OTEL_SPAN_PREFIX}.run', COMMANDS_QUEUE, attributes=attributes,
+                                 span_contexts=[span_context]) as span:
             try:
                 await self.handlers[command](envelope, args)
             except Exception:

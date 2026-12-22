@@ -1,0 +1,1 @@
+- The composite server records request spans, so a request none of its route families serves is visible as an unmatched-request span (#1254).
