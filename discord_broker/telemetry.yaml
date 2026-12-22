@@ -987,6 +987,17 @@ spans:
     description: 'Handle one finished download taken off the download result queue:
       hand it to the waiting request, retry it or reap it'
     kind: consumer
+  broker.record_history_event:
+    attributes:
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      queue:
+        values:
+        - history_event
+    description: 'Record one play of a track taken off the history queue: count it
+      in the guild''s analytics and add it to the history playlist, or put it back
+      to retry'
+    kind: consumer
   music.broker.cache_cleanup:
     attributes:
       music.broker.evict_all:

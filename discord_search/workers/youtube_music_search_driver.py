@@ -30,16 +30,13 @@ import logging
 from asyncio import QueueEmpty
 from typing import Awaitable, Callable
 
-from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import StatusCode
 
 from discord_core.exceptions import YoutubeMusicRetryException
 from discord_core.types.download import LifecycleEvent, LifecycleStatusUpdate
 from discord_core.types.media_request import MediaRequest, media_request_attributes
 from discord_core.types.queue import PutsBlocked
-from discord_core.utils.otel import (
-    async_otel_span_wrapper, span_links_from_context,
-)
+from discord_core.utils.otel import consumer_span
 
 from discord_search.utils.integrations.common import YOUTUBE_VIDEO_PREFIX
 from discord_search.workers.search_track_queue import SearchTrackQueue
@@ -49,6 +46,8 @@ from discord_search.workers.search_track_queue import SearchTrackQueue
 # cutover, and a renamed span would have broken trace comparison across exactly
 # the window where a regression was most likely. Keep it.
 SEARCH_SPAN_NAME = 'music.search_youtube_music'
+# The queue this driver consumes, as `queue_depth` names it.
+SEARCH_QUEUE = 'search'
 
 # Longest a single iteration sleeps out a 429 backoff window.  A search backoff
 # runs wait_period_minimum * 2**failures (30 s doubling), which outgrows the
@@ -186,9 +185,10 @@ class YoutubeMusicSearchDriver:
 
         # Default lifecycle_stage is already SEARCHING — register_request rendered
         # the bundle when the request entered the pipeline.
-        async with async_otel_span_wrapper(SEARCH_SPAN_NAME, kind=SpanKind.CLIENT,
-                                           attributes=media_request_attributes(media_request),
-                                           links=span_links_from_context(media_request.span_context)) as span:
+        # The whole item is processed under this span, so it is the consumer's, not a call to anything.
+        async with consumer_span(SEARCH_SPAN_NAME, SEARCH_QUEUE,
+                                 attributes=media_request_attributes(media_request),
+                                 span_contexts=[media_request.span_context]) as span:
             self.logger.debug(f'Running youtube music search for input "{media_request.search_result.raw_search_string}"')
             try:
                 youtube_music_result = await self.search_client.resolve(media_request)

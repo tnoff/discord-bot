@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import redis
+from opentelemetry.trace import SpanKind
+from opentelemetry.trace.status import StatusCode
 
 from discord.errors import DiscordServerError, Forbidden, NotFound
 
@@ -19,6 +21,7 @@ from discord_dispatcher.workers.message_dispatcher import (
 )
 
 from testing.pod_state_support import worker_healthy_of
+from testing.tracing_support import record_spans
 from testing.fakes.asyncio_queues import AsyncioBundleStore, AsyncioWorkQueue
 from testing.fakes.asyncio_delete_schedule import AsyncioDeleteSchedule
 from testing.helpers import (
@@ -1089,6 +1092,58 @@ async def test_fetch_emojis_worker_stores_a_failure_as_the_result(fake_context):
     await dispatcher.stop()
 
     assert result['error']
+
+
+@pytest.mark.asyncio
+async def test_a_processed_item_is_a_consumer_span_on_the_dispatch_queue(fake_context, mocker):
+    '''Every item a worker takes is counted under the consumer error rate, whichever kind it is.'''
+    exporter = record_spans(mocker)
+    guild = fake_context['guild']
+    emoji = MagicMock()
+    emoji.id, emoji.name, emoji.animated = 1, 'wave', False
+    guild.emojis = [emoji]
+    dispatcher = make_dispatcher()
+    dispatcher.bot.guilds = [guild]
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_emojis('req-span', guild.id, 3)
+    await stored_result(dispatcher, 'req-span')
+    await dispatcher.stop()
+
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.fetch_emojis']
+    assert span.kind is SpanKind.CONSUMER
+    assert span.attributes['queue'] == 'dispatch'
+    assert span.status.status_code is StatusCode.OK
+
+
+@pytest.mark.asyncio
+async def test_a_failure_stored_as_the_result_is_an_error_span(fake_context, mocker):
+    '''The handler answers the caller with the failure instead of raising, so it has to mark the span itself.'''
+    exporter = record_spans(mocker)
+    dispatcher = make_dispatcher()  # no guilds: fetch_guild finds nothing
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_emojis('req-fault', fake_context['guild'].id, 3)
+    await stored_result(dispatcher, 'req-fault')
+    await dispatcher.stop()
+
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.fetch_emojis']
+    assert span.status.status_code is StatusCode.ERROR
+
+
+@pytest.mark.asyncio
+async def test_a_discord_404_stored_as_the_result_is_not_an_error_span(fake_context, mocker):
+    '''A channel or message that is gone is something the caller handles, not a fault of this pod.'''
+    exporter = record_spans(mocker)
+    dispatcher = make_dispatcher()
+    mocker.patch.object(dispatcher, '_dispatch_emojis_and_collect',
+                        AsyncMock(side_effect=NotFound(MagicMock(status=404), 'gone')))
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_emojis('req-gone', fake_context['guild'].id, 3)
+    result = await stored_result(dispatcher, 'req-gone')
+    await dispatcher.stop()
+
+    assert result['error_detail']['status'] == 404
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.fetch_emojis']
+    assert span.status.status_code is StatusCode.OK
 
 
 # ---------------------------------------------------------------------------

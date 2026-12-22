@@ -6,6 +6,8 @@ import logging
 import aiohttp
 import fakeredis.aioredis
 import pytest
+from opentelemetry.trace import SpanKind
+from opentelemetry.trace.status import StatusCode
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DatabaseUnavailable
@@ -17,6 +19,7 @@ from discord_broker.workers import history_worker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry, HISTORY_EVENTS_KEY
 from discord_broker.workers.history_worker import HistoryWorker, Outcome
 from testing.pod_state_support import clean_pod_state, queue_depth_of  # pylint: disable=unused-import
+from testing.tracing_support import record_spans
 
 MAX_SIZE = 7
 
@@ -187,6 +190,39 @@ async def test_a_db_that_cannot_answer_puts_the_record_back(env, error):
     assert await env.worker.process_one() is Outcome.DONE
     assert len(env.analytics.plays) == 1
     assert len(env.playlists.written) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_record_is_one_consumer_span_on_the_history_queue(env, mocker):
+    '''The counted unit of work: a CONSUMER span naming its queue, OK when the play was recorded.'''
+    exporter = record_spans(mocker)
+    await env.push(_event(guild_id=3))
+    await env.worker.process_one()
+    (span,) = exporter.get_finished_spans()
+    assert span.name == 'broker.record_history_event'
+    assert span.kind is SpanKind.CONSUMER
+    assert span.attributes['queue'] == 'history_event'
+    assert span.status.status_code is StatusCode.OK
+
+
+@pytest.mark.asyncio
+async def test_an_idle_poll_opens_no_span(env, mocker):
+    exporter = record_spans(mocker)
+    await env.worker.process_one()
+    assert not exporter.get_finished_spans()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('error', [DatabaseUnavailable('down'), ValueError('no url')],
+                         ids=['transient', 'unrecordable'])
+async def test_a_record_that_failed_is_an_error_span(env, mocker, error):
+    '''A failed attempt counts under the consumer error rate, whether it will be retried or dropped.'''
+    exporter = record_spans(mocker)
+    await env.push(_event())
+    env.analytics.errors = [error]
+    await env.worker.process_one()
+    (span,) = exporter.get_finished_spans()
+    assert span.status.status_code is StatusCode.ERROR
 
 
 @pytest.mark.asyncio

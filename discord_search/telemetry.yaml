@@ -256,12 +256,15 @@ spans:
         - search
       music.media_request.uuid: &id004
         unbounded: one per request; span attribute only, never a metric label
+      queue:
+        values:
+        - search
       retry_count:
         values:
         - '0'
     description: One YouTube Music search request, from the music cog's search loop
       to the search pod
-    kind: client
+    kind: consumer
   search.check_source.check_source:
     attributes:
       music.media_request.search_string: *id001
@@ -278,11 +281,25 @@ spans:
         - search
         - youtube
       music.media_request.uuid: *id004
+      queue:
+        values:
+        - search_track
       retry_count:
         values:
         - '0'
     description: Queue one !play input for expansion into tracks
-    kind: internal
+    kind: consumer
+  search.expand_input:
+    attributes:
+      discord.guild:
+        values:
+        - '1'
+      queue:
+        values:
+        - search_input
+    description: Expand one !play input taken off the search input queue into tracks
+      and write them to the track queue
+    kind: consumer
   spotify.album_get:
     attributes:
       spotify.album.id:

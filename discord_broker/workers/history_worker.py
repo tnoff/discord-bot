@@ -22,10 +22,12 @@ import logging
 from enum import Enum
 
 import aiohttp
+from opentelemetry.trace.status import StatusCode
 
 from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.playlist import PlaylistItemWrite
 from discord_core.utils.loop_health import LoopHealth
+from discord_core.utils.otel import consumer_span
 from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
@@ -33,6 +35,8 @@ from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
 logger = logging.getLogger(__name__)
 
 LOOP_HISTORY_WORKER = 'history_worker'
+# The queue this worker consumes, as `queue_depth` names it.
+HISTORY_QUEUE = 'history_event'
 # Longest an idle worker waits for a wake token before it looks again; a token is left for every play record
 # queued or put back, so this only bounds a token that could not be written.
 DEFAULT_IDLE_INTERVAL_SECONDS = 5.0
@@ -109,31 +113,35 @@ class HistoryWorker:
         event = await self._queues.pop_history_event()
         if event is None:
             return Outcome.IDLE
-        try:
-            await self._record(event)
-        except asyncio.CancelledError:
-            # Only the pod's shutdown cancels the worker, once its drain budget is spent. The pop
-            # took the record off the list, so put it back for the next pod; `event` remembers
-            # what already succeeded, so the play is not counted twice.
-            logger.warning('Recording play of %s in guild %s cancelled at shutdown, putting it back',
-                           event.get('webpage_url'), event.get('guild_id'))
-            await self._queues.requeue_history_event(event)
-            raise
-        except TRANSIENT_ERRORS as exc:
-            event['attempts'] = int(event.get('attempts', 0)) + 1
-            if event['attempts'] >= self._max_attempts:
-                logger.error('Giving up recording play of %s in guild %s after %s attempts: %s',
-                             event.get('webpage_url'), event.get('guild_id'), event['attempts'], exc)
+        async with consumer_span('broker.record_history_event', HISTORY_QUEUE,
+                                 attributes={'discord.guild': int(event.get('guild_id') or 0)}) as span:
+            try:
+                await self._record(event)
+            except asyncio.CancelledError:
+                # Only the pod's shutdown cancels the worker, once its drain budget is spent. The pop
+                # took the record off the list, so put it back for the next pod; `event` remembers
+                # what already succeeded, so the play is not counted twice.
+                logger.warning('Recording play of %s in guild %s cancelled at shutdown, putting it back',
+                               event.get('webpage_url'), event.get('guild_id'))
+                await self._queues.requeue_history_event(event)
+                raise
+            except TRANSIENT_ERRORS as exc:
+                span.set_status(StatusCode.ERROR)
+                event['attempts'] = int(event.get('attempts', 0)) + 1
+                if event['attempts'] >= self._max_attempts:
+                    logger.error('Giving up recording play of %s in guild %s after %s attempts: %s',
+                                 event.get('webpage_url'), event.get('guild_id'), event['attempts'], exc)
+                    return Outcome.DONE
+                logger.warning('Could not record play of %s in guild %s (attempt %s of %s), will retry: %s',
+                               event.get('webpage_url'), event.get('guild_id'), event['attempts'],
+                               self._max_attempts, exc)
+                await self._queues.requeue_history_event(event)
+                return Outcome.RETRY
+            except Exception:
+                span.set_status(StatusCode.ERROR)
+                logger.exception('Dropping unrecordable play record %s', event)
                 return Outcome.DONE
-            logger.warning('Could not record play of %s in guild %s (attempt %s of %s), will retry: %s',
-                           event.get('webpage_url'), event.get('guild_id'), event['attempts'],
-                           self._max_attempts, exc)
-            await self._queues.requeue_history_event(event)
-            return Outcome.RETRY
-        except Exception:
-            logger.exception('Dropping unrecordable play record %s', event)
             return Outcome.DONE
-        return Outcome.DONE
 
     async def run(self, stop_event: asyncio.Event, health: LoopHealth) -> None:
         '''

@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import fakeredis.aioredis
 import pytest
+from opentelemetry.trace import SpanKind
+from opentelemetry.trace.status import StatusCode
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.cogs.music_helpers.common import SearchType
@@ -12,6 +14,8 @@ from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.search import SearchCollection, SearchResult
 from discord_core.types.search_input import SearchInputRequest
+
+from testing.tracing_support import record_spans
 
 from discord_search.workers.search_input_queue import SearchInputQueue
 from discord_search.workers.search_input_worker import (
@@ -145,6 +149,25 @@ async def test_an_input_delivered_too_often_is_given_up_on():
     await rig.worker.run_once(asyncio.Event())
     rig.broker.fail_bundle_input.assert_awaited_once_with('b1', GAVE_UP_MESSAGE.format(search='a song'))
     rig.search_client.check_source.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('failure,expected', [(None, StatusCode.OK), ('search', StatusCode.OK), ('gave_up', StatusCode.ERROR)])
+async def test_an_input_is_one_consumer_span_that_is_error_only_when_given_up_on(mocker, failure, expected):
+    '''A search that found nothing is the user's input, a decision; an input the pod gave up on is a fault.'''
+    exporter = record_spans(mocker)
+    rig = Rig()
+    if failure == 'search':
+        rig.search_client.check_source.side_effect = SearchException('bad', user_message='nope')
+    await rig.inputs.submit_input(make_input())
+    if failure == 'gave_up':
+        for _ in range(MAX_DELIVERIES):
+            await rig.inputs.claim(0)
+    await rig.worker.run_once(asyncio.Event())
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'search.expand_input']
+    assert span.kind is SpanKind.CONSUMER
+    assert span.attributes['queue'] == 'search_input'
+    assert span.status.status_code is expected
 
 
 @pytest.mark.asyncio

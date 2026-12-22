@@ -228,6 +228,33 @@ spans:
     description: Run yt-dlp for one request; the download.* and egress.* attributes
       describe the format chosen and the VPN exit that carried it
     kind: client
+  downloader.process_request:
+    attributes:
+      discord.idle_poll:
+        values:
+        - 'True'
+      music.media_request.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.media_request.requester:
+        unbounded: a Discord user id; span attribute only, never a metric label
+      music.media_request.search_string:
+        unbounded: what the user typed after !play; span attribute only, never a metric
+          label
+      music.media_request.search_type:
+        values:
+        - direct
+        - search
+      music.media_request.uuid:
+        unbounded: a request uuid; span attribute only, never a metric label
+      queue:
+        values:
+        - download
+      retry_count:
+        values:
+        - '0'
+    description: Download one request taken off the download queue and hand its result
+      to the broker, or put it back to retry
+    kind: consumer
   downloader.upload_s3:
     attributes: {}
     description: Upload one finished download to the object store cache
