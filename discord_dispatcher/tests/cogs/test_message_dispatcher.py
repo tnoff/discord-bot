@@ -1508,6 +1508,74 @@ async def test_worker_loop_propagates_cancelled_error(mocker):
 
 
 # ---------------------------------------------------------------------------
+# A worker cancelled at shutdown puts its item back
+# ---------------------------------------------------------------------------
+
+async def _cancel_while_dispatching(dispatcher, member, payload):
+    '''Run the real worker loop with one dequeued item whose dispatch is cancelled; returns once it has propagated.'''
+    dispatcher._work_queue.dequeue = AsyncMock(return_value=(member, payload))  # pylint: disable=protected-access
+    dispatcher._dispatch_item = AsyncMock(side_effect=asyncio.CancelledError())  # pylint: disable=protected-access
+    dispatcher._work_queue.enqueue = AsyncMock()  # pylint: disable=protected-access
+    dispatcher._work_queue.enqueue_unique = AsyncMock()  # pylint: disable=protected-access
+    with pytest.raises(asyncio.CancelledError):
+        await dispatcher._worker_loop()  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('member,priority', [
+    ('mutable:key', DispatchPriority.HIGH),
+    ('remove:key', DispatchPriority.HIGH),
+    ('update_channel:key', DispatchPriority.HIGH),
+    ('delete:1:2', DispatchPriority.NORMAL),
+])
+async def test_a_cancelled_unique_item_goes_back_without_clobbering_a_newer_payload(member, priority):
+    '''Items keyed on what they act on go back collapsing with any entry queued since, whose payload is newer.'''
+    dispatcher = make_dispatcher()
+    await _cancel_while_dispatching(dispatcher, member, {'k': 'v'})
+    dispatcher._work_queue.enqueue_unique.assert_awaited_once_with(  # pylint: disable=protected-access
+        member, {'k': 'v'}, priority, overwrite=False)
+    dispatcher._work_queue.enqueue.assert_not_awaited()  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('member,priority', [
+    ('send:abc', DispatchPriority.NORMAL),
+    ('fetch_history:abc', DispatchPriority.LOW),
+    ('fetch_emojis:abc', DispatchPriority.LOW),
+    ('guild_roles:abc', DispatchPriority.LOW),
+])
+async def test_a_cancelled_one_off_item_goes_back_as_its_own_entry(member, priority):
+    '''A send or a fetch is its own entry (its member is a fresh id), so it goes back as one at its priority.'''
+    dispatcher = make_dispatcher()
+    await _cancel_while_dispatching(dispatcher, member, {'k': 'v'})
+    dispatcher._work_queue.enqueue.assert_awaited_once_with(member, {'k': 'v'}, priority)  # pylint: disable=protected-access
+    dispatcher._work_queue.enqueue_unique.assert_not_awaited()  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_item_of_an_unknown_kind_is_logged_and_dropped(caplog):
+    '''There is nowhere to put back what the loop does not know how to queue; it says so rather than guessing.'''
+    dispatcher = make_dispatcher()
+    with caplog.at_level('ERROR'):
+        await _cancel_while_dispatching(dispatcher, 'mystery:1', {})
+    assert 'unknown queue member mystery:1' in caplog.text
+    dispatcher._work_queue.enqueue.assert_not_awaited()  # pylint: disable=protected-access
+    dispatcher._work_queue.enqueue_unique.assert_not_awaited()  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_a_put_back_that_fails_is_logged_and_the_cancel_still_propagates(caplog):
+    '''Shutdown is not held up by Redis being away: the loss is logged with the member, and the cancel goes on.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.dequeue = AsyncMock(return_value=('send:abc', {}))  # pylint: disable=protected-access
+    dispatcher._dispatch_item = AsyncMock(side_effect=asyncio.CancelledError())  # pylint: disable=protected-access
+    dispatcher._work_queue.enqueue = AsyncMock(side_effect=redis.exceptions.ConnectionError('gone'))  # pylint: disable=protected-access
+    with caplog.at_level('ERROR'), pytest.raises(asyncio.CancelledError):
+        await dispatcher._worker_loop()  # pylint: disable=protected-access
+    assert 'could not put send:abc back' in caplog.text
+
+
+# ---------------------------------------------------------------------------
 # Tombstone: prevent a trailing mutable from re-creating a removed bundle
 # ---------------------------------------------------------------------------
 
