@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.79] - 2026-12-22
+
+### Changed
+
+- `pod_ready_check` is documented with its new `probe` label (liveness or readiness) from `discord_core` 3.73 (#1254).
+
 ## [3.17.78] - 2026-12-22
 
 ### Changed

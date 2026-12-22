@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.73.0] - 2026-12-22
+
+### Changed
+
+- A pod's readiness (`/ready`) now also requires every HTTP server the pod fronts to be bound and accepting (`HealthServerBase.track_servers`, called by `run_pod`; a failing payload names them under `servers_not_serving`). RUNNING is advanced as soon as the servers are scheduled, so this closes the window where a pod answered ready before its service port was bound, which is what the pods' TCP readiness probes used to guard. Liveness is unchanged.
+- `pod_ready_check` gains a `probe` label (`liveness` or `readiness`). It used to count a `/health` check and a `/ready` check as one series, so a pod could look ready on a metric that was only counting liveness (#1254).
+
 ## [3.72.0] - 2026-12-22
 
 ### Changed
