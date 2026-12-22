@@ -1,0 +1,113 @@
+'''
+Every route the database server registers is served once, against the real stores, in this pod's own tests.
+
+The db pod's telemetry manifest is collected from `discord_db/tests`, and the route spans in it come from
+requests that ran there. The server was only ever driven from `tests/integration`, whose runs belong to no
+pod's manifest, so the manifest listed two of its 29 routes and the generated docs said the pod served two.
+
+This drives each route in the registry once over aiohttp's TestClient, against the same SQLite-backed stores
+the pod builds. A route added to the registry without a body here fails `test_every_route_has_a_body`, and
+a route missing from the manifest fails `tests/checks/test_route_coverage.py`.
+'''
+# NOTE: test names here deliberately avoid being exactly 40 characters long.
+# trufflehog's Lob detector matches `test_` + 35 chars, so a 40-char test
+# function name is reported as a VERIFIED secret and fails pr-check:secrets.
+from functools import partial
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from discord_core.routes import database as database_routes
+from discord_core.types.database_requests import REQUESTS
+
+from discord_db.clients.guild_analytics_client import GuildAnalyticsClient
+from discord_db.clients.markov_client import MarkovClient
+from discord_db.clients.playlist_client import PlaylistClient
+from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
+from discord_db.servers.database_server import DatabaseHttpServer
+
+from testing.db_helpers import fake_engine  #pylint:disable=unused-import
+from testing.db_helpers import async_mock_session
+
+GUILD = 4101
+CHANNEL = 4102
+ITEM = {'video_url': 'https://media.example/item', 'title': 'an item', 'uploader': 'someone'}
+MEDIA_REQUEST = {
+    'guild_id': GUILD, 'channel_id': CHANNEL, 'requester_id': 4103, 'requester_name': 'requester',
+    'search_result': {'search_type': 'direct', 'raw_search_string': 'https://media.example/item'},
+}
+
+#: One valid body per route, keyed `(group, route)` like `REQUESTS`. Ids that match no row are fine: the
+#: store answers "nothing there", which is still a served request, and it is the route that is under test.
+BODIES = {
+    ('guild_analytics', 'get_analytics'): {'guild_id': GUILD},
+    ('guild_analytics', 'record_play'): {'guild_id': GUILD, 'duration_seconds': 30, 'cache_hit': False},
+    ('markov', 'list_guild_channel_ids'): {'guild_id': GUILD},
+    ('markov', 'get_channel'): {'guild_id': GUILD, 'channel_id': CHANNEL},
+    ('markov', 'add_channel'): {'guild_id': GUILD, 'channel_id': CHANNEL},
+    ('markov', 'remove_channel'): {'guild_id': GUILD, 'channel_id': CHANNEL},
+    ('markov', 'generate_words'): {'guild_id': GUILD, 'count': 3, 'first_word': None},
+    ('playlist', 'list_playlists'): {'guild_id': GUILD},
+    ('playlist', 'count_playlists'): {'guild_id': GUILD},
+    ('playlist', 'get_playlist'): {'playlist_id': 1},
+    ('playlist', 'get_playlist_by_name'): {'guild_id': GUILD, 'name': 'mix'},
+    ('playlist', 'get_history_playlist'): {'guild_id': GUILD},
+    ('playlist', 'ensure_history_playlist'): {'guild_id': GUILD},
+    ('playlist', 'create_playlist'): {'guild_id': GUILD, 'name': 'mix'},
+    ('playlist', 'delete_playlist'): {'playlist_id': 1},
+    ('playlist', 'rename_playlist'): {'playlist_id': 1, 'name': 'renamed'},
+    ('playlist', 'mark_queued'): {'playlist_id': 1},
+    ('playlist', 'get_playlist_size'): {'playlist_id': 1},
+    ('playlist', 'list_items'): {'playlist_id': 1},
+    ('playlist', 'add_items'): {'playlist_id': 1, 'items': [ITEM], 'max_size': 10},
+    ('playlist', 'delete_item'): {'item_id': 1},
+    ('playlist', 'delete_item_by_index'): {'playlist_id': 1, 'index': 0},
+    ('playlist', 'record_history_item'): {'playlist_id': 1, 'item': ITEM, 'max_size': 10},
+    ('video_cache', 'iterate_file'): {'media_download': {'request': MEDIA_REQUEST}},
+    ('video_cache', 'get_webpage_url_item'): {'media_request': MEDIA_REQUEST},
+    ('video_cache', 'remove_video_cache'): {'video_cache_ids': [1], 'base_paths': []},
+    ('video_cache', 'ready_remove'): {'evict_all': False},
+    ('video_cache', 'get_deletable_entries'): {},
+    ('video_cache', 'get_cache_count'): {},
+}
+
+
+async def _server(engine) -> DatabaseHttpServer:
+    '''The db pod's server over every store group, on a real SQLite engine.
+
+    One playlist is seeded, id 1, because adding an item to a playlist that does not exist is a foreign-key
+    failure, not a served request.
+    '''
+    sessions = partial(async_mock_session, engine)
+    playlists = PlaylistClient(sessions)
+    await playlists.create_playlist(GUILD, 'seed')
+    return DatabaseHttpServer(
+        guild_analytics_store=GuildAnalyticsClient(sessions),
+        markov_store=MarkovClient(sessions),
+        playlist_store=playlists,
+        video_cache_store=VideoCacheClient(5, sessions),
+    )
+
+
+def _key(route) -> tuple[str, str]:
+    '''`(group, route)` from `/v2/database/{group}/{route}`.'''
+    group, name = route.template.rsplit('/', 2)[-2:]
+    return group, name
+
+
+def test_every_route_has_a_body():
+    '''A route added to the registry must be served here, so it reaches the manifest.'''
+    assert {_key(route) for route in database_routes.ALL} == set(BODIES)
+    assert set(BODIES) == set(REQUESTS)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('route', database_routes.ALL, ids=lambda route: route.template)
+async def test_each_route_is_served(fake_engine, route):  #pylint:disable=redefined-outer-name
+    '''Each route answers 200 with no error envelope: the handler ran and its store call succeeded.'''
+    server = await _server(fake_engine)
+    async with TestClient(TestServer(server.build_app())) as client:
+        response = await client.request(route.method, route.template, json=BODIES[_key(route)])
+        payload = await response.json()
+    assert response.status == 200
+    assert payload['error'] is None
