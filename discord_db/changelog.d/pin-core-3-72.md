@@ -1,0 +1,1 @@
+- Pinned `discord_core` to 3.72.0 (#1254).

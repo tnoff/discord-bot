@@ -12,27 +12,6 @@ logs:
     levels:
     - ERROR
 metrics:
-  dispatch_request:
-    description: HttpDispatchClient request outcomes, by route template
-    labels:
-      outcome:
-        values:
-        - breaker_open
-        - failure
-        - success
-        - timeout
-      path:
-        values:
-        - /v1/dispatch/delete
-        - /v1/dispatch/fetch_emojis
-        - /v1/dispatch/fetch_history
-        - /v1/dispatch/remove_mutable
-        - /v1/dispatch/results
-        - /v1/dispatch/send
-        - /v1/dispatch/update_mutable
-        - /v1/dispatch/update_mutable_channel
-    type: counter
-    unit: '1'
   pod_lifecycle_phase:
     description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
       stopped'
