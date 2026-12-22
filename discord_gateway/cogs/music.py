@@ -444,6 +444,7 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
 
         guilds = []
         for _guild_id, player in self.players.items():
+            player.check_playback()
             if player.shutdown_called:
                 reason = player.shutdown_reason or CleanupReason.QUEUE_TIMEOUT
                 self.logger.debug(f'Identified guild where music player shutdown called {player.guild.id}, reason: {reason.value}, sending to cleanup')

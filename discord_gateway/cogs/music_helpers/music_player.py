@@ -6,7 +6,7 @@ from time import time, monotonic
 
 from discord import PCMAudio
 from discord.errors import ClientException
-from opentelemetry.trace import SpanKind
+from opentelemetry.trace import SpanKind, StatusCode
 from s3_client import ObjectDigestMismatch, ObjectStorageException
 from s3_client.aio import get_file_async
 
@@ -15,7 +15,7 @@ from discord_core.types.media_download import MediaDownload, media_download_attr
 from discord_core.utils.common import get_logger, LoggingConfig
 from discord_core.utils.common import return_loop_runner
 from discord_core.utils.discord_context import DiscordContextNaming
-from discord_core.utils.otel import async_otel_span_wrapper, span_links_from_context
+from discord_core.utils.otel import async_otel_span_wrapper, otel_span_wrapper, span_links_from_context
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.types.guild_queue import ClaimedDownload
 
@@ -42,6 +42,11 @@ VOICE_CLIENT_POLL_SECONDS = 0.5
 # now-playing record expires after 15s, so this survives two missed beats; a gateway that dies
 # stops beating and the record lapses, which is what lets a replacement take the track over.
 HEARTBEAT_INTERVAL_SECONDS = 5.0
+# How long the voice client may report neither playing nor paused, for a track the player believes is playing,
+# before check_playback calls it stalled. A track's end clears the belief first (the voice client's `after` sets
+# `next`), so this is only ever the gap between the audio stopping and the player noticing; a few seconds is
+# ordinary (the next track is being claimed), so it is well clear of that.
+PLAYBACK_STALL_GRACE_SECONDS = 15.0
 # How often an idle player asks the broker for its next track. The gateway's own enqueue wakes it
 # at once (see notify_enqueued), so this only bounds how long a track added by anything else waits.
 CLAIM_POLL_SECONDS = 1.0
@@ -117,6 +122,11 @@ class MusicPlayer:
         # Random things to store
         self.current_media_download: MediaDownload | None = None
         self.current_audio_source: PCMAudio | None = None
+        # See check_playback. When the voice client started the track (monotonic), when it was first seen not
+        # playing, and whether the stall has been reported (once per track).
+        self._playing_since: float | None = None
+        self._not_playing_since: float | None = None
+        self._stall_reported = False
         self.video_skipped: bool = False
         # Shutdown called externally
         self.shutdown_called: bool = False
@@ -356,6 +366,7 @@ class MusicPlayer:
             if queue_watch:
                 queue_watch.cancel()
             self.current_media_download = None
+            self._playing_since = None
 
     async def _start_track(self, claimed: ClaimedDownload) -> PCMAudio | None:
         '''
@@ -437,11 +448,55 @@ class MusicPlayer:
                 if not self.shutdown_called:
                     self.destroy(reason=CleanupReason.VOICE_DISCONNECT)
                 raise ExitEarlyException('No voice client in guild, ending loop') from e
+            self._playing_since = monotonic()
+            self._not_playing_since = None
+            self._stall_reported = False
             self.trigger_prefetch()
             self.logger.info(f'Now playing "{media_download.webpage_url}" requested '
                              f'by "{media_download.media_request.requester_id}" in guild {self.guild.id}, url '
                              f'"{media_download.webpage_url}"')
             return audio_source
+
+    def check_playback(self, grace_seconds: float = PLAYBACK_STALL_GRACE_SECONDS) -> bool:
+        '''
+        Notice a player whose track has stopped without the loop being told. Observes only.
+
+        The loop learns a track ended from the voice client's `after` callback, and the heartbeat is a separate
+        task, so if the audio stops without that callback the loop waits on `next` forever while the heartbeat
+        keeps the broker believing the track is playing. Nothing else would notice. Called every second from
+        the cleanup loop, it reports (once per track, as an ERROR `music.player_stalled` span) a track the
+        player believes is playing while the voice client has been neither playing nor paused for
+        `grace_seconds`. Returns True on the call that reports it.
+
+        Deliberately does nothing about it: ending the track from here is a change to make once the span has
+        shown whether this ever happens.
+        '''
+        voice_client = self.guild.voice_client
+        believed_playing = self._playing_since is not None and not self.next.is_set() and not self.shutdown_called
+        if not believed_playing or (voice_client is not None and (voice_client.is_playing() or voice_client.is_paused())):
+            self._not_playing_since = None
+            return False
+        now = monotonic()
+        if self._not_playing_since is None:
+            self._not_playing_since = now
+        stalled_for = now - self._not_playing_since
+        if stalled_for < grace_seconds or self._stall_reported:
+            return False
+        self._stall_reported = True
+        media_download = self.current_media_download
+        attributes = {
+            DiscordContextNaming.GUILD.value: self.guild.id,
+            'music.stall.voice_connected': voice_client is not None and voice_client.is_connected(),
+            'music.stall.seconds': round(stalled_for, 1),
+            'music.stall.track_seconds': round(now - self._playing_since, 1),
+        }
+        if media_download is not None:
+            attributes.update(media_download_attributes(media_download))
+        self.logger.warning(f'Player in guild {self.guild.id} believes a track is playing but the voice client '
+                            f'has not been playing for {stalled_for:.0f}s')
+        with otel_span_wrapper('music.player_stalled', kind=SpanKind.INTERNAL, attributes=attributes) as span:
+            span.set_status(StatusCode.ERROR, 'voice client stopped without the player being told')
+        return True
 
     def set_next(self, *_args, **_kwargs):
         '''

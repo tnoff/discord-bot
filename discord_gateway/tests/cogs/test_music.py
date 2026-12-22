@@ -415,6 +415,25 @@ async def test_cleanup_players_shutdown_called(fake_context, mocker):  #pylint:d
     cleanup_mock.assert_called_once_with(fake_context['guild'], reason=CleanupReason.USER_STOP)
 
 @pytest.mark.asyncio
+async def test_cleanup_players_checks_every_players_playback(fake_context, mocker):  #pylint:disable=redefined-outer-name
+    """Each pass of the loop asks every player whether the track it believes is playing still is."""
+    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
+    mocker.patch('discord_gateway.cogs.music.sleep', return_value=True)
+    players = []
+    for guild_id in (1, 2):
+        player = mocker.Mock()
+        player.shutdown_called = False
+        player.voice_channel_inactive_timeout = mocker.Mock(return_value=False)
+        cog.players[guild_id] = player
+        players.append(player)
+
+    await cog.cleanup_players()
+
+    for player in players:
+        player.check_playback.assert_called_once_with()
+
+
+@pytest.mark.asyncio
 async def test_cleanup_players_inactive_timeout_message(fake_context, mocker):  #pylint:disable=redefined-outer-name
     """Test that cleanup_players sends proper message for inactive timeout"""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
