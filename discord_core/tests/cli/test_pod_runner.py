@@ -320,6 +320,20 @@ async def test_each_worker_is_registered_for_health_under_its_own_name(captured_
 
 
 @pytest.mark.asyncio
+async def test_a_worker_that_does_not_gate_registers_as_one(captured_signals):
+    '''``gating=False`` reaches the registry, for a plain worker and one on a slow interval alike.'''
+    def start(_stop, _health):
+        return [_terminate_after(captured_signals)]
+
+    await asyncio.wait_for(run_pod(PodSpec('p', workers=[
+        Worker('plain', start, gating=False),
+        Worker('slow', lambda _stop, _health: [], interval_seconds=600, gating=False),
+        Worker('core', lambda _stop, _health: [])])), timeout=5)
+
+    assert [LOOP_HEALTH.get(name).gating for name in ('plain', 'slow', 'core')] == [False, False, True]
+
+
+@pytest.mark.asyncio
 async def test_an_unwatched_worker_registers_nothing_but_is_still_started_and_drained(captured_signals):
     '''A poller (or a worker that registers its own health) gets no entry from the runner.'''
     seen = {}

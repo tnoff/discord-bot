@@ -13,6 +13,7 @@ import json
 import pytest
 
 from discord_core.servers.health_server_base import HealthServerBase
+from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import AttributeNaming
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -134,3 +135,20 @@ async def test_each_probe_is_counted_under_the_probe_it_answered(mocker):
     await _probe(server, b'/ready')
     assert [call.args[1][AttributeNaming.PROBE.value] for call in counter.add.call_args_list] == [
         'liveness', 'readiness']
+
+
+@pytest.mark.asyncio
+async def test_a_stalled_loop_that_does_not_gate_is_named_but_does_not_fail_the_probe():
+    '''The payload says the backup is stalled; liveness stays 200. A gating loop beside it still 503s.'''
+    now = [0.0]
+    LOOP_HEALTH.register('backup', stale_after_seconds=60, time_func=lambda: now[0], gating=False)
+    core = LOOP_HEALTH.register('core', stale_after_seconds=60, time_func=lambda: now[0])
+    now[0] = 61.0
+    core.record_success()
+    status, payload = await _probe(_AlwaysOk(port=0, bind_address='127.0.0.1', pod='p'))
+    assert status == 200
+    assert payload['loops'] == {'backup': 'stalled', 'core': 'ok'}
+    now[0] = 130.0
+    status, payload = await _probe(_AlwaysOk(port=0, bind_address='127.0.0.1', pod='p'))
+    assert status == 503
+    assert payload['loops']['core'] == 'stalled'

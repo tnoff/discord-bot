@@ -88,6 +88,10 @@ class Worker:
       the drain, beside the HTTP servers and the other workers, with the same ``drain_seconds`` as the budget (past it the pod moves on, logged). It
       must stop taking work and return when the run it was on has finished.
 
+    ``gating=False`` for a job whose stalling must not fail the pod's probes (a backup whose bucket is down must not
+    take the database out of its Service). It is still watched: the ``worker_healthy`` gauge and the probe payload
+    report it truthfully, so it is its own alert. The default is a loop the pod is not healthy without.
+
     ``essential=False`` for a job the pod can live without (a one-shot startup job): if it raises, that is logged
     and the pod carries on. Every other worker that raises out of its coroutine ends the pod, because a pod
     whose worker is gone is no longer doing what it is for (see the module docstring).
@@ -99,6 +103,7 @@ class Worker:
     watched: bool = True
     stop: Callable[[], Awaitable] | None = None
     essential: bool = True
+    gating: bool = True
 
 
 @dataclass
@@ -168,9 +173,9 @@ def _start_worker(worker: Worker, stop_event: asyncio.Event, supervisor: _Superv
     health = None
     if worker.watched:
         if worker.interval_seconds is not None:
-            health = LOOP_HEALTH.register_for_interval(worker.name, worker.interval_seconds)
+            health = LOOP_HEALTH.register_for_interval(worker.name, worker.interval_seconds, gating=worker.gating)
         else:
-            health = LOOP_HEALTH.register(worker.name)
+            health = LOOP_HEALTH.register(worker.name, gating=worker.gating)
         publish_worker_health()
     return [supervisor.watch(asyncio.create_task(coro), f'{worker.name} worker', worker.essential)
             for coro in worker.start(stop_event, health) or []]

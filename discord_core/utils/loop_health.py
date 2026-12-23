@@ -67,13 +67,20 @@ class LoopHealth:
     that exited on purpose (shutdown / ExitEarlyException) is not a wedge, and
     must not 503 the health endpoint while the pod drains.
 
+    ``gating`` is whether this loop can fail the pod's probes (the default). A loop that is not gating is
+    still judged, reported on ``worker_healthy`` and named in the probe payload, with its real status; the
+    registry's probe answers (``is_healthy``, ``stalled_names``) just do not count it. It is for a job whose
+    failure is its own alert and not a reason to restart the pod or take it out of its Service: a backup whose
+    bucket is down must not take the database with it.
+
     ``time_func`` defaults to ``time.monotonic`` and can be replaced for tests.
     """
 
     def __init__(self, name: str, stale_after_seconds: float = DEFAULT_STALE_AFTER_SECONDS,
                  time_func: Callable[[], float] = time.monotonic, pinned: bool = False,
-                 draining: Callable[[], bool] = lambda: False):
+                 draining: Callable[[], bool] = lambda: False, gating: bool = True):
         self.name = name
+        self.gating = gating
         # Whether the pod is draining, read on every status check: a loop that stopped taking work because the
         # pod is shutting down is stopped, however long ago its last iteration was.
         self._draining = draining
@@ -201,7 +208,7 @@ class LoopHealthRegistry:
                 loop.stale_after_seconds = stale_after_seconds
 
     def register(self, name: str, stale_after_seconds: float | None = None,
-                 time_func: Callable[[], float] = time.monotonic) -> LoopHealth:
+                 time_func: Callable[[], float] = time.monotonic, gating: bool = True) -> LoopHealth:
         """
         Return the ``LoopHealth`` for *name*, creating it on first call.
 
@@ -213,6 +220,9 @@ class LoopHealthRegistry:
         Re-registering an existing name re-arms it rather than replacing it, so a
         cog that reloads (``cog_load`` after ``cog_unload``) keeps one series
         instead of orphaning the old entry at ``stopped``.
+
+        ``gating=False`` for a loop that must never fail a probe (see ``LoopHealth``). It is set when the loop
+        is first registered; re-registering keeps what it was.
         """
         existing = self._loops.get(name)
         if existing is not None:
@@ -224,12 +234,13 @@ class LoopHealthRegistry:
             time_func=time_func,
             pinned=stale_after_seconds is not None,
             draining=lambda: self._draining,
+            gating=gating,
         )
         self._loops[name] = loop
         return loop
 
     def register_for_interval(self, name: str, interval_seconds: float,
-                              time_func: Callable[[], float] = time.monotonic) -> LoopHealth:
+                              time_func: Callable[[], float] = time.monotonic, gating: bool = True) -> LoopHealth:
         """
         Register a loop that sleeps ``interval_seconds`` per iteration.
 
@@ -242,6 +253,7 @@ class LoopHealthRegistry:
             name,
             stale_after_seconds=max(self._stale_after_seconds, interval_seconds * _INTERVAL_STALE_MULTIPLIER),
             time_func=time_func,
+            gating=gating,
         )
 
     def names(self) -> list[str]:
@@ -282,12 +294,12 @@ class LoopHealthRegistry:
 
     @property
     def is_healthy(self) -> bool:
-        """True when no registered loop is stalled."""
-        return all(loop.is_healthy for loop in self._loops.values())
+        """True when no gating loop is stalled. A loop registered with ``gating=False`` is not counted."""
+        return all(loop.is_healthy for loop in self._loops.values() if loop.gating)
 
     def stalled_names(self) -> list[str]:
-        """Names of currently stalled loops, for log lines."""
-        return [name for name, loop in self._loops.items() if not loop.is_healthy]
+        """Names of the gating loops that are stalled: what fails a probe, and what the log line names."""
+        return [name for name, loop in self._loops.items() if loop.gating and not loop.is_healthy]
 
 
 # Process-wide default registry. Entrypoints call configure(); loops call register().
