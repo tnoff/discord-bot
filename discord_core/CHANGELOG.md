@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.80.0] - 2026-12-23
+
+### Changed
+
+- Dispatch queue: one queue per guild, served by one worker at a time (#1254). `RedisDispatchQueue` keeps a sorted-set lane per guild and a `ready` set of guilds with work and no worker; `dequeue` claims a guild, and `serving(payload)` holds it while the item runs (refreshed, and released however the item ends). `WorkQueue` gains `serving` and `recover` (puts back a guild a dead worker stranded, and moves what the old shared queue held into lanes). Pods adopt it in their own release.
+
 ## [3.79.0] - 2026-12-23
 
 ### Changed
