@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.79.0] - 2026-12-23
+
+### Changed
+
+- `consumer_span` takes `parent=`, a serialised span context to open the span as a child of, and `parent_context` builds the context for `async_otel_span_wrapper(context=...)`. `MediaRequest.trace_parent` carries a track's own trace root across pods, so a track's search, download and result can share one trace while the command stays a link (#1254).
+
 ## [3.78.1] - 2026-12-22
 
 ### Changed
