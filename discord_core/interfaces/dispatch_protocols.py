@@ -5,6 +5,7 @@ BundleStore and WorkQueue define the interface that both in-process
 (asyncio) and Redis-backed implementations must satisfy.
 '''
 from abc import ABC, abstractmethod
+from contextlib import AbstractAsyncContextManager
 
 
 class BundleStore(ABC):
@@ -47,7 +48,19 @@ class WorkQueue(ABC):
 
     @abstractmethod
     async def dequeue(self, timeout: float = 1.0) -> tuple[str, dict] | None:
-        '''Pop the highest-priority item; return (member, payload) or None on timeout.'''
+        '''Pop the most urgent item of a guild nobody is serving; return (member, payload) or None on timeout.
+
+        Each guild has a queue of its own, served by one worker at a time: the guild stays held until the item
+        has been run inside ``serving``, and no other worker is given one of its items before then.'''
+
+    @abstractmethod
+    def serving(self, payload: dict) -> AbstractAsyncContextManager:
+        '''Hold the guild of a dequeued item while it runs, and hand the guild back after, however it ends.'''
+
+    @abstractmethod
+    async def recover(self) -> int:
+        '''Put back work no worker would find (a guild left unserved by a worker that died, items a pod from
+        before the per-guild queues left behind); return how many were put back.'''
 
     @abstractmethod
     async def acquire_lock(self, bundle_key: str) -> bool:

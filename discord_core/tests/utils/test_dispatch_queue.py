@@ -1,12 +1,14 @@
 '''Tests for RedisDispatchQueue — the Redis sorted-set work queue.'''
+import asyncio
 import json
 from unittest.mock import AsyncMock
 
 import pytest
 
-from discord_core.utils.dispatch_queue import RedisDispatchQueue, dispatch_request_id
+from discord_core.utils.dispatch_queue import RedisDispatchQueue, dispatch_request_id, lane_for
 
-_QUEUE_KEY = 'discord_bot:dispatch:queue:0'
+_LANE_KEY = 'discord_bot:dispatch:lane:0:0'  # the lane of an item that names no guild
+_READY_KEY = 'discord_bot:dispatch:ready:0'
 
 
 # ---------------------------------------------------------------------------
@@ -61,7 +63,7 @@ async def test_enqueue_unique_stores_payload_and_adds_member(dispatch_queue, red
     await dispatch_queue.enqueue_unique('mutable:k1', {'key': 'k1'}, priority=0)
     raw = await redis_client.get(RedisDispatchQueue.payload_key('mutable:k1'))
     assert json.loads(raw) == {'key': 'k1'}
-    count = await redis_client.zcard(_QUEUE_KEY)
+    count = await redis_client.zcard(_LANE_KEY)
     assert count == 1
 
 
@@ -69,9 +71,9 @@ async def test_enqueue_unique_stores_payload_and_adds_member(dispatch_queue, red
 async def test_enqueue_unique_nx_preserves_existing_position(dispatch_queue, redis_client):
     '''A second enqueue_unique for the same member does not change its queue position (NX).'''
     await dispatch_queue.enqueue_unique('mutable:dup', {'v': 1}, priority=0)
-    score1 = await redis_client.zscore(_QUEUE_KEY, 'mutable:dup')
+    score1 = await redis_client.zscore(_LANE_KEY, 'mutable:dup')
     await dispatch_queue.enqueue_unique('mutable:dup', {'v': 2}, priority=1)
-    score2 = await redis_client.zscore(_QUEUE_KEY, 'mutable:dup')
+    score2 = await redis_client.zscore(_LANE_KEY, 'mutable:dup')
     assert score1 == score2
 
 
@@ -116,7 +118,7 @@ async def test_enqueue_stores_payload_and_adds_member(dispatch_queue, redis_clie
     await dispatch_queue.enqueue('send:uuid-1', {'content': 'hi'}, priority=0)
     raw = await redis_client.get(RedisDispatchQueue.payload_key('send:uuid-1'))
     assert json.loads(raw) == {'content': 'hi'}
-    count = await redis_client.zcard(_QUEUE_KEY)
+    count = await redis_client.zcard(_LANE_KEY)
     assert count == 1
 
 
@@ -140,7 +142,7 @@ async def test_dequeue_removes_item_from_queue(dispatch_queue, redis_client):
     '''dequeue removes the item from the sorted set.'''
     await dispatch_queue.enqueue('send:uuid-3', {'x': 1}, priority=0)
     await dispatch_queue.dequeue(timeout=1.0)
-    count = await redis_client.zcard(_QUEUE_KEY)
+    count = await redis_client.zcard(_LANE_KEY)
     assert count == 0
 
 
@@ -206,3 +208,303 @@ async def test_get_result_returns_none_when_missing(dispatch_queue):
     '''get_result returns None for an unknown request_id.'''
     result = await dispatch_queue.get_result('nonexistent-req')
     assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Lanes: one queue per guild, one worker per guild
+# ---------------------------------------------------------------------------
+
+def _lane(guild_id):
+    return f'discord_bot:dispatch:lane:0:{guild_id}'
+
+
+def _serving(guild_id):
+    return f'discord_bot:dispatch:serving:0:{guild_id}'
+
+
+@pytest.mark.parametrize('payload, lane', [
+    ({'guild_id': 7}, '7'),
+    ({'guild_id': '7'}, '7'),
+    ({'params': {'guild_id': 7}}, '7'),
+    ({'guild_id': 7, 'params': {'guild_id': 8}}, '7'),
+    ({'key': 'k'}, '0'),
+    ({'params': None}, '0'),
+])
+def test_lane_for(payload, lane):
+    '''An item's lane is its guild, from the top level or a guild-roles call's params, else the shared lane 0.'''
+    assert lane_for(payload) == lane
+
+
+@pytest.mark.asyncio
+async def test_item_goes_to_its_guilds_lane_and_the_guild_is_ready(dispatch_queue, redis_client):
+    '''An item is queued in its own guild's lane, and the guild waits in ready, scored by that item.'''
+    await dispatch_queue.enqueue('send:a', {'guild_id': 7}, priority=1)
+    assert await redis_client.zrange(_lane(7), 0, -1) == ['send:a']
+    assert await redis_client.zscore(_READY_KEY, '7') == await redis_client.zscore(_lane(7), 'send:a')
+
+
+@pytest.mark.asyncio
+async def test_ready_is_scored_by_the_most_urgent_item(dispatch_queue, redis_client):
+    '''A more urgent item arriving later moves the guild up, and a less urgent one leaves it where it is.'''
+    await dispatch_queue.enqueue('send:normal', {'guild_id': 7}, priority=1)
+    normal = await redis_client.zscore(_READY_KEY, '7')
+    await dispatch_queue.enqueue('send:low', {'guild_id': 7}, priority=2)
+    assert await redis_client.zscore(_READY_KEY, '7') == normal
+    await dispatch_queue.enqueue('send:high', {'guild_id': 7}, priority=0)
+    assert await redis_client.zscore(_READY_KEY, '7') < normal
+    assert await redis_client.zcard(_READY_KEY) == 1
+
+
+@pytest.mark.asyncio
+async def test_guild_with_the_more_urgent_work_is_served_first(dispatch_queue):
+    '''Across guilds, the guild whose most urgent item is the most urgent goes first.'''
+    await dispatch_queue.enqueue('send:a', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:b', {'guild_id': 2}, priority=0)
+    member, _ = await dispatch_queue.dequeue(timeout=1.0)
+    assert member == 'send:b'
+
+
+@pytest.mark.asyncio
+async def test_a_guild_is_not_given_to_a_second_worker_until_released(dispatch_queue):
+    '''While one item of a guild is out, none of its others is handed out, but other guilds are served.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:b1', {'guild_id': 2}, priority=1)
+    first = await dispatch_queue.dequeue(timeout=1.0)
+    other = await dispatch_queue.dequeue(timeout=1.0)
+    assert first[0] == 'send:a1'
+    assert other[0] == 'send:b1'
+    assert await dispatch_queue.dequeue(timeout=0.05) is None
+
+
+@pytest.mark.asyncio
+async def test_release_hands_the_guild_back_and_keeps_its_order(dispatch_queue, redis_client):
+    '''After a release the guild's next item is served, oldest first within a priority.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    first = await dispatch_queue.dequeue(timeout=1.0)
+    assert await redis_client.zscore(_READY_KEY, '1') is None
+    await dispatch_queue.release(first[1])
+    assert await redis_client.exists(_serving(1)) == 0
+    second = await dispatch_queue.dequeue(timeout=1.0)
+    assert [first[0], second[0]] == ['send:a1', 'send:a2']
+
+
+@pytest.mark.asyncio
+async def test_release_of_an_empty_lane_leaves_nothing_ready(dispatch_queue, redis_client):
+    '''A guild with no more work is not put back.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    await dispatch_queue.release(payload)
+    assert await redis_client.zcard(_READY_KEY) == 0
+    assert await redis_client.exists(_serving(1)) == 0
+
+
+@pytest.mark.asyncio
+async def test_item_queued_while_its_guild_is_served_waits_for_the_release(dispatch_queue, redis_client):
+    '''An enqueue for a served guild does not make it ready: the release does, with the new item in the lane.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    assert await redis_client.zcard(_READY_KEY) == 0
+    await dispatch_queue.release(payload)
+    assert await redis_client.zrange(_READY_KEY, 0, -1) == ['1']
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a2'
+
+
+@pytest.mark.asyncio
+async def test_serving_releases_the_guild_when_the_block_ends(dispatch_queue, redis_client):
+    '''Inside the block the guild is held; after it, ready again if it has work.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    async with dispatch_queue.serving(payload):
+        assert await redis_client.exists(_serving(1)) == 1
+        assert await redis_client.zcard(_READY_KEY) == 0
+    assert await redis_client.exists(_serving(1)) == 0
+    assert await redis_client.zrange(_READY_KEY, 0, -1) == ['1']
+
+
+@pytest.mark.asyncio
+async def test_serving_releases_the_guild_when_the_block_raises(dispatch_queue, redis_client):
+    '''A failing item does not hold its guild.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    with pytest.raises(RuntimeError):
+        async with dispatch_queue.serving(payload):
+            raise RuntimeError('boom')
+    assert await redis_client.zrange(_READY_KEY, 0, -1) == ['1']
+
+
+@pytest.mark.asyncio
+async def test_serving_releases_the_guild_when_the_worker_is_cancelled(dispatch_queue, redis_client):
+    '''A cancelled worker hands its guild back, so the item put back at shutdown is served by the next start.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    entered = asyncio.Event()
+
+    async def work():
+        async with dispatch_queue.serving(payload):
+            entered.set()
+            await asyncio.sleep(30)
+
+    task = asyncio.create_task(work())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert await redis_client.exists(_serving(1)) == 0
+
+
+@pytest.mark.asyncio
+async def test_serving_keeps_the_hold_alive_while_the_block_runs(dispatch_queue, redis_client, mocker):
+    '''A long item refreshes its hold, so it is not mistaken for a dead worker's.'''
+    mocker.patch('discord_core.utils.dispatch_queue._SERVING_REFRESH', 0.01)
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    async with dispatch_queue.serving(payload):
+        await redis_client.expire(_serving(1), 2)
+        await asyncio.sleep(0.1)
+        assert await redis_client.ttl(_serving(1)) > 2
+
+
+@pytest.mark.asyncio
+async def test_refresh_does_not_bring_back_a_hold_that_expired(dispatch_queue, redis_client, mocker):
+    '''A refresh that finds the hold gone (it expired) makes none, so recover can serve the guild.'''
+    mocker.patch('discord_core.utils.dispatch_queue._SERVING_REFRESH', 0.01)
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    async with dispatch_queue.serving(payload):
+        await redis_client.delete(_serving(1))
+        await asyncio.sleep(0.05)
+        assert await redis_client.exists(_serving(1)) == 0
+
+
+@pytest.mark.asyncio
+async def test_expired_payload_does_not_hold_the_guild(dispatch_queue, redis_client):
+    '''An item whose payload is gone is dropped, and the guild's next item is still served.'''
+    await dispatch_queue.enqueue('orphan:1', {'guild_id': 1}, priority=0)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await redis_client.delete(RedisDispatchQueue.payload_key('orphan:1'))
+    assert await dispatch_queue.dequeue(timeout=1.0) is None
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a2'
+
+
+@pytest.mark.asyncio
+async def test_guild_emptied_by_another_pod_is_dropped_from_ready(dispatch_queue, redis_client):
+    '''A ready guild whose lane is already empty yields nothing and is not held.'''
+    await redis_client.zadd(_READY_KEY, {'5': 1})
+    assert await dispatch_queue.dequeue(timeout=1.0) is None
+    assert await redis_client.exists(_serving(5)) == 0
+    assert await redis_client.zcard(_READY_KEY) == 0
+
+
+@pytest.mark.asyncio
+async def test_guildless_items_share_a_lane(dispatch_queue, redis_client):
+    '''Items that name no guild queue together in lane 0 and are served one at a time too.'''
+    await dispatch_queue.enqueue('send:x', {}, priority=1)
+    await dispatch_queue.enqueue('send:y', {}, priority=1)
+    assert await redis_client.zcard(_LANE_KEY) == 2
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:x'
+    assert await dispatch_queue.dequeue(timeout=0.05) is None
+
+
+@pytest.mark.asyncio
+async def test_workers_never_run_two_items_of_a_guild_at_once(dispatch_queue):
+    '''Four workers over three guilds: a guild's items run one at a time and in order, and all of them run.'''
+    guilds = (1, 2, 3)
+    for guild in guilds:
+        for index in range(5):
+            await dispatch_queue.enqueue(f'send:{guild}-{index}', {'guild_id': guild}, priority=1)
+    running = {guild: 0 for guild in guilds}
+    most = {guild: 0 for guild in guilds}
+    done = []
+
+    async def worker():
+        while (item := await dispatch_queue.dequeue(timeout=0.05)) is not None:
+            member, payload = item
+            guild = payload['guild_id']
+            async with dispatch_queue.serving(payload):
+                running[guild] += 1
+                most[guild] = max(most[guild], running[guild])
+                await asyncio.sleep(0.005)
+                done.append(member)
+                running[guild] -= 1
+
+    await asyncio.gather(*(worker() for _ in range(4)))
+    assert most == {1: 1, 2: 1, 3: 1}
+    assert len(done) == 15
+    for guild in guilds:
+        assert [m for m in done if m.startswith(f'send:{guild}-')] == [f'send:{guild}-{i}' for i in range(5)]
+
+
+@pytest.mark.asyncio
+async def test_a_busy_guild_does_not_hold_up_another(dispatch_queue):
+    '''A guild that is mid-item does not stop a second worker from serving another guild.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:b1', {'guild_id': 2}, priority=1)
+    await dispatch_queue.dequeue(timeout=1.0)
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:b1'
+
+
+# ---------------------------------------------------------------------------
+# recover
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_recover_moves_the_old_shared_queue_into_lanes(dispatch_queue, redis_client):
+    '''What a pod from before the per-guild queues left in the shared queue moves to its guild's lane, keeping its score.'''
+    old_key = 'discord_bot:dispatch:queue:0'
+    await redis_client.set(RedisDispatchQueue.payload_key('send:old'), json.dumps({'guild_id': 4}))
+    await redis_client.zadd(old_key, {'send:old': 123})
+    await redis_client.zadd(old_key, {'send:gone': 124})
+    assert await dispatch_queue.recover() == 1
+    assert await redis_client.zscore(_lane(4), 'send:old') == 123
+    assert await redis_client.zcard(old_key) == 0
+    assert await redis_client.zrange(_READY_KEY, 0, -1) == ['4']
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:old'
+
+
+@pytest.mark.asyncio
+async def test_recover_does_not_queue_a_mutable_bundle_twice(dispatch_queue, redis_client):
+    '''A bundle already queued in its lane stays one entry, with the newer payload.'''
+    await dispatch_queue.enqueue_unique('mutable:k', {'guild_id': 4, 'v': 'new'}, priority=1)
+    await redis_client.zadd('discord_bot:dispatch:queue:0', {'mutable:k': 1})
+    await redis_client.set(RedisDispatchQueue.payload_key('mutable:k'), json.dumps({'guild_id': 4, 'v': 'new'}))
+    await dispatch_queue.recover()
+    assert await redis_client.zcard(_lane(4)) == 1
+    assert json.loads(await redis_client.get(RedisDispatchQueue.payload_key('mutable:k')))['v'] == 'new'
+
+
+@pytest.mark.asyncio
+async def test_recover_readies_a_guild_stranded_by_a_worker_that_died(dispatch_queue, redis_client):
+    '''A lane with work that is neither ready nor held (its worker died after taking the guild) is put back.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await redis_client.zpopmin(_READY_KEY)
+    assert await dispatch_queue.recover() == 1
+    assert await redis_client.zrange(_READY_KEY, 0, -1) == ['1']
+
+
+@pytest.mark.asyncio
+async def test_recover_leaves_a_held_guild_and_a_ready_guild_alone(dispatch_queue, redis_client):
+    '''A guild a worker is serving, and one already waiting, are not touched.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:b1', {'guild_id': 2}, priority=1)
+    await dispatch_queue.dequeue(timeout=1.0)
+    assert await dispatch_queue.recover() == 0
+    assert await redis_client.zrange(_READY_KEY, 0, -1) == ['2']
+
+
+@pytest.mark.asyncio
+async def test_a_dead_workers_hold_expires_and_recover_serves_the_guild_again(dispatch_queue, redis_client):
+    '''A worker that dies mid-item leaves its hold to expire; recover then puts the guild's remaining work back.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await dispatch_queue.dequeue(timeout=1.0)
+    assert await dispatch_queue.recover() == 0
+    await redis_client.delete(_serving(1))
+    assert await dispatch_queue.recover() == 1
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a2'

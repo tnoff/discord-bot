@@ -82,6 +82,15 @@ async def test_work_queue_enqueue_dequeue_roundtrip():
 
 
 @pytest.mark.asyncio
+async def test_work_queue_serving_and_recover_are_no_ops():
+    '''The in-memory queue has no per-guild lanes: serving holds nothing and recover finds nothing.'''
+    q = AsyncioWorkQueue()
+    async with q.serving({'guild_id': 1}):
+        pass
+    assert await q.recover() == 0
+
+
+@pytest.mark.asyncio
 async def test_work_queue_enqueue_unique_deduplicates():
     '''enqueue_unique ignores a second enqueue for the same member.'''
     q = AsyncioWorkQueue()
