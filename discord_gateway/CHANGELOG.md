@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.93] - 2026-12-23
+
+### Changed
+
+- Pins the core that no longer has `pod_ready_check`; the metric is gone from the manifest (#1254).
+
 ## [3.17.92] - 2026-12-23
 
 ### Changed
