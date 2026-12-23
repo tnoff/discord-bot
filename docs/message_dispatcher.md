@@ -110,22 +110,6 @@ at call-time via `bot.get_channel()`.
 
 Enqueue a single message deletion at NORMAL priority.
 
-### `fetch_object(guild_id, func, max_retries=3, allow_404=False)`
-
-Enqueue `func` at LOW priority and block until the worker executes it. Runs after
-all HIGH and NORMAL items for the guild, ensuring background reads (channel history,
-fetch_message) do not compete with message sends and edits.
-
-The worker applies retry logic internally. If the call raises, the exception is
-logged at ERROR level and re-raised at the caller's `await` site.
-
-```python
-messages = await dispatcher.fetch_object(
-    guild_id,
-    partial(channel.history, limit=100),
-)
-```
-
 ## Mutable bundles
 
 A `MessageMutableBundle` tracks the live Discord message objects for a given key.
@@ -155,7 +139,10 @@ owns the schedule instead (`discord_dispatcher/workers/delete_schedule.py`):
    bundle is still dropped from the bundle store right away; the schedule holds
    the message ids from then on.
 2. Every dispatcher pod runs a sweeper (every 5 seconds) that claims due entries
-   and deletes them. The claim is one Lua script using Redis's clock: it returns
+   and queues each as a `scheduled_delete:` item in its guild's queue, where a
+   worker deletes it in turn with that guild's other requests (a delete still
+   queued when its lease runs out is claimed again but queued once, and keeps the
+   attempt count it was queued with). The claim is one Lua script using Redis's clock: it returns
    due entries and pushes each one 60 seconds into the future (a lease), so two
    pods never both claim an entry and a pod that dies mid-delete has the entry
    retried after the lease.
@@ -249,7 +236,7 @@ in Redis and the poll returns 200.
 | `general.redis_url` | (required) | Redis connection URL |
 | `general.dispatch_process_id` | auto UUID | Pod identifier used in Redis lock keys |
 | `general.dispatch_shard_id` | `0` | Selects which Redis queue shard to use |
-| `general.dispatch_worker_count` | `4` | Number of concurrent Redis worker coroutines |
+| `general.dispatch_worker_count` | `2` | Number of worker coroutines. A guild's queue is served by one at a time, so this is how many guilds are served at once |
 
 **Bot/cog pods** — forward all dispatch calls to the dispatcher over HTTP:
 
@@ -268,7 +255,7 @@ general:
     port: 8082
   dispatch_process_id: "dispatcher"
   dispatch_shard_id: 0
-  dispatch_worker_count: 4
+  dispatch_worker_count: 2
   monitoring:
     health_server:
       enabled: true

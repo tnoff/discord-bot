@@ -33,6 +33,10 @@ added channel with months of history) is worked down `max_deletes_per_check` mes
 batch first, rather than all at once, which keeps the deletes under Discord's rate limit. Raising it drains a
 backlog faster but earns more `429` retries.
 
+The scan makes no Discord call of its own. It queues each channel's history read as a `fetch_history` item in the
+guild's queue (LOW priority) and waits for the result, up to two minutes, so the read takes its turn behind the
+guild's other requests like everything else, and the deletes it schedules are queued by the sweeper the same way.
+
 With several dispatcher replicas only one scans per interval: a short Redis lock
 (`discord_bot:dispatch:delete_messages_scan`) stops every replica fetching the same history. The lock is not
 needed for correctness. Scheduling a message twice replaces its entry, and deleting one that is already gone

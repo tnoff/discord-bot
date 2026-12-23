@@ -447,10 +447,11 @@ always an `HttpDispatchClient` talking to the `discord-dispatcher` pod. There
 is no in-process fallback and no config toggle any more; `dispatch_http_url`
 is a hard requirement of the bot process itself, checked before any cog is
 even loaded. `dispatch_fetch` is the one exception worth knowing about: it
-calls `self.dispatcher.fetch_object(...)`, which only the dispatcher-pod-only
-`MessageDispatcher` class implements — `HttpDispatchClient` has no
-`fetch_object` method, so calling `dispatch_fetch` from a real cog raises
-`AttributeError` today. It is exercised only in unit tests with a fake
+calls `self.dispatcher.fetch_object(...)`, which no dispatcher class
+implements any more (`MessageDispatcher` dropped it: a callable cannot be queued,
+and every call to Discord goes through a guild's queue) — `HttpDispatchClient`
+has no `fetch_object` method either, so calling `dispatch_fetch` from a real cog
+raises `AttributeError` today. It is exercised only in unit tests with a fake
 dispatcher; don't copy it into new code until that's reconciled.
 
 There is no `send_funcs` method — it does not exist anywhere in

@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
+import fakeredis.aioredis
 import pytest
 import redis
 from opentelemetry.trace import SpanKind
@@ -9,8 +10,10 @@ from opentelemetry.trace.status import StatusCode
 
 from discord.errors import DiscordServerError, Forbidden, NotFound
 
+from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import CogMissingRequiredArg
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.workers.redis_queues import RedisWorkQueue
 
 
 from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, DeleteMessagesLoop, ScanLock
@@ -61,6 +64,13 @@ async def drain_dispatcher(dispatcher, timeout=5.0):
     raise asyncio.TimeoutError('drain_dispatcher timed out')
 
 
+async def sweep_deletes(dispatcher):
+    '''One sweep, then the workers' part: every delete it queued is run, as a worker would.'''
+    await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+    while (item := await dispatcher._work_queue.dequeue(timeout=0.01)) is not None:  # pylint: disable=protected-access
+        await dispatcher._dispatch_item(*item)  # pylint: disable=protected-access
+
+
 # ---------------------------------------------------------------------------
 # Constructor
 # ---------------------------------------------------------------------------
@@ -78,9 +88,9 @@ def test_message_dispatcher_raises_when_disabled():
         )
 
 
-def test_num_workers_default_is_4():
-    '''_num_workers defaults to 4 when not configured.'''
-    assert make_dispatcher()._num_workers == 4  # pylint: disable=protected-access
+def test_num_workers_default_is_2():
+    '''_num_workers defaults to 2 when not configured.'''
+    assert make_dispatcher()._num_workers == 2  # pylint: disable=protected-access
 
 
 def test_num_workers_from_settings():
@@ -468,49 +478,6 @@ async def test_priority_ordering_high_before_normal(fake_context):
     pri2, _, _, _ = q.get_nowait()
     assert pri1 == DispatchPriority.HIGH
     assert pri2 == DispatchPriority.NORMAL
-
-
-# ---------------------------------------------------------------------------
-# fetch_object — runs directly, no queue
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_fetch_object_returns_result(fake_context):
-    '''fetch_object awaits the function and returns its result directly.'''
-    dispatcher = make_dispatcher()
-    guild_id = fake_context['guild'].id
-
-    async def my_fetch():
-        return 'hello'
-
-    result = await dispatcher.fetch_object(guild_id, my_fetch)
-    assert result == 'hello'
-
-
-@pytest.mark.asyncio
-async def test_fetch_object_propagates_exception(fake_context):
-    '''fetch_object propagates exceptions raised by the function.'''
-    dispatcher = make_dispatcher()
-    guild_id = fake_context['guild'].id
-
-    async def bad_fetch():
-        raise ValueError('boom')
-
-    with pytest.raises(ValueError, match='boom'):
-        await dispatcher.fetch_object(guild_id, bad_fetch)
-
-
-@pytest.mark.asyncio
-async def test_fetch_object_passes_max_retries(fake_context):
-    '''fetch_object accepts and respects max_retries.'''
-    dispatcher = make_dispatcher()
-    guild_id = fake_context['guild'].id
-
-    async def noop():
-        return 42
-
-    result = await dispatcher.fetch_object(guild_id, noop, max_retries=5)
-    assert result == 42
 
 
 # ---------------------------------------------------------------------------
@@ -1582,6 +1549,7 @@ async def _cancel_while_dispatching(dispatcher, member, payload):
     ('remove:key', DispatchPriority.HIGH),
     ('update_channel:key', DispatchPriority.HIGH),
     ('delete:1:2', DispatchPriority.NORMAL),
+    ('scheduled_delete:1:2:3', DispatchPriority.LOW),
 ])
 async def test_a_cancelled_unique_item_goes_back_without_clobbering_a_newer_payload(member, priority):
     '''Items keyed on what they act on go back collapsing with any entry queued since, whose payload is newer.'''
@@ -1943,11 +1911,11 @@ async def test_pending_delete_survives_dispatcher_replacement(fake_context):
 
     new_pod, _schedule, _clock = make_scheduled_dispatcher(channel, clock=clock, schedule=schedule)
     clock.now += 299
-    await new_pod._sweep_due_deletes()  # pylint: disable=protected-access
+    await sweep_deletes(new_pod)
     assert message.deleted is False
 
     clock.now += 2
-    await new_pod._sweep_due_deletes()  # pylint: disable=protected-access
+    await sweep_deletes(new_pod)
     assert message.deleted is True
     assert schedule.pending() == set()
 
@@ -1965,7 +1933,7 @@ async def test_two_pods_sweeping_delete_a_due_message_once(fake_context):
     clock.now += 11
     message.delete = AsyncMock()
 
-    await asyncio.gather(pod_a._sweep_due_deletes(), pod_b._sweep_due_deletes())  # pylint: disable=protected-access
+    await asyncio.gather(sweep_deletes(pod_a), sweep_deletes(pod_b))
 
     message.delete.assert_awaited_once()
 
@@ -1980,7 +1948,7 @@ async def test_already_deleted_message_counts_as_success(fake_context):
     await schedule.schedule(1, channel.id, 3, 0)
     clock.now += 1
 
-    await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+    await sweep_deletes(dispatcher)
 
     assert schedule.pending() == set()
 
@@ -1998,7 +1966,7 @@ async def test_a_scheduled_delete_is_a_consumer_span_that_is_error_when_it_faile
     channel.get_partial_message = MagicMock(return_value=MagicMock(delete=AsyncMock(side_effect=error)))
     await schedule.schedule(1, channel.id, 3, 0)
     clock.now += 1
-    await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+    await sweep_deletes(dispatcher)
     (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.scheduled_delete']
     assert span.kind is SpanKind.CONSUMER
     assert span.attributes['queue'] == 'delete_schedule'
@@ -2016,12 +1984,12 @@ async def test_failed_delete_is_retried_after_lease_then_given_up(fake_context, 
 
     for _attempt in range(4):
         clock.now += 1000
-        await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+        await sweep_deletes(dispatcher)
         assert schedule.pending() == {delete_member(1, channel.id, 3)}
 
     clock.now += 1000
     with caplog.at_level('ERROR'):
-        await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+        await sweep_deletes(dispatcher)
 
     assert schedule.pending() == set()
     assert 'giving up on scheduled delete of message 3' in caplog.text
@@ -2038,7 +2006,7 @@ async def test_server_error_survives_retry_helper_and_stays_scheduled(fake_conte
     await schedule.schedule(1, channel.id, 3, 0)
     clock.now += 1
 
-    await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+    await sweep_deletes(dispatcher)
 
     assert schedule.pending() == {delete_member(1, channel.id, 3)}
 
@@ -2231,3 +2199,449 @@ async def test_an_enqueue_is_a_producer_span_of_its_own_that_is_error_when_the_i
     assert span.attributes['queue'] == 'dispatch'
     assert [link.context.span_id for link in span.links] == [0xB7AD6B7169203331]
     assert (span.status.status_code is StatusCode.ERROR) is fails
+
+
+# ---------------------------------------------------------------------------
+# One queue per guild, one worker at a time
+# ---------------------------------------------------------------------------
+
+class UnavailableResponse(FakeResponse):
+    '''What Discord's edge answers during an outage: a 503, which is a fault, unlike FakeResponse's 404.'''
+
+    def __init__(self):
+        super().__init__()
+        self.status = 503
+        self.reason = 'Service Unavailable'
+
+
+class TrackedChannel(FakeChannel):
+    '''A channel whose sends record how many are in flight for its guild, and in what order they started.'''
+
+    def __init__(self, tracker, guild, hold=0.03):
+        super().__init__(guild=guild)
+        self.tracker = tracker
+        self.hold = hold
+
+    async def send(self, content=None, message_content=None, **kwargs):
+        in_flight = self.tracker['in_flight'].get(self.guild.id, 0) + 1
+        self.tracker['in_flight'][self.guild.id] = in_flight
+        self.tracker['peak'][self.guild.id] = max(self.tracker['peak'].get(self.guild.id, 0), in_flight)
+        self.tracker['started'].append(content)
+        try:
+            await asyncio.sleep(self.hold)
+            return await super().send(content=content, message_content=message_content, **kwargs)
+        finally:
+            self.tracker['in_flight'][self.guild.id] -= 1
+
+
+def make_tracker():
+    return {'in_flight': {}, 'peak': {}, 'started': []}
+
+
+def make_redis_dispatcher(channels, workers=4, delete_schedule=None):
+    '''A dispatcher on the real per-guild Redis queue (over fakeredis), as the pod runs it.'''
+    bot = fake_bot_yielder(channels=channels)()
+    queue = RedisWorkQueue(RedisManager.from_client(fakeredis.aioredis.FakeRedis(decode_responses=True)),
+                           shard_id=0, process_id='test-pod')
+    return MessageDispatcher(bot, {'general': {'dispatch_worker_count': workers}}, AsyncioBundleStore(), queue,
+                             delete_schedule or AsyncioDeleteSchedule())
+
+
+async def wait_until(condition, timeout=5.0):
+    '''Poll until condition() is true.'''
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not condition():
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError('condition not met in time')
+        await asyncio.sleep(0.01)
+
+
+@pytest.mark.asyncio
+async def test_a_guilds_requests_never_overlap_and_keep_their_order_while_other_guilds_run_alongside():
+    '''Four workers: a guild has one request in flight, in the order sent, and another guild is not held behind it.'''
+    tracker = make_tracker()
+    guild_a, guild_b = FakeGuild(), FakeGuild()
+    channel_a, channel_b = TrackedChannel(tracker, guild_a), TrackedChannel(tracker, guild_b)
+    dispatcher = make_redis_dispatcher([channel_a, channel_b])
+    await dispatcher.start()
+    for number in range(4):
+        dispatcher.send_message(guild_a.id, channel_a.id, f'a{number}')
+        await asyncio.sleep(0.01)  # a queue's order is by the millisecond it was queued in
+    dispatcher.send_message(guild_b.id, channel_b.id, 'b0')
+    await wait_until(lambda: len(channel_a.messages) == 4 and len(channel_b.messages) == 1)
+    await dispatcher.stop()
+
+    assert tracker['peak'][guild_a.id] == 1
+    assert [m.content for m in channel_a.messages] == ['a0', 'a1', 'a2', 'a3']
+    assert tracker['started'].index('b0') < tracker['started'].index('a3')
+
+
+@pytest.mark.asyncio
+async def test_a_retry_holds_the_guild_so_its_next_request_waits_behind_it(fake_context, mocker):
+    '''A fetch that is backing off keeps its guild: the send queued after it does not jump in.'''
+    async def backoff(_seconds):
+        await asyncio.sleep(0.05)  # a real pause, so another worker has the chance to jump the queue
+
+    mocker.patch('discord_core.utils.retry.async_sleep', new=backoff)
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    order = []
+
+    async def flaky_fetch_channel(_channel_id):
+        order.append('fetch')
+        if order.count('fetch') == 1:
+            raise DiscordServerError(UnavailableResponse(), 'upstream connect error')
+        return channel
+
+    real_send = channel.send
+
+    async def recording_send(*args, **kwargs):
+        order.append('send')
+        return await real_send(*args, **kwargs)
+
+    channel.send = recording_send
+    dispatcher = make_redis_dispatcher([channel])
+    dispatcher.bot.fetch_channel = flaky_fetch_channel
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_history('req', guild_id, channel.id, 10, None, None, True)
+    dispatcher.send_message(guild_id, channel.id, 'after')
+    await wait_until(lambda: 'send' in order)
+    await dispatcher.stop()
+
+    assert order == ['fetch', 'fetch', 'send']
+
+
+@pytest.mark.asyncio
+async def test_a_failing_item_does_not_hold_its_guild(fake_context, mocker):
+    '''An item that raises hands its guild back, so the guild's next request is still served.'''
+    mocker.patch('discord_dispatcher.workers.message_dispatcher._WORKER_ERROR_BACKOFF_SECONDS', 0.01)
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    real_send = channel.send
+    calls = {'send': 0}
+
+    async def flaky_send(*args, **kwargs):
+        calls['send'] += 1
+        if calls['send'] == 1:
+            raise RuntimeError('boom')
+        return await real_send(*args, **kwargs)
+
+    channel.send = flaky_send
+    dispatcher = make_redis_dispatcher([channel], workers=1)
+    await dispatcher.start()
+    dispatcher.send_message(guild_id, channel.id, 'first')
+    await asyncio.sleep(0.01)  # a queue's order is by the millisecond it was queued in
+    dispatcher.send_message(guild_id, channel.id, 'second')
+    await wait_until(lambda: [m.content for m in channel.messages] == ['second'])
+    await dispatcher.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_worker_cancelled_at_shutdown_puts_its_item_back_and_hands_its_guild_back(fake_context, mocker):
+    '''The item goes back in its guild's queue, and the guild is ready for the next start.'''
+    mocker.patch('discord_dispatcher.workers.message_dispatcher._DRAIN_TIMEOUT_SECONDS', 0.05)
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    started = asyncio.Event()
+
+    async def stuck_send(*_args, **_kwargs):
+        started.set()
+        await asyncio.sleep(60)
+
+    channel.send = stuck_send
+    dispatcher = make_redis_dispatcher([channel], workers=1)
+    await dispatcher.start()
+    dispatcher.send_message(guild_id, channel.id, 'stuck')
+    await started.wait()
+    await dispatcher.stop()
+
+    client = dispatcher._work_queue._manager.client  # pylint: disable=protected-access
+    assert await client.zcard(f'discord_bot:dispatch:lane:0:{guild_id}') == 1
+    assert await client.zrange('discord_bot:dispatch:ready:0', 0, -1) == [str(guild_id)]
+    assert await client.exists(f'discord_bot:dispatch:serving:0:{guild_id}') == 0
+
+
+@pytest.mark.asyncio
+async def test_start_and_the_worker_loop_put_back_stranded_work(fake_context, caplog, mocker):
+    '''Stranded work is put back at start, then at most once an interval however many workers poll.'''
+    dispatcher = make_dispatcher(channels=[fake_context['channel']])
+    recover = mocker.patch.object(dispatcher._work_queue, 'recover',  # pylint: disable=protected-access
+                                  new=AsyncMock(side_effect=[2, 0, 0]))
+    with caplog.at_level('WARNING'):
+        await dispatcher.start()
+        await asyncio.sleep(0.1)
+        await dispatcher.stop()
+    assert recover.await_count == 1
+    assert 'put back 2 stranded queue entries' in caplog.text
+
+    mocker.patch('discord_dispatcher.workers.message_dispatcher._RECOVER_INTERVAL_SECONDS', 0.0)
+    dispatcher._next_recover = 0.0  # pylint: disable=protected-access
+    await dispatcher._recover_work_if_due()  # pylint: disable=protected-access
+    await dispatcher._recover_work_if_due()  # pylint: disable=protected-access
+    assert recover.await_count == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('failures,expected', [(1, StatusCode.OK), (99, StatusCode.ERROR)], ids=['recovered', 'gave-up'])
+async def test_a_fetch_that_fails_with_a_5xx_is_retried_and_only_the_last_failure_is_an_error(
+        fake_context, mocker, failures, expected):
+    '''A fetch that succeeds on a retry is not a failure; one that never does is, and says so in its result.'''
+    mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())
+    exporter = record_spans(mocker)
+    channel = fake_context['channel']
+    calls = {'fetch': 0}
+
+    async def flaky_fetch_channel(_channel_id):
+        calls['fetch'] += 1
+        if calls['fetch'] <= failures:
+            raise DiscordServerError(UnavailableResponse(), 'upstream connect error')
+        return channel
+
+    dispatcher = make_dispatcher(channels=[channel])
+    dispatcher.bot.fetch_channel = flaky_fetch_channel
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_history('req', fake_context['guild'].id, channel.id, 10, None, None, True)
+    result = await stored_result(dispatcher, 'req')
+    await dispatcher.stop()
+
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.fetch_history']
+    assert span.status.status_code is expected
+    assert ('error' in result) is (expected is StatusCode.ERROR)
+
+
+@pytest.mark.asyncio
+async def test_emoji_fetches_and_guild_role_calls_are_retried_on_a_5xx(fake_context, mocker):
+    '''The other fetches ride out a 5xx the same way.'''
+    mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())
+    guild = fake_context['guild']
+    calls = {'emojis': 0}
+
+    async def flaky_fetch_guild(_guild_id):
+        calls['emojis'] += 1
+        if calls['emojis'] == 1:
+            raise DiscordServerError(UnavailableResponse(), 'envoy overloaded')
+        return MagicMock(fetch_emojis=AsyncMock(return_value=[]))
+
+    dispatcher = make_dispatcher()
+    dispatcher.bot.fetch_guild = flaky_fetch_guild
+    guild_calls = {'run': 0}
+
+    async def flaky_run(_kind, _params):
+        guild_calls['run'] += 1
+        if guild_calls['run'] == 1:
+            raise DiscordServerError(UnavailableResponse(), 'envoy overloaded')
+        return {'ok': True}
+
+    dispatcher._guild_roles.run = flaky_run  # pylint: disable=protected-access
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_emojis('emoji-req', guild.id, 3)
+    await dispatcher.enqueue_guild_roles_call('roles-req', 'fetch_roles', {'guild_id': guild.id})
+    emojis = await stored_result(dispatcher, 'emoji-req')
+    roles = await stored_result(dispatcher, 'roles-req')
+    await dispatcher.stop()
+
+    assert 'error' not in emojis
+    assert calls['emojis'] == 2
+    assert roles == {'ok': True}
+    assert guild_calls['run'] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_delete_is_retried_on_a_5xx_and_a_404_is_still_not_retried(fake_context, mocker):
+    '''A plain delete rides out a 5xx; one whose message is gone is done, not retried.'''
+    mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    attempts = {'delete': 0}
+
+    def partial_message(message_id):
+        async def delete():
+            attempts['delete'] += 1
+            if message_id == 1 and attempts['delete'] == 1:
+                raise DiscordServerError(UnavailableResponse(), 'upstream connect error')
+            if message_id == 2:
+                raise NotFound(FakeResponse(), 'gone')
+        return MagicMock(delete=delete)
+
+    channel.get_partial_message = partial_message
+    dispatcher = make_dispatcher(channels=[channel])
+    await dispatcher.start()
+    dispatcher.delete_message(guild_id, channel.id, 1)
+    await drain_dispatcher(dispatcher)
+    assert attempts['delete'] == 2
+    dispatcher.delete_message(guild_id, channel.id, 2)
+    await drain_dispatcher(dispatcher)
+    await dispatcher.stop()
+    assert attempts['delete'] == 3
+
+
+# ---------------------------------------------------------------------------
+# Every path to Discord is a queued item
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_the_sweeper_queues_a_due_delete_in_its_guilds_queue_and_makes_no_call_itself(fake_context):
+    '''A claimed delete waits its turn as a queue item; nothing is deleted until a worker runs it.'''
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    message = FakeMessage(channel=channel)
+    message.delete = AsyncMock()
+    channel.messages = [message]
+    dispatcher, schedule, clock = make_scheduled_dispatcher(channel)
+    await schedule.schedule(guild_id, channel.id, message.id, 0)
+    clock.now += 1
+
+    await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+
+    message.delete.assert_not_awaited()
+    member, payload = await dispatcher._work_queue.dequeue(timeout=0.1)  # pylint: disable=protected-access
+    assert member == f'scheduled_delete:{delete_member(guild_id, channel.id, message.id)}'
+    assert payload == {'guild_id': guild_id, 'channel_id': channel.id, 'message_id': message.id, 'attempts': 1}
+
+
+@pytest.mark.asyncio
+async def test_a_delete_still_queued_when_its_lease_runs_out_is_queued_once_and_not_counted_as_failing(fake_context):
+    '''Waiting in a backlog is not failing: the entry is claimed again but queued once, with its first attempt count.'''
+    channel = fake_context['channel']
+    dispatcher, schedule, clock = make_scheduled_dispatcher(channel)
+    await schedule.schedule(1, channel.id, 3, 0)
+    for _ in range(3):
+        clock.now += 1000
+        await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+
+    queue = dispatcher._work_queue  # pylint: disable=protected-access
+    _member, payload = await queue.dequeue(timeout=0.1)
+    assert payload['attempts'] == 1
+    assert await queue.dequeue(timeout=0.05) is None
+
+
+@pytest.mark.asyncio
+async def test_a_scheduled_delete_waits_behind_its_guilds_other_requests(fake_context):
+    '''On the real queue: a due delete and a send for one guild never run together.'''
+    tracker = make_tracker()
+    guild = fake_context['guild']
+    channel = TrackedChannel(tracker, guild)
+    message = FakeMessage(channel=channel)
+    channel.messages = [message]
+    peak = {'now': 0, 'max': 0}
+
+    async def slow_delete():
+        peak['now'] += tracker['in_flight'].get(guild.id, 0) + 1
+        peak['max'] = max(peak['max'], peak['now'])
+        await asyncio.sleep(0.03)
+        peak['now'] = 0
+
+    channel.get_partial_message = MagicMock(return_value=MagicMock(delete=slow_delete))
+    dispatcher, schedule, clock = make_scheduled_dispatcher(channel)
+    dispatcher = make_redis_dispatcher([channel], delete_schedule=schedule)
+    await schedule.schedule(guild.id, channel.id, message.id, 0)
+    clock.now += 1
+    await dispatcher.start()
+    dispatcher.send_message(guild.id, channel.id, 'hello')
+    await wait_until(lambda: len(channel.messages) == 2 and not schedule.pending())
+    await dispatcher.stop()
+
+    assert peak['max'] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_delete_scan_fetches_history_through_the_queue(fake_context):
+    '''The scan queues its fetch and reads the result a worker stores; it calls Discord itself not at all.'''
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    message = FakeMessage(channel=channel)
+    channel.messages = [message]
+    dispatcher = make_redis_dispatcher([channel], workers=1)
+    await dispatcher.start()
+    result = await dispatcher._fetch_history_queued(  # pylint: disable=protected-access
+        {'guild_id': guild_id, 'channel_id': channel.id, 'limit': 10, 'oldest_first': True})
+    await dispatcher.stop()
+
+    assert [m['id'] for m in result['messages']] == [message.id]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_history_fetch_from_the_scan_raises_its_error(fake_context, mocker):
+    '''A fetch that fails is stored as an error result, which the scan raises as its own failure for that channel.'''
+    mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())
+    channel = fake_context['channel']
+
+    async def bad_fetch_channel(_channel_id):
+        raise Forbidden(FakeResponse(), 'missing access')
+
+    dispatcher = make_redis_dispatcher([channel], workers=1)
+    dispatcher.bot.fetch_channel = bad_fetch_channel
+    await dispatcher.start()
+    with pytest.raises(RuntimeError, match='missing access'):
+        await dispatcher._fetch_history_queued(  # pylint: disable=protected-access
+            {'guild_id': fake_context['guild'].id, 'channel_id': channel.id, 'limit': 10})
+    await dispatcher.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_history_fetch_nobody_serves_times_out(fake_context, mocker):
+    '''With no worker running the scan gives up on the channel instead of waiting for ever.'''
+    mocker.patch('discord_dispatcher.workers.message_dispatcher._HISTORY_WAIT_SECONDS', 0.05)
+    mocker.patch('discord_dispatcher.workers.message_dispatcher._HISTORY_POLL_SECONDS', 0.01)
+    dispatcher = make_dispatcher(channels=[fake_context['channel']])
+    with pytest.raises(TimeoutError, match='was not served'):
+        await dispatcher._fetch_history_queued(  # pylint: disable=protected-access
+            {'guild_id': 1, 'channel_id': fake_context['channel'].id, 'limit': 10})
+
+
+@pytest.mark.asyncio
+async def test_a_removal_joins_the_queue_of_the_guild_the_bundle_was_last_updated_for(fake_context):
+    '''Even before the bundle is stored (its update still queued), the removal lands behind that update.'''
+    guild_id = fake_context['guild'].id
+    dispatcher = make_dispatcher()
+    dispatcher.update_mutable('play_order-1', guild_id, ['now playing'], fake_context['channel'].id)
+    dispatcher.remove_mutable('play_order-1')
+    await asyncio.sleep(0.05)
+
+    queue = dispatcher._work_queue  # pylint: disable=protected-access
+    items = [await queue.dequeue(timeout=0.1), await queue.dequeue(timeout=0.1)]
+    assert [(member, payload.get('guild_id')) for member, payload in items] == [
+        ('mutable:play_order-1', guild_id), ('remove:play_order-1', guild_id)]
+
+
+@pytest.mark.asyncio
+async def test_a_removal_uses_the_stored_bundles_guild_after_a_restart(fake_context):
+    '''A pod that did not see the update (it restarted since) finds the guild in the stored bundle.'''
+    guild_id = fake_context['guild'].id
+    dispatcher = make_dispatcher()
+    bundle = MessageMutableBundle(guild_id=guild_id, channel_id=fake_context['channel'].id, sticky_messages=True)
+    await dispatcher._bundle_store.save('request_bundle-1', bundle.to_dict())  # pylint: disable=protected-access
+
+    await dispatcher._enqueue_remove('request_bundle-1')  # pylint: disable=protected-access
+
+    assert await dispatcher._work_queue.dequeue(timeout=0.1) == (  # pylint: disable=protected-access
+        'remove:request_bundle-1', {'key': 'request_bundle-1', 'guild_id': guild_id})
+
+
+@pytest.mark.asyncio
+async def test_a_removal_of_a_bundle_nobody_knows_is_still_queued_without_a_guild():
+    '''With no guild to be found the removal is queued anyway: it tombstones the key, so a late update is dropped.'''
+    dispatcher = make_dispatcher()
+    await dispatcher._enqueue_remove('request_bundle-none')  # pylint: disable=protected-access
+    assert await dispatcher._work_queue.dequeue(timeout=0.1) == (  # pylint: disable=protected-access
+        'remove:request_bundle-none', {'key': 'request_bundle-none'})
+
+
+@pytest.mark.asyncio
+async def test_a_removal_is_queued_even_when_the_bundle_store_cannot_be_read(caplog):
+    '''A store that fails the lookup must not lose the removal: it is queued without a guild.'''
+    dispatcher = make_dispatcher()
+    dispatcher._bundle_store.load = AsyncMock(side_effect=redis.exceptions.ConnectionError('gone'))  # pylint: disable=protected-access
+    with caplog.at_level('WARNING'):
+        await dispatcher._enqueue_remove('request_bundle-1')  # pylint: disable=protected-access
+    assert 'could not look up the guild of bundle request_bundle-1' in caplog.text
+    assert (await dispatcher._work_queue.dequeue(timeout=0.1))[0] == 'remove:request_bundle-1'  # pylint: disable=protected-access
+
+
+def test_the_notes_of_which_guild_a_bundle_belongs_to_stay_bounded(mocker):
+    '''Past the limit the oldest half of the notes goes, and the newest stay.'''
+    mocker.patch('discord_dispatcher.workers.message_dispatcher._TOMBSTONE_PRUNE_THRESHOLD', 4)
+    dispatcher = make_dispatcher()
+    for number in range(5):
+        dispatcher._remember_bundle_guild(f'k{number}', number)  # pylint: disable=protected-access
+    assert list(dispatcher._bundle_guilds) == ['k2', 'k3', 'k4']  # pylint: disable=protected-access
