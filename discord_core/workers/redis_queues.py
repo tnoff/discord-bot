@@ -5,6 +5,7 @@ These require the redis optional dependency and a running RedisManager.
 The inner RedisDispatchQueue is created lazily on first use so that
 RedisWorkQueue can be constructed before redis_manager.start() is called.
 '''
+from contextlib import AbstractAsyncContextManager
 import json
 
 import redis.asyncio as aioredis
@@ -90,6 +91,12 @@ class RedisWorkQueue(WorkQueue):
 
     async def dequeue(self, timeout: float = 1.0) -> tuple[str, dict] | None:
         return await self._get_queue().dequeue(timeout)
+
+    def serving(self, payload: dict) -> AbstractAsyncContextManager:
+        return self._get_queue().serving(payload)
+
+    async def recover(self) -> int:
+        return await self._get_queue().recover()
 
     async def acquire_lock(self, bundle_key: str) -> bool:
         return await self._get_queue().acquire_lock(bundle_key)

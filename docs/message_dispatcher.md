@@ -20,11 +20,30 @@ the same rate-limit buckets:
 - Markov issues channel history reads. The delete-messages loop runs in the dispatcher itself (see [delete_messages.md](delete_messages.md)).
 
 `MessageDispatcher` solves this with **one Redis-backed priority work queue per
-guild** (a sorted set, scored by priority and timestamp) and one `BZPOPMIN`
-worker per active guild — not an in-process `asyncio.PriorityQueue`, since the
-whole point is that this now runs in a pod separate from every caller. All
-Discord API calls route through the appropriate guild queue and drain in
+guild** (a lane: a sorted set, scored by priority and timestamp). A guild's lane is
+served by **one worker at a time**, so Discord never sees two requests for a guild
+at once, however many workers and pods run, and a guild that is slow or retrying
+holds up only itself. The queue is in Redis, not an in-process
+`asyncio.PriorityQueue`, since the whole point is that this runs in a pod separate
+from every caller. Every Discord API call goes through a guild's lane and drains in
 priority order.
+
+### How a worker is given a guild
+
+- `lane:{shard}:{guild}`: the guild's work items. An item that names no guild
+  (`guild_id` or `params.guild_id`) goes in lane `0`, which is served the same way.
+- `ready:{shard}`: the guilds that have work and no worker, scored by each guild's most
+  urgent item. A worker `BZPOPMIN`s from it, so the guild with the most urgent work goes
+  next, and popping a guild *is* claiming it: no other worker is given that guild until it
+  is put back.
+- The worker takes the lane's most urgent item and runs it, retries included, then
+  releases the guild: back into `ready` if its lane still has work. Taking one item per
+  turn means a guild with a long backlog does not starve the others.
+- `serving:{shard}:{guild}` marks a held guild. It lasts a minute and is refreshed while
+  the item runs, so a worker that dies does not hold its guild for long.
+- `RedisDispatchQueue.recover()` (run at start, then periodically) puts back a guild a dead
+  worker left out of `ready`, and moves into lanes anything a pod from before the
+  per-guild queues left in `queue:{shard}`.
 
 ## Priority levels
 
@@ -34,8 +53,7 @@ priority order.
 | NORMAL | 1 | `10¹² + ms` | One-off sends, message deletes |
 | LOW | 2 | `2×10¹² + ms` | Background reads (channel history, fetch_message) |
 
-Lower score is popped first by `BZPOPMIN` — the queue is a Redis sorted set,
-not an `asyncio.PriorityQueue`, but the same min-first ordering applies.
+Lower score is served first, within a guild's lane and, in `ready`, across guilds.
 
 ## Work item types
 
@@ -269,7 +287,10 @@ architecture](./architecture.md#bot--cog-pod) for the complete example and
 
 | Key pattern | Structure | TTL | Description |
 |-------------|-----------|-----|-------------|
-| `discord_bot:dispatch:queue:{shard_id}` | Sorted Set | None | Work queue; score = `priority×10¹²+timestamp_ms` |
+| `discord_bot:dispatch:lane:{shard_id}:{guild_id}` | Sorted Set | None | One guild's work queue (`0` for items naming no guild); score = `priority×10¹²+timestamp_ms` |
+| `discord_bot:dispatch:ready:{shard_id}` | Sorted Set | None | Guilds with work and no worker; score = that guild's most urgent item |
+| `discord_bot:dispatch:serving:{shard_id}:{guild_id}` | String (pod_id) | 60 s, refreshed | A worker is serving this guild |
+| `discord_bot:dispatch:queue:{shard_id}` | Sorted Set | None | The one queue every guild used to share; only drained now (`recover()`) |
 | `discord_bot:dispatch:payload:{member}` | String (JSON) | 1 day | Work item payload |
 | `discord_bot:dispatch:result:{request_id}` | String (JSON) | 1 day | Completed fetch result |
 | `discord_bot:dispatch:executing:{bundle_key}` | String (pod_id) | 30 s | Per-bundle execution lock |

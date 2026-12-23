@@ -8,6 +8,7 @@ Built from `discord_core` alone, so any pod's tests may use it. The fakes that n
 beside it: `asyncio_delete_schedule.py` (the dispatcher's) and `broker_servers.py` (the broker's).
 '''
 import asyncio
+from contextlib import AbstractAsyncContextManager, nullcontext
 import itertools
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
@@ -89,6 +90,14 @@ class AsyncioWorkQueue(WorkQueue):
             return member, payload
         except asyncio.TimeoutError:
             return None
+
+    def serving(self, _payload: dict) -> AbstractAsyncContextManager:
+        '''Nothing to hold: the fake has one queue, not one per guild.'''
+        return nullcontext()
+
+    async def recover(self) -> int:
+        '''Nothing is ever stranded in memory.'''
+        return 0
 
     async def acquire_lock(self, _bundle_key: str) -> bool:
         '''No cross-pod contention in a test; always succeeds.'''

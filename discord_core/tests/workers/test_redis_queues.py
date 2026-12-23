@@ -114,6 +114,19 @@ async def test_redis_work_queue_enqueue_unique_deduplicates():
 
 
 @pytest.mark.asyncio
+async def test_redis_work_queue_holds_a_guild_while_serving_and_recovers():
+    '''serving holds the item's guild for the block, and recover reports what it put back.'''
+    q = RedisWorkQueue(_manager(), shard_id=0, process_id='test-pod')
+    await q.enqueue('send:1', {'guild_id': 1}, priority=1)
+    await q.enqueue('send:2', {'guild_id': 1}, priority=1)
+    _, payload = await q.dequeue()
+    async with q.serving(payload):
+        assert await q.dequeue(timeout=0.05) is None
+    assert (await q.dequeue())[0] == 'send:2'
+    assert await q.recover() == 0
+
+
+@pytest.mark.asyncio
 async def test_redis_work_queue_acquire_and_release_lock():
     '''acquire_lock returns True; release_lock releases it so it can be acquired again.'''
     q = RedisWorkQueue(_manager(), shard_id=0, process_id='test-pod')

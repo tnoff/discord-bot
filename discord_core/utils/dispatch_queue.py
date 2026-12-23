@@ -1,9 +1,27 @@
 '''
 Redis-backed work queue for MessageDispatcher in HTTP multi-pod mode.
 
-A single sorted set per shard is shared across all dispatcher pods.
-Score encodes priority + arrival time so any pod pops the highest-urgency item.
+Every guild has a queue of its own, a *lane*, shared across all dispatcher pods. A lane is served by one
+worker at a time, so Discord sees one request in flight per guild however many workers and pods run, and
+a slow or retrying guild holds up only itself.
+
+Keys, for shard ``s`` and lane ``g`` (the guild id, or ``0`` for an item that names none), all under
+``discord_bot:dispatch:``:
+
+- ``lane:{s}:{g}``: the lane's work items, a sorted set. Score is ``priority * 10^12 + unix_ms``, so a lane
+  serves its most urgent item first and the oldest first within a priority.
+- ``ready:{s}``: the lanes with work and no worker, a sorted set scored by the lane's most urgent item, so
+  the guild with the most urgent work is served next. A lane is in it only while nobody is serving it:
+  popping a lane from here *is* the claim, and nothing else will serve that lane until it is put back.
+- ``serving:{s}:{g}``: set while a worker holds the lane. It expires, so a worker that dies does not hold
+  the lane forever, and a live one keeps it alive (``serving()``).
+- ``payload:{member}``, ``result:{request_id}``, ``executing:{bundle_key}``: as before.
+- ``queue:{s}``: the one queue every guild used to share. Nothing is added to it any more; ``recover()``
+  moves what a pod from before the change left in it.
 '''
+import asyncio
+import contextlib
+from contextvars import Context
 import hashlib
 import json
 import time
@@ -19,27 +37,121 @@ def dispatch_request_id(params: dict) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def lane_for(payload: dict) -> str:
+    '''
+    The lane a work item belongs to: its guild, or ``0`` for an item that does not name one.
+
+    An item names its guild as ``guild_id``, or as ``params.guild_id`` for a guild-roles call.
+    '''
+    guild_id = payload.get('guild_id')
+    if guild_id is None:
+        guild_id = (payload.get('params') or {}).get('guild_id')
+    return '0' if guild_id is None else str(int(guild_id))
+
+
 _PAYLOAD_TTL = 86400  # 1 day — fallback expiry for orphaned payloads
 _RESULT_TTL = 86400   # 1 day — fallback expiry for orphaned fetch results
 _LOCK_TTL = 30        # seconds — execution lock for mutable bundle updates
+_SERVING_TTL = 60     # seconds — how long a lane stays held after its worker stops refreshing it
+_SERVING_REFRESH = 15  # seconds between refreshes while a worker holds a lane
+_MIGRATE_BATCH = 100
+_SCAN_COUNT = 500
+
+# Add an item to its lane, and the lane to ``ready`` unless a worker is serving it (that worker puts it back
+# when it finishes). One step, so a lane with work is never left out of ``ready`` with nobody serving it.
+# KEYS: payload, lane, ready, serving.  ARGV: member, payload json, payload ttl, score, unique, overwrite, lane.
+_ENQUEUE = '''
+if ARGV[6] == '1' then
+    redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+else
+    redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3], 'NX')
+end
+if ARGV[5] == '1' then
+    redis.call('ZADD', KEYS[2], 'NX', ARGV[4], ARGV[1])
+else
+    redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
+end
+if redis.call('EXISTS', KEYS[4]) == 0 then
+    local head = redis.call('ZRANGE', KEYS[2], 0, 0, 'WITHSCORES')
+    redis.call('ZADD', KEYS[3], head[2], ARGV[7])
+end
+return 1
+'''
+
+# Take the lane's most urgent item and mark the lane as served, in one step.
+# KEYS: lane, serving.  ARGV: serving ttl, pod id, payload key prefix.
+_TAKE = '''
+local popped = redis.call('ZPOPMIN', KEYS[1])
+if #popped == 0 then
+    return false
+end
+redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[1])
+local payload_key = ARGV[3] .. popped[1]
+local raw = redis.call('GET', payload_key)
+redis.call('DEL', payload_key)
+if raw then
+    return {popped[1], raw}
+end
+return {popped[1]}
+'''
+
+# Stop serving a lane, and put it back in ``ready`` if it has work.
+# KEYS: lane, ready, serving.  ARGV: lane.
+_RELEASE = '''
+redis.call('DEL', KEYS[3])
+local head = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+if #head > 0 then
+    redis.call('ZADD', KEYS[2], head[2], ARGV[1])
+    return 1
+end
+return 0
+'''
+
+# Put a lane with work, in ``ready`` or served by nobody, back in ``ready``.
+# KEYS: lane, ready, serving.  ARGV: lane.
+_REPAIR = '''
+if redis.call('EXISTS', KEYS[3]) == 1 or redis.call('ZSCORE', KEYS[2], ARGV[1]) then
+    return 0
+end
+local head = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+if #head == 0 then
+    return 0
+end
+redis.call('ZADD', KEYS[2], head[2], ARGV[1])
+return 1
+'''
+
+# Keep a lane held while its worker is alive, without bringing back one it has already let go.
+_REFRESH = '''
+if redis.call('EXISTS', KEYS[1]) == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+    return 1
+end
+return 0
+'''
 
 
 class RedisDispatchQueue:
     '''
-    Shared Redis sorted-set work queue for cross-pod MessageDispatcher dispatch.
+    Shared Redis work queue for cross-pod MessageDispatcher dispatch, one lane per guild.
 
-    Score formula: priority * 10^12 + unix_timestamp_ms
     Lower score = higher urgency (priority HIGH=0 > NORMAL=1 > LOW=2).
 
     Fire-and-forget items (sends, deletes) use a UUID member so each is unique.
     Mutable bundle items use ``mutable:{bundle_key}`` so rapid updates collapse
     to one queue entry (ZADD NX) while the payload key always holds the latest
     content.
+
+    A worker takes an item with ``dequeue`` and must hand the lane back with ``release`` (or run the item
+    inside ``serving``, which does both that and the keep-alive), or the guild is not served again until the
+    hold expires.
     '''
 
     def __init__(self, redis_client: aioredis.Redis, shard_id: int, pod_id: str):
         self._redis = redis_client
+        self._shard_id = shard_id
         self._queue_key = f'{_PREFIX}:queue:{shard_id}'
+        self._ready_key = f'{_PREFIX}:ready:{shard_id}'
         self._pod_id = pod_id
 
     # ------------------------------------------------------------------
@@ -61,6 +173,14 @@ class RedisDispatchQueue:
         '''Redis key for the per-bundle execution lock.'''
         return f'{_PREFIX}:executing:{bundle_key}'
 
+    def lane_key(self, lane: str) -> str:
+        '''Redis key for a lane's sorted set of work items.'''
+        return f'{_PREFIX}:lane:{self._shard_id}:{lane}'
+
+    def serving_key(self, lane: str) -> str:
+        '''Redis key held while a worker is serving the lane.'''
+        return f'{_PREFIX}:serving:{self._shard_id}:{lane}'
+
     def _score(self, priority: int) -> float:
         '''Lower score = processed sooner. Ties broken by millisecond timestamp.'''
         return priority * 10 ** 12 + int(time.time() * 1000)
@@ -69,11 +189,17 @@ class RedisDispatchQueue:
     # Enqueueing
     # ------------------------------------------------------------------
 
+    async def _add(self, member: str, payload: dict, score: float, unique: bool, overwrite: bool) -> None:
+        lane = lane_for(payload)
+        await self._redis.eval(
+            _ENQUEUE, 4, self.payload_key(member), self.lane_key(lane), self._ready_key, self.serving_key(lane),
+            member, json.dumps(payload), _PAYLOAD_TTL, score, int(unique), int(overwrite), lane)
+
     async def enqueue_unique(self, member: str, payload: dict, priority: int,
                              overwrite: bool = True) -> None:
         '''
         Store payload and ZADD NX — queue entry only added if the member is not
-        already present.
+        already present in its lane.
 
         Used for mutable bundle updates: rapid-fire calls collapse to one entry
         (same semantics as the in-memory sentinel dedup).
@@ -86,20 +212,14 @@ class RedisDispatchQueue:
           payload and this re-enqueue). ``SET NX`` only restores the payload when
           none is stored, so a newer update is never clobbered.
         '''
-        pipe = self._redis.pipeline()
-        pipe.set(self.payload_key(member), json.dumps(payload), ex=_PAYLOAD_TTL, nx=not overwrite)
-        pipe.zadd(self._queue_key, {member: self._score(priority)}, nx=True)
-        await pipe.execute()
+        await self._add(member, payload, self._score(priority), unique=True, overwrite=overwrite)
 
     async def enqueue(self, member: str, payload: dict, priority: int) -> None:
         '''
         Store payload and ZADD — always adds a new entry.
         Used for unique items (sends, deletes, fetch requests).
         '''
-        pipe = self._redis.pipeline()
-        pipe.set(self.payload_key(member), json.dumps(payload), ex=_PAYLOAD_TTL)
-        pipe.zadd(self._queue_key, {member: self._score(priority)})
-        await pipe.execute()
+        await self._add(member, payload, self._score(priority), unique=False, overwrite=True)
 
     # ------------------------------------------------------------------
     # Dequeueing
@@ -107,25 +227,92 @@ class RedisDispatchQueue:
 
     async def dequeue(self, timeout: float = 1.0) -> tuple[str, dict] | None:
         '''
-        Blocking pop of the lowest-score (highest-priority) item.
-        Returns ``(member, payload)`` or ``None`` on timeout.
+        Take the most urgent item of the guild with the most urgent work that no worker is serving.
+        Returns ``(member, payload)`` or ``None`` on timeout. The guild is held until ``release``.
 
-        BZPOPMIN is atomic so two pods cannot receive the same item.
+        BZPOPMIN on ``ready`` is atomic, so two workers, in this pod or another, never get the same guild.
         '''
-        result = await self._redis.bzpopmin(self._queue_key, timeout=timeout)
-        if result is None:
+        popped = await self._redis.bzpopmin(self._ready_key, timeout=timeout)
+        if popped is None:
             return None
-        # result: (queue_key, member, score)
-        member = result[1]
-        pipe = self._redis.pipeline()
-        pipe.get(self.payload_key(member))
-        pipe.delete(self.payload_key(member))
-        values = await pipe.execute()
-        raw = values[0]
-        if raw is None:
+        # popped: (ready_key, lane, score)
+        lane = popped[1]
+        taken = await self._redis.eval(
+            _TAKE, 2, self.lane_key(lane), self.serving_key(lane),
+            _SERVING_TTL, self._pod_id, f'{_PREFIX}:payload:')
+        if not taken:
+            # Nothing left in the lane (another pod emptied it): it is in neither set, as it should be.
+            return None
+        member = taken[0]
+        if len(taken) < 2:
             # Payload expired or consumed by a concurrent pod (unlikely but safe)
+            await self._release_lane(lane)
             return None
-        return member, json.loads(raw)
+        return member, json.loads(taken[1])
+
+    async def _release_lane(self, lane: str) -> None:
+        await self._redis.eval(
+            _RELEASE, 3, self.lane_key(lane), self._ready_key, self.serving_key(lane), lane)
+
+    async def release(self, payload: dict) -> None:
+        '''Let go of the guild an item was taken from, so its next item can be served.'''
+        await self._release_lane(lane_for(payload))
+
+    @contextlib.asynccontextmanager
+    async def serving(self, payload: dict):
+        '''
+        Hold the item's guild for the length of the block, then release it.
+
+        The hold expires after a minute without a refresh, so the refresh runs while the block does: a long
+        item (a fetch with retries) keeps its guild, and a pod that dies loses it within the minute.
+        '''
+        lane = lane_for(payload)
+        keepalive = asyncio.create_task(self._keep_serving(lane), context=Context())
+        try:
+            yield
+        finally:
+            keepalive.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await keepalive
+            # Shielded: a cancelled worker must still hand its guild back.
+            await asyncio.shield(self._release_lane(lane))
+
+    async def _keep_serving(self, lane: str) -> None:
+        while True:
+            await asyncio.sleep(_SERVING_REFRESH)
+            await self._redis.eval(_REFRESH, 1, self.serving_key(lane), _SERVING_TTL)
+
+    # ------------------------------------------------------------------
+    # Recovery
+    # ------------------------------------------------------------------
+
+    async def recover(self) -> int:
+        '''
+        Put back work that is not where a worker will find it, and return how many items or lanes were.
+
+        - Items in the queue every guild used to share (a pod from before the change added them), moved to
+          their guilds' lanes with their scores.
+        - Lanes with work that are neither waiting nor held: a worker died between taking a guild and its item.
+        '''
+        moved = await self._migrate_shared_queue()
+        async for key in self._redis.scan_iter(f'{_PREFIX}:lane:{self._shard_id}:*', count=_SCAN_COUNT):
+            lane = key.rsplit(':', 1)[1]
+            moved += await self._redis.eval(
+                _REPAIR, 3, key, self._ready_key, self.serving_key(lane), lane)
+        return moved
+
+    async def _migrate_shared_queue(self) -> int:
+        moved = 0
+        while batch := await self._redis.zpopmin(self._queue_key, _MIGRATE_BATCH):
+            for member, score in batch:
+                raw = await self._redis.get(self.payload_key(member))
+                if raw is None:
+                    continue
+                payload = json.loads(raw)
+                # Unique, so a mutable bundle already queued in its lane stays one entry.
+                await self._add(member, payload, score, unique=True, overwrite=False)
+                moved += 1
+        return moved
 
     # ------------------------------------------------------------------
     # Execution lock (mutable bundles)
