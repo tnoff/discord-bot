@@ -1,6 +1,7 @@
 '''Tests for RedisDispatchQueue — the Redis sorted-set work queue.'''
 import asyncio
 import json
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -508,3 +509,53 @@ async def test_a_dead_workers_hold_expires_and_recover_serves_the_guild_again(di
     await redis_client.delete(_serving(1))
     assert await dispatch_queue.recover() == 1
     assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a2'
+
+
+# ---------------------------------------------------------------------------
+# stats
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_stats_of_an_empty_queue_are_zero(dispatch_queue):
+    '''Nothing waiting, nothing held, no wait.'''
+    stats = await dispatch_queue.stats()
+    assert (stats.waiting, stats.held, stats.oldest_wait_seconds) == (0, 0, 0.0)
+
+
+@pytest.mark.asyncio
+async def test_stats_count_every_guilds_waiting_items_and_the_guilds_held(dispatch_queue):
+    '''Waiting is the items across all guild queues; held is the guilds a worker is serving.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:b1', {'guild_id': 2}, priority=1)
+    await dispatch_queue.enqueue('send:x', {}, priority=1)
+    assert (await dispatch_queue.stats()).waiting == 4
+    assert (await dispatch_queue.stats()).held == 0
+
+    await dispatch_queue.dequeue(timeout=1.0)
+    stats = await dispatch_queue.stats()
+    assert (stats.waiting, stats.held) == (3, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('priority', [0, 1, 2])
+async def test_stats_age_is_the_oldest_items_wait_whatever_its_priority(dispatch_queue, redis_client, priority):
+    '''A score carries priority * 10^12 plus when it was queued; the wait is read back through any priority.'''
+    queued_at_ms = int(time.time() * 1000) - 90_000
+    await redis_client.set(RedisDispatchQueue.payload_key('send:old'), json.dumps({'guild_id': 1}))
+    await redis_client.zadd(_lane(1), {'send:old': priority * 10 ** 12 + queued_at_ms})
+    await dispatch_queue.enqueue('send:new', {'guild_id': 1}, priority=0)
+    stats = await dispatch_queue.stats()
+    assert 89 <= stats.oldest_wait_seconds <= 95
+
+
+@pytest.mark.asyncio
+async def test_stats_take_the_oldest_across_guilds_and_the_old_shared_queue(dispatch_queue, redis_client):
+    '''The oldest wait is the longest anywhere, including items an older pod left in the shared queue.'''
+    now_ms = int(time.time() * 1000)
+    await redis_client.zadd(_lane(1), {'send:a': 10 ** 12 + now_ms - 30_000})
+    await redis_client.zadd(_lane(2), {'send:b': 10 ** 12 + now_ms - 60_000})
+    await redis_client.zadd('discord_bot:dispatch:queue:0', {'send:old': 10 ** 12 + now_ms - 120_000})
+    stats = await dispatch_queue.stats()
+    assert stats.waiting == 3
+    assert 119 <= stats.oldest_wait_seconds <= 125

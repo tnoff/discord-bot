@@ -3,6 +3,7 @@ import pytest
 import fakeredis.aioredis
 
 from discord_core.clients.redis_client import RedisManager
+from discord_core.interfaces.dispatch_protocols import WorkQueue
 
 from discord_core.types.download import DownloadResult
 from discord_core.workers.redis_queues import (
@@ -127,6 +128,17 @@ async def test_redis_work_queue_holds_a_guild_while_serving_and_recovers():
 
 
 @pytest.mark.asyncio
+async def test_redis_work_queue_reports_its_depth():
+    '''stats counts the waiting items and the guild a worker holds.'''
+    q = RedisWorkQueue(_manager(), shard_id=0, process_id='test-pod')
+    await q.enqueue('send:1', {'guild_id': 1}, priority=1)
+    await q.enqueue('send:2', {'guild_id': 1}, priority=1)
+    await q.dequeue()
+    stats = await q.stats()
+    assert (stats.waiting, stats.held) == (1, 1)
+
+
+@pytest.mark.asyncio
 async def test_redis_work_queue_acquire_and_release_lock():
     '''acquire_lock returns True; release_lock releases it so it can be acquired again.'''
     q = RedisWorkQueue(_manager(), shard_id=0, process_id='test-pod')
@@ -210,3 +222,10 @@ async def test_redis_download_result_queue_shared_across_instances():
     pod_b = RedisDownloadResultQueue(manager)
     await pod_a.put(minimal_download_result())
     assert await pod_b.depth() == 1
+
+
+@pytest.mark.asyncio
+async def test_a_work_queue_that_does_not_override_stats_reports_empty():
+    '''The base stats is not abstract, so older queues stay WorkQueues; it reports nothing held or waiting.'''
+    stats = await WorkQueue.stats(object())
+    assert (stats.waiting, stats.held, stats.oldest_wait_seconds) == (0, 0, 0.0)

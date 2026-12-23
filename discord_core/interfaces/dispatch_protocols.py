@@ -6,6 +6,18 @@ BundleStore and WorkQueue define the interface that both in-process
 '''
 from abc import ABC, abstractmethod
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class QueueStats:
+    '''What a work queue holds, for its depth gauges.'''
+    # Items stored and not yet taken by a worker, across every guild's queue.
+    waiting: int
+    # Guilds a worker is serving: one item in flight each.
+    held: int
+    # Seconds the longest-waiting item has waited, 0 when nothing waits.
+    oldest_wait_seconds: float
 
 
 class BundleStore(ABC):
@@ -52,6 +64,14 @@ class WorkQueue(ABC):
 
         Each guild has a queue of its own, served by one worker at a time: the guild stays held until the item
         has been run inside ``serving``, and no other worker is given one of its items before then.'''
+
+    async def stats(self) -> QueueStats:
+        '''Count what the queue holds: waiting items, held guilds, and the oldest wait.
+
+        Not abstract, so a queue written before this existed (the test fake the pods' tests share, which runs
+        against the released core until a pod adopts this) is still a WorkQueue. The default reports an
+        empty queue; a queue that holds work overrides it.'''
+        return QueueStats(waiting=0, held=0, oldest_wait_seconds=0.0)
 
     @abstractmethod
     def serving(self, payload: dict) -> AbstractAsyncContextManager:

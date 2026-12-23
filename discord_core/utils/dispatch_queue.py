@@ -28,6 +28,8 @@ import time
 
 import redis.asyncio as aioredis
 
+from discord_core.interfaces.dispatch_protocols import QueueStats
+
 _PREFIX = 'discord_bot:dispatch'
 
 
@@ -56,6 +58,9 @@ _SERVING_TTL = 60     # seconds — how long a lane stays held after its worker 
 _SERVING_REFRESH = 15  # seconds between refreshes while a worker holds a lane
 _MIGRATE_BATCH = 100
 _SCAN_COUNT = 500
+# Items of one guild's queue read to find the oldest wait: a guild with more than this waiting is far past
+# what the age says, and reading all of a long backlog every poll would cost more than it tells.
+_AGE_SAMPLE = 500
 
 # Add an item to its lane, and the lane to ``ready`` unless a worker is serving it (that worker puts it back
 # when it finishes). One step, so a lane with work is never left out of ``ready`` with nobody serving it.
@@ -313,6 +318,34 @@ class RedisDispatchQueue:
                 await self._add(member, payload, score, unique=True, overwrite=False)
                 moved += 1
         return moved
+
+    # ------------------------------------------------------------------
+    # Depth
+    # ------------------------------------------------------------------
+
+    async def stats(self) -> QueueStats:
+        '''
+        Count what the queue holds, across every guild and pod.
+
+        ``waiting`` is every item in every guild's queue (and in the old shared queue, until it is
+        drained); ``held`` is the guilds being served. The oldest wait is read from the first
+        ``_AGE_SAMPLE`` items of each guild's queue: a score is ``priority * 10^12 + queued-at ms``, and
+        the priority is whichever of 0, 1 and 2 puts the queued-at nearest now.
+        '''
+        now_ms = time.time() * 1000
+        waiting = await self._redis.zcard(self._queue_key)
+        oldest_ms = now_ms
+        scored = await self._redis.zrange(self._queue_key, 0, _AGE_SAMPLE - 1, withscores=True)
+        async for key in self._redis.scan_iter(f'{_PREFIX}:lane:{self._shard_id}:*', count=_SCAN_COUNT):
+            waiting += await self._redis.zcard(key)
+            scored.extend(await self._redis.zrange(key, 0, _AGE_SAMPLE - 1, withscores=True))
+        for _member, score in scored:
+            priority = round((score - now_ms) / 10 ** 12)
+            oldest_ms = min(oldest_ms, score - priority * 10 ** 12)
+        held = 0
+        async for _key in self._redis.scan_iter(f'{_PREFIX}:serving:{self._shard_id}:*', count=_SCAN_COUNT):
+            held += 1
+        return QueueStats(waiting=waiting, held=held, oldest_wait_seconds=max(0.0, (now_ms - oldest_ms) / 1000))
 
     # ------------------------------------------------------------------
     # Execution lock (mutable bundles)
