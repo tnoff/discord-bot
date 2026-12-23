@@ -2,10 +2,12 @@
 The db pod's SQLite backup worker (#1321): runs ``SqliteBackupLoop`` on a timer for the life of the pod.
 
 **It must never fail the pod's probes.** Commands and the broker depend on this pod, and a bucket that is
-unreachable is no reason to take the database out of its Service. The worker's health lives in
-``LOOP_HEALTH`` for the heartbeat gauge, and nothing in this pod's health server reads it: a backup that
-keeps failing is something to alert on (``heartbeat{background_job="db_backup"}`` going to 0), not a
-reason to restart the database. That was the objection to a sidecar, and it does not apply to a task.
+unreachable is no reason to take the database out of its Service. The worker registers in ``LOOP_HEALTH`` as
+a non-gating loop: it is judged and reported like any other (``worker_healthy{worker="db_backup"}`` goes to 0
+when it has missed three intervals, and the probe payload names it ``stalled``), but the registry's probe
+answers do not count it. A backup that keeps failing is something to alert on (that gauge, and an ERROR
+``db.backup.run`` span), not a reason to restart the database or take it out of its Service. That was the
+objection to a sidecar, and it does not apply to a task.
 
 The heartbeat only says the loop is completing iterations. It is the uploader's own report: an upload
 that fails after the request returns, or a bucket that silently drops it, still looks healthy from
@@ -70,7 +72,7 @@ class BackupWorker:
         self._stop_event = stop_event
         # The loop sleeps a whole interval per iteration, so its staleness window is sized from that
         # rather than the process default, or it would read as stalled between backups.
-        health = LOOP_HEALTH.register_for_interval(LOOP_BACKUP, self.loop.interval_seconds)
+        health = LOOP_HEALTH.register_for_interval(LOOP_BACKUP, self.loop.interval_seconds, gating=False)
         publish_worker_health()
         self.task = create_task(return_loop_runner(self.loop.run, self, self.logger, health=health)())
 

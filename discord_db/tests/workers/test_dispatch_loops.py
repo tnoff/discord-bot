@@ -45,6 +45,19 @@ async def wait_for(condition):
 
 
 @pytest.mark.asyncio()
+async def test_a_stalled_markov_loop_does_fail_the_pods_probes():
+    '''The markov loops are a core service of this pod, unlike the backup: a wedged one is the pod's to restart.'''
+    pair = make_pair()
+    pair.start(asyncio.Event())
+    try:
+        LOOP_HEALTH.get('cog_check')._last_success -= 10 ** 6  # pylint: disable=protected-access
+        assert LOOP_HEALTH.stalled_names() == ['cog_check']
+        assert not LOOP_HEALTH.is_healthy
+    finally:
+        await pair.stop()
+
+
+@pytest.mark.asyncio()
 async def test_start_registers_the_cog_queue_and_both_loops():
     dispatcher = make_dispatcher()
     pair = make_pair(dispatcher=dispatcher)

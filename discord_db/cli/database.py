@@ -1,7 +1,7 @@
 '''
 Standalone persistence process — the discord-db pod.
 
-One process owns the database (postgres or sqlite). The bot and the broker reach markov, playlists, guild
+One process owns the database (SQLite, a file on this pod's volume). The bot and the broker reach markov, playlists, guild
 analytics and the video-cache catalog through HttpDatabaseClient instead of
 holding an engine of their own, which is what lets `database` leave `[bot]` and
 `[broker]` at the cutover. MR 3 of projects/discord-db-tier-extraction.
@@ -21,17 +21,18 @@ engine, then serve.
 
 This pod has **no Redis**, and its stores have no consumer loop: a store call
 is request/response by definition, so there is nothing to queue and nothing to
-drive. Two background tasks run here, both off by default and neither gating the probes. The main one is
+drive. Two background tasks run here, both off by default. The main one is
 the markov history loop (#1358), which lives
 here because everything it reads and writes is this pod's data. It is off unless
 `general.include.markov` is set, and then the pod gains one outbound dependency,
 the dispatcher (`general.dispatch_http_url`, required only in that case). A
 replica takes a lease row (`loop_lease`) before each scan, since there is no
-Redis lock. The loop never gates the pod's probes: see workers/dispatch_loops.py.
+Redis lock. The loop gates the pod's probes, as a core service: see workers/dispatch_loops.py.
 
 The other is the SQLite backup worker (#1321, `backup.enabled`, workers/backup_loop.py): it copies the
 database to object storage every few hours, under a lease of its own, and is the one place this pod
-reaches an object store. A failing bucket is an alert on its heartbeat, not a failed probe.
+reaches an object store. A failing bucket is an alert on its heartbeat and its spans, never a failed probe:
+the worker registers as non-gating.
 
 Configure with:
     general.sql_connection_statement — postgresql:// or sqlite:/// DSN (required; no
@@ -99,7 +100,7 @@ logger = logging.getLogger('main')
               help='With --copy-to-sqlite: leave behind source tables the models do not '
                    'describe instead of refusing.')
 def main(config_file, copy_to, allow_extra_tables):
-    '''Run the standalone persistence process (HTTP server over postgres or sqlite).'''
+    '''Run the standalone persistence process (HTTP server over SQLite).'''
     enable_request_spans()
     if allow_extra_tables and not copy_to:
         raise click.UsageError('--allow-extra-tables only applies with --copy-to-sqlite')
@@ -201,12 +202,13 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
     '''
     Run the persistence pod until SIGTERM/SIGINT, then drain the loops and the HTTP server.
 
-    dispatch_loops : the markov loop (general.include), if on. Registered in LOOP_HEALTH for its
-        heartbeat gauge, which is separate from the database ping in DatabasePingHealthServer: a
-        stuck loop must not fail this pod's probes, since commands and the broker depend on it.
+    dispatch_loops : the markov loop (general.include), if on. Registered in LOOP_HEALTH, so its heartbeat
+        gauge and this pod's probes both read it: it is a core service, and a stalled loop is a wedged
+        process, which a restart fixes.
     dispatcher : the dispatcher client the loops fetch through, closed last.
-    backup_worker : the SQLite backup loop (``backup.enabled``), if on. Like the markov loop it never
-        gates the probes: a bucket that is down is an alert, not a reason to drop the database.
+    backup_worker : the SQLite backup loop (``backup.enabled``), if on. Registered as a non-gating loop: it
+        has its heartbeat gauge and shows in the probe payload, but never fails a probe, since a bucket that is
+        down is an alert, not a reason to drop the database.
 
     The loops and the HTTP server drain together: requests are refused and the loops stop taking work in
     one step. The database engine and the dispatcher client stay open until CLOSING, since the loops still

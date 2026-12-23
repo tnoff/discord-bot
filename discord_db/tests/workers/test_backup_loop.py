@@ -113,6 +113,23 @@ def make_worker(run):
 
 
 @pytest.mark.asyncio
+async def test_a_stalled_backup_reads_stalled_but_does_not_fail_the_pods_probes():
+    '''It alerts through its heartbeat and the probe payload, and the registry's probe answer ignores it.'''
+    worker = make_worker(AsyncMock())
+    worker.start(asyncio.Event())
+    try:
+        health = LOOP_HEALTH.get(LOOP_BACKUP)
+        health._last_success -= 10 ** 6  # pylint: disable=protected-access
+        assert health.status == 'stalled'
+        assert worker_healthy_of(LOOP_BACKUP) == 0
+        assert LOOP_HEALTH.snapshot()[LOOP_BACKUP] == 'stalled'
+        assert LOOP_HEALTH.stalled_names() == []
+        assert LOOP_HEALTH.is_healthy
+    finally:
+        await worker.stop()
+
+
+@pytest.mark.asyncio
 async def test_start_runs_the_loop_and_registers_its_heartbeat():
     ran_twice = asyncio.Event()
     runs = []
@@ -127,6 +144,8 @@ async def test_start_runs_the_loop_and_registers_its_heartbeat():
     worker.start(asyncio.Event())
     await asyncio.wait_for(ran_twice.wait(), 5)
     assert LOOP_HEALTH.get(LOOP_BACKUP) is not None
+    # A bucket that is down is its own alert: the backup is never what fails the pod's probes.
+    assert not LOOP_HEALTH.get(LOOP_BACKUP).gating
     assert worker_healthy_of(LOOP_BACKUP) is not None
     assert not worker.is_closed()
     await worker.stop()
