@@ -9,7 +9,8 @@ from discord_core.tests.workers.queue_support import (
 from discord_core.types.queue import PutsBlocked
 from discord_core.workers import redis_guild_queue
 from discord_core.workers.redis_guild_queue import (
-    GUILD_BLOCK_TTL_SECONDS, build_status_snapshot, collect_queue_sizes, redis_pop_lock)
+    GUILD_BLOCK_TTL_SECONDS, PRIORITY_SCALE, build_status_snapshot, collect_queue_sizes, oldest_queued_age,
+    redis_pop_lock)
 
 
 @pytest.fixture(name='stub')
@@ -192,3 +193,21 @@ async def test_stub_snapshot_counts_per_guild(stub):
 def test_fixture_is_fakeredis(redis_client):
     '''The shared fixture hands out a fakeredis client, never a real server.'''
     assert isinstance(redis_client, fakeredis.aioredis.FakeRedis)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('priority', [0, 1, 2, 100])
+async def test_the_oldest_queued_age_reads_the_queue_time_through_any_priority(redis_client, priority):
+    '''A score is priority * scale + queue time, and a request at any priority is aged from when it was queued.'''
+    now = 1_800_000_000.0
+    await redis_client.zadd('q:1', {'old': priority * PRIORITY_SCALE + now - 90, 'new': now - 5})
+    assert await oldest_queued_age(redis_client, ['q:1'], now) == pytest.approx(90.0)
+
+
+@pytest.mark.asyncio
+async def test_the_oldest_queued_age_is_the_longest_across_guilds_and_zero_when_empty(redis_client):
+    now = 1_800_000_000.0
+    assert await oldest_queued_age(redis_client, ['q:1', 'q:2'], now) == 0.0
+    await redis_client.zadd('q:1', {'a': PRIORITY_SCALE + now - 30})
+    await redis_client.zadd('q:2', {'b': 2 * PRIORITY_SCALE + now - 120})
+    assert await oldest_queued_age(redis_client, ['q:1', 'q:2'], now) == pytest.approx(120.0)

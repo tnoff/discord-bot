@@ -174,6 +174,29 @@ async def drain_guild_zset(client, queue_key: str,
     return dropped
 
 
+# A guild queue's score is ``priority * PRIORITY_SCALE + queued-at (epoch seconds)``, lower served first.
+PRIORITY_SCALE = 1_000_000_000
+# Entries of one guild's queue read to find the oldest wait. A guild with a deeper backlog than this is far past
+# what the age says, and reading all of it every poll would cost more than it tells.
+_AGE_SAMPLE = 500
+
+
+async def oldest_queued_age(client, queue_keys: list[str], now_seconds: float) -> float:
+    '''
+    How long the longest-waiting request in these guild queues has waited, in seconds; 0 when they are empty.
+
+    The score carries the queue time under the priority, and the priority is whichever multiple of
+    ``PRIORITY_SCALE`` puts the queue time nearest now, so a request waiting at LOW priority is aged as correctly as
+    a HIGH one. Reads the first ``_AGE_SAMPLE`` entries of each queue.
+    '''
+    oldest = now_seconds
+    for key in queue_keys:
+        for _member, score in await client.zrange(key, 0, _AGE_SAMPLE - 1, withscores=True):
+            priority = round((score - now_seconds) / PRIORITY_SCALE)
+            oldest = min(oldest, score - priority * PRIORITY_SCALE)
+    return max(0.0, now_seconds - oldest)
+
+
 async def collect_queue_sizes(guild_ids: list,
                               queue_size: Callable[[int], Awaitable[int]],
                               ) -> dict[str, int]:
