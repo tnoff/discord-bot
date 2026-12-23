@@ -110,3 +110,13 @@ def test_search_input_tracks_keep_their_uuid_and_history_fields_through_json():
     assert back.tracks[0].added_from_history is True
     assert back.tracks[0].history_playlist_item_id == 9
     assert isinstance(back.tracks[1], PlaylistAddRequest) and back.tracks[1].playlist_id == 5
+
+
+def test_a_requests_trace_parent_is_unset_until_stamped_and_survives_the_wire():
+    '''The track's own trace root rides the request across pods, separate from the command's span_context.'''
+    assert _track().trace_parent is None
+    stamped = _track(span_context={'trace_id': 1, 'span_id': 2, 'trace_flags': 1},
+                     trace_parent={'trace_id': 3, 'span_id': 4, 'trace_flags': 1})
+    again = parse_media_request(stamped.model_dump(mode='json'))
+    assert again.trace_parent == {'trace_id': 3, 'span_id': 4, 'trace_flags': 1}
+    assert again.span_context == {'trace_id': 1, 'span_id': 2, 'trace_flags': 1}
