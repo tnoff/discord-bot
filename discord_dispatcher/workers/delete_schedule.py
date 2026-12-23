@@ -59,6 +59,14 @@ class DeleteSchedule(ABC):
     async def complete(self, entry: PendingDelete) -> None:
         '''Remove a claimed entry for good: deleted, already gone, or given up on.'''
 
+    @abstractmethod
+    async def overdue(self) -> tuple[int, float]:
+        '''
+        Entries past due and not claimed, and how many seconds past due the oldest is (0 when none).
+
+        A claimed entry is leased into the future and a delete scheduled for later is not due, so neither counts.
+        '''
+
 
 # Lua so the due check, the lease push and the attempt count are one atomic step across
 # pods, and so "now" is Redis's clock rather than each pod's.
@@ -68,6 +76,17 @@ local now = tonumber(t[1]) + tonumber(t[2]) / 1000000
 redis.call('ZADD', KEYS[1], now + tonumber(ARGV[2]), ARGV[1])
 redis.call('HDEL', KEYS[2], ARGV[1])
 return 1
+'''
+
+_OVERDUE_LUA = '''
+local t = redis.call('TIME')
+local now = tonumber(t[1]) + tonumber(t[2]) / 1000000
+local oldest = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', now, 'WITHSCORES', 'LIMIT', 0, 1)
+local age = 0
+if #oldest > 0 then
+    age = now - tonumber(oldest[2])
+end
+return {redis.call('ZCOUNT', KEYS[1], '-inf', now), tostring(age)}
 '''
 
 _CLAIM_LUA = '''
@@ -113,3 +132,7 @@ class RedisDeleteSchedule(DeleteSchedule):
 
     async def complete(self, entry: PendingDelete) -> None:
         await self.cancel(entry.guild_id, entry.channel_id, entry.message_id)
+
+    async def overdue(self) -> tuple[int, float]:
+        count, age = await self._manager.client.eval(_OVERDUE_LUA, 1, DELETE_DUE_KEY)
+        return int(count), float(age)

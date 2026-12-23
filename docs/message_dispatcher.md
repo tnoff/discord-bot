@@ -182,7 +182,14 @@ Each dispatch type emits an OpenTelemetry span:
 | Metric | Description |
 |--------|-------------|
 | `heartbeat{background_job="message_dispatcher"}` | `1` while the worker pool is completing dequeue cycles ([loop health](monitoring/loop_health.md)) |
-| `message_dispatcher_queue_depth{background_job="message_dispatcher_queue"}` | Total pending work items across all guild queues |
+| `queue_depth{queue="dispatch", state="waiting"}` | Work items stored in the guild queues and not yet taken |
+| `queue_depth{queue="dispatch", state="held"}` | Guilds a worker is serving (one item in flight each) |
+| `queue_oldest_wait_seconds{queue="dispatch"}` | How long the longest-waiting item has waited. One stuck guild shows here while the depth stays small |
+| `queue_depth{queue="delete_schedule", state="waiting"}` | Scheduled deletes past due and not yet claimed. A delete scheduled for later is not counted |
+| `queue_oldest_wait_seconds{queue="delete_schedule"}` | How far past due the oldest of those is |
+| `worker_healthy{worker="dispatch_metrics"}` | `1` while the depth poller is refreshing (every 15 s) |
+
+There is no guild label (a guild id is unbounded). The gauges are polled into cached values, so a slow Redis never blocks the export.
 
 ### Logging
 

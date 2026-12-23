@@ -39,6 +39,8 @@ from discord_core.workers.redis_queues import RedisBundleStore, RedisWorkQueue
 
 from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, RedisScanLock
 from discord_dispatcher.workers.delete_schedule import RedisDeleteSchedule
+from discord_dispatcher.workers.dispatch_metrics import (DEFAULT_POLL_INTERVAL_SECONDS, DispatchMetrics,
+                                                          LOOP_DISPATCH_METRICS)
 from discord_dispatcher.servers.dispatch_health_server import DispatchHealthServer
 from discord_dispatcher.servers.dispatch_server import DispatchHttpServer
 from discord_dispatcher.workers.message_dispatcher import MessageDispatcher
@@ -54,7 +56,7 @@ def main(config_file):
 
 
 async def main_loop(bot: Bot, token: str, redis_manager: RedisManager, dispatcher: MessageDispatcher,
-                    health_server=None, dispatch_http_server=None):
+                    health_server=None, dispatch_http_server=None, metrics: DispatchMetrics | None = None):
     '''Run the dispatcher until SIGTERM/SIGINT, then drain it and close it.
 
     No gateway connection, so no ``on_ready``: logged in, with the HTTP server and the workers up, is as ready as
@@ -80,7 +82,9 @@ async def main_loop(bot: Bot, token: str, redis_manager: RedisManager, dispatche
         redis_manager=redis_manager,
         health_server=health_server,
         servers=[dispatch_http_server] if dispatch_http_server else [],
-        workers=[Worker('message_dispatcher', stop_taking_work, watched=False)],
+        workers=[Worker('message_dispatcher', stop_taking_work, watched=False)] + ([
+            Worker(LOOP_DISPATCH_METRICS, lambda stop, health: [metrics.run(stop, health=health)],
+                   interval_seconds=DEFAULT_POLL_INTERVAL_SECONDS)] if metrics else []),
         contexts=[bot],
         on_start=[login, dispatcher.start],
         after_drain=[dispatcher.stop],
@@ -88,11 +92,12 @@ async def main_loop(bot: Bot, token: str, redis_manager: RedisManager, dispatche
 
 
 def run_bot(general_config: GeneralConfig, bot: Bot, redis_manager: RedisManager,
-            dispatcher: MessageDispatcher, health_server=None, dispatch_http_server=None):
+            dispatcher: MessageDispatcher, health_server=None, dispatch_http_server=None,
+            metrics: DispatchMetrics | None = None):
     '''Schedule main_loop on an existing event loop or start a new one.'''
     run_loop(main_loop(bot, require_discord_token(general_config), redis_manager, dispatcher,
                        health_server=health_server,
-                       dispatch_http_server=dispatch_http_server))
+                       dispatch_http_server=dispatch_http_server, metrics=metrics))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -136,7 +141,8 @@ def run(settings: dict, general_config: GeneralConfig):
         )
 
     run_bot(general_config, bot, redis_manager, dispatcher,
-            health_server=health_server, dispatch_http_server=dispatch_http_server)
+            health_server=health_server, dispatch_http_server=dispatch_http_server,
+            metrics=DispatchMetrics(work_queue, delete_schedule))
 
 
 if __name__ == '__main__':  # pragma: no cover

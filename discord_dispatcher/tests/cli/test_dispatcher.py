@@ -13,6 +13,7 @@ from discord_dispatcher.cli.dispatcher import main_loop as dispatcher_main_loop
 from discord_dispatcher.cli.dispatcher import run as dispatcher_run
 from discord_dispatcher.cli.dispatcher import run_bot as dispatcher_run_bot
 from discord_dispatcher.workers.delete_messages import RedisScanLock
+from discord_dispatcher.workers.dispatch_metrics import DispatchMetrics, LOOP_DISPATCH_METRICS
 
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
@@ -111,6 +112,25 @@ async def test_main_loop_drains_the_http_server_before_the_dispatcher_stops_and_
     # flushed by stop(); only then does the bot leave (it stays logged in for the drain) and Redis close.
     assert shutdown == ['server refuses', 'dispatcher refuses work', 'server drained', 'dispatcher stop',
                         'bot left', 'redis close']
+
+
+@pytest.mark.asyncio
+async def test_main_loop_runs_the_depth_poller_as_a_watched_worker(sigterm):
+    '''The metrics poller runs for the life of the pod, and is a loop the pod's health watches.'''
+    events = []
+    ran = asyncio.Event()
+
+    async def run(stop, health):
+        assert health is not None
+        ran.set()
+        await stop.wait()
+
+    metrics = MagicMock()
+    metrics.run = run
+    await dispatcher_main_loop(_FakeBot(events), 'token', _redis(events), _FakeDispatcher(events, sigterm),
+                               metrics=metrics)
+    assert ran.is_set()
+    assert LOOP_DISPATCH_METRICS == 'dispatch_metrics'
 
 
 @pytest.mark.asyncio
@@ -214,3 +234,14 @@ def test_dispatcher_run_refuses_a_delete_messages_section_without_channels(mocke
     '''A section that does not validate stops the pod at startup rather than running with no channels.'''
     with pytest.raises(ValidationError):
         _run_with_delete_messages(mocker, {'loop_sleep_interval': 30})
+
+
+def test_dispatcher_run_hands_the_pod_its_depth_poller(mocker):
+    '''run() builds the metrics over the pod's own queue and delete schedule.'''
+    run_bot = mocker.patch('discord_dispatcher.cli.dispatcher.run_bot')
+    mocker.patch('discord_dispatcher.cli.dispatcher.setup_observability')
+    mocker.patch('discord_core.cli._lib.gateway.Bot', side_effect=fake_bot_yielder(guilds=[]))
+    mocker.patch('discord_dispatcher.cli.dispatcher.MessageDispatcher')
+    settings = {'general': {'discord_token': 'foo', 'redis_url': 'redis://localhost:6379/0'}}
+    dispatcher_run(settings, GeneralConfig.model_validate(settings['general']))
+    assert isinstance(run_bot.call_args.kwargs['metrics'], DispatchMetrics)
