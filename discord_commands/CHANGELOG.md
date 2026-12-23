@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.13] - 2026-12-23
+
+### Changed
+
+- A guild's command worker is started with an empty trace context. It was created in the request that queued the first command and then ran every later command for the guild, so each `commands.run` span was a child of that one request's span (#1254).
+
 ## [0.23.12] - 2026-12-22
 
 ### Changed
