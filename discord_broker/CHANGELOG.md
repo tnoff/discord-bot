@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.19] - 2026-12-23
+
+### Changed
+
+- Reports `queue_oldest_wait_seconds` for `download_result` and `history_event`, from how long the poller has watched each list's head (#1254).
+
 ## [3.14.18] - 2026-12-23
 
 ### Changed

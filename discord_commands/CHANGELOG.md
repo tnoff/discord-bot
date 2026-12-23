@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.19] - 2026-12-23
+
+### Changed
+
+- Reports `queue_oldest_wait_seconds` for the commands queue: the longest any guild's head command has waited (#1254).
+
 ## [0.23.18] - 2026-12-23
 
 ### Changed
