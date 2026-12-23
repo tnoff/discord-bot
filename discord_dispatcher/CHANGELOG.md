@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.46] - 2026-12-23
+
+### Changed
+
+- The write of an accepted work item to the dispatch queue is a `message_dispatcher.enqueue` PRODUCER span of its own, linked to the request that asked for it, and ERROR when the write fails. The request has already answered 202 by then, so a dropped item left nothing but a log line, and the write ran in the finished request's context (#1254).
+
 ## [3.3.45] - 2026-12-23
 
 ### Changed

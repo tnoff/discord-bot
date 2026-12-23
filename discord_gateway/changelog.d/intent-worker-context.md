@@ -1,1 +1,0 @@
-- A guild's intent worker starts with an empty trace context, whatever called `poll`. Nothing called it inside a span, but if something did, every intent's span would have hung under it for as long as the worker ran (#1254).
