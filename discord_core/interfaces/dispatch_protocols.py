@@ -68,9 +68,10 @@ class WorkQueue(ABC):
     async def stats(self) -> QueueStats:
         '''Count what the queue holds: waiting items, held guilds, and the oldest wait.
 
-        Not abstract, so a queue that was written before this existed (the test fake, which pods' tests
-        run against the released core's copy of) is still a WorkQueue; one that cannot say raises.'''
-        raise NotImplementedError(f'{type(self).__name__} does not report its depth')
+        Not abstract, so a queue written before this existed (the test fake the pods' tests share, which runs
+        against the released core until a pod adopts this) is still a WorkQueue. The default reports an
+        empty queue; a queue that holds work overrides it.'''
+        return QueueStats(waiting=0, held=0, oldest_wait_seconds=0.0)
 
     @abstractmethod
     def serving(self, payload: dict) -> AbstractAsyncContextManager:

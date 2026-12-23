@@ -225,7 +225,7 @@ async def test_redis_download_result_queue_shared_across_instances():
 
 
 @pytest.mark.asyncio
-async def test_a_work_queue_that_does_not_report_its_depth_says_so():
-    '''The base stats is not abstract, so older queues stay WorkQueues; calling it is an error, not zeroes.'''
-    with pytest.raises(NotImplementedError, match='does not report its depth'):
-        await WorkQueue.stats(object())
+async def test_a_work_queue_that_does_not_override_stats_reports_empty():
+    '''The base stats is not abstract, so older queues stay WorkQueues; it reports nothing held or waiting.'''
+    stats = await WorkQueue.stats(object())
+    assert (stats.waiting, stats.held, stats.oldest_wait_seconds) == (0, 0, 0.0)
