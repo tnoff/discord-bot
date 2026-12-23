@@ -30,6 +30,36 @@ was caused by span X in trace Y" without making it a child. Each background
 span carries a link back to the command span that submitted the request, so
 you can navigate the full journey from a single request in your trace backend.
 
+## Parent or link
+
+A span's relationship to the work that caused it is one of two things, and the choice is made by the shape of the
+hop, not by convenience:
+
+- **Parent** when the hop is one-to-one, bounded and prompt. The work belongs to the same unit, so its spans share a
+  trace and read top to bottom.
+- **Link** when the hop fans out (one command, many tracks), when the wait is unbounded (a track sits in the guild's
+  queue until it is its turn), or when the work starts after the request has already been answered. A trace that
+  spans any of these has hundreds of children or lasts hours, and stops being readable (or fits in the backend's
+  trace limits) long before the story ends.
+
+Applied to a track:
+
+| Hop | Relationship |
+|---|---|
+| gateway command → `commands.accept` | parent (HTTP header) |
+| `commands.accept` → `commands.run` | link (answered 202, runs later) |
+| `commands.run` → each track's `search.enqueue_media_request` | link (one command, many tracks) |
+| `search.enqueue_media_request` → search → `downloader.process_request` → `broker.process_download_result` | **parent**: one track, bounded; the track's root is stamped on `MediaRequest.trace_parent` |
+| download result → `music.play_track` | link, to the command and to the track's root (can wait for hours) |
+| a task's work that outlives the span that started it (the player loop, a guild worker, a scheduled delete) | its own root, started with an empty context |
+
+So a track is one trace: `search.enqueue_media_request` is its root, and the search, the download (with
+`downloader.create_source` under it) and the broker's result hang from it as direct children. Each of them still
+links back to the command, and the play links into the track's trace. To see everything for one track across every
+trace, search `{ span.music.media_request.uuid = "<uuid>" }`.
+
+A retried download is a new `downloader.process_request` under the same root, so the attempts are siblings.
+
 ## How context is captured and carried
 
 ### 1. Capture at enqueue time — `SearchInputRequest.span_context`

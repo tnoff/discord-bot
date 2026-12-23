@@ -19,7 +19,7 @@ from discord_core.types.download import LifecycleEvent
 from discord_core.types.media_request import MediaRequest, media_request_attributes
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.queue import PutsBlocked
-from discord_core.utils.otel import consumer_span
+from discord_core.utils.otel import capture_span_context, consumer_span
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
 
@@ -63,6 +63,11 @@ class SearchTrackWorker:
             async with consumer_span(f'{OTEL_SPAN_PREFIX}.enqueue_media_request', SEARCH_TRACK_QUEUE,
                                      attributes=media_request_attributes(media_request),
                                      span_contexts=[media_request.span_context]):
+                # This span is the track's own trace root (the command is a link: it fans out to many tracks), so
+                # the search, download and result that follow are children of it. Stamped once: a redelivered track
+                # that already carries a root keeps it.
+                if media_request.trace_parent is None:
+                    media_request.trace_parent = capture_span_context()
                 finished = await self._route(media_request, claim)
         except asyncio.CancelledError:
             await self.track_queue.release(claim)

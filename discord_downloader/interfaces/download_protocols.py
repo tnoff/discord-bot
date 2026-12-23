@@ -689,7 +689,8 @@ class DownloadWorkerBase(ABC):
         # outcome is counted with every other queue's. Everything below happens under it.
         async with consumer_span(f'{OTEL_SPAN_PREFIX}.process_request', DOWNLOAD_QUEUE,
                                  attributes=media_request_attributes(media_request),
-                                 span_contexts=[media_request.span_context]) as span:
+                                 span_contexts=[media_request.span_context],
+                                 parent=media_request.trace_parent) as span:
             await self._process(media_request, span)
 
     async def _process(self, media_request: MediaRequest, span) -> None:

@@ -26,6 +26,9 @@ from testing.music_player_support import (  #pylint:disable=unused-import
 from testing.helpers import FakeChannel, fake_context, fake_media_download, FakeVoiceClient #pylint:disable=unused-import
 from testing.tracing_support import record_spans, recording_tracer
 
+COMMAND_CONTEXT = {'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331, 'trace_flags': 1}
+TRACK_ROOT_CONTEXT = {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}
+
 
 @contextmanager
 def with_music_player(fake_context, bucket_name=None, queue_max_size=10, disconnect_timeout=0.05, **kwargs): #pylint:disable=redefined-outer-name
@@ -618,6 +621,23 @@ async def test_starting_a_claimed_track_is_a_consumer_span_of_the_guild_queue(mo
     (span,) = [s for s in exporter.get_finished_spans() if s.name == 'music.play_track']
     assert span.kind is SpanKind.CONSUMER
     assert span.attributes['queue'] == 'guild_queue'
+
+
+@pytest.mark.asyncio
+async def test_a_track_start_links_the_command_and_the_tracks_trace_but_is_not_in_either(mocker, fake_context): #pylint:disable=redefined-outer-name
+    """A queued track can wait for hours, so its play is a link into the track's trace, not a child of it."""
+    exporter = record_spans(mocker)
+    fake_context['guild'].voice_client = FakeVoiceClient()
+    with with_mock_broker_player(fake_context) as player:
+        with fake_media_download(player.file_dir, fake_context=fake_context) as media_download:
+            media_download.file_path.unlink()
+            media_download.media_request.span_context = COMMAND_CONTEXT
+            media_download.media_request.trace_parent = TRACK_ROOT_CONTEXT
+            player.broker.claim_next_track.return_value = claimed(media_download)
+            await player.player_loop()
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'music.play_track']
+    assert span.parent is None
+    assert [link.context.span_id for link in span.links] == [COMMAND_CONTEXT['span_id'], TRACK_ROOT_CONTEXT['span_id']]
 
 
 # ---------------------------------------------------------------------------

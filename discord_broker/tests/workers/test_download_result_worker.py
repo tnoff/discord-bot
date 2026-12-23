@@ -590,3 +590,17 @@ async def test_a_failing_idle_wait_is_logged_and_does_not_end_the_worker(mocker,
     await asyncio.wait_for(task, 2)
     assert await rig.queued() == [request_uuid]
     assert 'wait for a result failed' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_the_result_is_a_child_of_the_tracks_root_and_still_links_the_command(mocker):
+    exporter = record_spans(mocker)
+    rig = Rig()
+    await _open_guild(rig)
+    request = _request(span_context={'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331, 'trace_flags': 1}, trace_parent={'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1})
+    await rig.push(_success(request))
+    await rig.worker.process_one()
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'broker.process_download_result']
+    assert span.context.trace_id == {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}['trace_id']
+    assert span.parent.span_id == {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}['span_id']
+    assert {'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331, 'trace_flags': 1}['span_id'] in [link.context.span_id for link in span.links]

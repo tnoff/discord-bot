@@ -2665,3 +2665,23 @@ async def test_a_result_being_reported_at_shutdown_puts_the_request_back(mocker)
         await client.run(asyncio.Event())
 
     assert await client.queue_size(request.guild_id) == 1
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_download_is_a_child_of_the_tracks_root_and_still_links_the_command(mocker):
+    '''One track's search, download and result share a trace: the claimed item opens under the root the search
+    pod stamped on the request, and keeps its link to the command, which the track does not belong to.'''
+    exporter = record_spans(mocker)
+    client = make_download_client(broker=AsyncMock())
+    mr = fake_source_dict(generate_fake_context())
+    mr.span_context = {'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331, 'trace_flags': 1}
+    mr.trace_parent = {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}
+    await client.submit(mr.guild_id, mr)
+    failed = DownloadResult(status=DlStatus(success=False, error_type=DownloadErrorType.PRIVATE_VIDEO, error_detail='no'),
+                            media_request=mr, ytdlp_data=None, file_name=None)
+    mocker.patch.object(client, 'create_source', AsyncMock(return_value=failed))
+    await client.run(asyncio.Event())
+    (span,) = _process_request_spans(exporter)
+    assert span.context.trace_id == {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}['trace_id']
+    assert span.parent.span_id == {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}['span_id']
+    assert [link.context.span_id for link in span.links] == [{'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331, 'trace_flags': 1}['span_id']]
