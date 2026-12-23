@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.14] - 2026-12-23
+
+### Changed
+
+- Retiring a finished song's queue-bucket object (promoting it to the cache, then deleting it) runs under a `broker.retire_download` span of its own, linked to the request that ended the entry and ERROR when the copy failed. The failure was only logged, and the work ran in a task that inherited the finished request's context (#1254).
+
 ## [3.14.13] - 2026-12-22
 
 ### Changed
