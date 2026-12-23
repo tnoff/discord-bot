@@ -449,6 +449,7 @@
         "discord_dispatcher.servers.guild_roles_handlers",
         "discord_dispatcher.utils",
         "discord_dispatcher.utils.discord_retry",
+        "discord_dispatcher.utils.guild_gate",
         "discord_dispatcher.workers",
         "discord_dispatcher.workers.delete_messages",
         "discord_dispatcher.workers.delete_schedule",

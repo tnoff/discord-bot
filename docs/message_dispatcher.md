@@ -26,6 +26,24 @@ whole point is that this now runs in a pod separate from every caller. All
 Discord API calls route through the appropriate guild queue and drain in
 priority order.
 
+## One request at a time per guild
+
+Every call the dispatcher makes to Discord for a guild goes through that guild's lane
+(`discord_dispatcher/utils/guild_gate.py`), whichever path it came by: a queued item, a scheduled
+delete, the delete-messages scan's history fetch, or an in-process `fetch_object`. A lane is a lock per
+guild, so a guild's requests run one after another in the order they arrived, and a retry's backoff holds
+the lane rather than letting the guild's next request overlap it. Different guilds do not wait for each
+other, so `dispatch_worker_count` only sets how many guilds are served at once.
+
+- The lane is taken before a mutable bundle's key lock, never after.
+- A removal names only its bundle key, so it looks the bundle up first and takes that bundle's guild lane; a
+  bundle that is not stored has nothing to delete and needs no lane.
+- The lane is held in the pod's memory. While the dispatcher runs as a single pod that is the whole story; a
+  rolling update briefly overlaps two pods, and for that moment the lane is per pod.
+- Reads (history, emojis, guild roles) and deletes are retried on a 5xx, a timeout or a disconnect with the
+  same backoff as sends. The work item's span ends ERROR only if the last attempt failed, so a call that
+  recovers on a retry is not counted as a failure.
+
 ## Priority levels
 
 | Priority | Value | Redis score range | Used for |
@@ -231,7 +249,7 @@ in Redis and the poll returns 200.
 | `general.redis_url` | (required) | Redis connection URL |
 | `general.dispatch_process_id` | auto UUID | Pod identifier used in Redis lock keys |
 | `general.dispatch_shard_id` | `0` | Selects which Redis queue shard to use |
-| `general.dispatch_worker_count` | `4` | Number of concurrent Redis worker coroutines |
+| `general.dispatch_worker_count` | `2` | Number of concurrent Redis worker coroutines: how many guilds are served at once (a guild is always served one request at a time) |
 
 **Bot/cog pods** — forward all dispatch calls to the dispatcher over HTTP:
 
@@ -250,7 +268,7 @@ general:
     port: 8082
   dispatch_process_id: "dispatcher"
   dispatch_shard_id: 0
-  dispatch_worker_count: 4
+  dispatch_worker_count: 2
   monitoring:
     health_server:
       enabled: true

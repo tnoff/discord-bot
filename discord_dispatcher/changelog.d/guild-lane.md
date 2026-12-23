@@ -1,0 +1,3 @@
+- Every Discord call for a guild goes through that guild's lane (`GuildGate`), so a guild has one request in flight at a time and its requests keep their order, whichever path they took: queued items, scheduled deletes, the delete-messages scan's history fetch and in-process fetches. A retry's backoff holds the lane. Guilds do not wait for each other (#1254).
+- History, emoji and guild-role fetches and message deletes are retried on a 5xx, a timeout or a disconnect, like sends. Their span is ERROR only if the last attempt failed, so a Discord blip that a retry rides out no longer counts toward the consumer error rate (#1254).
+- `dispatch_worker_count` defaults to 2: it now only sets how many guilds are served at once.

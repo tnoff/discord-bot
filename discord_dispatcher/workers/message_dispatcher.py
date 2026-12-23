@@ -32,6 +32,7 @@ from discord_core.types.results import (
 )
 
 from discord_dispatcher.utils.discord_retry import async_retry_discord_message_command
+from discord_dispatcher.utils.guild_gate import GuildGate
 from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, DeleteMessagesLoop, ScanLock
 from discord_dispatcher.workers.delete_schedule import DeleteSchedule, PendingDelete
 from discord_dispatcher.workers.guild_roles import GuildRolesCalls
@@ -319,6 +320,15 @@ def _mark_fault(exc: Exception) -> None:
         trace.get_current_span().set_status(StatusCode.ERROR)
 
 
+def _item_guild(payload: dict) -> int | None:
+    '''The guild a queued item acts in, or None for one that does not name it (a removal, which looks it up).'''
+    if (guild_id := payload.get('guild_id')) is not None:
+        return int(guild_id)
+    if (guild_id := (payload.get('params') or {}).get('guild_id')) is not None:
+        return int(guild_id)
+    return None
+
+
 class MessageDispatcher:
     '''
     App-wide Discord message dispatcher.
@@ -346,6 +356,8 @@ class MessageDispatcher:
         self._work_queue = work_queue
         self._delete_schedule = delete_schedule
         self._guild_roles = GuildRolesCalls(bot)
+        # Every Discord call for a guild runs inside its lane here (see GuildGate), whichever path it came by.
+        self._guilds = GuildGate()
 
         self._shutdown: asyncio.Event = asyncio.Event()
         self._worker_tasks: list[asyncio.Task] = []
@@ -357,7 +369,7 @@ class MessageDispatcher:
             if delete_messages_lock is None:
                 raise CogMissingRequiredArg('delete_messages needs a scan lock')
             self._delete_messages_loop = DeleteMessagesLoop(
-                self.logger, delete_messages, self._dispatch_history_and_collect, delete_schedule,
+                self.logger, delete_messages, self._gated_history_and_collect, delete_schedule,
                 delete_messages_lock)
         # The fire-and-forget entry points (send/delete/mutable) are sync methods
         # that schedule their enqueue as a detached task, so HTTP callers get a
@@ -489,8 +501,13 @@ class MessageDispatcher:
 
     @cached_property
     def _num_workers(self) -> int:
-        '''Number of worker coroutines to run (default 4).'''
-        return int(self.settings.get('general', {}).get('dispatch_worker_count', 4))
+        '''
+        Number of worker coroutines to run (default 2).
+
+        Each guild is served one request at a time whatever this is, so it only sets how many guilds are
+        served at once.
+        '''
+        return int(self.settings.get('general', {}).get('dispatch_worker_count', 2))
 
     # ------------------------------------------------------------------
     # Public API — fire-and-forget (routes to work_queue)
@@ -549,15 +566,15 @@ class MessageDispatcher:
             DispatchPriority.NORMAL,
         ))
 
-    async def fetch_object(self, guild_id: int, func: Callable,  # pylint: disable=unused-argument
+    async def fetch_object(self, guild_id: int, func: Callable,
                            max_retries: int = 3, allow_404: bool = False):
         '''
         Fetch a Discord object by running *func* directly.
 
-        guild_id is accepted for API compatibility but not used for routing;
-        all in-process fetches run in the caller's task.
+        It runs in the caller's task, in the guild's lane like every other call for that guild.
         '''
-        return await async_retry_discord_message_command(func, max_retries=max_retries, allow_404=allow_404)
+        async with self._guilds.hold(guild_id):
+            return await async_retry_discord_message_command(func, max_retries=max_retries, allow_404=allow_404)
 
     async def enqueue_fetch_history(self, request_id: str, guild_id: int, channel_id: int,
                                     limit: int, after: str | None, after_message_id: int | None,
@@ -667,6 +684,19 @@ class MessageDispatcher:
                               member, exc, exc_info=True)
 
     async def _dispatch_item(self, member: str, payload: dict):
+        '''
+        Run a work queue item in its guild's lane, so a guild has one request in flight at a time.
+
+        A removal names only its bundle key, so it finds its guild itself, once it has looked the bundle up.
+        '''
+        guild_id = _item_guild(payload)
+        if guild_id is None:
+            await self._route_item(member, payload)
+            return
+        async with self._guilds.hold(guild_id):
+            await self._route_item(member, payload)
+
+    async def _route_item(self, member: str, payload: dict):
         '''Route a work queue item to the appropriate handler based on its member prefix.'''
         if member.startswith(_MEMBER_MUTABLE):
             await self._process_mutable(member[len(_MEMBER_MUTABLE):], payload)
@@ -791,6 +821,16 @@ class MessageDispatcher:
         duplicate status message. On contention we re-enqueue so the remove runs
         after the create finishes and has saved the message_id.
         '''
+        # The removal names no guild, but the bundle does. Look it up before taking the key lock, so the lane
+        # is always taken before the key lock, as it is for every other item. A bundle that is not stored has
+        # no messages to delete and needs no lane.
+        stored = await self._bundle_store.load(key)
+        lane = self._guilds.hold(stored['guild_id']) if stored else contextlib.nullcontext()
+        async with lane:
+            await self._remove_mutable_in_lane(key)
+
+    async def _remove_mutable_in_lane(self, key: str):
+        '''Body of `_remove_mutable`, once the bundle's guild lane (if it has one) is held.'''
         acquired = await self._work_queue.acquire_lock(key)
         if not acquired:
             # overwrite=False for parity with the mutable retry path; the remove
@@ -845,10 +885,12 @@ class MessageDispatcher:
                                            attributes={'discord.channel': payload['channel_id'],
                                                        'discord.guild': payload['guild_id']},
                                            span_contexts=[payload.get('span_context')]):
-            try:
+            async def delete_it():
                 channel = await self.bot.fetch_channel(payload['channel_id'])
-                msg = channel.get_partial_message(payload['message_id'])
-                await msg.delete()
+                await channel.get_partial_message(payload['message_id']).delete()
+
+            try:
+                await async_retry_discord_message_command(delete_it)
             except NotFound:
                 pass
             # Deleted (or already gone): a still-pending delete_after has nothing left to do.
@@ -876,7 +918,8 @@ class MessageDispatcher:
                                                        'discord.channel': payload['channel_id']},
                                            span_contexts=[payload.get('span_context')]):
             try:
-                result = await self._dispatch_history_and_collect(payload)
+                # A read, so a repeat is safe: a 5xx is retried here, and only the last failure is a fault.
+                result = await async_retry_discord_message_command(partial(self._dispatch_history_and_collect, payload))
             except Exception as exc:
                 _mark_fault(exc)
                 # Intentional broad catch: result must always be written so callers do not hang.
@@ -894,7 +937,9 @@ class MessageDispatcher:
                                            attributes={'discord.guild': payload['guild_id']},
                                            span_contexts=[payload.get('span_context')]):
             try:
-                result = await self._dispatch_emojis_and_collect(payload)
+                result = await async_retry_discord_message_command(
+                    partial(self._dispatch_emojis_and_collect, payload),
+                    max_retries=payload.get('max_retries', 3))
             except Exception as exc:
                 _mark_fault(exc)
                 # Intentional broad catch: same reasoning as _process_fetch_history.
@@ -913,7 +958,7 @@ class MessageDispatcher:
                                                        'dispatch.call': kind},
                                            span_contexts=[payload.get('span_context')]):
             try:
-                result = await self._guild_roles.run(kind, params)
+                result = await async_retry_discord_message_command(partial(self._guild_roles.run, kind, params))
             except Exception as exc:
                 _mark_fault(exc)
                 # Intentional broad catch: same reasoning as _process_fetch_history.
@@ -926,6 +971,11 @@ class MessageDispatcher:
     # ------------------------------------------------------------------
     # Fetch helpers
     # ------------------------------------------------------------------
+
+    async def _gated_history_and_collect(self, payload: dict) -> dict:
+        '''A history fetch made outside the queue (the delete-messages scan), in the guild's lane.'''
+        async with self._guilds.hold(int(payload['guild_id'])):
+            return await async_retry_discord_message_command(partial(self._dispatch_history_and_collect, payload))
 
     async def _dispatch_history_and_collect(self, payload: dict) -> dict:
         '''Execute a channel history fetch and return a JSON-safe result dict.'''
@@ -1074,9 +1124,11 @@ class MessageDispatcher:
         retry helper leaves it leased, so it is retried after the lease; once it has been
         claimed _DELETE_MAX_ATTEMPTS times it is dropped and logged instead of looping.
         '''
-        async with consumer_span('message_dispatcher.scheduled_delete', DELETE_SCHEDULE_QUEUE,
-                                 attributes={DiscordContextNaming.CHANNEL.value: entry.channel_id}) as span:
-            await self._delete_scheduled_message(entry, span)
+        # The guild's lane first, so the wait for its turn is not part of the span.
+        async with self._guilds.hold(entry.guild_id):
+            async with consumer_span('message_dispatcher.scheduled_delete', DELETE_SCHEDULE_QUEUE,
+                                     attributes={DiscordContextNaming.CHANNEL.value: entry.channel_id}) as span:
+                await self._delete_scheduled_message(entry, span)
 
     async def _delete_scheduled_message(self, entry: PendingDelete, span) -> None:
         '''Body of `_perform_scheduled_delete`, under its span: a delete that failed or was given up on is ERROR.'''

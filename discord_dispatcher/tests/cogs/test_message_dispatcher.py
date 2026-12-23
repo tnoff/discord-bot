@@ -78,9 +78,9 @@ def test_message_dispatcher_raises_when_disabled():
         )
 
 
-def test_num_workers_default_is_4():
-    '''_num_workers defaults to 4 when not configured.'''
-    assert make_dispatcher()._num_workers == 4  # pylint: disable=protected-access
+def test_num_workers_default_is_2():
+    '''_num_workers defaults to 2 when not configured.'''
+    assert make_dispatcher()._num_workers == 2  # pylint: disable=protected-access
 
 
 def test_num_workers_from_settings():
@@ -2231,3 +2231,228 @@ async def test_an_enqueue_is_a_producer_span_of_its_own_that_is_error_when_the_i
     assert span.attributes['queue'] == 'dispatch'
     assert [link.context.span_id for link in span.links] == [0xB7AD6B7169203331]
     assert (span.status.status_code is StatusCode.ERROR) is fails
+
+
+# ---------------------------------------------------------------------------
+# One request at a time per guild
+# ---------------------------------------------------------------------------
+
+class UnavailableResponse(FakeResponse):
+    '''What Discord's edge answers during an outage: a 503, which is a fault, unlike FakeResponse's 404.'''
+
+    def __init__(self):
+        super().__init__()
+        self.status = 503
+        self.reason = 'Service Unavailable'
+
+
+class TrackedChannel(FakeChannel):
+    '''A channel whose sends record how many are in flight for its guild, and in what order they started.'''
+
+    def __init__(self, tracker, guild, hold=0.03):
+        super().__init__(guild=guild)
+        self.tracker = tracker
+        self.hold = hold
+
+    async def send(self, content=None, message_content=None, **kwargs):
+        in_flight = self.tracker['in_flight'].get(self.guild.id, 0) + 1
+        self.tracker['in_flight'][self.guild.id] = in_flight
+        self.tracker['peak'][self.guild.id] = max(self.tracker['peak'].get(self.guild.id, 0), in_flight)
+        self.tracker['started'].append(content)
+        try:
+            await asyncio.sleep(self.hold)
+            return await super().send(content=content, message_content=message_content, **kwargs)
+        finally:
+            self.tracker['in_flight'][self.guild.id] -= 1
+
+
+def make_tracker():
+    return {'in_flight': {}, 'peak': {}, 'started': []}
+
+
+@pytest.mark.asyncio
+async def test_a_guilds_requests_never_overlap_and_keep_their_order_while_other_guilds_run_alongside():
+    tracker = make_tracker()
+    guild_a, guild_b = FakeGuild(), FakeGuild()
+    channel_a, channel_b = TrackedChannel(tracker, guild_a), TrackedChannel(tracker, guild_b)
+    dispatcher = make_dispatcher(channels=[channel_a, channel_b], settings={'general': {'dispatch_worker_count': 4}})
+    await dispatcher.start()
+    for number in range(4):
+        dispatcher.send_message(guild_a.id, channel_a.id, f'a{number}')
+    dispatcher.send_message(guild_b.id, channel_b.id, 'b0')
+    await drain_dispatcher(dispatcher)
+    await dispatcher.stop()
+
+    assert tracker['peak'][guild_a.id] == 1
+    assert [m.content for m in channel_a.messages] == ['a0', 'a1', 'a2', 'a3']
+    # Guild B was not held up behind guild A's backlog.
+    assert tracker['started'].index('b0') < tracker['started'].index('a3')
+
+
+@pytest.mark.asyncio
+async def test_a_retry_holds_the_guilds_lane_so_the_next_request_waits_behind_it(fake_context, mocker):
+    async def backoff(_seconds):
+        await asyncio.sleep(0.05)  # a real pause, so the other worker has the chance to jump the queue
+
+    mocker.patch('discord_core.utils.retry.async_sleep', new=backoff)
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    order = []
+    calls = {'fetch': 0}
+
+    async def flaky_fetch_channel(_channel_id):
+        calls['fetch'] += 1
+        order.append(f'fetch-{calls["fetch"]}')
+        if calls['fetch'] == 1:
+            raise DiscordServerError(UnavailableResponse(), 'upstream connect error')
+        return channel
+
+    real_send = channel.send
+
+    async def recording_send(*args, **kwargs):
+        order.append('send')
+        return await real_send(*args, **kwargs)
+
+    channel.send = recording_send
+    dispatcher = make_dispatcher(channels=[channel], settings={'general': {'dispatch_worker_count': 4}})
+    dispatcher.bot.fetch_channel = flaky_fetch_channel
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_history('req', guild_id, channel.id, 10, None, None, True)
+    dispatcher.send_message(guild_id, channel.id, 'after')
+    result = await stored_result(dispatcher, 'req')
+    await drain_dispatcher(dispatcher)
+    await dispatcher.stop()
+
+    assert 'error' not in result
+    assert order == ['fetch-1', 'fetch-2', 'send']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('failures,expected', [(1, StatusCode.OK), (99, StatusCode.ERROR)], ids=['recovered', 'gave-up'])
+async def test_a_fetch_that_fails_with_a_5xx_is_retried_and_only_the_last_failure_is_an_error(
+        fake_context, mocker, failures, expected):
+    '''A fetch that succeeds on a retry is not a failure; one that never does is, and says so in its result.'''
+    mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())
+    exporter = record_spans(mocker)
+    channel = fake_context['channel']
+    calls = {'fetch': 0}
+
+    async def flaky_fetch_channel(_channel_id):
+        calls['fetch'] += 1
+        if calls['fetch'] <= failures:
+            raise DiscordServerError(UnavailableResponse(), 'upstream connect error')
+        return channel
+
+    dispatcher = make_dispatcher(channels=[channel])
+    dispatcher.bot.fetch_channel = flaky_fetch_channel
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_history('req', fake_context['guild'].id, channel.id, 10, None, None, True)
+    result = await stored_result(dispatcher, 'req')
+    await dispatcher.stop()
+
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.fetch_history']
+    assert span.status.status_code is expected
+    assert ('error' in result) is (expected is StatusCode.ERROR)
+
+
+@pytest.mark.asyncio
+async def test_emoji_fetches_and_guild_role_calls_are_retried_on_a_5xx(fake_context, mocker):
+    mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())
+    guild = fake_context['guild']
+    calls = {'emojis': 0}
+
+    async def flaky_fetch_guild(_guild_id):
+        calls['emojis'] += 1
+        if calls['emojis'] == 1:
+            raise DiscordServerError(UnavailableResponse(), 'envoy overloaded')
+        return MagicMock(fetch_emojis=AsyncMock(return_value=[]))
+
+    dispatcher = make_dispatcher()
+    dispatcher.bot.fetch_guild = flaky_fetch_guild
+    await dispatcher.start()
+    await dispatcher.enqueue_fetch_emojis('emoji-req', guild.id, 3)
+    result = await stored_result(dispatcher, 'emoji-req')
+    await dispatcher.stop()
+
+    assert 'error' not in result
+    assert calls['emojis'] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_delete_is_retried_on_a_5xx_and_a_404_is_still_not_retried(fake_context, mocker):
+    mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    attempts = {'delete': 0}
+
+    def partial_message(message_id):
+        async def delete():
+            attempts['delete'] += 1
+            if message_id == 1 and attempts['delete'] == 1:
+                raise DiscordServerError(UnavailableResponse(), 'upstream connect error')
+            if message_id == 2:
+                raise NotFound(FakeResponse(), 'gone')
+        return MagicMock(delete=delete)
+
+    channel.get_partial_message = partial_message
+    dispatcher = make_dispatcher(channels=[channel])
+    await dispatcher.start()
+    dispatcher.delete_message(guild_id, channel.id, 1)
+    await drain_dispatcher(dispatcher)
+    assert attempts['delete'] == 2
+    dispatcher.delete_message(guild_id, channel.id, 2)
+    await drain_dispatcher(dispatcher)
+    await dispatcher.stop()
+    assert attempts['delete'] == 3
+
+
+async def is_blocked(task, wait=0.05):
+    '''True when the task is still waiting after a moment.'''
+    done, _pending = await asyncio.wait({task}, timeout=wait)
+    return not done
+
+
+@pytest.mark.asyncio
+async def test_the_delete_scan_sweeper_and_in_process_fetches_wait_for_the_guilds_lane(fake_context):
+    '''Every path to Discord, not only the queue, goes through the guild's lane.'''
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    channel.messages = []
+    channel.get_partial_message = MagicMock(return_value=MagicMock(delete=AsyncMock()))
+    dispatcher, schedule, clock = make_scheduled_dispatcher(channel)
+    await schedule.schedule(guild_id, channel.id, 3, 0)
+    clock.now += 1
+    payload = {'guild_id': guild_id, 'channel_id': channel.id, 'limit': 10, 'oldest_first': True}
+
+    async with dispatcher._guilds.hold(guild_id):  # pylint: disable=protected-access
+        scan = asyncio.create_task(dispatcher._gated_history_and_collect(payload))  # pylint: disable=protected-access
+        sweep = asyncio.create_task(dispatcher._sweep_due_deletes())  # pylint: disable=protected-access
+        fetch = asyncio.create_task(dispatcher.fetch_object(guild_id, AsyncMock(return_value='ok')))
+        assert [await is_blocked(task) for task in (scan, sweep, fetch)] == [True, True, True]
+
+    assert (await scan)['messages'] == []
+    await sweep
+    assert await fetch == 'ok'
+
+
+@pytest.mark.asyncio
+async def test_a_removal_waits_for_the_lane_of_the_guild_its_bundle_belongs_to(fake_context):
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
+    dispatcher = make_dispatcher(channels=[channel])
+    bundle = MessageMutableBundle(guild_id=guild_id, channel_id=channel.id, sticky_messages=True)
+    await dispatcher._bundle_store.save('request_bundle-1', bundle.to_dict())  # pylint: disable=protected-access
+
+    async with dispatcher._guilds.hold(guild_id):  # pylint: disable=protected-access
+        removal = asyncio.create_task(dispatcher._remove_mutable('request_bundle-1'))  # pylint: disable=protected-access
+        assert await is_blocked(removal)
+    await removal
+    assert await dispatcher._bundle_store.load('request_bundle-1') is None  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_a_removal_with_no_stored_bundle_has_no_lane_to_wait_for(fake_context):
+    guild_id = fake_context['guild'].id
+    dispatcher = make_dispatcher()
+    async with dispatcher._guilds.hold(guild_id):  # pylint: disable=protected-access
+        await asyncio.wait_for(dispatcher._remove_mutable('request_bundle-none'), timeout=1)  # pylint: disable=protected-access
