@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.0] - 2026-12-23
+
+### Changed
+
+- The dispatcher reports its queues (#1254). `queue_depth{queue="dispatch", state=waiting|held}` and `queue_oldest_wait_seconds{queue="dispatch"}` come from the guild queues (items waiting, guilds a worker holds, how long the longest-waiting item has waited), and `queue_depth{queue="delete_schedule"}` with its oldest wait is the scheduled deletes past due and not yet claimed. Polled every 15 s by a watched worker `dispatch_metrics`, with no guild label. Pins discord-core 3.81.0. `docs/message_dispatcher.md` named a `message_dispatcher_queue_depth` that nothing emitted; it now lists these.
+
 ## [3.4.0] - 2026-12-23
 
 ### Changed

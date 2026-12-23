@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.91] - 2026-12-23
+
+### Changed
+
+- Pins discord-core 3.81.0 (the dispatch queue's depth reporting, which this pod does not use) so every pod runs one core (#1254).
+
 ## [3.17.90] - 2026-12-23
 
 ### Changed
