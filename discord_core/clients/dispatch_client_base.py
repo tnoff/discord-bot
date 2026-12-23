@@ -11,6 +11,7 @@ import logging
 from opentelemetry import trace
 
 from discord_core.utils.otel import async_otel_span_wrapper
+from discord_core.utils.peekable_queue import PeekableQueue
 
 from discord_core.types.dispatch_request import (
     DeleteRequest,
@@ -110,7 +111,7 @@ class DispatchClientBase:
 
     def register_cog_queue(self, cog_name: str) -> asyncio.Queue:
         '''Register a bounded result delivery queue for the named cog.'''
-        q: asyncio.Queue = asyncio.Queue(maxsize=RESULT_QUEUE_MAX_SIZE)
+        q = PeekableQueue(maxsize=RESULT_QUEUE_MAX_SIZE)
         self._cog_queues[cog_name] = q
         return q
 

@@ -4,6 +4,7 @@ import fakeredis.aioredis
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.interfaces.dispatch_protocols import WorkQueue
+from discord_core.interfaces.result_queue import DownloadResultQueue
 
 from discord_core.types.download import DownloadResult
 from discord_core.workers.redis_queues import (
@@ -229,3 +230,21 @@ async def test_a_work_queue_that_does_not_override_stats_reports_empty():
     '''The base stats is not abstract, so older queues stay WorkQueues; it reports nothing held or waiting.'''
     stats = await WorkQueue.stats(object())
     assert (stats.waiting, stats.held, stats.oldest_wait_seconds) == (0, 0, 0.0)
+
+
+@pytest.mark.asyncio
+async def test_the_result_queue_head_is_the_result_that_has_waited_longest():
+    '''Pushes go on the left and the claims take from the right, so the oldest is the right end.'''
+    queue = RedisDownloadResultQueue(_manager())
+    assert await queue.head() is None
+    first = minimal_download_result()
+    second = minimal_download_result()
+    await queue.put(first)
+    await queue.put(second)
+    assert await queue.head() == first.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_a_result_queue_that_does_not_override_head_has_none():
+    '''The base is not abstract: an older queue is still a DownloadResultQueue, and it reports no head.'''
+    assert await DownloadResultQueue.head(object()) is None

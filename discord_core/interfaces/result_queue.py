@@ -26,3 +26,12 @@ class DownloadResultQueue(ABC):
     @abstractmethod
     async def depth(self) -> int:
         '''Return the number of results currently waiting in the queue.'''
+
+    async def head(self) -> str | None:
+        '''
+        The result that has waited longest, as stored, or None when the queue is empty.
+
+        For ``HeadAges``: a queue that stores no queue time is aged by watching its head. Not abstract, so a
+        queue written before this existed is still a ``DownloadResultQueue`` (it reports no head).
+        '''
+        return None

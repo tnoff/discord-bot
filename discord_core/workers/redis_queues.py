@@ -137,6 +137,10 @@ class _RedisResultQueue:
         '''LLEN the shared list — the true bot-ready backlog across pods.'''
         return await self._manager.client.llen(self._key)
 
+    async def head(self) -> str | None:
+        '''The oldest result: pushes go on the left and the claims take from the right.'''
+        return await self._manager.client.lindex(self._key, -1)
+
 
 class RedisDownloadResultQueue(_RedisResultQueue, DownloadResultQueue):
     '''DownloadResultQueue backed by a single Redis list shared across broker pods.'''

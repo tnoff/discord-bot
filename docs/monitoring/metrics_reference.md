@@ -29,8 +29,12 @@ so a missing series means "not known", never "healthy".
 `queue_depth{queue, state}` is the count of items in a queue, for every queue a pod holds work in. `state` is `waiting`
 (stored, nothing has taken it) or `held` (taken, not finished); a queue reports the states it has. A sustained climb in
 `waiting` means whatever consumes the queue has stopped, and the queue name says which. `queue_oldest_wait_seconds{queue}`
-is the age of the longest-waiting item, for the queues that can say, and is the sharper signal when the depth is small
-but nothing is moving.
+is the age of the longest-waiting item, on every queue, and is the sharper signal when the depth is small but nothing
+is moving. A queue that stores each item's queue time (the dispatch queue, the search queues, the downloader's guild
+queues) reports it exactly. A queue that stores none (a Redis list of JSON results or commands, an in-process
+`asyncio.Queue`) reports how long its poller has watched the same item at the head (`queue_depth.HeadAges`): exact for a
+consumer that has stopped, which is what the metric is for, and short by at most what the head had already waited when
+the pod started, since a restart forgets it.
 
 Both are single instruments per process whose callbacks walk the queues registered through
 `discord_core.utils.queue_depth.publish_queue_depth`; a queue that is not registered in a process leaves no series, so

@@ -12,6 +12,7 @@ new callback, so per-queue gauges would publish only the first queue to register
 ``worker_healthy`` avoids). A queue that is not registered in a process leaves no series, so absence means
 "not held here".
 '''
+import time
 from collections.abc import Callable, Mapping
 from enum import Enum
 
@@ -52,6 +53,47 @@ def publish_queue_depth(queue: str, states: Callable[[], Mapping[str, int]],
     create_observable_gauge(METER_PROVIDER, QueueDepthMetricNaming.OLDEST_WAIT_SECONDS.value,
                             queue_oldest_wait_observations,
                             'Seconds the longest-waiting item in a queue has waited', unit='s')
+
+
+class HeadAges:
+    '''
+    How long the item at the head of a FIFO queue has been waiting, for a queue that stores no queue time.
+
+    ``queue_oldest_wait_seconds`` is the sharper signal when the depth is small and nothing is moving, but a
+    list of JSON results or commands carries no time to read the age from, and stamping each item would change
+    what is stored (and need old items without a stamp to be tolerated through a rollout). In a FIFO the oldest
+    item is the one at the head, and a poller that runs every few seconds can watch it: while the same item
+    stays at the head, it is waiting, and the age is how long this poller has seen it there. The head changing
+    (it was taken) starts a new age, and an empty queue is 0.
+
+    So the age is exact for a consumer that has stopped, which is what the metric is for, and short by at most
+    what the item had already waited when this process first saw it (a restart of the pod, or of the queue's
+    consumer, forgets it): at the poll interval it is a few seconds, and an hour-old backlog reads as the
+    time since the pod started. A queue that does store the time reports the exact age instead.
+
+    A queue per key (a list per guild) is watched together: ``observe`` takes the head of every queue and returns
+    the longest age. Keys that are gone are forgotten. ``clock`` is injectable for tests.
+    '''
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self._clock = clock
+        self._seen: dict[object, tuple[object, float]] = {}
+
+    def observe(self, heads: Mapping[object, object | None]) -> float:
+        '''Record the head of each queue, ``None`` for an empty one, and return the longest wait among them.'''
+        now = self._clock()
+        seen = {}
+        for key, head in heads.items():
+            if head is None:
+                continue
+            before = self._seen.get(key)
+            seen[key] = before if before is not None and before[0] == head else (head, now)
+        self._seen = seen
+        return max((now - since for _head, since in seen.values()), default=0.0)
+
+    def observe_one(self, head: object | None) -> float:
+        '''``observe`` for a single queue.'''
+        return self.observe({None: head})
 
 
 def queue_depth_observations(_options=None):
