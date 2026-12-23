@@ -1029,6 +1029,20 @@ spans:
       in the guild''s analytics and add it to the history playlist, or put it back
       to retry'
     kind: consumer
+  broker.retire_download:
+    attributes:
+      music.media_download.video_url:
+        unbounded: a Discord id; span attribute only, never a metric label
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      played:
+        values:
+        - 'False'
+        - 'True'
+    description: Dispose of a finished song's queue-bucket object (promote it to the
+      cache if it played, then delete it), linked to the request that ended the entry;
+      ERROR if the copy failed
+    kind: internal
   music.broker.cache_cleanup:
     attributes:
       music.broker.evict_all:

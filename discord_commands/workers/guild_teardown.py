@@ -20,19 +20,28 @@ also what lets the pod keep them in Redis (workers/command_claims.py): a teardow
 middle of is still recorded, and the next pod to start runs it again (#1427).
 '''
 from asyncio import Task, create_task
+from contextvars import Context
 from logging import Logger
+
+from opentelemetry.trace.status import StatusCode
 
 from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.interfaces.download_client_protocol import DownloadClient
 from discord_core.interfaces.youtube_music_search_protocols import YoutubeMusicSearchClient
 from discord_core.types.download import LifecycleEvent
 from discord_core.types.media_request import MediaRequest
+from discord_core.utils.discord_context import DiscordContextNaming
+from discord_core.utils.otel import consumer_span
 from discord_core.workers.drain import drain_tasks
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
 from discord_commands.workers.command_claims import CommandClaims
 from discord_commands.workers.command_executor import DEFAULT_DRAIN_SECONDS
 
 SHUTDOWN_GRACE_SECONDS = DEFAULT_DRAIN_SECONDS
+
+OTEL_SPAN_PREFIX = 'commands'
+# The teardowns recorded in the claims, as `consumer_span` names a queue.
+TEARDOWN_QUEUE = 'guild_teardown'
 
 
 class GuildTeardown:
@@ -72,7 +81,8 @@ class GuildTeardown:
     def _start(self, guild_id: int) -> None:
         if guild_id in self._tasks:
             return
-        task = create_task(self._run(guild_id))
+        # An empty context: submit() runs inside the request that asked for the teardown, which the task outlives.
+        task = create_task(self._run(guild_id), context=Context())
         self._tasks[guild_id] = task
         task.add_done_callback(lambda _: self._tasks.pop(guild_id, None))
 
@@ -82,15 +92,20 @@ class GuildTeardown:
 
     async def _run(self, guild_id: int) -> None:
         '''One teardown. It is a background task: a failure is logged, never raised to anyone.'''
-        try:
-            preserved_bundle_uuids = set()
-            for client in (self.download_client, self.search_client):
-                preserved_bundle_uuids |= await self._clear(client, guild_id)
-            await self.download_client.block_guild(guild_id)
-            await self.search_client.block_guild(guild_id)
-            await self._delete_bundles(guild_id, preserved_bundle_uuids)
-        except Exception:
-            self.logger.exception(f'Teardown of guild {guild_id} failed')
+        # A recorded job picked up from the claims, resumed by the next pod if this one is cancelled, so a CONSUMER
+        # span; the failure is swallowed below, which would leave it OK, so it is marked here.
+        async with consumer_span(f'{OTEL_SPAN_PREFIX}.guild_teardown', TEARDOWN_QUEUE,
+                                 attributes={DiscordContextNaming.GUILD.value: guild_id}) as span:
+            try:
+                preserved_bundle_uuids = set()
+                for client in (self.download_client, self.search_client):
+                    preserved_bundle_uuids |= await self._clear(client, guild_id)
+                await self.download_client.block_guild(guild_id)
+                await self.search_client.block_guild(guild_id)
+                await self._delete_bundles(guild_id, preserved_bundle_uuids)
+            except Exception:
+                span.set_status(StatusCode.ERROR)
+                self.logger.exception(f'Teardown of guild {guild_id} failed')
         # Not reached when the drain cancels it, so the next pod to start runs it again.
         await self._claims.finish_teardown(guild_id)
 

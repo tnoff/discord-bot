@@ -1986,6 +1986,26 @@ async def test_already_deleted_message_counts_as_success(fake_context):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('error,expected', [(None, StatusCode.OK), (Forbidden(FakeResponse(), 'missing perms'), StatusCode.ERROR),
+                                            (NotFound(FakeResponse(), 'unknown message'), StatusCode.OK)],
+                         ids=['deleted', 'forbidden', 'already-gone'])
+async def test_a_scheduled_delete_is_a_consumer_span_that_is_error_when_it_failed(mocker, fake_context, error, expected):
+    '''The sweeper claims each due delete from the schedule, one span per entry. A failed attempt is ERROR; a
+    message that is already gone is the delete having happened.'''
+    exporter = record_spans(mocker)
+    channel = fake_context['channel']
+    dispatcher, schedule, clock = make_scheduled_dispatcher(channel)
+    channel.get_partial_message = MagicMock(return_value=MagicMock(delete=AsyncMock(side_effect=error)))
+    await schedule.schedule(1, channel.id, 3, 0)
+    clock.now += 1
+    await dispatcher._sweep_due_deletes()  # pylint: disable=protected-access
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.scheduled_delete']
+    assert span.kind is SpanKind.CONSUMER
+    assert span.attributes['queue'] == 'delete_schedule'
+    assert span.status.status_code is expected
+
+
+@pytest.mark.asyncio
 async def test_failed_delete_is_retried_after_lease_then_given_up(fake_context, caplog):
     '''A delete that keeps failing (403) is left leased for retry, then dropped and logged at the cap.'''
     channel = fake_context['channel']

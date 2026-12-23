@@ -736,6 +736,17 @@ spans:
         - '0'
     description: Ask the search pod to clear the YouTube Music search queue
     kind: client
+  commands.guild_teardown:
+    attributes:
+      discord.guild:
+        unbounded: a Discord id; span attribute only, never a metric label
+      queue:
+        values:
+        - guild_teardown
+    description: Tear one guild down (clear its queues, block them, delete its bundles),
+      a job recorded in the claims and resumed by the next pod if cancelled; ERROR
+      if it failed
+    kind: consumer
   commands.run:
     attributes:
       command.name:

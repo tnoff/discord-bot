@@ -2,6 +2,8 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from opentelemetry.trace import SpanKind
+from opentelemetry.trace.status import StatusCode
 
 from discord_core.types.clear_guild_result import ClearGuildResult
 
@@ -10,6 +12,7 @@ from discord_commands.workers.guild_teardown import GuildTeardown
 
 from testing.command_queue import fake_manager, make_claims
 from testing.guild_teardown_support import tear_down
+from testing.tracing_support import record_spans
 
 
 def teardown_of(download_client, search_client, broker_client, enqueuer, logger, claims=None, **kwargs):
@@ -229,3 +232,22 @@ async def test_start_leaves_a_teardown_that_is_already_running_alone():
     release.set()
     await teardown.close()
     download_client.block_guild.assert_awaited_once_with(7)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fails', [False, True], ids=['cleared', 'failed'])
+async def test_a_teardown_is_a_consumer_span_that_is_error_when_it_failed(mocker, fails):
+    """The failure is swallowed (logged, never raised), which would leave the span OK; it is marked."""
+    exporter = record_spans(mocker)
+    clear = AsyncMock(side_effect=RuntimeError('worker down')) if fails else AsyncMock(
+        return_value=ClearGuildResult(dropped=[]))
+    download_client = MagicMock(clear_guild_queue=clear, block_guild=AsyncMock())
+    search_client = MagicMock(clear_guild_queue=AsyncMock(return_value=ClearGuildResult(dropped=[])),
+                              block_guild=AsyncMock())
+    broker_client = MagicMock(list_bundles_for_guild=AsyncMock(return_value=[]))
+    teardown = teardown_of(download_client, search_client, broker_client, MagicMock(), MagicMock())
+    await tear_down(teardown, 4242)
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'commands.guild_teardown']
+    assert span.kind is SpanKind.CONSUMER
+    assert span.attributes['queue'] == 'guild_teardown'
+    assert (span.status.status_code is StatusCode.ERROR) is fails

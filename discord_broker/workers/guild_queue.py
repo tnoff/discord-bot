@@ -9,11 +9,15 @@ player queue can change without touching how media moves through the broker.
 '''
 import asyncio
 import logging
+from contextvars import Context
 from typing import Awaitable, Callable
+
+from opentelemetry.trace import SpanKind
 
 from discord_core.cogs.music_helpers.common import MultipleMutableType
 from discord_core.types.checkout_result import CheckoutResult
-from discord_core.types.media_download import MediaDownload
+from discord_core.types.media_download import MediaDownload, media_download_attributes
+from discord_core.utils.otel import async_otel_span_wrapper, capture_span_context, span_links_from_context
 
 from discord_broker.interfaces.broker_protocols import (
     BrokerEntry, BundleDispatchSink, ClaimedTrack, GuildQueue, PlayingTrack, Zone, bucket_for_key,
@@ -166,9 +170,18 @@ class GuildQueueBroker:
         '''
         if self._retire_download is None:
             return
-        task = asyncio.create_task(self._retire_download(download, played))
+        # An empty context and a link, not the request's context: the task outlives the request that ended the entry,
+        # so under it the clean-up would be a child of a span long since finished.
+        task = asyncio.create_task(self._retire(download, played, capture_span_context()), context=Context())
         self._retiring.add(task)
         task.add_done_callback(self._retire_done)
+
+    async def _retire(self, download, played: bool, requested_by: dict | None) -> None:
+        '''Run the clean-up under a span of its own, linked to the request that asked for it; a failure is ERROR.'''
+        async with async_otel_span_wrapper('broker.retire_download', kind=SpanKind.INTERNAL,
+                                           attributes={**media_download_attributes(download), 'played': played},
+                                           links=span_links_from_context(requested_by)):
+            await self._retire_download(download, played)
 
     async def wait_for_retired(self) -> None:
         '''

@@ -426,6 +426,7 @@
         "discord_core.utils",
         "discord_core.utils.circuit_breaker",
         "discord_core.utils.common",
+        "discord_core.utils.discord_context",
         "discord_core.utils.discord_utils",
         "discord_core.utils.dispatch_queue",
         "discord_core.utils.gc_census",

@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import fakeredis.aioredis
 import pytest
+from opentelemetry.trace import SpanKind, StatusCode
 from s3_client import ObjectStorageException
 
 from discord_core.clients.redis_client import RedisManager
@@ -12,6 +13,8 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.search import SearchResult
+
+from testing.tracing_support import record_spans
 
 from discord_broker.interfaces.broker_protocols import Zone, bucket_for_key
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
@@ -852,3 +855,27 @@ async def test_discard_deletes_only_a_queue_object_when_split():
         await broker.discard(cached)
 
     delete_file.assert_called_once_with(BUCKET, 'queue/queued.pcm')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fails', [False, True], ids=['retired', 'failed'])
+async def test_retiring_a_queue_object_is_a_span_of_its_own_linked_to_the_request(mocker, fails):
+    """The clean-up outlives the request that ended the entry, so it is a root with a link back, ERROR on a failure."""
+    exporter = record_spans(mocker)
+    tracer = mocker.patch('discord_broker.workers.guild_queue.capture_span_context',
+                          return_value={'trace_id': 0x0AF7651916CD43DD8448EB211C80319C,
+                                        'span_id': 0xB7AD6B7169203331, 'trace_flags': 1})
+    video_cache = _catalog()
+    broker, queues = _make_split(video_cache)
+    uuid = await _playing(broker, queues, 'song', file_path='queue/song.pcm')
+    failure = ObjectStorageException('boom') if fails else None
+    with patch(f'{S3}.get_file_async', side_effect=failure), patch(f'{S3}.upload_file_async'), \
+            patch(f'{S3}.delete_file_async'):
+        await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
+        await queues.wait_for_retired()
+    tracer.assert_called()
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'broker.retire_download']
+    assert span.kind is SpanKind.INTERNAL
+    assert span.parent is None
+    assert [link.context.span_id for link in span.links] == [0xB7AD6B7169203331]
+    assert (span.status.status_code is StatusCode.ERROR) is fails
