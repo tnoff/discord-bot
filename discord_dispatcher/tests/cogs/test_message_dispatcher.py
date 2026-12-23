@@ -2205,3 +2205,29 @@ async def test_stop_cancels_the_delete_messages_loop():
 
     assert task.cancelled()
     assert dispatcher._delete_messages_task is None  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fails', [False, True], ids=['written', 'dropped'])
+async def test_an_enqueue_is_a_producer_span_of_its_own_that_is_error_when_the_item_is_dropped(mocker, fails):
+    '''The request has answered 202 and ended by the time the write runs, so a failed write shows nowhere but a
+    log line unless the write is a span: a root, linked to the request, and ERROR when it failed.'''
+    exporter = record_spans(mocker)
+    mocker.patch('discord_dispatcher.workers.message_dispatcher.capture_span_context',
+                 return_value={'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331,
+                               'trace_flags': 1})
+    dispatcher = make_dispatcher()
+    dispatcher.logger = mocker.MagicMock()
+
+    async def _write():
+        if fails:
+            raise ConnectionError('Too many connections')
+
+    dispatcher._spawn_enqueue(_write())  # pylint: disable=protected-access
+    await dispatcher._flush_enqueue_tasks()  # pylint: disable=protected-access
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.enqueue']
+    assert span.kind is SpanKind.PRODUCER
+    assert span.parent is None
+    assert span.attributes['queue'] == 'dispatch'
+    assert [link.context.span_id for link in span.links] == [0xB7AD6B7169203331]
+    assert (span.status.status_code is StatusCode.ERROR) is fails

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from freezegun import freeze_time
 import pytest
+from opentelemetry.trace import StatusCode
 
 from discord_core.clients.dispatch_client_base import DispatchRemoteError
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult, UNKNOWN_MESSAGE_CODE
@@ -262,3 +263,16 @@ async def test_a_scan_another_replica_holds_opens_no_span(mocker):
     loop.take_lease = mocker.AsyncMock(return_value=False)
     await loop.request()
     assert not exporter.get_finished_spans()
+
+
+@pytest.mark.asyncio
+@freeze_time(NOW)
+async def test_a_scan_that_fails_ends_its_span_error(mocker):
+    exporter = record_spans(mocker)
+    mocker.patch('discord_db.loop_logic.markov.sleep')
+    loop, store, _ = make_loop(mocker)
+    store.list_channels.side_effect = ConnectionError('db down')
+    with pytest.raises(ConnectionError):
+        await loop.request()
+    (scan,) = [span for span in exporter.get_finished_spans() if span.name == 'markov.scan']
+    assert scan.status.status_code is StatusCode.ERROR

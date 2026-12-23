@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+from contextvars import Context
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from enum import IntEnum
@@ -14,12 +15,14 @@ from discord.errors import HTTPException, NotFound
 from discord.ext.commands import Bot
 
 from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 from opentelemetry.trace.status import StatusCode
 
 from discord_core.exceptions import CogMissingRequiredArg
 from discord_core.utils.discord_context import DiscordContextNaming
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import consumer_span, DispatchNaming, publish_worker_health
+from discord_core.utils.otel import (AttributeNaming, DispatchNaming, async_otel_span_wrapper, capture_span_context,
+                                     consumer_span, publish_worker_health, span_links_from_context)
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
 from discord_core.types.dispatch_result import encode_error, is_not_found_error
@@ -394,20 +397,29 @@ class MessageDispatcher:
 
     def _spawn_enqueue(self, coro) -> None:
         '''Schedule a fire-and-forget enqueue, tracked so stop() can flush it.'''
-        task = asyncio.create_task(self._bounded_enqueue(coro))
+        # An empty context, and a link in place of it: the caller is a request that has answered 202 and ended, and
+        # this task runs after it (and after however long the semaphore holds it), so it is a span of its own.
+        task = asyncio.create_task(self._bounded_enqueue(coro, capture_span_context()), context=Context())
         self._enqueue_tasks.add(task)
         task.add_done_callback(self._enqueue_tasks.discard)
 
-    async def _bounded_enqueue(self, coro) -> None:
+    async def _bounded_enqueue(self, coro, requested_by: dict | None = None) -> None:
         '''
         Run one enqueue under the concurrency bound, logging instead of dying unobserved.
 
         The task is detached, so an exception here would only ever surface as asyncio's
         "Task exception was never retrieved" with no hint of which work was dropped.
+
+        The write is a PRODUCER span linked to the request that asked for it: the request has already been
+        answered 202, so a write that fails would otherwise leave nothing but a log line, and its span
+        ERROR is the only place a dropped item shows in the traces. The wait for the bound is inside it.
         '''
         try:
-            async with self._enqueue_semaphore:
-                await coro
+            async with async_otel_span_wrapper('message_dispatcher.enqueue', kind=SpanKind.PRODUCER,
+                                               attributes={AttributeNaming.QUEUE.value: DISPATCH_QUEUE},
+                                               links=span_links_from_context(requested_by)):
+                async with self._enqueue_semaphore:
+                    await coro
         except Exception as exc:  # pylint: disable=broad-except
             self.logger.error('MessageDispatcher :: enqueue failed, work item dropped: %s', exc, exc_info=True)
         finally:

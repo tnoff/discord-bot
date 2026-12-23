@@ -7,6 +7,10 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind, StatusCode
+
+from testing.tracing_support import record_spans
 
 from discord_db.loop_logic import backup as backup_module
 from discord_db.loop_logic.backup import BackupError, SqliteBackupLoop, backup_key, snapshot, snapshot_gzipped
@@ -181,3 +185,31 @@ async def test_run_with_no_lease_function_always_backs_up(tmp_path):
     upload = AsyncMock()
     await asyncio.wait_for(make_loop(source, upload=upload).run(), 5)
     upload.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('upload_fails', [False, True], ids=['uploaded', 'upload-failed'])
+async def test_a_backup_is_one_span_with_the_snapshot_and_upload_under_it_and_error_when_it_fails(
+        tmp_path, mocker, upload_fails):
+    '''The snapshot runs in a thread; it must still be under the run's span, and a failure must end it ERROR.'''
+    exporter = record_spans(mocker)
+    source = make_database(tmp_path / 'discord.db')
+    seen = {}
+    original = backup_module.snapshot_gzipped
+
+    def snapshot_in_span(*args):
+        seen['span_id'] = trace.get_current_span().get_span_context().span_id
+        return original(*args)
+
+    mocker.patch.object(backup_module, 'snapshot_gzipped', snapshot_in_span)
+    loop = make_loop(source, upload=AsyncMock(side_effect=OSError('bucket down') if upload_fails else None))
+    if upload_fails:
+        with pytest.raises(OSError):
+            await loop.backup_once()
+    else:
+        await loop.backup_once()
+    (span,) = exporter.get_finished_spans()
+    assert span.name == 'db.backup.run'
+    assert span.kind is SpanKind.INTERNAL
+    assert seen['span_id'] == span.context.span_id
+    assert (span.status.status_code is StatusCode.ERROR) is upload_fails
