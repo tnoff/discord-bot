@@ -745,6 +745,19 @@ async def test_status_snapshot_reports_per_guild_sizes_and_defaults():
 
 
 @pytest.mark.asyncio
+async def test_the_oldest_waiting_age_spans_both_pools_and_every_priority():
+    '''The queue time is under each score's priority, so a low-priority request is aged from when it was queued.'''
+    w = _worker()
+    assert await w.oldest_waiting_age() == 0.0
+    w._now_seconds = lambda: 1000.0  # pylint: disable=protected-access
+    await w.submit(7, queue_request(guild_id=7, direct=False), priority=5)
+    w._now_seconds = lambda: 1060.0  # pylint: disable=protected-access
+    await w.submit(8, queue_request(guild_id=8, direct=True))
+    w._now_seconds = lambda: 1100.0  # pylint: disable=protected-access
+    assert await w.oldest_waiting_age() == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
 async def test_status_snapshot_reports_backoff_and_failures():
     w = _worker()
     # A YouTube failure extends the shared wait window and grows the failure ZSET.

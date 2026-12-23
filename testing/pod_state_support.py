@@ -5,7 +5,8 @@ import pytest
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import worker_healthy_observations
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE
-from discord_core.utils.queue_depth import queue_depth_observations, reset_queue_depth
+from discord_core.utils.queue_depth import (queue_depth_observations, queue_oldest_wait_observations,
+                                            reset_queue_depth)
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +25,14 @@ def queue_depth_of(queue: str, state: str = 'waiting') -> int | None:
     '''What ``queue_depth`` reports for one queue and state right now, or None when that queue is not registered.'''
     for observation in queue_depth_observations():
         if observation.attributes == {'queue': queue, 'state': state}:
+            return observation.value
+    return None
+
+
+def oldest_wait_of(queue: str) -> float | None:
+    '''What ``queue_oldest_wait_seconds`` reports for one queue right now, or None when that queue gives none.'''
+    for observation in queue_oldest_wait_observations():
+        if observation.attributes == {'queue': queue}:
             return observation.value
     return None
 

@@ -27,6 +27,17 @@ async def test_claim_takes_the_oldest_and_ack_forgets_it():
 
 
 @pytest.mark.asyncio
+async def test_heads_are_each_guilds_oldest_waiting_command():
+    claims = make_claims()
+    await claims.accept(1, 'r-1', 'first', 600)
+    await claims.accept(1, 'r-2', 'second', 600)
+    await claims.accept(2, 'r-3', 'other', 600)
+    assert await claims.heads() == {1: 'first', 2: 'other'}
+    await claims.claim(1)
+    assert (await claims.heads())[1] == 'second'
+
+
+@pytest.mark.asyncio
 async def test_release_puts_the_command_back_as_the_next_to_claim():
     claims = make_claims()
     await claims.accept(1, 'r-1', 'first', 600)

@@ -16,22 +16,6 @@ logs:
     levels:
     - ERROR
 metrics:
-  pod_ready_check:
-    description: Pod health probe outcomes, by pod and by probe (liveness or readiness)
-    labels:
-      outcome:
-        values:
-        - ok
-        - unavailable
-      pod:
-        values:
-        - dispatcher
-      probe:
-        values:
-        - liveness
-        - readiness
-    type: counter
-    unit: '1'
   queue_depth:
     description: 'Items in a queue, by queue and state: waiting (untaken) or held
       (taken, not finished)'

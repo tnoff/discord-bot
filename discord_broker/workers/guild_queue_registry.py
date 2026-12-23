@@ -456,6 +456,10 @@ class GuildQueueRegistry:
         '''Block while no play record is waiting: until one is queued or put back, shutdown, or `timeout`.'''
         await self._history_wake.wait(timeout, stop_event)
 
+    async def history_event_head(self) -> str | None:
+        '''The play record that has waited longest, as stored (the end ``pop_history_event`` takes from), or None.'''
+        return await self._client.lindex(HISTORY_EVENTS_KEY, -1)
+
     async def history_event_depth(self) -> int:
         '''How many play records are waiting for the history worker.'''
         return await self._client.llen(HISTORY_EVENTS_KEY)

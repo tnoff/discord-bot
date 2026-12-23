@@ -28,7 +28,7 @@ from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.playlist import PlaylistItemWrite
 from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.otel import consumer_span
-from discord_core.utils.queue_depth import WAITING, publish_queue_depth
+from discord_core.utils.queue_depth import WAITING, HeadAges, publish_queue_depth
 
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
 
@@ -75,7 +75,10 @@ class HistoryWorker:
         self._max_attempts = max_attempts
         self._history_playlist_ids: dict[int, int] = {}
         self._depth = 0
-        publish_queue_depth('history_event', lambda: {WAITING: self._depth})
+        # The list stores no queue time, so the oldest wait is how long its head has been watched.
+        self._head_ages = HeadAges()
+        self._oldest_wait = 0.0
+        publish_queue_depth('history_event', lambda: {WAITING: self._depth}, lambda: self._oldest_wait)
 
     async def ensure_history_playlist(self, guild_id: int) -> int:
         '''The guild's history playlist, created if need be and asked for once per guild per process.'''
@@ -193,5 +196,6 @@ class HistoryWorker:
     async def _refresh_depth(self) -> None:
         try:
             self._depth = await self._queues.history_event_depth()
+            self._oldest_wait = self._head_ages.observe_one(await self._queues.history_event_head())
         except Exception:
             logger.exception('HistoryWorker :: could not read the record backlog')

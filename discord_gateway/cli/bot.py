@@ -55,7 +55,7 @@ from discord_gateway.cogs.error import CommandErrorHandler
 from discord_gateway.utils.dave_compat import apply as apply_dave_compat
 
 
-# The name the health server files pod_ready_check under, so pod_lifecycle_phase joins it. Not 'gateway'.
+# The name the health server files the pod under, so pod_lifecycle_phase joins it. Not 'gateway'.
 POD_NAME = PodName.GATEWAY.value
 
 

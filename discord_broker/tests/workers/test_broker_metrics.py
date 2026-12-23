@@ -5,12 +5,14 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from discord_broker.workers.broker_metrics import BrokerMetrics
-from testing.pod_state_support import clean_pod_state, queue_depth_of  # pylint: disable=unused-import
+from discord_core.utils.queue_depth import HeadAges
+from testing.pod_state_support import clean_pod_state, oldest_wait_of, queue_depth_of  # pylint: disable=unused-import
 
 
-def _metrics(depth=0, entries=None, bundles=0):
+def _metrics(depth=0, entries=None, bundles=0, head=None):
     result_queue = MagicMock()
     result_queue.depth = AsyncMock(return_value=depth)
+    result_queue.head = AsyncMock(return_value=head)
     registry = MagicMock()
     registry.all_entries = AsyncMock(return_value=entries if entries is not None else [])
     registry.all_bundles = AsyncMock(return_value=[{}] * bundles)
@@ -19,6 +21,28 @@ def _metrics(depth=0, entries=None, bundles=0):
 
 def _zone_map(observations):
     return {o.attributes['zone']: o.value for o in observations}
+
+
+@pytest.mark.asyncio
+class TestOldestWait:
+    async def test_the_oldest_wait_is_how_long_the_head_result_has_been_watched(self):
+        '''The result list stores no queue time: a head that stays is waiting, and a new head starts again.'''
+        now = [100.0]
+        bm, result_queue, _ = _metrics(depth=2, head='result-a')
+        bm._head_ages = HeadAges(lambda: now[0])  # pylint: disable=protected-access
+        assert oldest_wait_of('download_result') == 0.0
+        await bm.refresh()
+        now[0] += 45
+        await bm.refresh()
+        assert oldest_wait_of('download_result') == 45.0
+        result_queue.head = AsyncMock(return_value='result-b')
+        await bm.refresh()
+        assert oldest_wait_of('download_result') == 0.0
+
+    async def test_an_empty_queue_has_no_wait(self):
+        bm, _, _ = _metrics(depth=0, head=None)
+        await bm.refresh()
+        assert oldest_wait_of('download_result') == 0.0
 
 
 class TestObservations:

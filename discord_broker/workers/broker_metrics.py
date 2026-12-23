@@ -21,7 +21,7 @@ from opentelemetry.metrics import Observation
 
 from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.otel import create_observable_gauge, METER_PROVIDER, AttributeNaming
-from discord_core.utils.queue_depth import WAITING, publish_queue_depth
+from discord_core.utils.queue_depth import WAITING, HeadAges, publish_queue_depth
 from discord_core.workers.poller import poll_until_stopped
 
 from discord_core.interfaces.result_queue import DownloadResultQueue
@@ -69,10 +69,13 @@ class BrokerMetrics:
         self._result_queue = result_queue
         self._registry = registry
         self._queue_depth = 0
+        # A list of JSON results stores no queue time, so its oldest wait is how long its head has been watched.
+        self._head_ages = HeadAges()
+        self._oldest_wait = 0.0
         self._entries_by_zone: dict[str, int] = {}
         self._bundle_count = 0
         # One gauge with a result_type dimension, so a second queue would not need a second name.
-        publish_queue_depth('download_result', lambda: {WAITING: self._queue_depth})
+        publish_queue_depth('download_result', lambda: {WAITING: self._queue_depth}, lambda: self._oldest_wait)
         create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.BROKER_ENTRIES.value,
                                 self.entry_observations,
                                 'Broker registry entries by zone')
@@ -101,6 +104,7 @@ class BrokerMetrics:
         the previous values.
         '''
         self._queue_depth = await self._result_queue.depth()
+        self._oldest_wait = self._head_ages.observe_one(await self._result_queue.head())
         entries = await self._registry.all_entries()
         self._entries_by_zone = dict(Counter(e.get('zone', 'unknown') for e in entries))
         self._bundle_count = len(await self._registry.all_bundles())

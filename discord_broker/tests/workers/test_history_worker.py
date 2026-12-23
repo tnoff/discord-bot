@@ -18,7 +18,8 @@ from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 from discord_broker.workers import history_worker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry, HISTORY_EVENTS_KEY
 from discord_broker.workers.history_worker import HistoryWorker, Outcome
-from testing.pod_state_support import clean_pod_state, queue_depth_of  # pylint: disable=unused-import
+from discord_core.utils.queue_depth import HeadAges
+from testing.pod_state_support import clean_pod_state, oldest_wait_of, queue_depth_of  # pylint: disable=unused-import
 from testing.tracing_support import record_spans
 
 MAX_SIZE = 7
@@ -372,6 +373,22 @@ async def test_the_backlog_gauge_follows_the_record_list():
     stop.set()
     await asyncio.wait_for(task, timeout=1)
     assert queue_depth_of('history_event') == 2
+
+
+@pytest.mark.asyncio
+async def test_the_oldest_wait_follows_how_long_the_head_record_has_been_watched(env):
+    '''A record the worker cannot finish stays at the head, so its wait keeps growing while the depth is flat.'''
+    now = [10.0]
+    env.worker._head_ages = HeadAges(lambda: now[0])  # pylint: disable=protected-access
+    await env.push(_event())
+    await env.worker._refresh_depth()  # pylint: disable=protected-access
+    assert oldest_wait_of('history_event') == 0.0
+    now[0] += 90
+    await env.worker._refresh_depth()  # pylint: disable=protected-access
+    assert oldest_wait_of('history_event') == 90.0
+    await env.queues.pop_history_event()
+    await env.worker._refresh_depth()  # pylint: disable=protected-access
+    assert oldest_wait_of('history_event') == 0.0
 
 
 @pytest.mark.asyncio

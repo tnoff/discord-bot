@@ -28,6 +28,7 @@ from discord_core.types.dispatch_request import (
 )
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult, encode_error
 from discord_core.types.fetched_message import FetchedMessage
+from discord_core.utils.peekable_queue import PeekableQueue
 
 
 
@@ -561,7 +562,7 @@ class FakeMessageDispatcher():
 
     def register_cog_queue(self, cog_name: str) -> asyncio.Queue:
         '''Create and return a result queue for the named cog.'''
-        q: asyncio.Queue = asyncio.Queue()
+        q = PeekableQueue()
         self._cog_result_queues[cog_name] = q
         return q
 

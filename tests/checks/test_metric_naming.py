@@ -82,9 +82,7 @@ def test_there_is_no_readiness_metric():
     reporting its own health and was emitted by the BOT probing one) stay gone with it.
     '''
     names = ALL_NAMES
-    # `pod_ready_check` joins this list in the pods' change that pins the core without it: this test reads the
-    # installed core, which is still the release that has it.
-    for gone in ('broker.ready_check', 'database.ready_check',
+    for gone in ('pod_ready_check', 'broker.ready_check', 'database.ready_check',
                  'dispatcher_ready_check', 'database_peer_ready_check',
                  'peer_ready_check'):
         assert gone not in names

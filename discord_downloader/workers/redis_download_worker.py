@@ -45,7 +45,7 @@ from discord_core.types.playlist_add_request import parse_media_request
 
 from discord_core.workers.redis_guild_queue import (
     RedisGuildBlockMixin,
-    build_status_snapshot, collect_queue_sizes, drain_guild_zset, redis_pop_lock,
+    build_status_snapshot, collect_queue_sizes, drain_guild_zset, oldest_queued_age, redis_pop_lock,
 )
 from discord_core.workers.wake_signal import WakeSignal
 
@@ -731,6 +731,14 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
         await self._refresh_failure_summary()
         await self._effective_backoff_remaining()
         return self.backoff_seconds_remaining
+
+    async def oldest_waiting_age(self) -> float:
+        '''Seconds the longest-waiting request has waited, over every guild's queue in both pools; 0 when none.'''
+        client = self._manager.client
+        queue_keys = [self._guild_queue_key(int(guild_id), direct=direct)
+                      for direct in (False, True)
+                      for guild_id in await client.zrange(self._guilds_zset_key(direct=direct), 0, -1)]
+        return await oldest_queued_age(client, queue_keys, self._now_seconds())
 
     async def status_snapshot(self) -> dict:
         '''
