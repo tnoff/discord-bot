@@ -43,6 +43,17 @@ does the right thing for each pod. To run one by hand:
 pytest discord_search/tests -o addopts=--import-mode=append --telemetry-manifest=discord_search/telemetry.yaml
 ```
 
+Two checks beyond the plugin's own run in CI:
+
+- **A whole signal documented and never emitted fails the run.** The plugin only warns about it, and a warning is how
+  a signal stops being checked: `--telemetry-update` drops anything a run did not see, so one dropped signal looks the
+  same as one that was never there. The check (`testing/telemetry_strict.py`, hooked in `conftest.py`) fails a pod's
+  run for a metric, span or logger the manifest names and no test emitted. A span attribute or log field with no value
+  in the tests (`retry_count` on a request that never retried) still only warns. `KNOWN_UNOBSERVED` lists the gaps that
+  are allowed for now, each a thing to close: delete the entry when a test emits it.
+- **The page is the manifest rendered.** `tests/checks/test_telemetry_docs.py` renders each manifest and fails if the
+  page beside it differs, so a hand edit to a page, or a manifest edit that never reached it, is caught.
+
 ## Changing what a pod emits
 
 1. Run the pod's whole test tree with `--telemetry-update` added to the command above. A partial run drops
