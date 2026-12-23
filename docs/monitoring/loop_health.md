@@ -84,8 +84,7 @@ each phase stays its own rule; this is where the phase is kept, so it can be rea
 | `CLOSING` | jobs stopped; outbound clients close, then Redis | 503 | no |
 | `STOPPED` | nothing left to close | 503 | no |
 
-A pod opts in with `POD_LIFECYCLE.begin(pod)`, using the same `pod` its health server files
-`pod_ready_check` under. Entrypoints do it at the top, through `setup_observability(general_config, pod)`, so the
+A pod opts in with `POD_LIFECYCLE.begin(pod)`, naming itself as it goes by on `pod_lifecycle_phase`. Entrypoints do it at the top, through `setup_observability(general_config, pod)`, so the
 work before `run_pod` (the db pod's migrations, building every client) reads as STARTING; `run_pod` names the pod
 again, which does nothing. Until it does, it is treated as ready, so a pod that has not adopted this behaves
 as before. While not ready the health payload carries `"phase"`. Every pod is on it now, through `run_pod`.

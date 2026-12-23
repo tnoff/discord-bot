@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 class PodName(Enum):
     '''
-    The name each pod goes by on ``pod_lifecycle_phase`` and ``pod_ready_check``.
+    The name each pod goes by on ``pod_lifecycle_phase``.
 
     It is the pod's OTLP service name without the ``discord-`` prefix, so the ``pod`` label and the ``job`` label
     (``discord-<pod>``) spell the pod the same way and a dashboard never has to translate between them. Two pods
@@ -116,8 +116,7 @@ class PodLifecycle:
         '''
         Name this pod and start exporting its phase, which is STARTING until the pod advances.
 
-        ``pod`` is the same value the pod's health server files ``pod_ready_check`` under, so the two
-        series join. Safe to call more than once: OTel keeps the first instrument registered under a
+        ``pod`` is the name the pod goes by on ``pod_lifecycle_phase``. Safe to call more than once: OTel keeps the first instrument registered under a
         name and drops later ones silently, so the gauge is created once per process.
         '''
         self._pod = pod

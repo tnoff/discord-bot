@@ -110,9 +110,8 @@ staleness window (300 s by default, see [Background Loop Health](loop_health.md)
 (see [Probes](#probes)). Besides the ping it needs the pod RUNNING (`/ready` is 503 while the pod is starting,
 draining or closing; see [pod lifecycle](loop_health.md#pod-lifecycle)) and every HTTP server the pod fronts bound
 and accepting, so a Redis outage or a half-started pod takes it out of its Service and it comes back by itself.
-Every probe on either path is counted on `pod_ready_check`, by `outcome` and by `probe` (`liveness` or `readiness`),
-so a failing readiness check is visible without liveness diluting it. Alert on `redis_up` from the Redis exporter
-for the cause.
+There is no metric of our own for a probe's outcome: the kubelet counts its probes, and `kube_pod_status_ready`
+shows a pod that left its Service. Alert on `redis_up` from the Redis exporter for the cause.
 
 ## `discord-db` health server
 

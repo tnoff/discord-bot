@@ -73,19 +73,17 @@ def test_the_queue_workers_share_one_set_of_names():
         assert gone not in names, f'{gone} came back; it is a label, not a name'
 
 
-def test_readiness_is_only_a_pods_own_report():
+def test_there_is_no_readiness_metric():
     '''
-    Only `pod_ready_check` remains: the bot no longer probes peers.
+    A probe's outcome is the kubelet's to count, not a metric of ours.
 
-    It used to be two metrics because they answered different questions.
-
-    `dispatcher_ready_check` was the trap: it read like a pod reporting its own
-    health and was emitted by the BOT probing one. Folding both kinds into a
-    single name would make every query depend on remembering a filter, and a
-    forgotten filter reads as a plausible number rather than an error.
+    `pod_ready_check` counted every probe by outcome on every pod, and its one consumer was an alert on a series
+    that had never held an `unavailable` sample. The older names (`dispatcher_ready_check` read like a pod
+    reporting its own health and was emitted by the BOT probing one) stay gone with it.
     '''
     names = ALL_NAMES
-    assert 'pod_ready_check' in names
+    # `pod_ready_check` joins this list in the pods' change that pins the core without it: this test reads the
+    # installed core, which is still the release that has it.
     for gone in ('broker.ready_check', 'database.ready_check',
                  'dispatcher_ready_check', 'database_peer_ready_check',
                  'peer_ready_check'):
