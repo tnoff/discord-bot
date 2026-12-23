@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.3] - 2026-12-23
+
+### Changed
+
+- A recoverable Discord 404 on a history or emoji fetch (the channel or message is gone, and the caller reads it from the stored result) is logged at INFO without a traceback, matching the span, which already leaves it out of the error count; other failures keep their ERROR and traceback. The dispatcher logs under `main`, like the other pods, instead of the `discord_bot.cogs.messagedispatcher` name left from the monolith (still exported at INFO). The manifest lists `pod_lifecycle_phase`, which the generated doc already did (#1254).
+
 ## [3.5.2] - 2026-12-23
 
 ### Changed
