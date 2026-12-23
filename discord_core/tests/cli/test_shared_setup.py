@@ -8,6 +8,7 @@ import pytest
 from discord_core.cli._lib import common
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.span_status import FillSpanStatus
 
 
 def _monitoring(**sections):
@@ -78,8 +79,10 @@ def test_setup_otlp_enabled_wires_traces_metrics_logs():
         tracer_provider=started['TracerProvider'].return_value)
     started['RedisInstrumentor'].return_value.instrument.assert_called_once_with(
         tracer_provider=started['TracerProvider'].return_value)
-    started['trace'].get_tracer_provider.return_value.add_span_processor.assert_called_once_with(
-        started['BatchSpanProcessor'].return_value)
+    first, second = (call.args[0] for call in started['trace'].get_tracer_provider.return_value
+                     .add_span_processor.call_args_list)
+    assert isinstance(first, FillSpanStatus)
+    assert second is started['BatchSpanProcessor'].return_value
     started['MeterProvider'].assert_called_once_with(
         resource=started['get_aggregated_resources'].return_value,
         metric_readers=[started['PeriodicExportingMetricReader'].return_value])
