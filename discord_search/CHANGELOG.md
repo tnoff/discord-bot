@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.19] - 2026-12-23
+
+### Changed
+
+- Reports `queue_oldest_wait_seconds` for the search queue, read exactly from the queue time in each request's score (#1254).
+
 ## [3.7.18] - 2026-12-23
 
 ### Changed
