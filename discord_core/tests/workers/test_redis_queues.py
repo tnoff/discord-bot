@@ -127,6 +127,17 @@ async def test_redis_work_queue_holds_a_guild_while_serving_and_recovers():
 
 
 @pytest.mark.asyncio
+async def test_redis_work_queue_reports_its_depth():
+    '''stats counts the waiting items and the guild a worker holds.'''
+    q = RedisWorkQueue(_manager(), shard_id=0, process_id='test-pod')
+    await q.enqueue('send:1', {'guild_id': 1}, priority=1)
+    await q.enqueue('send:2', {'guild_id': 1}, priority=1)
+    await q.dequeue()
+    stats = await q.stats()
+    assert (stats.waiting, stats.held) == (1, 1)
+
+
+@pytest.mark.asyncio
 async def test_redis_work_queue_acquire_and_release_lock():
     '''acquire_lock returns True; release_lock releases it so it can be acquired again.'''
     q = RedisWorkQueue(_manager(), shard_id=0, process_id='test-pod')

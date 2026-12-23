@@ -91,6 +91,16 @@ async def test_work_queue_serving_and_recover_are_no_ops():
 
 
 @pytest.mark.asyncio
+async def test_work_queue_stats_count_what_is_queued():
+    '''The in-memory queue reports its size; it holds and ages nothing.'''
+    q = AsyncioWorkQueue()
+    await q.enqueue('send:1', {}, priority=1)
+    await q.enqueue('send:2', {}, priority=1)
+    stats = await q.stats()
+    assert (stats.waiting, stats.held, stats.oldest_wait_seconds) == (2, 0, 0.0)
+
+
+@pytest.mark.asyncio
 async def test_work_queue_enqueue_unique_deduplicates():
     '''enqueue_unique ignores a second enqueue for the same member.'''
     q = AsyncioWorkQueue()

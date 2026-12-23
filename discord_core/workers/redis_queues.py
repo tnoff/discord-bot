@@ -12,7 +12,7 @@ import redis.asyncio as aioredis
 
 from discord_core.clients.redis_client import RedisManager
 
-from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
+from discord_core.interfaces.dispatch_protocols import BundleStore, QueueStats, WorkQueue
 from discord_core.interfaces.result_queue import DownloadResultQueue
 from discord_core.utils.dispatch_queue import RedisDispatchQueue
 
@@ -91,6 +91,9 @@ class RedisWorkQueue(WorkQueue):
 
     async def dequeue(self, timeout: float = 1.0) -> tuple[str, dict] | None:
         return await self._get_queue().dequeue(timeout)
+
+    async def stats(self) -> QueueStats:
+        return await self._get_queue().stats()
 
     def serving(self, payload: dict) -> AbstractAsyncContextManager:
         return self._get_queue().serving(payload)
