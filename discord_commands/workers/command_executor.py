@@ -28,6 +28,7 @@ list; the next pod to claim it finds it started.
 import asyncio
 import json
 from asyncio import CancelledError, Task, create_task
+from contextvars import Context
 from logging import Logger, getLogger
 from typing import Awaitable, Callable
 
@@ -141,7 +142,10 @@ class CommandExecutor:
 
     def _ensure_worker(self, guild_id: int) -> None:
         if not self._closing and guild_id not in self._workers:
-            self._workers[guild_id] = create_task(self._drain(guild_id))
+            # An empty context, not the caller's: this is called from the request that queued a command, and the
+            # worker outlives it, running every command that follows for the guild. In the request's context each
+            # one's span would be a child of that one request's span.
+            self._workers[guild_id] = create_task(self._drain(guild_id), context=Context())
 
     async def _maintain(self) -> None:
         '''Keep the lease alive, and start a worker for any guild that has commands and none.'''

@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch, AsyncMock
 import pytest
 
 from discord.errors import ClientException
+from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 from s3_client import ObjectDigestMismatch
 
@@ -23,7 +24,7 @@ from testing.music_player_support import (  #pylint:disable=unused-import
     skip_the_playing_track, until,
 )
 from testing.helpers import FakeChannel, fake_context, fake_media_download, FakeVoiceClient #pylint:disable=unused-import
-from testing.tracing_support import record_spans
+from testing.tracing_support import record_spans, recording_tracer
 
 
 @contextmanager
@@ -403,6 +404,27 @@ async def test_start_tasks_creates_player_task(fake_context): #pylint:disable=re
         await player.start_tasks()
         assert player._player_task is not None #pylint:disable=protected-access
         player._player_task.cancel() #pylint:disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_the_player_task_does_not_inherit_the_span_that_started_it(mocker, fake_context): #pylint:disable=redefined-outer-name
+    """The loop lives as long as the player. Started inside a command's or an intent's span, it would carry that span
+    as the parent of everything it opens for hours, and one trace would stretch across the player's whole life."""
+    tracer, _exporter = recording_tracer()
+    seen = {}
+
+    async def player_loop():
+        seen['context'] = trace.get_current_span().get_span_context()
+        raise ExitEarlyException('done')
+
+    with with_music_player(fake_context) as player:
+        player.bot.loop = asyncio.get_event_loop()
+        mocker.patch.object(player, 'player_loop', player_loop)
+        mocker.patch.object(music_player_module, 'return_loop_runner', lambda func, *_a, **_k: func)
+        with tracer.start_as_current_span('starter'):
+            await player.start_tasks()
+        await asyncio.gather(player._player_task, return_exceptions=True) #pylint:disable=protected-access
+    assert not seen['context'].is_valid
 
 
 @pytest.mark.asyncio
