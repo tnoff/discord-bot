@@ -327,6 +327,18 @@ def _mark_fault(exc: Exception) -> None:
         trace.get_current_span().set_status(StatusCode.ERROR)
 
 
+def _log_fetch_failure(logger: logging.Logger, what: str, exc: Exception) -> None:
+    '''
+    Log a read that failed after its retries. A Discord 404 is not an error of ours: the channel or message
+    is gone, the caller reads it from the stored result, and ``_mark_fault`` keeps it off the span, so the log
+    says so too, without a traceback. Anything else is a fault and keeps its traceback.
+    '''
+    if is_not_found_error(exc):
+        logger.info('MessageDispatcher :: %s: %s', what, exc)
+        return
+    logger.error('MessageDispatcher :: %s: %s', what, exc, exc_info=True)
+
+
 class MessageDispatcher:
     '''
     App-wide Discord message dispatcher.
@@ -349,7 +361,9 @@ class MessageDispatcher:
 
         self.bot = bot
         self.settings = settings
-        self.logger = logging.getLogger('discord_bot.cogs.messagedispatcher')
+        # 'main', as the other pods' operational logs are: it is one of the two loggers (with 'discord_bot') that
+        # export INFO, so a module-named logger here would drop "stop called, draining..." and the rest.
+        self.logger = logging.getLogger('main')
         self._bundle_store = bundle_store
         self._work_queue = work_queue
         self._delete_schedule = delete_schedule
@@ -936,8 +950,8 @@ class MessageDispatcher:
             except Exception as exc:
                 _mark_fault(exc)
                 # Intentional broad catch: result must always be written so callers do not hang.
-                self.logger.error('MessageDispatcher :: fetch history failed for channel %s in server %s: %s',
-                                  payload['channel_id'], payload['guild_id'], exc, exc_info=True)
+                _log_fetch_failure(
+                    self.logger, f"fetch history failed for channel {payload['channel_id']} in server {payload['guild_id']}", exc)
                 # 'error' stays a plain string for wire compatibility; error_detail
                 # is what lets the caller tell a recoverable 404 from a real failure.
                 result = DispatchErrorResultBody(
@@ -956,8 +970,7 @@ class MessageDispatcher:
             except Exception as exc:
                 _mark_fault(exc)
                 # Intentional broad catch: same reasoning as _process_fetch_history.
-                self.logger.error('MessageDispatcher :: fetch emojis failed for server %s: %s',
-                                  payload['guild_id'], exc, exc_info=True)
+                _log_fetch_failure(self.logger, f"fetch emojis failed for server {payload['guild_id']}", exc)
                 result = DispatchErrorResultBody(
                     error=str(exc), error_detail=encode_error(exc)).model_dump()
             await self._work_queue.store_result(request_id, result)

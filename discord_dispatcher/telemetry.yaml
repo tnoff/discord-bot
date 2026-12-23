@@ -16,6 +16,15 @@ logs:
     levels:
     - ERROR
 metrics:
+  pod_lifecycle_phase:
+    description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
+      stopped'
+    labels:
+      pod:
+        values:
+        - dispatcher
+    type: gauge
+    unit: '1'
   queue_depth:
     description: 'Items in a queue, by queue and state: waiting (untaken) or held
       (taken, not finished)'
