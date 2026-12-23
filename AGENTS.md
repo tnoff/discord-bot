@@ -227,9 +227,10 @@ packages at the repo root, shared across all of them.
   instead of calling `async_retry_discord_message_command` directly. See
   `discord_gateway/cogs/common.py` for the full helper set and
   `docs/message_dispatcher.md` for the underlying mechanism. `dispatch_fetch`
-  routes through the dispatcher's `fetch_object`, which only
-  `MessageDispatcher` itself implements — the `HttpDispatchClient` every
-  gateway cog actually receives does not have this method, so calling
+  routes through the dispatcher's `fetch_object`, which no dispatcher class
+  implements any more (a callable cannot go through a guild's queue; neither
+  `MessageDispatcher` nor the `HttpDispatchClient` every gateway cog receives has
+  it), so calling
   `dispatch_fetch` from a real cog raises `AttributeError` today. Treat it as
   dead code until that's reconciled, not as a pattern to copy.
 - No cog in `discord_gateway` holds a database session or client — that pod has no DB

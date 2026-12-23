@@ -62,6 +62,12 @@ _DELETE_LEASE_SECONDS = 60.0
 # Claims (successful or not) before a delete that keeps failing is dropped and logged.
 _DELETE_MAX_ATTEMPTS = 5
 
+# How often a worker puts back work no worker would find (a guild whose worker died, items an older pod queued).
+_RECOVER_INTERVAL_SECONDS = 30.0
+# How long the delete-messages scan waits for a history fetch it queued before giving up on that channel.
+_HISTORY_WAIT_SECONDS = 120.0
+_HISTORY_POLL_SECONDS = 0.25
+
 # LoopHealth registry key / heartbeat background_job value for the worker pool
 LOOP_MESSAGE_DISPATCHER = 'message_dispatcher'
 
@@ -93,6 +99,7 @@ _MEMBER_UPDATE_CHANNEL = 'update_channel:'
 _MEMBER_FETCH_HISTORY = 'fetch_history:'
 _MEMBER_FETCH_EMOJIS = 'fetch_emojis:'
 _MEMBER_GUILD_ROLES = 'guild_roles:'
+_MEMBER_SCHEDULED_DELETE = 'scheduled_delete:'
 
 # Most fire-and-forget enqueues allowed to talk to Redis at once. Each one holds a pooled
 # connection for its pipeline, and the Redis pool is finite (RedisManager max_connections, shared
@@ -119,6 +126,7 @@ _REQUEUE_AS = (
     (_MEMBER_FETCH_HISTORY, DispatchPriority.LOW, False),
     (_MEMBER_FETCH_EMOJIS, DispatchPriority.LOW, False),
     (_MEMBER_GUILD_ROLES, DispatchPriority.LOW, False),
+    (_MEMBER_SCHEDULED_DELETE, DispatchPriority.LOW, True),
 )
 
 
@@ -347,6 +355,11 @@ class MessageDispatcher:
         self._delete_schedule = delete_schedule
         self._guild_roles = GuildRolesCalls(bot)
 
+        # The guild each mutable bundle was last updated for, so a removal can join that guild's queue before the
+        # bundle is in the store (an update may still be waiting in the queue). One replica, so in-process is enough.
+        self._bundle_guilds: dict[str, int] = {}
+        self._next_recover = 0.0
+
         self._shutdown: asyncio.Event = asyncio.Event()
         self._worker_tasks: list[asyncio.Task] = []
         self._delete_sweeper_task: asyncio.Task | None = None
@@ -357,7 +370,7 @@ class MessageDispatcher:
             if delete_messages_lock is None:
                 raise CogMissingRequiredArg('delete_messages needs a scan lock')
             self._delete_messages_loop = DeleteMessagesLoop(
-                self.logger, delete_messages, self._dispatch_history_and_collect, delete_schedule,
+                self.logger, delete_messages, self._fetch_history_queued, delete_schedule,
                 delete_messages_lock)
         # The fire-and-forget entry points (send/delete/mutable) are sync methods
         # that schedule their enqueue as a detached task, so HTTP callers get a
@@ -389,6 +402,8 @@ class MessageDispatcher:
         # One shared LoopHealth for the pool: any worker making progress means
         # the pool is alive, matching the any()-of-tasks heartbeat it replaces.
         self._worker_health = LOOP_HEALTH.register(LOOP_MESSAGE_DISPATCHER)
+        # Before any worker dequeues: work an older pod queued, or a guild a dead worker left, is found at once.
+        await self._recover_work_if_due()
         for _ in range(self._num_workers):
             self._worker_tasks.append(asyncio.create_task(self._worker_loop()))
         self._delete_sweeper_task = asyncio.create_task(self._delete_sweeper_loop())
@@ -489,8 +504,13 @@ class MessageDispatcher:
 
     @cached_property
     def _num_workers(self) -> int:
-        '''Number of worker coroutines to run (default 4).'''
-        return int(self.settings.get('general', {}).get('dispatch_worker_count', 4))
+        '''
+        Number of worker coroutines to run (default 2).
+
+        A guild's queue is served by one worker at a time whatever this is, so it only sets how many guilds are
+        served at once.
+        '''
+        return int(self.settings.get('general', {}).get('dispatch_worker_count', 2))
 
     # ------------------------------------------------------------------
     # Public API — fire-and-forget (routes to work_queue)
@@ -505,6 +525,7 @@ class MessageDispatcher:
         request_uuid = uuid.uuid4()
         trace.get_current_span().set_attribute(DispatchNaming.REQUEST_ID.value, str(request_uuid))
         self.logger.debug('update_mutable: key=%s dispatch.request_id=%s delete_after=%s', key, request_uuid, delete_after)
+        self._remember_bundle_guild(key, guild_id)
         self._spawn_enqueue(self._work_queue.enqueue_unique(
             f'{_MEMBER_MUTABLE}{key}',
             {'key': key, 'guild_id': guild_id, 'content': content,
@@ -516,11 +537,34 @@ class MessageDispatcher:
     def remove_mutable(self, key: str):
         '''Enqueue a mutable bundle removal at HIGH priority.'''
         self.logger.debug('remove_mutable: key=%s', key)
-        self._spawn_enqueue(self._work_queue.enqueue_unique(
-            f'{_MEMBER_REMOVE}{key}',
-            {'key': key},
-            DispatchPriority.HIGH,
-        ))
+        self._spawn_enqueue(self._enqueue_remove(key))
+
+    def _remember_bundle_guild(self, key: str, guild_id: int) -> None:
+        '''Note the guild a bundle belongs to, dropping the oldest notes once there are too many.'''
+        self._bundle_guilds.pop(key, None)
+        self._bundle_guilds[key] = guild_id
+        if len(self._bundle_guilds) > _TOMBSTONE_PRUNE_THRESHOLD:
+            for old in list(self._bundle_guilds)[:len(self._bundle_guilds) // 2]:
+                del self._bundle_guilds[old]
+
+    async def _enqueue_remove(self, key: str) -> None:
+        '''
+        Queue a bundle's removal in its guild's queue, so it runs in turn with that guild's other requests.
+
+        A removal names only its key. The guild is the one the bundle was last updated for, or else the stored
+        bundle's. A bundle that is neither has no messages to delete, and the removal tombstones the key.
+        '''
+        guild_id = self._bundle_guilds.pop(key, None)
+        if guild_id is None:
+            try:
+                stored = await self._bundle_store.load(key)
+            except Exception as exc:
+                # A removal in the wrong queue still runs; one never queued would leave the message up.
+                self.logger.warning('MessageDispatcher :: could not look up the guild of bundle %s: %s', key, exc)
+                stored = None
+            guild_id = stored['guild_id'] if stored else None
+        payload = {'key': key} if guild_id is None else {'key': key, 'guild_id': guild_id}
+        await self._work_queue.enqueue_unique(f'{_MEMBER_REMOVE}{key}', payload, DispatchPriority.HIGH)
 
     def send_message(self, guild_id: int, channel_id: int, content: str,
                      delete_after: int | None = None, allow_404: bool = False,
@@ -548,16 +592,6 @@ class MessageDispatcher:
              'message_id': message_id, 'span_context': span_context},
             DispatchPriority.NORMAL,
         ))
-
-    async def fetch_object(self, guild_id: int, func: Callable,  # pylint: disable=unused-argument
-                           max_retries: int = 3, allow_404: bool = False):
-        '''
-        Fetch a Discord object by running *func* directly.
-
-        guild_id is accepted for API compatibility but not used for routing;
-        all in-process fetches run in the caller's task.
-        '''
-        return await async_retry_discord_message_command(func, max_retries=max_retries, allow_404=allow_404)
 
     async def enqueue_fetch_history(self, request_id: str, guild_id: int, channel_id: int,
                                     limit: int, after: str | None, after_message_id: int | None,
@@ -613,6 +647,7 @@ class MessageDispatcher:
         '''
         while not self._shutdown.is_set():
             try:
+                await self._recover_work_if_due()
                 result = await self._work_queue.dequeue(timeout=1.0)
                 if result is None:
                     # An idle dequeue is a successful iteration: the queue
@@ -622,14 +657,16 @@ class MessageDispatcher:
                         self._worker_health.record_success()
                     continue
                 member, payload = result
-                try:
-                    await self._dispatch_item(member, payload)
-                except asyncio.CancelledError:
-                    # Only the pod's shutdown cancels a worker, once its drain budget is spent. The dequeue took
-                    # the item off the queue, so put it back for this pool's next start or another pod. If its
-                    # Discord call had already landed, the retry repeats it: a rare duplicate beats a lost item.
-                    await asyncio.shield(self._requeue_cancelled(member, payload))
-                    raise
+                # The guild's queue is held while its item runs, retries included, and handed back however it ends.
+                async with self._work_queue.serving(payload):
+                    try:
+                        await self._dispatch_item(member, payload)
+                    except asyncio.CancelledError:
+                        # Only the pod's shutdown cancels a worker, once its drain budget is spent. The dequeue took
+                        # the item off the queue, so put it back for this pool's next start or another pod. If its
+                        # Discord call had already landed, the retry repeats it: a rare duplicate beats a lost item.
+                        await asyncio.shield(self._requeue_cancelled(member, payload))
+                        raise
                 # Recorded after the dispatch, not after the dequeue: a worker
                 # that reads the queue fine but fails every item is not healthy.
                 if self._worker_health:
@@ -646,6 +683,19 @@ class MessageDispatcher:
                     await asyncio.wait_for(
                         self._shutdown.wait(), timeout=_WORKER_ERROR_BACKOFF_SECONDS,
                     )
+
+    async def _recover_work_if_due(self) -> None:
+        '''Put back stranded work, at most once per interval across the workers.'''
+        now = asyncio.get_running_loop().time()
+        if now < self._next_recover:
+            return
+        self._next_recover = now + _RECOVER_INTERVAL_SECONDS
+        await self._recover_work()
+
+    async def _recover_work(self) -> None:
+        '''Put back a guild a dead worker left unserved, and work an older pod left in the shared queue.'''
+        if recovered := await self._work_queue.recover():
+            self.logger.warning('MessageDispatcher :: put back %d stranded queue entries', recovered)
 
     async def _requeue_cancelled(self, member: str, payload: dict) -> None:
         '''Put an item whose worker was cancelled mid-dispatch back on the work queue.'''
@@ -684,6 +734,8 @@ class MessageDispatcher:
             await self._process_fetch_emojis(member[len(_MEMBER_FETCH_EMOJIS):], payload)
         elif member.startswith(_MEMBER_GUILD_ROLES):
             await self._process_guild_roles(member[len(_MEMBER_GUILD_ROLES):], payload)
+        elif member.startswith(_MEMBER_SCHEDULED_DELETE):
+            await self._perform_scheduled_delete(PendingDelete(**payload))
         else:
             self.logger.warning('MessageDispatcher :: unknown queue member: %s', member)
 
@@ -846,13 +898,16 @@ class MessageDispatcher:
                                                        'discord.guild': payload['guild_id']},
                                            span_contexts=[payload.get('span_context')]):
             try:
-                channel = await self.bot.fetch_channel(payload['channel_id'])
-                msg = channel.get_partial_message(payload['message_id'])
-                await msg.delete()
+                await async_retry_discord_message_command(partial(self._delete_message, payload))
             except NotFound:
                 pass
             # Deleted (or already gone): a still-pending delete_after has nothing left to do.
             await self._cancel_scheduled_delete(payload['guild_id'], payload['channel_id'], payload['message_id'])
+
+    async def _delete_message(self, payload: dict) -> None:
+        '''One attempt at deleting the message a delete item names.'''
+        channel = await self.bot.fetch_channel(payload['channel_id'])
+        await channel.get_partial_message(payload['message_id']).delete()
 
     async def _process_update_channel(self, key: str, payload: dict):
         '''Move a bundle to a new channel and save updated state to the store.'''
@@ -876,7 +931,8 @@ class MessageDispatcher:
                                                        'discord.channel': payload['channel_id']},
                                            span_contexts=[payload.get('span_context')]):
             try:
-                result = await self._dispatch_history_and_collect(payload)
+                # A read, so a repeat is safe: a 5xx is retried here, and only the last failure is a fault.
+                result = await async_retry_discord_message_command(partial(self._dispatch_history_and_collect, payload))
             except Exception as exc:
                 _mark_fault(exc)
                 # Intentional broad catch: result must always be written so callers do not hang.
@@ -894,7 +950,9 @@ class MessageDispatcher:
                                            attributes={'discord.guild': payload['guild_id']},
                                            span_contexts=[payload.get('span_context')]):
             try:
-                result = await self._dispatch_emojis_and_collect(payload)
+                result = await async_retry_discord_message_command(
+                    partial(self._dispatch_emojis_and_collect, payload),
+                    max_retries=payload.get('max_retries', 3))
             except Exception as exc:
                 _mark_fault(exc)
                 # Intentional broad catch: same reasoning as _process_fetch_history.
@@ -913,7 +971,7 @@ class MessageDispatcher:
                                                        'dispatch.call': kind},
                                            span_contexts=[payload.get('span_context')]):
             try:
-                result = await self._guild_roles.run(kind, params)
+                result = await async_retry_discord_message_command(partial(self._guild_roles.run, kind, params))
             except Exception as exc:
                 _mark_fault(exc)
                 # Intentional broad catch: same reasoning as _process_fetch_history.
@@ -926,6 +984,26 @@ class MessageDispatcher:
     # ------------------------------------------------------------------
     # Fetch helpers
     # ------------------------------------------------------------------
+
+    async def _fetch_history_queued(self, payload: dict) -> dict:
+        '''
+        A history fetch for the delete-messages scan, run through the guild's queue like any other fetch.
+
+        The scan queues it, then waits for the result a worker stores, so this makes no Discord call of its own.
+        '''
+        request_id = str(uuid.uuid4())
+        await self._work_queue.enqueue(
+            f'{_MEMBER_FETCH_HISTORY}{request_id}', payload, DispatchPriority.LOW)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _HISTORY_WAIT_SECONDS
+        while (result := await self._work_queue.get_result(request_id)) is None:
+            if loop.time() >= deadline:
+                raise TimeoutError(f'history fetch for channel {payload["channel_id"]} was not served in '
+                                   f'{_HISTORY_WAIT_SECONDS:.0f}s')
+            await asyncio.sleep(_HISTORY_POLL_SECONDS)
+        if 'error' in result:
+            raise RuntimeError(result['error'])
+        return result
 
     async def _dispatch_history_and_collect(self, payload: dict) -> dict:
         '''Execute a channel history fetch and return a JSON-safe result dict.'''
@@ -1061,10 +1139,17 @@ class MessageDispatcher:
                 await asyncio.wait_for(self._shutdown.wait(), timeout=wait)
 
     async def _sweep_due_deletes(self) -> None:
-        '''Claim and perform every currently-due delete.'''
+        '''
+        Claim every currently-due delete and queue it in its guild's queue, where a worker performs it.
+
+        The sweeper makes no Discord call of its own, so a guild's deletes wait their turn behind its other requests.
+        A delete still queued when its lease runs out is claimed again but not queued twice, and keeps the attempt
+        count it was queued with, so waiting in a backlog is not counted as failing.
+        '''
         claimed = await self._delete_schedule.claim_due(_DELETE_SWEEP_BATCH, _DELETE_LEASE_SECONDS)
         for entry in claimed:
-            await self._perform_scheduled_delete(entry)
+            await self._work_queue.enqueue_unique(
+                f'{_MEMBER_SCHEDULED_DELETE}{entry.member}', asdict(entry), DispatchPriority.LOW, overwrite=False)
 
     async def _perform_scheduled_delete(self, entry: PendingDelete) -> None:
         '''
