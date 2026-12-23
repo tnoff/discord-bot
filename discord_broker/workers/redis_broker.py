@@ -11,6 +11,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import List
 
+from opentelemetry import trace
+from opentelemetry.trace.status import StatusCode
 from s3_client import ObjectStorageException
 from s3_client.aio import delete_file_async, get_file_async, upload_file_async
 
@@ -295,6 +297,8 @@ class RedisBroker(MediaBrokerBase):
             if not await self._key_in_use(key):
                 await delete_file_async(self.bucket_name, key)
         except ObjectStorageException:
+            # Logged, not raised, so the span the clean-up runs under would end OK; say it did not work.
+            trace.get_current_span().set_status(StatusCode.ERROR)
             logger.warning('Could not retire %s from the queue bucket', key, exc_info=True)
 
     async def _promote_to_cache(self, download: MediaDownload, queue_key: str) -> None:

@@ -365,6 +365,16 @@ spans:
         - dispatch
     description: Forget one tracked editable message and delete it
     kind: consumer
+  message_dispatcher.scheduled_delete:
+    attributes:
+      discord.channel:
+        unbounded: a Discord channel id; span attribute only, never a metric label
+      queue:
+        values:
+        - delete_schedule
+    description: Delete one scheduled message the sweeper claimed as it fell due;
+      ERROR for a failed attempt, a message already gone is OK
+    kind: consumer
   message_dispatcher.send:
     attributes:
       discord.channel: *id002

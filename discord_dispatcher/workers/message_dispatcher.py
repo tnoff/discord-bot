@@ -17,6 +17,7 @@ from opentelemetry import trace
 from opentelemetry.trace.status import StatusCode
 
 from discord_core.exceptions import CogMissingRequiredArg
+from discord_core.utils.discord_context import DiscordContextNaming
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import consumer_span, DispatchNaming, publish_worker_health
 
@@ -35,6 +36,8 @@ from discord_dispatcher.workers.guild_roles import GuildRolesCalls
 
 # The queue this worker consumes. Not on `queue_depth`: the dispatcher reports its own depth gauges.
 DISPATCH_QUEUE = 'dispatch'
+# The schedule of messages to delete later, which the sweeper claims from as they fall due.
+DELETE_SCHEDULE_QUEUE = 'delete_schedule'
 
 _DRAIN_TIMEOUT_SECONDS = 30
 
@@ -1059,8 +1062,15 @@ class MessageDispatcher:
         retry helper leaves it leased, so it is retried after the lease; once it has been
         claimed _DELETE_MAX_ATTEMPTS times it is dropped and logged instead of looping.
         '''
+        async with consumer_span('message_dispatcher.scheduled_delete', DELETE_SCHEDULE_QUEUE,
+                                 attributes={DiscordContextNaming.CHANNEL.value: entry.channel_id}) as span:
+            await self._delete_scheduled_message(entry, span)
+
+    async def _delete_scheduled_message(self, entry: PendingDelete, span) -> None:
+        '''Body of `_perform_scheduled_delete`, under its span: a delete that failed or was given up on is ERROR.'''
         if entry.attempts > _DELETE_MAX_ATTEMPTS:
             # Only reachable when claimers keep dying mid-delete, so no failure was seen.
+            span.set_status(StatusCode.ERROR)
             self.logger.error('MessageDispatcher :: giving up on scheduled delete of message %s in channel %s '
                               'after %d claims', entry.message_id, entry.channel_id, entry.attempts - 1)
             await self._delete_schedule.complete(entry)
@@ -1071,6 +1081,7 @@ class MessageDispatcher:
                 channel.get_partial_message(entry.message_id).delete, allow_404=True,
             )
         except (HTTPException, TimeoutError, ServerDisconnectedError) as exc:
+            span.set_status(StatusCode.ERROR)
             if entry.attempts >= _DELETE_MAX_ATTEMPTS:
                 self.logger.error('MessageDispatcher :: giving up on scheduled delete of message %s in channel %s '
                                   'after %d attempts: %s', entry.message_id, entry.channel_id, entry.attempts, exc)

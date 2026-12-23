@@ -1,0 +1,1 @@
+- The delete sweeper's work is under a span: each scheduled delete it claims is a `message_dispatcher.scheduled_delete` CONSUMER span (queue `delete_schedule`), ERROR for a failed attempt or a give-up and OK for a message that is already gone. It deleted messages with no span at all (#1254).
