@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.2] - 2026-12-23
+
+### Changed
+
+- The SQLite backup no longer takes the database out of service when it stalls (#1254). `db_backup` registers as a non-gating loop (core 3.82.0): a backup that has missed three intervals still reads `stalled` on `worker_healthy` and in the probe payload, so it can alert, but it no longer fails `/health` or `/ready`, which used to 503 the pod out of its Service and restart it (after 18 h of failed backups). The markov loops stay gating, as a core service; their docstring, which said they never gate, is corrected.
+
 ## [3.6.1] - 2026-12-23
 
 ### Changed

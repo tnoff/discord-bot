@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.1] - 2026-12-23
+
+### Changed
+
+- Pins discord-core 3.82.0 (loops can register as non-gating, which this pod does not use) so every pod runs one core (#1254).
+
 ## [3.5.0] - 2026-12-23
 
 ### Changed
