@@ -64,6 +64,14 @@ metrics:
         - waiting
     type: gauge
     unit: '1'
+  queue_oldest_wait_seconds:
+    description: Seconds the longest-waiting item in a queue has waited
+    labels:
+      queue:
+        values:
+        - commands
+    type: gauge
+    unit: s
   server_up:
     description: 'Whether an HTTP server is accepting requests: 1 while it is, 0 once
       it is draining or stopped'

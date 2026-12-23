@@ -112,6 +112,11 @@ class CommandClaims:
             held += await self._client.llen(self._processing_key(guild_id))
         return queued, held
 
+    async def heads(self) -> dict[int, str | None]:
+        '''Each guild's oldest waiting command, as stored (the end ``claim`` takes from), None for a guild with none.'''
+        return {guild_id: await self._client.lindex(f'{QUEUE_PREFIX}{guild_id}', -1)
+                for guild_id in await self.guilds()}
+
     async def reap(self) -> dict[int, int]:
         '''
         Put back every command held by a worker whose lease has lapsed (its pod died), and return how

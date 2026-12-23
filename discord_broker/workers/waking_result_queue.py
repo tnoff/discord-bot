@@ -29,3 +29,7 @@ class WakingResultQueue(DownloadResultQueue):
     async def depth(self) -> int:
         '''Results waiting in the underlying queue.'''
         return await self._queue.depth()
+
+    async def head(self) -> str | None:
+        '''The oldest result in the underlying queue.'''
+        return await self._queue.head()

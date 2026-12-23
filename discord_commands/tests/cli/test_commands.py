@@ -268,7 +268,7 @@ async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker):
                     'executor close': Phase.DRAINING, 'dispatcher close': Phase.CLOSING,
                     'redis close': Phase.CLOSING}
     assert POD_LIFECYCLE.phase == Phase.STOPPED
-    # Filed under the same name its health server uses for pod_ready_check
+    # Filed under the same name its health server files the pod under
     assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['commands']
 
 

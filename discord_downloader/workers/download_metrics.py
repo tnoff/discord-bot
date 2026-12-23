@@ -28,3 +28,7 @@ class DownloadMetrics(QueueMetricsBase):
     FAILURE_COUNT_DESCRIPTION: ClassVar[str] = 'Failures in the shared YouTube failure queue'
     JOB_LABEL: ClassVar[str] = 'downloader'
     QUEUE_NAME: ClassVar[str | None] = 'download'
+
+    async def oldest_wait_seconds(self) -> float:
+        '''The queue time is in each request's score, so the age is exact.'''
+        return await self._worker.oldest_waiting_age()

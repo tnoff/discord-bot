@@ -262,6 +262,19 @@ async def test_status_snapshot_reports_sizes_failures_and_backoff():
 
 
 @pytest.mark.asyncio
+async def test_the_oldest_waiting_age_is_the_longest_across_guilds():
+    '''The queue time is under each score's priority; an empty queue is 0.'''
+    w = _worker()
+    assert await w.oldest_waiting_age() == 0.0
+    w._now_seconds = lambda: 500.0  # pylint: disable=protected-access
+    await w.submit(7, queue_request(guild_id=7), priority=3)
+    w._now_seconds = lambda: 530.0  # pylint: disable=protected-access
+    await w.submit(8, queue_request(guild_id=8))
+    w._now_seconds = lambda: 560.0  # pylint: disable=protected-access
+    assert await w.oldest_waiting_age() == pytest.approx(60.0)
+
+
+@pytest.mark.asyncio
 async def test_status_snapshot_defaults_when_idle():
     '''With no work + no failures, the snapshot reports empty/None defaults.'''
     w = _worker()

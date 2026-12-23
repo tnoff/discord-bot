@@ -73,22 +73,6 @@ metrics:
         - gateway
     type: gauge
     unit: '1'
-  pod_ready_check:
-    description: Pod health probe outcomes, by pod and by probe (liveness or readiness)
-    labels:
-      outcome:
-        values:
-        - ok
-        - unavailable
-      pod:
-        values:
-        - gateway
-      probe:
-        values:
-        - liveness
-        - readiness
-    type: counter
-    unit: '1'
   seam_response_invalid:
     description: Responses from a peer that this build could not parse
     labels:

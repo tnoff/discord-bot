@@ -7,9 +7,10 @@ import pytest
 from discord_core.types.dispatch_request import FetchChannelHistoryRequest, FetchGuildEmojisRequest
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.peekable_queue import PeekableQueue
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
-from testing.pod_state_support import clean_pod_state, queue_depth_of, worker_healthy_of  # pylint: disable=unused-import
+from testing.pod_state_support import clean_pod_state, oldest_wait_of, queue_depth_of, worker_healthy_of  # pylint: disable=unused-import
 
 from discord_db.loop_logic.markov import MarkovLoop
 from discord_db.workers.dispatch_loops import (
@@ -24,7 +25,7 @@ INCLUDE_BOTH = {'general': {'include': {'markov': True, 'delete_messages': True}
 
 def make_dispatcher():
     dispatcher = MagicMock()
-    dispatcher.register_cog_queue = MagicMock(side_effect=lambda name: asyncio.Queue())
+    dispatcher.register_cog_queue = MagicMock(side_effect=lambda name: PeekableQueue())
     dispatcher.submit_request = AsyncMock()
     return dispatcher
 
@@ -186,6 +187,20 @@ async def test_queue_depth_reports_the_result_queue():
     pair.queue.put_nowait('a')
     pair.queue.put_nowait('b')
     assert queue_depth_of('cog_result') == 2
+    stop_event.set()
+    await pair.stop()
+
+
+@pytest.mark.asyncio
+async def test_the_result_queue_reports_an_oldest_wait_of_its_head():
+    '''Every queue reports one: 0 for an empty queue, and a reading (from the watched head) for a full one.'''
+    pair = make_pair()
+    stop_event = asyncio.Event()
+    pair.start(stop_event)
+    assert oldest_wait_of('cog_result') == 0.0
+    pair.queue.put_nowait('a')
+    assert oldest_wait_of('cog_result') == 0.0
+    assert pair.queue.head() == 'a'
     stop_event.set()
     await pair.stop()
 

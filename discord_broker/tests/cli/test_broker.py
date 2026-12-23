@@ -362,7 +362,7 @@ async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker, sigterm):
     assert seen == {'redis start': Phase.STARTING, 'running': Phase.RUNNING, 'http drain': Phase.DRAINING,
                     'cleanups': Phase.DRAINING, 'catalog close': Phase.CLOSING, 'redis close': Phase.CLOSING}
     assert POD_LIFECYCLE.phase == Phase.STOPPED
-    # Filed under the same name its health server uses for pod_ready_check
+    # Filed under the same name its health server files the pod under
     assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['broker']
 
 

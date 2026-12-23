@@ -14,11 +14,12 @@ from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.playlist import PlaylistItemWrite
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopStatus
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
+from discord_core.utils.queue_depth import HeadAges
 
 from discord_broker.workers import history_worker
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry, HISTORY_EVENTS_KEY
 from discord_broker.workers.history_worker import HistoryWorker, Outcome
-from testing.pod_state_support import clean_pod_state, queue_depth_of  # pylint: disable=unused-import
+from testing.pod_state_support import clean_pod_state, oldest_wait_of, queue_depth_of  # pylint: disable=unused-import
 from testing.tracing_support import record_spans
 
 MAX_SIZE = 7
@@ -186,7 +187,7 @@ async def test_a_db_that_cannot_answer_puts_the_record_back(env, error):
     env.analytics.errors = [error]
     assert await env.worker.process_one() is Outcome.RETRY
 
-    assert await env.queues.history_event_depth() == 1
+    assert (await env.queues.history_event_backlog())[0] == 1
     assert await env.worker.process_one() is Outcome.DONE
     assert len(env.analytics.plays) == 1
     assert len(env.playlists.written) == 1
@@ -259,7 +260,7 @@ async def test_a_record_is_given_up_on_after_the_attempt_limit(caplog):
     with caplog.at_level(logging.ERROR):
         assert await env.worker.process_one() is Outcome.DONE
     assert 'Giving up' in caplog.text
-    assert await env.queues.history_event_depth() == 1
+    assert (await env.queues.history_event_backlog())[0] == 1
 
     await env.worker.process_one()
     assert [item.title for _, item, _ in env.playlists.written] == ['fine']
@@ -273,7 +274,7 @@ async def test_a_record_that_can_never_succeed_is_dropped_not_retried(env, overr
     with caplog.at_level(logging.ERROR):
         assert await env.worker.process_one() is Outcome.DONE
     assert 'Dropping unrecordable' in caplog.text
-    assert await env.queues.history_event_depth() == 1
+    assert (await env.queues.history_event_backlog())[0] == 1
     await env.worker.process_one()
     assert [item.title for _, item, _ in env.playlists.written] == ['after']
 
@@ -286,7 +287,7 @@ async def test_a_record_missing_its_guild_is_dropped(env):
     await env.push(broken)
     assert await env.worker.process_one() is Outcome.DONE
     assert not env.analytics.plays
-    assert await env.queues.history_event_depth() == 0
+    assert (await env.queues.history_event_backlog())[0] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -375,12 +376,28 @@ async def test_the_backlog_gauge_follows_the_record_list():
 
 
 @pytest.mark.asyncio
+async def test_the_oldest_wait_follows_how_long_the_head_record_has_been_watched(env):
+    '''A record the worker cannot finish stays at the head, so its wait keeps growing while the depth is flat.'''
+    now = [10.0]
+    env.worker._head_ages = HeadAges(lambda: now[0])  # pylint: disable=protected-access
+    await env.push(_event())
+    await env.worker._refresh_depth()  # pylint: disable=protected-access
+    assert oldest_wait_of('history_event') == 0.0
+    now[0] += 90
+    await env.worker._refresh_depth()  # pylint: disable=protected-access
+    assert oldest_wait_of('history_event') == 90.0
+    await env.queues.pop_history_event()
+    await env.worker._refresh_depth()  # pylint: disable=protected-access
+    assert oldest_wait_of('history_event') == 0.0
+
+
+@pytest.mark.asyncio
 async def test_an_unreadable_backlog_is_logged_not_raised(env, caplog):
     '''A metric read must never take the loop down.'''
     async def broken():
         raise ConnectionError('redis gone')
 
-    env.queues.history_event_depth = broken
+    env.queues.history_event_backlog = broken
     with caplog.at_level(logging.ERROR):
         await env.worker._refresh_depth()  # pylint: disable=protected-access
     assert 'could not read the record backlog' in caplog.text
@@ -406,7 +423,7 @@ async def test_a_record_cancelled_at_shutdown_goes_back_on_the_list(env, caplog)
     await env.push(_event(guild_id=3))
     task = asyncio.create_task(env.worker.process_one())
     await started.wait()
-    assert await env.queues.history_event_depth() == 0
+    assert (await env.queues.history_event_backlog())[0] == 0
 
     with caplog.at_level(logging.WARNING):
         task.cancel()

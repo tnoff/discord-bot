@@ -32,3 +32,7 @@ class SearchMetrics(QueueMetricsBase):
     FAILURE_COUNT_DESCRIPTION: ClassVar[str] = 'Failures in the shared search failure queue'
     JOB_LABEL: ClassVar[str] = 'youtube_music_search'
     QUEUE_NAME: ClassVar[str | None] = 'search'
+
+    async def oldest_wait_seconds(self) -> float:
+        '''The queue time is in each search's score, so the age is exact.'''
+        return await self._worker.oldest_waiting_age()

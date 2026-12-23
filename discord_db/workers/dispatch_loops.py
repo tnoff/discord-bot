@@ -33,7 +33,7 @@ from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojis
 from discord_core.utils.common import is_peer_unavailable, return_loop_runner
 from discord_core.utils.loop_health import LOOP_HEALTH, health_aware_queue_get
 from discord_core.utils.otel import capture_span_context, publish_worker_health
-from discord_core.utils.queue_depth import WAITING, publish_queue_depth
+from discord_core.utils.queue_depth import WAITING, HeadAges, publish_queue_depth
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
 from discord_db.loop_logic.markov import MarkovLoop
@@ -112,7 +112,10 @@ class DispatchLoopPair:
         check_health = LOOP_HEALTH.register_for_interval(self.check_job, self.sleep_interval)
         result_health = LOOP_HEALTH.register(self.result_job)
         publish_worker_health()
-        publish_queue_depth(self.result_job, lambda: {WAITING: self.queue.qsize() if self.queue else 0})
+        # In-process results store no queue time, so the oldest wait is how long the head has been watched.
+        head_ages = HeadAges()
+        publish_queue_depth(self.result_job, lambda: {WAITING: self.queue.qsize() if self.queue else 0},
+                            lambda: head_ages.observe_one(self.queue.head() if self.queue else None))
         self.tasks = [
             create_task(return_loop_runner(self.request, self, self.logger,
                                            continue_exceptions=TimeoutError, health=check_health,

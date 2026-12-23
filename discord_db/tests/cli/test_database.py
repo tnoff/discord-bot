@@ -477,7 +477,7 @@ async def test_main_loop_walks_the_pod_lifecycle_and_stops_the_loops_with_the_se
     assert seen == {'loop start': Phase.STARTING, 'loop stop': Phase.DRAINING, 'backup stop': Phase.DRAINING,
                     'server drain': Phase.DRAINING, 'dispatcher close': Phase.CLOSING}
     assert POD_LIFECYCLE.phase == Phase.STOPPED
-    # Filed under the name its health server uses for pod_ready_check, which is the pod's service name
+    # Filed under the name its health server files the pod under, which is the pod's service name
     # without the discord- prefix: it was 'database' until the pod label was made to match the job label.
     assert [observation.attributes['pod'] for observation in POD_LIFECYCLE.observations()] == ['db']
 

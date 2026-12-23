@@ -570,7 +570,7 @@ async def test_a_skipped_track_is_not_queued_for_recording():
     [uuid] = await _queued(broker, queues, 'one')
     await queues.claim_next(GUILD, 'gw-1')
     await queues.finish(GUILD, uuid, skipped=True, history_cap=5)
-    assert await queues._queues.history_event_depth() == 0  # pylint: disable=protected-access
+    assert (await queues._queues.history_event_backlog())[0] == 0  # pylint: disable=protected-access
 
 
 @pytest.mark.asyncio
@@ -580,7 +580,7 @@ async def test_nothing_is_queued_for_recording_unless_asked():
     [uuid] = await _queued(broker, queues, 'one')
     await queues.claim_next(GUILD, 'gw-1')
     await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
-    assert await queues._queues.history_event_depth() == 0  # pylint: disable=protected-access
+    assert (await queues._queues.history_event_backlog())[0] == 0  # pylint: disable=protected-access
 
 
 # ---------------------------------------------------------------------------

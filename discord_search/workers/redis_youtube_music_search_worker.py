@@ -45,7 +45,7 @@ from discord_core.interfaces.youtube_music_search_protocols import YoutubeMusicS
 from discord_core.workers.wake_signal import WakeSignal
 from discord_core.workers.redis_guild_queue import (
     RedisGuildBlockMixin,
-    build_status_snapshot, collect_queue_sizes, drain_guild_zset, redis_pop_lock,
+    build_status_snapshot, collect_queue_sizes, drain_guild_zset, oldest_queued_age, redis_pop_lock,
 )
 
 
@@ -304,6 +304,12 @@ class RedisYoutubeMusicSearchWorker(RedisGuildBlockMixin, YoutubeMusicSearchWork
     def failure_summary(self) -> str:
         '''Cached human-readable summary of the shared failure queue.'''
         return self._failure_summary_cache
+
+    async def oldest_waiting_age(self) -> float:
+        '''Seconds the longest-waiting search has waited, over every guild's queue; 0 when none.'''
+        client = self._manager.client
+        queue_keys = [self._guild_queue_key(int(guild_id)) for guild_id in await client.zrange(GUILDS_KEY, 0, -1)]
+        return await oldest_queued_age(client, queue_keys, self._now_seconds())
 
     async def status_snapshot(self) -> dict:
         '''
