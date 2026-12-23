@@ -215,7 +215,8 @@ jobs:
     # touches no image input, and a fork PR skips the shared workflows.
     if: always()
     needs: [changes, checks, tox, build, youtube-contract]
-    runs-on: ubuntu-26.04
+    # 1 vCPU runner, listed at about a third of the per-minute rate: this job only reads a git diff or aggregates results (docker-apps#1872).
+    runs-on: ubuntu-slim
     steps:
       - name: Summarise
         run: |
