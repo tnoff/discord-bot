@@ -3,6 +3,7 @@ import pytest
 import fakeredis.aioredis
 
 from discord_core.clients.redis_client import RedisManager
+from discord_core.interfaces.dispatch_protocols import WorkQueue
 
 from discord_core.types.download import DownloadResult
 from discord_core.workers.redis_queues import (
@@ -221,3 +222,10 @@ async def test_redis_download_result_queue_shared_across_instances():
     pod_b = RedisDownloadResultQueue(manager)
     await pod_a.put(minimal_download_result())
     assert await pod_b.depth() == 1
+
+
+@pytest.mark.asyncio
+async def test_a_work_queue_that_does_not_report_its_depth_says_so():
+    '''The base stats is not abstract, so older queues stay WorkQueues; calling it is an error, not zeroes.'''
+    with pytest.raises(NotImplementedError, match='does not report its depth'):
+        await WorkQueue.stats(object())

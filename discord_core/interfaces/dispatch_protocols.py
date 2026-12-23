@@ -65,9 +65,12 @@ class WorkQueue(ABC):
         Each guild has a queue of its own, served by one worker at a time: the guild stays held until the item
         has been run inside ``serving``, and no other worker is given one of its items before then.'''
 
-    @abstractmethod
     async def stats(self) -> QueueStats:
-        '''Count what the queue holds: waiting items, held guilds, and the oldest wait.'''
+        '''Count what the queue holds: waiting items, held guilds, and the oldest wait.
+
+        Not abstract, so a queue that was written before this existed (the test fake, which pods' tests
+        run against the released core's copy of) is still a WorkQueue; one that cannot say raises.'''
+        raise NotImplementedError(f'{type(self).__name__} does not report its depth')
 
     @abstractmethod
     def serving(self, payload: dict) -> AbstractAsyncContextManager:
