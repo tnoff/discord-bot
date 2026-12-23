@@ -1062,6 +1062,30 @@ async def test_fetch_emojis_worker_stores_a_failure_as_the_result(fake_context):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['history', 'emojis'])
+async def test_a_fetch_whose_target_is_gone_is_logged_as_info_and_a_fault_as_an_error(fake_context, mocker, caplog, kind):
+    '''A 404 is the caller's to handle and is not a fault of ours, so no ERROR and no traceback; a 503 is both.'''
+    mocker.patch('discord_core.utils.retry.async_sleep', new=AsyncMock())
+    guild_id = fake_context['guild'].id
+    collect = '_dispatch_history_and_collect' if kind == 'history' else '_dispatch_emojis_and_collect'
+    dispatcher = make_dispatcher()
+    for request_id, failure in (('gone', NotFound(FakeResponse(), 'Unknown Message')),
+                                ('down', DiscordServerError(UnavailableResponse(), 'upstream connect error'))):
+        mocker.patch.object(dispatcher, collect, new=AsyncMock(side_effect=failure))
+        caplog.clear()
+        with caplog.at_level('INFO', logger='main'):
+            if kind == 'history':
+                await dispatcher._process_fetch_history(  # pylint: disable=protected-access
+                    request_id, {'guild_id': guild_id, 'channel_id': 5})
+            else:
+                await dispatcher._process_fetch_emojis(  # pylint: disable=protected-access
+                    request_id, {'guild_id': guild_id})
+        (record,) = [r for r in caplog.records if 'failed' in r.getMessage()]
+        assert (record.levelname, record.exc_info is not None) == (
+            ('INFO', False) if request_id == 'gone' else ('ERROR', True))
+
+
+@pytest.mark.asyncio
 async def test_a_processed_item_is_a_consumer_span_on_the_dispatch_queue(fake_context, mocker):
     '''Every item a worker takes is counted under the consumer error rate, whichever kind it is.'''
     exporter = record_spans(mocker)
@@ -1739,7 +1763,7 @@ async def test_dropping_tombstoned_mutable_logs_info(fake_context, caplog):
 
     await dispatcher._remove_mutable(key)  # pylint: disable=protected-access
 
-    with caplog.at_level('INFO', logger='discord_bot.cogs.messagedispatcher'):
+    with caplog.at_level('INFO', logger='main'):
         await dispatcher._process_mutable(key, {  # pylint: disable=protected-access
             'key': key, 'guild_id': guild_id, 'content': ['queued'], 'channel_id': channel.id, 'sticky': False,
         })
@@ -1754,7 +1778,7 @@ async def test_process_mutable_logs_create_vs_update(fake_context, caplog):
     key = f'play_order-{guild_id}'
     dispatcher = make_dispatcher(channels=[channel])
 
-    with caplog.at_level('DEBUG', logger='discord_bot.cogs.messagedispatcher'):
+    with caplog.at_level('DEBUG', logger='main'):
         await dispatcher._process_mutable(key, {  # pylint: disable=protected-access
             'key': key, 'guild_id': guild_id, 'content': ['v1'], 'channel_id': channel.id, 'sticky': False,
         })
@@ -1778,7 +1802,7 @@ async def test_remove_mutable_logs_outcome(fake_context, caplog):
         'key': key, 'guild_id': guild_id, 'content': ['queued'], 'channel_id': channel.id, 'sticky': False,
     })
 
-    with caplog.at_level('DEBUG', logger='discord_bot.cogs.messagedispatcher'):
+    with caplog.at_level('DEBUG', logger='main'):
         await dispatcher._remove_mutable(key)  # pylint: disable=protected-access
     outcome = [r.getMessage() for r in caplog.records if 'remove_mutable outcome' in r.getMessage()]
     assert outcome
