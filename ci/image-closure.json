@@ -439,9 +439,11 @@
         "discord_core.utils.otel",
         "discord_core.utils.pod_lifecycle",
         "discord_core.utils.process_metrics",
+        "discord_core.utils.queue_depth",
         "discord_core.utils.retry",
         "discord_core.workers",
         "discord_core.workers.drain",
+        "discord_core.workers.poller",
         "discord_core.workers.redis_queues",
         "discord_dispatcher",
         "discord_dispatcher.cli",
@@ -455,6 +457,7 @@
         "discord_dispatcher.workers",
         "discord_dispatcher.workers.delete_messages",
         "discord_dispatcher.workers.delete_schedule",
+        "discord_dispatcher.workers.dispatch_metrics",
         "discord_dispatcher.workers.guild_roles",
         "discord_dispatcher.workers.message_dispatcher"
       ]

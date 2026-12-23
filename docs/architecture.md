@@ -607,8 +607,7 @@ propagation](monitoring/trace_linking.md#dispatcher-trace-propagation) for
 how context crosses the HTTP+Redis hop, the [dispatcher telemetry](monitoring/telemetry/dispatcher.md)
 page for its spans, and
 [Metrics Reference](monitoring/metrics_reference.md#worker-and-server-health-metrics)
-for the `worker_healthy` series that stands in for dispatcher backlog (there is no
-`message_dispatcher_queue_depth`), and the
+for the `queue_depth{queue="dispatch"}` backlog and its `queue_oldest_wait_seconds`, and the
 `worker_healthy{worker="message_dispatcher"}` loop-health gauge.
 
 ---

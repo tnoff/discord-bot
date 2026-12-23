@@ -130,3 +130,19 @@ async def test_two_pods_claim_a_due_entry_once():
 
     ids = [entry.message_id for entry in claimed_a + claimed_b]
     assert sorted(ids) == list(range(20))
+
+
+@pytest.mark.asyncio
+async def test_overdue_counts_due_unclaimed_entries_and_the_oldest_ones_age():
+    '''Only entries past due and not leased count; the age is how far past due the oldest is.'''
+    schedule = _schedule()
+    assert await schedule.overdue() == (0, 0.0)
+    await schedule.schedule(1, 2, 3, 3600)
+    assert await schedule.overdue() == (0, 0.0)
+    await schedule.schedule(1, 2, 4, -30)
+    await schedule.schedule(1, 2, 5, -5)
+    count, age = await schedule.overdue()
+    assert count == 2
+    assert 29 <= age <= 33
+    await schedule.claim_due(10, LEASE)
+    assert await schedule.overdue() == (0, 0.0)

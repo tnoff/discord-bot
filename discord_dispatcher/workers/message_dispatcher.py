@@ -37,9 +37,9 @@ from discord_dispatcher.workers.delete_schedule import DeleteSchedule, PendingDe
 from discord_dispatcher.workers.guild_roles import GuildRolesCalls
 
 
-# The queue this worker consumes. Not on `queue_depth`: the dispatcher reports its own depth gauges.
+# The queue this worker consumes, as `queue_depth` names it (dispatch_metrics.py reports it).
 DISPATCH_QUEUE = 'dispatch'
-# The schedule of messages to delete later, which the sweeper claims from as they fall due.
+# The schedule of messages to delete later, which the sweeper claims from as they fall due; also a `queue_depth` name.
 DELETE_SCHEDULE_QUEUE = 'delete_schedule'
 
 _DRAIN_TIMEOUT_SECONDS = 30

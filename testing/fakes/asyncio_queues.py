@@ -11,7 +11,7 @@ import asyncio
 from contextlib import AbstractAsyncContextManager, nullcontext
 import itertools
 
-from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
+from discord_core.interfaces.dispatch_protocols import BundleStore, QueueStats, WorkQueue
 from discord_core.interfaces.result_queue import DownloadResultQueue
 
 
@@ -90,6 +90,10 @@ class AsyncioWorkQueue(WorkQueue):
             return member, payload
         except asyncio.TimeoutError:
             return None
+
+    async def stats(self) -> QueueStats:
+        '''What is queued; nothing is held or aged in memory.'''
+        return QueueStats(waiting=self._queue.qsize(), held=0, oldest_wait_seconds=0.0)
 
     def serving(self, _payload: dict) -> AbstractAsyncContextManager:
         '''Nothing to hold: the fake has one queue, not one per guild.'''

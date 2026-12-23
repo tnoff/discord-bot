@@ -46,6 +46,11 @@ class AsyncioDeleteSchedule(DeleteSchedule):
     async def complete(self, entry: PendingDelete) -> None:
         await self.cancel(entry.guild_id, entry.channel_id, entry.message_id)
 
+    async def overdue(self) -> tuple[int, float]:
+        now = self._clock()
+        due = [at for at in self._due.values() if at <= now]
+        return len(due), (now - min(due)) if due else 0.0
+
     def pending(self) -> set[str]:
         '''Members still scheduled, for assertions.'''
         return set(self._due)
