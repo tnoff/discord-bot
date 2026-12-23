@@ -48,6 +48,7 @@ class QueueMetricsBase:
     def __init__(self, worker):
         self._worker = worker
         self._queue_depth = 0
+        self._oldest_wait_seconds = 0.0
         self._backoff_seconds = 0
         self._failure_count = 0
         self._job_attributes = {AttributeNaming.BACKGROUND_JOB.value: self.JOB_LABEL}
@@ -61,7 +62,8 @@ class QueueMetricsBase:
                                 self.failure_count_observations,
                                 self.FAILURE_COUNT_DESCRIPTION)
         if self.QUEUE_NAME is not None:
-            publish_queue_depth(self.QUEUE_NAME, lambda: {WAITING: self._queue_depth})
+            publish_queue_depth(self.QUEUE_NAME, lambda: {WAITING: self._queue_depth},
+                                lambda: self._oldest_wait_seconds)
 
     # OTEL observable-gauge callbacks — public so they can be exercised directly.
     def queue_depth_observations(self, _options=None):
@@ -76,6 +78,15 @@ class QueueMetricsBase:
         '''Failures currently in the shared YouTube failure ZSET.'''
         return [Observation(self._failure_count, attributes=self._job_attributes)]
 
+    async def oldest_wait_seconds(self) -> float:
+        '''
+        How long the longest-waiting request has waited, in seconds; the pod's metrics class says how it reads it.
+
+        A queue that stores each request's queue time reports the exact age. The default is 0, for a pod that
+        has not said.
+        '''
+        return 0.0
+
     async def refresh(self) -> None:
         '''Read current state from Redis into the cached gauge values.
 
@@ -86,6 +97,7 @@ class QueueMetricsBase:
         self._queue_depth = sum(snapshot['queue_sizes'].values())
         self._backoff_seconds = snapshot['backoff_seconds_remaining'] or 0
         self._failure_count = snapshot['failure_count']
+        self._oldest_wait_seconds = await self.oldest_wait_seconds()
 
     async def run(self, stop_event: asyncio.Event, interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
                   health: LoopHealth | None = None) -> None:

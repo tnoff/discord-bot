@@ -59,3 +59,51 @@ def test_two_queues_are_both_published_through_a_real_meter(monkeypatch):
                      (('queue', 'queue-b'), ('state', 'held')): 1,
                      (('queue', 'queue-b'), ('state', 'waiting')): 5}
     assert _points(reader, 'queue_oldest_wait_seconds') == {(('queue', 'queue-a'),): 4.0}
+
+
+# ---------------------------------------------------------------------------
+# HeadAges: the wait of a queue that stores no queue time
+# ---------------------------------------------------------------------------
+
+class _Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_an_item_that_stays_at_the_head_ages_and_a_new_head_starts_again():
+    clock = _Clock()
+    ages = queue_depth.HeadAges(clock)
+    assert ages.observe_one('a') == 0.0
+    clock.now += 40
+    assert ages.observe_one('a') == 40.0
+    clock.now += 20
+    assert ages.observe_one('a') == 60.0
+    assert ages.observe_one('b') == 0.0
+    clock.now += 5
+    assert ages.observe_one('b') == 5.0
+
+
+def test_an_empty_queue_is_zero_and_forgets_the_head():
+    clock = _Clock()
+    ages = queue_depth.HeadAges(clock)
+    ages.observe_one('a')
+    clock.now += 30
+    assert ages.observe_one(None) == 0.0
+    clock.now += 30
+    # The same payload coming back after the queue emptied is a new wait, not a continuation.
+    assert ages.observe_one('a') == 0.0
+
+
+def test_the_longest_wait_across_queues_wins_and_gone_queues_are_forgotten():
+    clock = _Clock()
+    ages = queue_depth.HeadAges(clock)
+    ages.observe({1: 'a', 2: 'x'})
+    clock.now += 10
+    assert ages.observe({1: 'a', 2: 'y', 3: 'z'}) == 10.0
+    clock.now += 10
+    assert ages.observe({2: 'y', 3: 'z'}) == 10.0
+    clock.now += 10
+    assert ages.observe({1: 'a'}) == 0.0

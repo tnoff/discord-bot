@@ -146,7 +146,7 @@ def test_a_poller_with_a_queue_name_reports_its_depth_on_the_shared_gauge(monkey
     '''QUEUE_NAME is what puts a pod's depth on queue_depth{queue, state=waiting}; without it only the legacy gauge.'''
     published = {}
     monkeypatch.setattr('discord_core.workers.queue_metrics.publish_queue_depth',
-                        published.setdefault)
+                        lambda queue, states, _oldest=None: published.setdefault(queue, states))
 
     class Named(_Metrics):
         '''A poller that names its queue.'''
@@ -158,3 +158,23 @@ def test_a_poller_with_a_queue_name_reports_its_depth_on_the_shared_gauge(monkey
     published.clear()
     _Metrics(_Worker(_snapshot({}, 0, 0)))
     assert not published
+
+
+@pytest.mark.asyncio
+async def test_the_oldest_wait_defaults_to_zero_and_a_pod_can_report_its_own(monkeypatch):
+    '''refresh caches whatever ``oldest_wait_seconds`` returns; the base has nothing to say.'''
+    published = {}
+    monkeypatch.setattr('discord_core.workers.queue_metrics.publish_queue_depth',
+                        lambda name, states, oldest=None: published.update(states=states, oldest=oldest))
+
+    class _Reports(_Metrics):
+        QUEUE_NAME = 'qm_test_queue'
+
+        async def oldest_wait_seconds(self):
+            return 42.0
+
+    metrics = _Reports(_Worker(_snapshot({'1': 1}, None, 0)))
+    assert published['oldest']() == 0.0
+    await metrics.refresh()
+    assert published['oldest']() == 42.0
+    assert await _Metrics(_Worker(_snapshot({}, None, 0))).oldest_wait_seconds() == 0.0

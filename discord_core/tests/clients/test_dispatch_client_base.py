@@ -99,6 +99,19 @@ async def test_register_cog_queue_returns_asyncio_queue():
     assert client._cog_queues['my_cog'] is q  # pylint: disable=protected-access
 
 
+@pytest.mark.asyncio
+async def test_a_cog_queue_can_be_peeked_for_its_oldest_result():
+    '''The head is the next result a consumer takes, without taking it; an empty queue has none.'''
+    q = _ConcreteClient().register_cog_queue('my_cog')
+    assert q.head() is None
+    q.put_nowait('first')
+    q.put_nowait('second')
+    assert q.head() == 'first'
+    assert q.qsize() == 2
+    assert await q.get() == 'first'
+    assert q.head() == 'second'
+
+
 # ---------------------------------------------------------------------------
 # Bounded queue + non-blocking delivery (drop-on-full instead of leaking)
 # ---------------------------------------------------------------------------
