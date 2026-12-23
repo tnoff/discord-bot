@@ -80,6 +80,7 @@ from discord_db.clients.playlist_client import PlaylistClient
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 from discord_db.servers.database_health_server import DatabasePingHealthServer
 from discord_db.servers.database_server import DEFAULT_PORT, DatabaseHttpServer
+from discord_db.utils.write_gate import WriteGate
 from discord_db.workers.backup_loop import LOOP_BACKUP, BackupWorker, build_backup_worker
 from discord_db.workers.dispatch_loops import DispatchLoopPair, build_dispatch_loops
 
@@ -159,7 +160,7 @@ def build_markov_loop(settings: dict, general_config: GeneralConfig, markov_stor
                                             LoopLeaseClient(session_generator), logger)
 
 
-def build_video_cache_store(cache_cfg: dict, session_generator):
+def build_video_cache_store(cache_cfg: dict, session_generator, write_gate=None):
     '''
     Construct a VideoCacheClient if the catalog is enabled, else None.
 
@@ -183,6 +184,7 @@ def build_video_cache_store(cache_cfg: dict, session_generator):
         session_generator,
         max_cache_size_bytes=(max_mb * 1024 * 1024 if max_mb else None),
         storage_type='s3',
+        write_gate=write_gate,
     )
 
 
@@ -261,13 +263,15 @@ def run(settings: dict, general_config: GeneralConfig):
         host = server_cfg.get('host', '0.0.0.0')  # nosec B104
         port = int(server_cfg.get('port', DEFAULT_PORT))
 
-        markov_store = MarkovClient(session_generator)
+        # One gate for every store: the pod's writes take turns, whichever store they come through.
+        write_gate = WriteGate()
+        markov_store = MarkovClient(session_generator, write_gate)
         database_server = DatabaseHttpServer(
-            guild_analytics_store=GuildAnalyticsClient(session_generator),
+            guild_analytics_store=GuildAnalyticsClient(session_generator, write_gate),
             markov_store=markov_store,
-            playlist_store=PlaylistClient(session_generator),
+            playlist_store=PlaylistClient(session_generator, write_gate),
             video_cache_store=build_video_cache_store(
-                download_cfg.get('cache', {}), session_generator),
+                download_cfg.get('cache', {}), session_generator, write_gate),
             host=host,
             port=port,
         )

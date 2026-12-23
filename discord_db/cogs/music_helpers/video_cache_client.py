@@ -13,6 +13,7 @@ from discord_core.types.video_cache import VideoCacheEntry
 from discord_db.cogs.music_helpers import database_functions
 from discord_db.database import VideoCache
 from discord_db.utils.sql_retry import async_retry_database_commands
+from discord_db.utils.write_gate import WriteGate, serialized
 
 OTEL_SPAN_PREFIX = 'db.video_cache'
 
@@ -32,12 +33,15 @@ class VideoCacheClient():
     InMemoryVideoCacheStore now would touch three repos and change nothing.
     '''
     def __init__(self, max_cache_files: int, session_generator: Callable,
-                 max_cache_size_bytes: int | None = None, storage_type: str = 'local'):
+                 max_cache_size_bytes: int | None = None, storage_type: str = 'local',
+                 write_gate: WriteGate | None = None):
+        self.write_gate: WriteGate = write_gate or WriteGate()
         self.max_cache_files: int = max_cache_files
         self.session_generator: Callable = session_generator
         self.max_cache_size_bytes: int | None = max_cache_size_bytes
         self.storage_type: str = storage_type
 
+    @serialized
     async def iterate_file(self, media_download: MediaDownload) -> bool:
         '''
         Insert or update the VideoCache record for a downloaded file.
@@ -113,6 +117,7 @@ class VideoCacheClient():
                     return None
                 return self.__generate_source_download(video_cache, media_request)
 
+    @serialized
     async def remove_video_cache(self, video_cache_ids: List[int], base_paths: List[str] | None = None) -> bool:
         '''
         Delete VideoCache DB records for the given IDs, and for the given object keys.
@@ -132,6 +137,7 @@ class VideoCacheClient():
                     await async_retry_database_commands(db_session, lambda path=base_path: database_functions.delete_video_cache_by_path(db_session, path))
             return True
 
+    @serialized
     async def ready_remove(self, evict_all: bool = False) -> bool:
         '''
         Apply the eviction policy, flagging rows ready_for_deletion.

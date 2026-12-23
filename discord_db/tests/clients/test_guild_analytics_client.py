@@ -1,9 +1,11 @@
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import partial
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from discord_core.interfaces.database_protocols import DbGuildAnalyticsStore
 from discord_core.types.guild_analytics import GuildAnalyticsEntry
@@ -211,3 +213,72 @@ async def test_record_play_span_carries_cache_hit(fake_engine, mocker):  #pylint
     await store.record_play(GUILD_ID, 30, False)
     plays = [s for s in exporter.get_finished_spans() if s.name.endswith('.record_play')]
     assert [s.attributes['cache_hit'] for s in plays] == [True, False]
+
+
+async def count_rows(engine, model):
+    '''How many rows a table holds.'''
+    async with async_mock_session(engine) as session:
+        return len((await session.execute(select(model))).scalars().all())
+
+
+@pytest.mark.asyncio
+async def test_first_touches_of_a_guild_at_once_make_one_row_between_them(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Twenty requests for a guild nobody has asked about leave one guild row and one analytics row.'''
+    store = build_store(fake_engine)
+    entries = await asyncio.gather(*(store.get_analytics(GUILD_ID) for _ in range(20)))
+    assert {entry.total_plays for entry in entries} == {0}
+    assert await count_rows(fake_engine, Guild) == 1
+    assert await count_rows(fake_engine, GuildVideoAnalytics) == 1
+
+
+@pytest.mark.asyncio
+async def test_plays_recorded_at_once_for_a_new_guild_are_all_counted(fake_engine):  #pylint:disable=redefined-outer-name
+    '''A hundred plays on a guild's first moment add up to a hundred, not to what one of several rows caught.'''
+    store = build_store(fake_engine)
+    await asyncio.gather(*(store.record_play(GUILD_ID, 10, cache_hit=True) for _ in range(100)))
+    entry = await store.get_analytics(GUILD_ID)
+    assert (entry.total_plays, entry.cached_plays) == (100, 100)
+    assert await count_rows(fake_engine, Guild) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_second_row_for_a_guild_is_refused(fake_engine):  #pylint:disable=redefined-outer-name
+    '''The index is what makes a lost race detectable: a duplicate guild or analytics row does not go in.'''
+    await build_store(fake_engine).get_analytics(GUILD_ID)
+    async with async_mock_session(fake_engine) as session:
+        session.add(Guild(server_id=GUILD_ID))
+        with pytest.raises(IntegrityError):
+            await session.commit()
+        await session.rollback()
+        guild = (await session.execute(select(Guild))).scalars().one()
+        session.add(GuildVideoAnalytics(guild_id=guild.id))
+        with pytest.raises(IntegrityError):
+            await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_create_that_lost_the_race_uses_the_row_that_won(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Another request makes the guild row between this one's look and its create: this one uses it.'''
+    raced = {'done': False}
+
+    @asynccontextmanager
+    async def racing_session():
+        async with async_mock_session(fake_engine) as session:
+            real_execute = session.execute
+
+            async def execute(*args, **kwargs):
+                result = await real_execute(*args, **kwargs)
+                if not raced['done']:
+                    raced['done'] = True
+                    async with async_mock_session(fake_engine) as rival:
+                        rival.add(Guild(server_id=GUILD_ID))
+                        await rival.commit()
+                return result
+
+            session.execute = execute
+            yield session
+
+    entry = await GuildAnalyticsClient(racing_session).get_analytics(GUILD_ID)
+    assert entry.total_plays == 0
+    assert await count_rows(fake_engine, Guild) == 1
+    assert await count_rows(fake_engine, GuildVideoAnalytics) == 1

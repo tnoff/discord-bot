@@ -35,6 +35,7 @@ from discord_core.types.markov import MarkovChannelEntry, MarkovMessageWrite
 from discord_db.clients.session_store import SessionStoreBase
 from discord_db.database import MarkovChannel, MarkovRelation
 from discord_db.utils.sql_retry import async_retry_database_commands
+from discord_db.utils.write_gate import serialized
 
 OTEL_SPAN_PREFIX = 'db.markov_store'
 
@@ -114,6 +115,7 @@ class MarkovClient(SessionStoreBase):
                 row = await self.__fetch_channel(db_session, guild_id, channel_id)
                 return MarkovChannelEntry.from_row(row) if row else None
 
+    @serialized
     async def add_channel(self, guild_id: int, channel_id: int) -> MarkovChannelEntry:
         '''
         Start tracking a channel and return its new row.
@@ -135,6 +137,7 @@ class MarkovClient(SessionStoreBase):
                 await async_retry_database_commands(db_session, db_session.commit)
                 return MarkovChannelEntry.from_row(new_channel)
 
+    @serialized
     async def remove_channel(self, guild_id: int, channel_id: int) -> bool:
         '''
         Stop tracking a channel, dropping its relations with it.
@@ -162,6 +165,7 @@ class MarkovClient(SessionStoreBase):
                 await async_retry_database_commands(db_session, delete_records)
                 return True
 
+    @serialized
     async def reset_channel(self, guild_id: int, channel_id: int) -> bool:
         '''
         Clear a channel's relations and its last_message_id together.
@@ -192,6 +196,7 @@ class MarkovClient(SessionStoreBase):
                 await async_retry_database_commands(db_session, reset_records)
                 return True
 
+    @serialized
     async def save_messages(self, guild_id: int, channel_id: int,
                             messages: List[MarkovMessageWrite]) -> int | None:
         '''
@@ -270,6 +275,7 @@ class MarkovClient(SessionStoreBase):
                     words.append(word)
                 return words
 
+    @serialized
     async def prune_relations_before(self, cutoff: datetime) -> bool:
         '''
         Delete relations older than the retention cutoff.

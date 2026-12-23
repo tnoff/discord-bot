@@ -33,8 +33,8 @@ class LoopLeaseClient(SessionStoreBase):
              inherit its predecessor's claim: it waits for it to expire.
     '''
 
-    def __init__(self, session_generator, holder: str | None = None):
-        super().__init__(session_generator)
+    def __init__(self, session_generator, holder: str | None = None, write_gate=None):
+        super().__init__(session_generator, write_gate)
         self.holder = holder or uuid4().hex
 
     async def acquire(self, name: str, ttl_seconds: float) -> bool:

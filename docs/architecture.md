@@ -124,6 +124,14 @@ missing:
   never through Redis directly.
 - **DB → Postgres or SQLite**: the only pod with a database engine; every other pod's
   `[database]` extra was removed along with its SQLAlchemy/asyncpg imports.
+  Its writes take turns: the stores share one `WriteGate`
+  (`discord_db/utils/write_gate.py`), and a write method holds it from its first read to its
+  commit. SQLite lets one writer in at a time anyway, but a read-check-write is several
+  statements, and without the gate a second request ran its read between the first one's read
+  and write (a playlist capped at 5 took 19 items; one guild got 15 rows). Reads do not take it.
+  The gate is a lock in the one db process, so it relies on `replicas: 1`; the unique indexes on
+  `guild.server_id` and `server_video_analytics.guild_id` cover the seconds a rolling update runs
+  two pods on the file.
 
 This is the only pod-to-pod picture — it's hand-drawn, but every edge on it
 was checked against the code above, and it adds Redis, the database and the
