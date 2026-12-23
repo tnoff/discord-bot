@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.83.0] - 2026-12-23
+
+### Changed
+
+- Removed the `pod_ready_check` counter (#1254). Every pod's health server counted each probe by outcome and by probe, and its one consumer was the "Discord DB Unreachable" alert, on an `unavailable` series that had never held a sample. The kubelet counts its own probes and `kube_pod_status_ready` shows a pod that left its Service. Gone with it: `HealthServerBase.record_readiness`, `MetricNaming.POD_READY_CHECK` and `AttributeNaming.PROBE`. The health servers' `pod` argument and `POD_NAME` are now unused and stay until the pods stop passing them.
+
 ## [3.82.0] - 2026-12-23
 
 ### Changed
