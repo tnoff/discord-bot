@@ -35,7 +35,6 @@ class RedisPingHealthServer(HealthServerBase):
     failure threshold, so the kubelet settings on liveness are what decide how long a Redis outage is
     ridden out (on 2026-10-28 a six-minute outage restarted the dispatcher, broker, downloader and search
     pods under a 90 second threshold, which is the reason to keep it slower than a reschedule).
-    Every probe is counted on pod_ready_check, by outcome and by probe.
     '''
 
     # bandit B104: '0.0.0.0' default is intentional — health endpoint must be reachable from outside the container; override via MonitoringHealthServerConfig.bind_address

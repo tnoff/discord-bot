@@ -59,8 +59,7 @@ def build_redis_health_server(general_config: GeneralConfig,
 
     `pod` is required rather than defaulted because this one class fronts two
     different pods -- the downloader and the search pod -- and a default would
-    quietly file both under one name on pod_ready_check, which is the series
-    collision the whole naming scheme exists to avoid.
+    quietly name both the same.
     '''
     if not (general_config.monitoring and general_config.monitoring.health_server
             and general_config.monitoring.health_server.enabled):

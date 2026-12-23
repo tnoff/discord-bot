@@ -65,20 +65,10 @@ class MetricNaming(Enum):
     EVENT_LOOP_LAG_SECONDS = 'event_loop_lag_seconds'
 
     # Which phase the pod is in: 0 starting, 1 running, 2 draining, 3 closing, 4 stopped
-    # (utils/pod_lifecycle.py). Every pod emits it, `pod` separates them, and it joins
-    # pod_ready_check on that label. A pod killed mid-drain leaves a last value below 4.
+    # (utils/pod_lifecycle.py). Every pod emits it, and `pod` separates them. A pod killed mid-drain leaves a
+    # last value below 4.
     POD_LIFECYCLE_PHASE = 'pod_lifecycle_phase'
 
-
-    # Readiness. Two metrics, not one, because a pod reporting its OWN health and
-    # the bot PROBING a peer answer different questions -- and folding them into
-    # one name would make every query depend on remembering a filter, where a
-    # forgotten filter reads as a plausible number rather than an error.
-    #
-    # Replaces broker.ready_check and database.ready_check, and every pod emits it
-    # -- which is what keeps it here. Its sibling, the bot's probe OF a peer, is
-    # bot-only and lives in utils/bot_metrics.py.
-    POD_READY_CHECK = 'pod_ready_check'
 
     # One family for every queue a pod holds work in, whatever holds it (Redis, an asyncio.Queue):
     # `queue` says which, `state` says what the count is of (waiting: stored and untaken; held: taken and
@@ -141,8 +131,6 @@ class AttributeNaming(Enum):
     STATE = 'state'
     SERVER = 'server'
     OUTCOME = 'outcome'
-    # Which probe a health check answered: liveness (/health) or readiness (/ready).
-    PROBE = 'probe'
     # The route TEMPLATE a client called ('/dispatch/send'), never a filled-in
     # path: templates are bounded by the route table, request ids are not.
     PATH = 'path'

@@ -13,21 +13,6 @@ from typing import ClassVar
 
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE
-from discord_core.utils.otel import AttributeNaming, METER_PROVIDER, MetricNaming
-
-# ONE instrument for every pod that reports its own readiness, created once.
-#
-# Not one per health server, and the reason is not just that the blocks were
-# identical. OTel meters keep the FIRST instrument registered under a name and
-# silently drop later ones, so two modules creating `pod_ready_check` in a
-# process that imported both would leave the second reporting nothing, with no
-# error anywhere. That is the #951 failure, and the fix is the same: one
-# instrument, one place.
-_POD_READY_CHECK_COUNTER = METER_PROVIDER.create_counter(
-    name=MetricNaming.POD_READY_CHECK.value,
-    description='Pod health probe outcomes, by pod and by probe (liveness or readiness)',
-    unit='1',
-)
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +47,7 @@ class HealthServerBase:
     same bit, so "the alert fired" and "the pod is unhealthy" can never disagree.
     """
 
-    # The pod this server speaks for, as it appears on pod_ready_check. Subclasses
+    # The pod this server speaks for, as it appears on pod_lifecycle_phase. Subclasses
     # that front exactly one pod set it; the shared Redis server takes it as an
     # argument because the downloader and the search pod both use that class.
     POD_NAME: ClassVar[str] = 'unknown'
@@ -95,16 +80,6 @@ class HealthServerBase:
     def servers_not_serving(self) -> list[str]:
         '''The tracked servers that are not accepting requests, by class name.'''
         return [type(server).__name__ for server in self._tracked_servers if not server.is_serving]
-
-    def record_readiness(self, ok: bool, probe: str = 'readiness') -> str:
-        '''Record one probe outcome for this pod, and return it.'''
-        outcome = 'ok' if ok else 'unavailable'
-        _POD_READY_CHECK_COUNTER.add(1, {
-            AttributeNaming.POD.value: self.pod,
-            AttributeNaming.OUTCOME.value: outcome,
-            AttributeNaming.PROBE.value: probe,
-        })
-        return outcome
 
     @staticmethod
     def _apply_loop_health(ok: bool, extra: dict) -> tuple[bool, dict]:
@@ -170,14 +145,6 @@ class HealthServerBase:
             ok, extra = self._apply_loop_health(ok, extra)
             if not POD_LIFECYCLE.ready:
                 extra = {**extra, 'phase': POD_LIFECYCLE.phase.name.lower()}
-            # Recorded HERE, and the position is the point. The broker and db
-            # servers used to count inside their own _check, which runs BEFORE
-            # loop health is folded in -- so a stalled consumer loop made the
-            # endpoint return 503 while the metric still said 'ok'. Emitting
-            # after _apply_loop_health means pod_ready_check and the HTTP status
-            # can no longer disagree, and every pod reports rather than the two
-            # that happened to have an override.
-            self.record_readiness(ok, 'readiness' if readiness else 'liveness')
             if ok:
                 status_line = b'HTTP/1.1 200 OK\r\n'
                 payload = {'status': 'ok'}
