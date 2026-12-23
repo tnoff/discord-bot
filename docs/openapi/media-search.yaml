@@ -170,6 +170,13 @@ components:
           - type: 'null'
           default: null
           title: Span Context
+        trace_parent:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          default: null
+          title: Trace Parent
         lifecycle_stage:
           $ref: '#/components/schemas/MediaRequestLifecycleStage'
           default: searching
@@ -311,6 +318,13 @@ components:
           - type: 'null'
           default: null
           title: Span Context
+        trace_parent:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          default: null
+          title: Trace Parent
         lifecycle_stage:
           $ref: '#/components/schemas/MediaRequestLifecycleStage'
           default: searching

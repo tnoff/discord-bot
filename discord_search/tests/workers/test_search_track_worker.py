@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import fakeredis.aioredis
 import pytest
+from opentelemetry.trace import SpanKind
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.cogs.music_helpers.common import SearchType
@@ -12,6 +13,8 @@ from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.queue import PutsBlocked
 from discord_core.types.search import SearchResult
+
+from testing.tracing_support import record_spans
 
 from discord_search.workers.search_track_queue import SearchTrackQueue
 from discord_search.workers.search_track_worker import MAX_DELIVERIES, POISON_REASON, SearchTrackWorker
@@ -224,3 +227,33 @@ async def test_an_idle_worker_is_woken_by_a_put_rather_than_waiting_out_the_time
     await asyncio.wait_for(idle, 1.0)
     await rig.worker.run_once(asyncio.Event())
     rig.search_worker.submit.assert_awaited_once()
+
+
+COMMAND = {'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331, 'trace_flags': 1}
+EARLIER_ROOT = {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('search_type', [SearchType.SEARCH, SearchType.YOUTUBE], ids=['search', 'direct'])
+async def test_a_track_is_the_root_of_its_own_trace_and_hands_that_root_on(mocker, search_type):
+    '''The command is a link (it fans out to many tracks); the span this track is handled under is the root the
+    search, download and result hang from, so it travels with the request to whichever pod takes it next.'''
+    exporter = record_spans(mocker)
+    rig = Rig()
+    await rig.run(make_track(search_type, span_context=COMMAND))
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'search.enqueue_media_request']
+    assert span.kind is SpanKind.CONSUMER
+    assert span.parent is None
+    assert [link.context.span_id for link in span.links] == [COMMAND['span_id']]
+    handed_on = (rig.search_worker if search_type is SearchType.SEARCH else rig.downloads).submit.await_args.args[1]
+    assert handed_on.trace_parent == {'trace_id': span.context.trace_id, 'span_id': span.context.span_id,
+                                      'trace_flags': int(span.context.trace_flags)}
+
+
+@pytest.mark.asyncio
+async def test_a_track_that_already_has_a_root_keeps_it(mocker):
+    '''A redelivered track must not be re-rooted by whoever picks it up.'''
+    record_spans(mocker)
+    rig = Rig()
+    await rig.run(make_track(SearchType.YOUTUBE, span_context=COMMAND, trace_parent=EARLIER_ROOT))
+    assert rig.downloads.submit.await_args.args[1].trace_parent == EARLIER_ROOT

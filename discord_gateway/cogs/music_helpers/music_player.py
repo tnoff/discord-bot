@@ -395,7 +395,8 @@ class MusicPlayer:
         # A CONSUMER span: the player is the consumer of the guild's queue, and this is one claimed item of it, so
         # a track that cannot be started counts with every other queue's failures.
         async with consumer_span('music.play_track', GUILD_QUEUE, attributes=span_attributes,
-                                 span_contexts=[media_download.media_request.span_context]):
+                                 span_contexts=[media_download.media_request.span_context,
+                                                media_download.media_request.trace_parent]):
             # The claim already checked the entry out; its checkout says where the file is.
             # s3_key means the broker pod holds it in S3 and the bot must fetch it first.
             checkout_result = claimed.checkout

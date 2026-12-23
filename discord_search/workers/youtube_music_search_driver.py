@@ -188,7 +188,8 @@ class YoutubeMusicSearchDriver:
         # The whole item is processed under this span, so it is the consumer's, not a call to anything.
         async with consumer_span(SEARCH_SPAN_NAME, SEARCH_QUEUE,
                                  attributes=media_request_attributes(media_request),
-                                 span_contexts=[media_request.span_context]) as span:
+                                 span_contexts=[media_request.span_context],
+                                 parent=media_request.trace_parent) as span:
             self.logger.debug(f'Running youtube music search for input "{media_request.search_result.raw_search_string}"')
             try:
                 youtube_music_result = await self.search_client.resolve(media_request)

@@ -201,7 +201,8 @@ class DownloadResultWorker:
         media_request = result.media_request
         async with consumer_span(f'{OTEL_SPAN_PREFIX}.process_download_result', DOWNLOAD_RESULT_QUEUE,
                                  attributes=media_request_attributes(media_request),
-                                 span_contexts=[media_request.span_context, result.span_context]) as span:
+                                 span_contexts=[media_request.span_context, result.span_context],
+                                 parent=media_request.trace_parent) as span:
             if not result.status.success:
                 rejected = is_rejection(result.status.error_type)
                 logger.info('Terminal error on "%s": %s', media_request, result.status.error_detail or '')
