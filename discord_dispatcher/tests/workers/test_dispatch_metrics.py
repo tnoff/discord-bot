@@ -78,13 +78,11 @@ async def test_run_keeps_the_last_values_when_a_refresh_fails(caplog):
 
 
 @pytest.mark.asyncio
-async def test_run_stops_at_once_when_asked():
-    '''The wait between polls is on the stop event.'''
+async def test_run_does_not_poll_once_the_pod_is_stopping():
+    '''A stop already set ends the run before any read of Redis.'''
     queue = AsyncioWorkQueue()
-    queue.stats = AsyncMock(return_value=await AsyncioWorkQueue().stats())
-    metrics = DispatchMetrics(queue, AsyncioDeleteSchedule())
+    queue.stats = AsyncMock()
     stop = asyncio.Event()
-    task = asyncio.create_task(metrics.run(stop, interval=60))
-    await asyncio.sleep(0.01)
     stop.set()
-    await asyncio.wait_for(task, timeout=1)
+    await asyncio.wait_for(DispatchMetrics(queue, AsyncioDeleteSchedule()).run(stop, interval=60), timeout=1)
+    queue.stats.assert_not_called()
