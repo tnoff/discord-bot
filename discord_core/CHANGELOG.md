@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.84.0] - 2026-12-23
+
+### Changed
+
+- The pieces for `queue_oldest_wait_seconds` on every queue (#1254). `queue_depth.HeadAges` ages a FIFO queue that stores no queue time by watching its head: while the same item stays at the head it is waiting, and the age is how long the poller has seen it there (exact for a stopped consumer, short by at most what the head had waited when the pod started; no stored format changes). `QueueMetricsBase.oldest_wait_seconds()` is the hook a pod's queue-metrics class overrides, published beside the depth. `DownloadResultQueue.head()` (not abstract; the Redis queue returns its oldest result) and `PeekableQueue`, which `register_cog_queue` now returns, give the pollers something to watch. `redis_guild_queue.oldest_queued_age` reads the exact age of a guild queue whose score carries the queue time under the priority (the downloader's and the search pod's).
+
 ## [3.83.0] - 2026-12-23
 
 ### Changed
