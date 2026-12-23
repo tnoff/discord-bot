@@ -52,6 +52,19 @@ A pod that has adopted the [pod lifecycle](#pod-lifecycle) does not need the exp
 `DRAINING` on, every loop reads as `stopped` (the registry's drain flag, set by the lifecycle). The probe and
 the `worker_healthy` gauge read the same status, so they agree however long the drain lasts.
 
+### Loops that do not gate
+
+A loop registers as gating by default: stalled, it fails the pod's probes, and the kubelet takes the pod out of
+its Service (readiness) and restarts it (liveness). That is right for a pod's core service, where a stall means
+the process is wedged. It is wrong for a job whose failure comes from outside and that a restart cannot fix: the
+db pod's SQLite backup, whose bucket may be down while the database is fine.
+
+Such a job registers with `gating=False` (`LOOP_HEALTH.register(..., gating=False)`, or `Worker(..., gating=False)`
+on the pod runner). It is judged exactly as any other: its status is `stalled` after the window, `worker_healthy`
+reads `0` (so it alerts), and the probe payload names it under `loops`. The one difference is that
+`LOOP_HEALTH.is_healthy` and `stalled_names()`, which the probes read, leave it out. Its own alert is the only
+thing that fires, and the pod keeps serving.
+
 *Unregistered* matters just as much: a loop that legitimately doesn't run in a
 given deployment mode (the bot-side download loop under HA, where the loop lives
 in the downloader pod) emits **no series at all**, rather than a permanent `0`

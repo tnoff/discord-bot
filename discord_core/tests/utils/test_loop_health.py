@@ -338,3 +338,40 @@ def test_the_heartbeat_gauge_and_the_probe_agree_through_a_long_drain():
     LOOP_HEALTH.set_draining(True)
     assert heartbeat_observation_value('loop') == 1
     assert LOOP_HEALTH.is_healthy
+
+
+def test_a_loop_that_does_not_gate_is_judged_but_never_fails_the_probe_answers():
+    '''It reports its real status on the gauge and in the payload, and the registry's probe answers skip it.'''
+    clock = FakeClock()
+    registry = LoopHealthRegistry()
+    backup = registry.register_for_interval('backup', 600.0, time_func=clock, gating=False)
+    core = registry.register('core', stale_after_seconds=60, time_func=clock)
+    clock.advance(1801)
+    core.record_success()
+    assert backup.status == LoopStatus.STALLED
+    assert not backup.is_healthy
+    assert registry.snapshot() == {'backup': LoopStatus.STALLED, 'core': LoopStatus.OK}
+    assert registry.is_healthy
+    assert registry.stalled_names() == []
+
+
+def test_a_gating_loop_beside_a_stalled_one_that_does_not_gate_still_fails_the_probe_answers():
+    '''Not gating is per loop: only the loop that says so is left out.'''
+    clock = FakeClock()
+    registry = LoopHealthRegistry()
+    registry.register('backup', stale_after_seconds=60, time_func=clock, gating=False)
+    registry.register('core', stale_after_seconds=60, time_func=clock)
+    clock.advance(61)
+    assert not registry.is_healthy
+    assert registry.stalled_names() == ['core']
+
+
+def test_the_heartbeat_gauge_still_reads_a_non_gating_loop_as_down(monkeypatch):
+    '''worker_healthy is what alerts on a loop that does not gate, so it must not hide it.'''
+    clock = FakeClock()
+    registry = LoopHealthRegistry()
+    registry.register('backup', stale_after_seconds=60, time_func=clock, gating=False)
+    monkeypatch.setattr('discord_core.utils.loop_health.LOOP_HEALTH', registry)
+    assert heartbeat_observation_value('backup') == 1
+    clock.advance(61)
+    assert heartbeat_observation_value('backup') == 0
