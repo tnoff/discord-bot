@@ -1,3 +1,4 @@
+import asyncio
 from functools import partial
 from tempfile import TemporaryDirectory
 
@@ -367,3 +368,18 @@ async def test_ready_remove_span_says_what_the_pass_did(fake_engine, mocker):  #
     assert span.attributes['db.video_cache.rows_flagged'] == 2
     assert span.attributes['db.video_cache.legacy_rows_flagged'] == 0
     assert span.attributes['db.video_cache.evict_all'] is False
+
+
+@pytest.mark.asyncio
+async def test_the_same_file_iterated_at_once_is_one_row_and_every_use_is_counted(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Ten downloads of one video finishing together make one cache row, counted ten times, linked to its guild once.'''
+    with TemporaryDirectory() as tmp_dir:
+        fake_context = generate_fake_context()
+        x = VideoCacheClient(10, partial(async_mock_session, fake_engine))
+        with fake_media_download(tmp_dir, fake_context=fake_context) as s:
+            await asyncio.gather(*(x.iterate_file(s) for _ in range(10)))
+        async with async_mock_session(fake_engine) as session:
+            (row,) = (await session.execute(select(VideoCache))).scalars().all()
+            links = (await session.execute(select(VideoCacheGuild))).scalars().all()
+        assert row.count == 10
+        assert [link.count for link in links] == [10]

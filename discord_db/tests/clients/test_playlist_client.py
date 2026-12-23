@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 from functools import partial
 
@@ -340,3 +341,38 @@ async def test_record_history_item_reports_a_missing_playlist(fake_engine):  #py
     store = build_store(fake_engine)
     assert await store.record_history_item(
         9999, PlaylistItemWrite(video_url='a', title='a'), 8) is False
+
+
+@pytest.mark.asyncio
+async def test_adds_at_once_never_pass_the_ceiling(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Twenty players saving to one playlist cap at its size: the check and the insert are one turn.'''
+    store = build_store(fake_engine)
+    playlist = await store.create_playlist(GUILD_ID, 'busy')
+    outcomes = await asyncio.gather(*(store.add_items(playlist.id, writes(f'u{number}'), MAX_SIZE)
+                                      for number in range(20)))
+    statuses = [outcome[0].status for outcome in outcomes]
+    assert statuses.count(PlaylistItemAddStatus.ADDED) == MAX_SIZE
+    assert statuses.count(PlaylistItemAddStatus.PLAYLIST_FULL) == 20 - MAX_SIZE
+    assert await store.get_playlist_size(playlist.id) == MAX_SIZE
+
+
+@pytest.mark.asyncio
+async def test_the_same_track_added_at_once_is_one_item_and_the_rest_are_duplicates(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Duplicates are reported as duplicates, not raised as a constraint error.'''
+    store = build_store(fake_engine)
+    playlist = await store.create_playlist(GUILD_ID, 'same')
+    outcomes = await asyncio.gather(*(store.add_items(playlist.id, writes('same-url'), 50) for _ in range(20)))
+    statuses = [outcome[0].status for outcome in outcomes]
+    assert statuses.count(PlaylistItemAddStatus.ADDED) == 1
+    assert statuses.count(PlaylistItemAddStatus.DUPLICATE) == 19
+
+
+@pytest.mark.asyncio
+async def test_the_history_playlist_asked_for_at_once_is_made_once(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Twenty first plays in a guild share one history playlist.'''
+    store = build_store(fake_engine)
+    ids = await asyncio.gather(*(store.ensure_history_playlist(GUILD_ID) for _ in range(20)))
+    assert len(set(ids)) == 1
+    async with async_mock_session(fake_engine) as session:
+        rows = (await session.execute(select(Playlist).where(Playlist.is_history == True))).scalars().all()  # noqa: E712  pylint:disable=singleton-comparison
+    assert len(rows) == 1

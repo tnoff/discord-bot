@@ -376,6 +376,7 @@
         "discord_db.types.loop_config",
         "discord_db.utils",
         "discord_db.utils.sql_retry",
+        "discord_db.utils.write_gate",
         "discord_db.workers",
         "discord_db.workers.backup_loop",
         "discord_db.workers.dispatch_loops"

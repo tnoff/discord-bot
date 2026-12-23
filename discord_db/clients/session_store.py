@@ -17,6 +17,7 @@ this entirely, and nothing it promised its callers changes.
 from typing import Callable, List
 
 from discord_db.utils.sql_retry import async_retry_database_commands
+from discord_db.utils.write_gate import WriteGate
 
 
 class SessionStoreBase():
@@ -25,10 +26,13 @@ class SessionStoreBase():
 
     session_generator : Callable returning an async context manager yielding an
                         AsyncSession
+    write_gate : The gate the pod's writes take turns at (utils/write_gate.py). Every store of a pod is
+                 given the same one; a store left to default gets its own, which is right for a test.
     '''
 
-    def __init__(self, session_generator: Callable):
+    def __init__(self, session_generator: Callable, write_gate: WriteGate | None = None):
         self.session_generator: Callable = session_generator
+        self.write_gate: WriteGate = write_gate or WriteGate()
 
     async def _select_all(self, statement, build: Callable) -> List:
         '''

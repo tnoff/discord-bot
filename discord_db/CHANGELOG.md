@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.0] - 2026-12-23
+
+### Changed
+
+- Writes take turns, and a guild has one row (#1254). Every write method of the playlist, markov, guild-analytics and video-cache stores now holds one pod-wide `WriteGate` from its first read to its commit, so a read-check-write is a unit. A probe that ran twenty at once had stored 19 items in a playlist capped at 5, 15 history playlists for one guild, 15 `guild` rows for one guild id (its play totals then split across them) and 19 raw constraint errors for a duplicate add; those now come out as the cap, one playlist, one row, and DUPLICATE outcomes. Migration `a7c4e9d21b86` adds unique indexes on `guild.server_id` and `server_video_analytics.guild_id` (the live database has no duplicates), and a first touch that loses a race to another request uses the row that won.
+
 ## [3.5.16] - 2026-12-23
 
 ### Changed
