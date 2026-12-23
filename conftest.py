@@ -19,6 +19,8 @@ from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE
 
 from testing.helpers import fake_context #pylint:disable=unused-import,wrong-import-position
+# The hooks live there so that a unit test can reach them: they run after coverage has stopped, in a pod's own run.
+from testing.telemetry_strict import pytest_sessionfinish, pytest_terminal_summary  # pylint: disable=unused-import
 
 
 @pytest.fixture(scope="function")
