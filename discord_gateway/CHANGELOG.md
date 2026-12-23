@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.87] - 2026-12-23
+
+### Changed
+
+- A guild's player loop is started with an empty trace context. It was created inside whatever span started the player (a command, an intent, a resumed session) and lives as long as the player does, so every span it opened for hours was a child of that span, long since ended: one trace stretched across the player's whole life, with a root that finished in milliseconds (#1254).
+
 ## [3.17.86] - 2026-12-22
 
 ### Changed

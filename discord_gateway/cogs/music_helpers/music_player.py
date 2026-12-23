@@ -1,5 +1,6 @@
 import asyncio
 from asyncio import Event, TimeoutError as async_timeout, Task
+from contextvars import Context
 from io import BytesIO
 from pathlib import Path
 from time import time, monotonic
@@ -154,7 +155,12 @@ class MusicPlayer:
         Start background methods
         '''
         if not self._player_task:
-            self._player_task = self.bot.loop.create_task(return_loop_runner(self.player_loop, self.bot, self.logger, None)())
+            # An empty context, not the caller's. A task starts with a copy of the context it was created in, and
+            # this one is created inside whatever span started the player (a command, an intent, a resumed
+            # session), then lives as long as the player does. Every span the loop opened for hours was a child
+            # of that span, long since ended, so one trace stretched across the player's whole life.
+            self._player_task = self.bot.loop.create_task(
+                return_loop_runner(self.player_loop, self.bot, self.logger, None)(), context=Context())
 
     def _voice_connected(self) -> bool:
         '''True when the guild has a voice client whose handshake has completed.'''
