@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.15] - 2026-12-23
+
+### Changed
+
+- A track's `search.enqueue_media_request` span is the root of that track's own trace: it stamps `MediaRequest.trace_parent` the first time a track is taken (a redelivery keeps it), and the YouTube Music search span is a child of it. The command stays a link, because one command fans out to many tracks (#1254).
+- Pinned to core 3.79.0, which adds `consumer_span(parent=)` and `MediaRequest.trace_parent` (#1254).
+
 ## [3.7.14] - 2026-12-22
 
 ### Changed

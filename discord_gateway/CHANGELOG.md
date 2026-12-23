@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.17.89] - 2026-12-23
+
+### Changed
+
+- `music.play_track` links the track's root as well as the command. It stays a link, not a child, because a queued track can wait for hours (#1254).
+- Pinned to core 3.79.0, which adds `consumer_span(parent=)` and `MediaRequest.trace_parent` (#1254).
+
 ## [3.17.88] - 2026-12-23
 
 ### Changed

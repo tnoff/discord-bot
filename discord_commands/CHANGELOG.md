@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.15] - 2026-12-23
+
+### Changed
+
+- Pinned to core 3.79.0, which adds `consumer_span(parent=)` and `MediaRequest.trace_parent` (#1254).
+
 ## [0.23.14] - 2026-12-23
 
 ### Changed

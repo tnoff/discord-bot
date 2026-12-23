@@ -1,2 +1,0 @@
-- `downloader.process_request` is a child of the track's root (`MediaRequest.trace_parent`) and still links the command, so the download, with `create_source` under it, is part of the track's trace instead of a trace of its own (#1254).
-- Pinned to core 3.79.0, which adds `consumer_span(parent=)` and `MediaRequest.trace_parent` (#1254).

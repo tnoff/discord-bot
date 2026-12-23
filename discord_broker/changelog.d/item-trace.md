@@ -1,2 +1,0 @@
-- `broker.process_download_result` is a child of the track's root and still links the command and the download, so a track's result is in the same trace as its search and download (#1254).
-- Pinned to core 3.79.0, which adds `consumer_span(parent=)` and `MediaRequest.trace_parent` (#1254).
