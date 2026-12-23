@@ -47,6 +47,7 @@ from discord_core.types.playlist import (
 from discord_db.clients.session_store import SessionStoreBase
 from discord_db.database import Playlist, PlaylistItem, utcnow
 from discord_db.utils.sql_retry import async_retry_database_commands
+from discord_db.utils.write_gate import serialized
 
 OTEL_SPAN_PREFIX = 'db.playlist_store'
 
@@ -163,6 +164,7 @@ class PlaylistClient(SessionStoreBase):
                 db_session, lambda: self.__history_playlist(db_session, guild_id))
             return PlaylistEntry.from_row(row) if row else None
 
+    @serialized
     async def ensure_history_playlist(self, guild_id: int) -> int:
         '''
         Return the guild's history playlist id, creating it if absent.
@@ -186,6 +188,7 @@ class PlaylistClient(SessionStoreBase):
                 await async_retry_database_commands(db_session, db_session.commit)
                 return history_playlist.id
 
+    @serialized
     async def create_playlist(self, guild_id: int, name: str) -> PlaylistEntry:
         '''
         Create a playlist and return it.
@@ -206,6 +209,7 @@ class PlaylistClient(SessionStoreBase):
                 await async_retry_database_commands(db_session, db_session.commit)
                 return PlaylistEntry.from_row(playlist)
 
+    @serialized
     async def delete_playlist(self, playlist_id: int) -> bool:
         '''
         Delete a playlist and every item in it.
@@ -225,6 +229,7 @@ class PlaylistClient(SessionStoreBase):
                 await async_retry_database_commands(db_session, delete_records)
                 return True
 
+    @serialized
     async def rename_playlist(self, playlist_id: int, name: str) -> bool:
         '''
         Rename a playlist. False when there is no such playlist.
@@ -243,6 +248,7 @@ class PlaylistClient(SessionStoreBase):
 
             return await async_retry_database_commands(db_session, rename)
 
+    @serialized
     async def mark_queued(self, playlist_id: int) -> bool:
         '''
         Record that a playlist was just queued.
@@ -283,6 +289,7 @@ class PlaylistClient(SessionStoreBase):
             return await self._select_all(_items_in_order(playlist_id),
                                           PlaylistItemEntry.from_row)
 
+    @serialized
     async def add_items(self, playlist_id: int, items: List[PlaylistItemWrite],
                         max_size: int) -> List[PlaylistItemAddOutcome]:
         '''
@@ -304,6 +311,7 @@ class PlaylistClient(SessionStoreBase):
                         break
             return outcomes
 
+    @serialized
     async def delete_item(self, item_id: int) -> bool:
         '''
         Delete one item by row id. False when it is already gone.
@@ -312,6 +320,7 @@ class PlaylistClient(SessionStoreBase):
         '''
         return await self._delete_row(PlaylistItem, item_id)
 
+    @serialized
     async def delete_item_by_index(self, playlist_id: int,
                                    index: int) -> PlaylistItemEntry | None:
         '''
@@ -336,6 +345,7 @@ class PlaylistClient(SessionStoreBase):
 
                 return await async_retry_database_commands(db_session, delete_at_index)
 
+    @serialized
     async def record_history_item(self, playlist_id: int, item: PlaylistItemWrite,
                                   max_size: int) -> bool:
         '''

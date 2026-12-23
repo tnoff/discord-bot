@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 
 from opentelemetry.trace import SpanKind
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 
 from discord_core.utils.discord_context import DiscordContextNaming
 from discord_core.utils.otel import async_otel_span_wrapper
@@ -41,6 +42,7 @@ from discord_core.types.guild_analytics import GuildAnalyticsEntry
 from discord_db.clients.session_store import SessionStoreBase
 from discord_db.database import Guild, GuildVideoAnalytics
 from discord_db.utils.sql_retry import async_retry_database_commands
+from discord_db.utils.write_gate import serialized
 
 OTEL_SPAN_PREFIX = 'db.guild_analytics_store'
 
@@ -61,37 +63,54 @@ class GuildAnalyticsClient(SessionStoreBase):
         '''
         Return the analytics row for a guild, creating it and the guild row.
 
-        Runs inside the caller's transaction so that the create and whatever
-        follows it commit together.
+        Each row is committed as it is made, and a create that lost a race to another
+        request (the unique index says so) is dropped for the row that won. Two first
+        touches of a guild used to make a row each, and its totals split across them.
 
         db_session : Open session to run against
         guild_id : Discord guild id
         '''
-        guild = (await db_session.execute(
-            select(Guild).where(Guild.server_id == guild_id)
-        )).scalars().first()
-        if not guild:
-            guild = Guild(server_id=guild_id)
-            db_session.add(guild)
-            await db_session.flush()
-        existing = (await db_session.execute(
-            select(GuildVideoAnalytics).where(GuildVideoAnalytics.guild_id == guild.id)
-        )).scalars().first()
-        if existing:
-            return existing
+        guild = await self.__find_or_create(
+            db_session,
+            select(Guild).where(Guild.server_id == guild_id),
+            lambda: Guild(server_id=guild_id))
         now_timestamp = datetime.now(timezone.utc)
-        new_row = GuildVideoAnalytics(
-            guild_id=guild.id,
-            total_plays=0,
-            cached_plays=0,
-            total_duration_days=0,
-            total_duration_seconds=0,
-            created_at=now_timestamp,
-            updated_at=now_timestamp,
-        )
-        db_session.add(new_row)
-        await db_session.flush()
-        return new_row
+        return await self.__find_or_create(
+            db_session,
+            select(GuildVideoAnalytics).where(GuildVideoAnalytics.guild_id == guild.id),
+            lambda: GuildVideoAnalytics(
+                guild_id=guild.id,
+                total_plays=0,
+                cached_plays=0,
+                total_duration_days=0,
+                total_duration_seconds=0,
+                created_at=now_timestamp,
+                updated_at=now_timestamp,
+            ))
+
+    @staticmethod
+    async def __find_or_create(db_session, find, build):
+        '''
+        Return the row `find` selects, making it with `build` if there is none.
+
+        A create that fails the unique index was beaten by another request, so the row it made
+        is the one to use.
+
+        db_session : Open session to run against
+        find : Select for the row
+        build : Callable making the row if absent
+        '''
+        row = (await db_session.execute(find)).scalars().first()
+        if row:
+            return row
+        row = build()
+        db_session.add(row)
+        try:
+            await db_session.commit()
+        except IntegrityError:
+            await db_session.rollback()
+            row = (await db_session.execute(find)).scalars().first()
+        return row
 
     async def get_analytics(self, guild_id: int) -> GuildAnalyticsEntry:
         '''
@@ -111,6 +130,7 @@ class GuildAnalyticsClient(SessionStoreBase):
 
                 return await async_retry_database_commands(db_session, read_totals)
 
+    @serialized
     async def record_play(self, guild_id: int, duration_seconds: int,
                           cache_hit: bool) -> bool:
         '''

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import declarative_base
 from sqlalchemy import BigInteger, Column, DateTime, Integer, String, Boolean
 from sqlalchemy.types import TypeDecorator
-from sqlalchemy import ForeignKey, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, UniqueConstraint
 
 BASE = declarative_base()
 
@@ -162,6 +162,9 @@ class Guild(BASE):
     Discord Guild
     '''
     __tablename__ = 'guild'
+    # One row per Discord guild. Two first touches that raced used to create two, and the totals then
+    # split across them; the index is what turns the loser into an IntegrityError to recover from.
+    __table_args__ = (Index('uq_guild_server_id', 'server_id', unique=True),)
     id = Column(Integer, primary_key=True)
     server_id = Column(BigInteger)
 
@@ -170,6 +173,7 @@ class GuildVideoAnalytics(BASE):
     Analytic Data of played videos
     '''
     __tablename__ = 'server_video_analytics'
+    __table_args__ = (Index('uq_server_video_analytics_guild_id', 'guild_id', unique=True),)
     id = Column(Integer, primary_key=True)
     guild_id = Column(Integer, ForeignKey('guild.id'))
     total_plays = Column(Integer, default=0)
