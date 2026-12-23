@@ -4,6 +4,7 @@ from logging import getLogger
 from unittest.mock import AsyncMock
 
 import pytest
+from opentelemetry.trace import SpanKind
 
 from discord_core.types.command_args import NoArgs
 from discord_core.types.command_envelope import CommandEnvelope
@@ -14,6 +15,7 @@ from discord_commands.workers.command_executor import MAX_CLAIMS, encode
 from discord_commands.workers.command_metrics import CommandOutcome
 from discord_commands.workers.redelivery import INTERRUPTED_MESSAGE
 from testing.command_queue import Notices, fake_manager, make_claims, make_executor
+from testing.tracing_support import recording_tracer
 
 
 def envelope(guild_id=1):
@@ -541,3 +543,20 @@ async def test_the_maintenance_task_reports_into_the_health_it_is_given():
     executor._claims.refresh_lease = AsyncMock(side_effect=RuntimeError('redis blip'))  # pylint: disable=protected-access
     await until(lambda: health.consecutive_errors > 0)
     await executor.close()
+
+
+@pytest.mark.asyncio
+async def test_a_guilds_worker_does_not_inherit_the_span_of_the_request_that_started_it(mocker):
+    '''The worker is started by a request and runs every later command for the guild. In the request's context the
+    commands' spans would all be children of that one request's span.'''
+    tracer, exporter = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    recorder = Recorder()
+    executor = make_executor({'hello': recorder.handler('hello')}, make_claims())
+    with tracer.start_as_current_span('POST /v1/commands/{command}') as request:
+        await executor.submit('hello', envelope(), NoArgs(), 'r-1')
+    await settle(executor)
+    (run,) = [span for span in exporter.get_finished_spans() if span.name == 'commands.run']
+    assert run.kind is SpanKind.CONSUMER
+    assert run.parent is None
+    assert run.context.trace_id != request.get_span_context().trace_id

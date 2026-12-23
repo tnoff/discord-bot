@@ -1,0 +1,1 @@
+- A guild's command worker is started with an empty trace context. It was created in the request that queued the first command and then ran every later command for the guild, so each `commands.run` span was a child of that one request's span (#1254).
