@@ -6,7 +6,7 @@ from opentelemetry.trace.status import StatusCode
 
 from discord_core.utils.otel import (
     async_otel_span_wrapper, async_untraced_span, capture_span_context, consumer_span, mark_idle_poll,
-    otel_span_wrapper, span_links_from_context,
+    otel_span_wrapper, parent_context, span_links_from_context,
 )
 
 
@@ -252,3 +252,46 @@ async def test_consumer_span_records_an_escaping_exception(recording_tracer):
                 raise RuntimeError('boom')
     (finished,) = exporter.get_finished_spans()
     assert finished.status.status_code is StatusCode.ERROR
+
+
+@pytest.mark.asyncio
+async def test_consumer_span_with_a_parent_joins_that_trace_and_stays_a_consumer(recording_tracer):
+    '''A one-to-one hop shares the producer's trace, and its kind and queue are unchanged.'''
+    tracer, exporter = recording_tracer
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        async with consumer_span('worker.run', 'download', parent=PRODUCER):
+            pass
+    (finished,) = exporter.get_finished_spans()
+    assert finished.context.trace_id == PRODUCER['trace_id']
+    assert finished.parent.span_id == PRODUCER['span_id']
+    assert finished.kind is trace.SpanKind.CONSUMER
+    assert finished.attributes['queue'] == 'download'
+
+
+@pytest.mark.asyncio
+async def test_consumer_span_with_a_parent_and_a_link_keeps_both(recording_tracer):
+    tracer, exporter = recording_tracer
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        async with consumer_span('worker.run', 'download', span_contexts=[OTHER_PRODUCER], parent=PRODUCER):
+            pass
+    (finished,) = exporter.get_finished_spans()
+    assert finished.parent.span_id == PRODUCER['span_id']
+    assert [link.context.span_id for link in finished.links] == [OTHER_PRODUCER['span_id']]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('missing', [None, {}, {'trace_id': 0, 'span_id': 0, 'trace_flags': 0}],
+                         ids=['none', 'empty', 'invalid'])
+async def test_consumer_span_with_no_usable_parent_is_a_root(recording_tracer, missing):
+    tracer, exporter = recording_tracer
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        async with consumer_span('worker.run', 'download', parent=missing):
+            pass
+    (finished,) = exporter.get_finished_spans()
+    assert finished.parent is None
+
+
+def test_parent_context_is_none_without_a_usable_span_context():
+    assert parent_context(None) is None
+    assert parent_context({'trace_id': 0, 'span_id': 0, 'trace_flags': 0}) is None
+    assert trace.get_current_span(parent_context(PRODUCER)).get_span_context().span_id == PRODUCER['span_id']

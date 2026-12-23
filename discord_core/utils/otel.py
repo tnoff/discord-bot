@@ -253,6 +253,26 @@ def span_links_from_context(span_context: dict | None) -> list:
         return []
     return [trace.Link(ctx)]
 
+def parent_context(span_context: dict | None):
+    '''
+    The context that makes a span a child of the span ``capture_span_context`` serialised, or None when there is
+    none or it is unusable. Pass it as ``context=``.
+
+    Use it where one unit of work crosses a queue and the hop is one-to-one and bounded: the item's spans then
+    share a trace. Where the relationship fans out or the wait is unbounded, link instead.
+    '''
+    if not span_context:
+        return None
+    ctx = trace.SpanContext(
+        trace_id=span_context['trace_id'],
+        span_id=span_context['span_id'],
+        is_remote=True,
+        trace_flags=trace.TraceFlags(span_context['trace_flags']),
+    )
+    if not ctx.is_valid:
+        return None
+    return trace.set_span_in_context(trace.NonRecordingSpan(ctx))
+
 class DispatchNaming(Enum):
     '''
     Dispatch system attribute constants
@@ -358,7 +378,7 @@ async def async_otel_span_wrapper(span_name: str,
 
 @asynccontextmanager
 async def consumer_span(span_name: str, queue: str, attributes: dict | None = None,
-                        span_contexts: Iterable[dict | None] = ()):
+                        span_contexts: Iterable[dict | None] = (), parent: dict | None = None):
     '''
     The span one claimed queue item is processed under: kind CONSUMER, with the queue it came from.
 
@@ -373,11 +393,13 @@ async def consumer_span(span_name: str, queue: str, attributes: dict | None = No
     attributes : Anything else the span should carry
     span_contexts : Serialised span contexts (`capture_span_context`) of whatever produced the item,
         each of which becomes a link; a missing one is skipped, so a payload that carries none still works
+    parent : Serialised span context to open this span as a child of, for an item whose spans belong in one
+        trace (see ``parent_context``); None, or an unusable one, opens it as it would be with no parent given
     '''
     links = [link for context in span_contexts for link in span_links_from_context(context)]
     async with async_otel_span_wrapper(span_name, kind=trace.SpanKind.CONSUMER,
                                        attributes={AttributeNaming.QUEUE.value: queue, **(attributes or {})},
-                                       links=links) as span:
+                                       context=parent_context(parent), links=links) as span:
         yield span
 
 def create_observable_gauge(meter_provider, name: str, function, description: str, unit: str = '1'):

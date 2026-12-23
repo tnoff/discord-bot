@@ -70,6 +70,10 @@ class MediaRequest(BaseModel):
     # Serialised span context captured at submit() time for trace link propagation.
     # Dict keys: trace_id (int), span_id (int), trace_flags (int).
     span_context: dict | None = None
+    # The span the request's own trace hangs from, stamped once by the first worker to take the track (same
+    # keys as span_context). span_context is the command, a link, because one command fans out to many
+    # tracks; this is the track's root, a parent, so the track's search, download and result are one trace.
+    trace_parent: dict | None = None
 
     # Track lifecycle stage
     lifecycle_stage: MediaRequestLifecycleStage = MediaRequestLifecycleStage.SEARCHING
