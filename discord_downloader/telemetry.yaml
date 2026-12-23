@@ -68,6 +68,14 @@ metrics:
         - waiting
     type: gauge
     unit: '1'
+  queue_oldest_wait_seconds:
+    description: Seconds the longest-waiting item in a queue has waited
+    labels:
+      queue:
+        values:
+        - download
+    type: gauge
+    unit: s
   queue_worker_backoff_seconds:
     description: Seconds remaining on the shared YouTube backoff window
     labels:

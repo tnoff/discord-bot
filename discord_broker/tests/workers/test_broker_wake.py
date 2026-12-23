@@ -38,6 +38,9 @@ class _Results:
     async def depth(self):
         return len(self.put_results)
 
+    async def head(self):
+        return self.put_results[0] if self.put_results else None
+
 
 @pytest.mark.asyncio
 async def test_a_result_put_through_the_wrapper_is_stored_then_wakes_the_worker():
@@ -47,6 +50,7 @@ async def test_a_result_put_through_the_wrapper_is_stored_then_wakes_the_worker(
     await queue.put('result')
     assert inner.put_results == ['result']
     assert await queue.depth() == 1
+    assert await queue.head() == 'result'
     assert await client.llen(RESULT_WAKE_KEY) == 1
 
 
@@ -133,7 +137,7 @@ async def test_a_failed_token_write_never_fails_putting_a_record_back(mocker):
     reg = GuildQueueRegistry(manager)
     mocker.patch.object(reg._history_wake, 'notify', AsyncMock(side_effect=RedisError('lost')))
     await reg.requeue_history_event({'n': 1})
-    assert await reg.history_event_depth() == 1
+    assert (await reg.history_event_backlog())[0] == 1
 
 
 @pytest.mark.asyncio

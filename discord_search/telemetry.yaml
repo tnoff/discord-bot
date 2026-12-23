@@ -59,6 +59,7 @@ metrics:
     labels:
       queue:
         values:
+        - search
         - search_input
         - search_track
     type: gauge

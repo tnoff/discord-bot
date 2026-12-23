@@ -739,7 +739,7 @@ async def test_records_come_out_oldest_first_and_a_retry_goes_to_the_front():
     for number in (1, 2, 3):
         await reg.finish_track(GUILD, f'u{number}', skipped=False, history_item={'n': number},
                                history_cap=5, emit_event=True)
-    assert await reg.history_event_depth() == 3
+    assert (await reg.history_event_backlog())[0] == 3
     first = await reg.pop_history_event()
     assert first == {'n': 1}
     await reg.requeue_history_event({'n': 1, 'attempts': 1})
@@ -747,7 +747,7 @@ async def test_records_come_out_oldest_first_and_a_retry_goes_to_the_front():
     assert await reg.pop_history_event() == {'n': 2}
     assert await reg.pop_history_event() == {'n': 3}
     assert await reg.pop_history_event() is None
-    assert await reg.history_event_depth() == 0
+    assert (await reg.history_event_backlog())[0] == 0
 
 
 @pytest.mark.asyncio
@@ -767,12 +767,12 @@ async def test_the_record_backlog_is_bounded_and_keeps_the_newest(monkeypatch):
 async def test_the_history_head_is_the_record_pop_takes_next_and_a_retry_goes_back_there():
     '''The oldest record is at the end a pop takes from, and a put-back goes to that end.'''
     reg, _ = _make()
-    assert await reg.history_event_head() is None
+    assert (await reg.history_event_backlog())[1] is None
     for number in (1, 2):
         await reg.finish_track(GUILD, f'u{number}', skipped=False, history_item={'n': number},
                                history_cap=5, emit_event=True)
-    assert json.loads(await reg.history_event_head()) == {'n': 1}
+    assert json.loads((await reg.history_event_backlog())[1]) == {'n': 1}
     first = await reg.pop_history_event()
-    assert json.loads(await reg.history_event_head()) == {'n': 2}
+    assert json.loads((await reg.history_event_backlog())[1]) == {'n': 2}
     await reg.requeue_history_event(first)
-    assert json.loads(await reg.history_event_head()) == {'n': 1}
+    assert json.loads((await reg.history_event_backlog())[1]) == {'n': 1}

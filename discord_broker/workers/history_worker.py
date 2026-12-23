@@ -195,7 +195,7 @@ class HistoryWorker:
 
     async def _refresh_depth(self) -> None:
         try:
-            self._depth = await self._queues.history_event_depth()
-            self._oldest_wait = self._head_ages.observe_one(await self._queues.history_event_head())
+            self._depth, head = await self._queues.history_event_backlog()
+            self._oldest_wait = self._head_ages.observe_one(head)
         except Exception:
             logger.exception('HistoryWorker :: could not read the record backlog')
