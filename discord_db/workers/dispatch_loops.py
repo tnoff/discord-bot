@@ -9,10 +9,10 @@ the local ``MarkovClient`` with no HTTP hop. It used to run in the commands pod,
 A fetch result arrives on a per-cog queue the dispatch client keeps (``register_cog_queue``), so the
 loop logic is unchanged and only its home moved.
 
-**It must never fail the pod's probes.** Commands and the broker depend on this pod. The loop's
-health lives in ``LOOP_HEALTH`` for the heartbeat gauge and nothing in this pod's health server
-reads it: a stuck or failing loop is something to alert on, not a reason to restart the database.
-A dispatcher that cannot be reached is a peer outage, not an error (``is_peer_unavailable``).
+**It gates the pod's probes, like any core service.** A markov loop that has gone its staleness window with no
+successful iteration is a wedged loop, which a restart fixes, so it fails ``/health`` and ``/ready`` (the SQLite
+backup, by contrast, is a separate job that never does: see ``backup_loop.py``). A dispatcher that cannot be
+reached is a peer outage, not a wedge (``is_peer_unavailable``): it keeps the loop alive and fails nothing.
 
 On shutdown the producer is cancelled at once: it only asks for fetches, and it spends most of its
 life in a sleep that does not watch the stop event. The consumer finishes the result it is handling
