@@ -10,7 +10,7 @@ from discord_core.types.gateway_intents import GatewayIntent, IntentKind
 from discord_core.interfaces.player_gateway import EnsureResult
 from discord_gateway.loop_logic.gateway_intents import INTERNAL_ERROR, GatewayIntentsLoop
 
-from testing.tracing_support import record_spans
+from testing.tracing_support import record_spans, recording_tracer
 
 
 def intent(intent_id, kind, guild_id=11, **params):
@@ -196,3 +196,17 @@ async def test_an_intent_is_a_consumer_span_linked_to_the_span_that_submitted_it
     assert span.kind is SpanKind.CONSUMER
     assert span.attributes['queue'] == 'gateway_intent'
     assert [link.context.trace_id for link in span.links] == [producer['trace_id']]
+
+
+@pytest.mark.asyncio
+async def test_a_guilds_worker_does_not_inherit_the_span_poll_was_called_in(mocker):
+    '''Nothing calls poll inside a span today. If something did, every intent's span would hang under it.'''
+    tracer, exporter = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    loop, _broker, _gateway = make_loop([intent('a', IntentKind.WAKE)])
+    with tracer.start_as_current_span('caller') as caller:
+        await loop.poll()
+    await settle(loop)
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == 'music.gateway_intent']
+    assert span.parent is None
+    assert span.context.trace_id != caller.get_span_context().trace_id

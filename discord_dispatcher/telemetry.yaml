@@ -318,6 +318,15 @@ spans:
         - dispatch
     description: Delete a batch of Discord messages
     kind: consumer
+  message_dispatcher.enqueue:
+    attributes:
+      queue:
+        values:
+        - dispatch
+    description: Write one accepted work item to the dispatch queue, after its request
+      has answered 202; linked to that request, ERROR when the write failed and the
+      item was dropped
+    kind: producer
   message_dispatcher.fetch_emojis:
     attributes:
       discord.guild: *id001

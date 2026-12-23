@@ -1,6 +1,7 @@
 import asyncio
 from asyncio import CancelledError, Task, create_task
 from collections import deque
+from contextvars import Context
 from logging import Logger
 from typing import Protocol
 
@@ -70,7 +71,9 @@ class GatewayIntentsLoop:
             self._in_flight.add(intent.id)
             self._pending.setdefault(intent.guild_id, deque()).append(intent)
             if intent.guild_id not in self._workers:
-                self._workers[intent.guild_id] = create_task(self._drain(intent.guild_id))
+                # An empty context, whatever the caller is in: the worker outlives this poll, and each intent's
+                # span links to its producer rather than hanging under a span that happened to call poll.
+                self._workers[intent.guild_id] = create_task(self._drain(intent.guild_id), context=Context())
             taken += 1
         return taken
 
