@@ -1,1 +1,0 @@
-- A guild teardown runs under a `commands.guild_teardown` CONSUMER span (queue `guild_teardown`), ERROR when it failed (the failure was only logged, so nothing counted it), and starts with an empty trace context instead of the request's that asked for it (#1254).
