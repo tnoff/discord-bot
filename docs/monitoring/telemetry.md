@@ -33,6 +33,13 @@ Metrics have one more gap. Observable gauges are read after every test body (the
 creates it, so it is described by hand in the [Metrics reference](metrics_reference.md#seam_contract_breach). Do not
 add an entry to a manifest by hand: `--telemetry-update` drops anything the run did not observe.
 
+## Span status
+
+Every span a pod's own code opens ends OK or ERROR. A cancellation is not an exception, so the span wrappers and the
+server request spans mark a cancelled span ERROR with the description `cancelled` themselves: the work did not
+finish. Spans from instrumentation libraries (SQLAlchemy `SELECT`/`INSERT`/`connect`) are not ours and are left as
+the library ends them, which is UNSET on success.
+
 ## How a pod is checked
 
 The plugin checks one manifest per pytest run, so a pod with a manifest is run on its own, and a bare `pytest`

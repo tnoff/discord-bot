@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterable
 from contextvars import ContextVar
 from enum import Enum
@@ -287,6 +288,16 @@ def set_ok_unless_already_set(span) -> None:
     if status is None or status.status_code is StatusCode.UNSET:
         span.set_status(StatusCode.OK)
 
+def mark_cancelled(span) -> None:
+    '''
+    ERROR a span whose body was cancelled: the work did not finish, so OK would say it did.
+
+    A cancellation is not an ``Exception``, so neither the SDK nor the wrappers' ``except Exception`` saw it, and
+    the span ended UNSET. It happens when a pod stops with work in hand (a pod rolling, a request whose caller hung
+    up), and is the one place a span ends with no verdict of its own.
+    '''
+    span.set_status(StatusCode.ERROR, 'cancelled')
+
 def mark_idle_poll(span=None) -> None:
     '''Mark `span` (default: the current one) as a poll that found nothing, so the collector keeps it out of
     Tempo. Only an OK span is ever dropped; an ERROR keeps its trace whatever it carries.'''
@@ -315,6 +326,9 @@ def otel_span_wrapper(span_name: str,
         try:
             yield span
             set_ok_unless_already_set(span)
+        except asyncio.CancelledError:
+            mark_cancelled(span)
+            raise
         except Exception as e:
             span.set_status(StatusCode.ERROR)
             span.record_exception(e)
@@ -359,6 +373,9 @@ async def async_otel_span_wrapper(span_name: str,
         try:
             yield span
             set_ok_unless_already_set(span)
+        except asyncio.CancelledError:
+            mark_cancelled(span)
+            raise
         except Exception as e:
             span.set_status(StatusCode.ERROR)
             span.record_exception(e)

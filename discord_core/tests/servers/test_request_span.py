@@ -1,4 +1,7 @@
 '''One SERVER span per request, named by method and route template, when a server opts in.'''
+import asyncio
+from unittest.mock import MagicMock
+
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -238,3 +241,43 @@ async def test_a_matched_request_is_still_one_span_behind_the_middleware(spans):
 async def test_a_server_that_did_not_opt_in_records_no_unmatched_span(spans):
     assert await _request(_UnguardedUntraced(), 'GET', '/v1/no-such-route') == 404
     assert not spans.get_finished_spans()
+
+
+class _Cancelled:
+    '''A handler whose request is cancelled, as aiohttp does when the caller hangs up.'''
+
+    @staticmethod
+    async def handler(_request):
+        raise asyncio.CancelledError()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_request_is_an_error_not_unset(spans):
+    request = MagicMock(headers={})
+    with pytest.raises(asyncio.CancelledError):
+        await _TracedServer._request_span(_Cancelled.handler, request, 'GET', '/v1/x', 'v1')  # pylint: disable=protected-access
+    (span,) = spans.get_finished_spans()
+    assert (span.status.status_code, span.status.description) == (StatusCode.ERROR, 'cancelled')
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_unmatched_request_is_an_error_not_unset(spans):
+    request = MagicMock(method='GET', headers={})
+    with pytest.raises(asyncio.CancelledError):
+        await _TracedServer._unmatched_span(_Cancelled.handler, request)  # pylint: disable=protected-access
+    (span,) = spans.get_finished_spans()
+    assert (span.status.status_code, span.status.description) == (StatusCode.ERROR, 'cancelled')
+
+
+@pytest.mark.asyncio
+async def test_an_exception_on_an_unmatched_request_is_an_error_not_unset(spans):
+    async def crash(_request):
+        raise ValueError('boom')
+
+    request = MagicMock(method='GET', headers={})
+    with pytest.raises(ValueError):
+        await _TracedServer._unmatched_span(crash, request)  # pylint: disable=protected-access
+    (span,) = spans.get_finished_spans()
+    assert span.status.status_code is StatusCode.ERROR
+    assert [e.name for e in span.events] == ['exception']
+    assert span.attributes['http.status_code'] == 500

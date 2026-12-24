@@ -13,7 +13,7 @@ from discord_core.routes import contract, versions
 from discord_core.routes.route import template_version
 from discord_core.utils.otel import (METER_PROVIDER, TRACER, AttributeNaming, MetricNaming, SERVED_API_VERSION,
                                     create_observable_gauge, otel_span_wrapper, server_up_observations,
-                                    set_ok_unless_already_set)
+                                    mark_cancelled, set_ok_unless_already_set)
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +168,9 @@ class AiohttpServerBase:
                 else:
                     set_ok_unless_already_set(span)
                 raise
+            except asyncio.CancelledError:
+                mark_cancelled(span)
+                raise
             except Exception as exc:
                 span.set_attribute('http.status_code', 500)
                 span.record_exception(exc)
@@ -266,6 +269,14 @@ class AiohttpServerBase:
             except web.HTTPException as exc:
                 span.set_attribute('http.status_code', exc.status)
                 set_ok_unless_already_set(span)
+                raise
+            except asyncio.CancelledError:
+                mark_cancelled(span)
+                raise
+            except Exception as exc:
+                span.set_attribute('http.status_code', 500)
+                span.record_exception(exc)
+                span.set_status(trace.StatusCode.ERROR)
                 raise
 
     def set_serving(self, value: bool) -> None:

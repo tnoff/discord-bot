@@ -1,5 +1,7 @@
 from unittest.mock import MagicMock, patch
 
+import asyncio
+
 import pytest
 from opentelemetry import trace
 from opentelemetry.trace.status import StatusCode
@@ -295,3 +297,34 @@ def test_parent_context_is_none_without_a_usable_span_context():
     assert parent_context(None) is None
     assert parent_context({'trace_id': 0, 'span_id': 0, 'trace_flags': 0}) is None
     assert trace.get_current_span(parent_context(PRODUCER)).get_span_context().span_id == PRODUCER['span_id']
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_async_span_is_an_error_not_unset(recording_tracer):
+    '''A cancellation is not an Exception, so the SDK left such a span with no status: the work did not finish.'''
+    tracer, exporter = recording_tracer
+    started = asyncio.Event()
+
+    async def body():
+        async with async_otel_span_wrapper('test.cancelled'):
+            started.set()
+            await asyncio.sleep(60)
+
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        task = asyncio.create_task(body())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    (span,) = exporter.get_finished_spans()
+    assert (span.status.status_code, span.status.description) == (StatusCode.ERROR, 'cancelled')
+
+
+def test_a_cancelled_sync_span_is_an_error_not_unset(recording_tracer):
+    tracer, exporter = recording_tracer
+    with patch('discord_core.utils.otel.TRACER', tracer):
+        with pytest.raises(asyncio.CancelledError):
+            with otel_span_wrapper('test.cancelled'):
+                raise asyncio.CancelledError()
+    (span,) = exporter.get_finished_spans()
+    assert (span.status.status_code, span.status.description) == (StatusCode.ERROR, 'cancelled')
