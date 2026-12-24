@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from opentelemetry.trace import SpanKind
-from sqlalchemy import and_, insert, or_, update
+from sqlalchemy import and_, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from discord_core.utils.otel import async_otel_span_wrapper
@@ -41,8 +41,10 @@ class LoopLeaseClient(SessionStoreBase):
         '''
         Claim ``name`` for ``ttl_seconds``; False when another holder has an unexpired claim.
 
-        Renews a claim this holder already has. The update-then-insert pair is atomic enough: two
-        replicas racing on a missing row both insert and the primary key lets one win.
+        Renews a claim this holder already has. A row that exists but was not claimed is someone
+        else's, so that answers False without an insert: inserting would fail on the primary key every
+        tick a claim is held, which is the common case, and record an ERROR span each time. Only two
+        replicas racing on a missing row both insert, and the primary key lets one win.
 
         name : Loop name
         ttl_seconds : How long the claim stands if it is not released
@@ -55,6 +57,8 @@ class LoopLeaseClient(SessionStoreBase):
                     db_session, lambda: self._claim_existing(db_session, name, now, expires_at))
                 if result.rowcount:
                     return True
+                if await self._row_exists(db_session, name):
+                    return False
                 try:
                     await async_retry_database_commands(
                         db_session, lambda: self._claim_new(db_session, name, expires_at))
@@ -72,6 +76,12 @@ class LoopLeaseClient(SessionStoreBase):
             .values(holder=self.holder, expires_at=expires_at))
         await db_session.commit()
         return result
+
+    @staticmethod
+    async def _row_exists(db_session, name: str) -> bool:
+        '''Whether ``name`` has a row at all, claimed or expired.'''
+        found = await db_session.execute(select(LoopLease.name).where(LoopLease.name == name))
+        return found.first() is not None
 
     async def _claim_new(self, db_session, name: str, expires_at: datetime) -> None:
         '''Insert the first claim on ``name``; commits.'''
