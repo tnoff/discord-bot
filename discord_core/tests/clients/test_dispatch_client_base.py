@@ -17,6 +17,7 @@ class _ConcreteClient(DispatchClientBase):
 
     def __init__(self):
         self._cog_queues = {}
+        self._background = set()
         self.sent = []
         self.deleted = []
 
@@ -141,3 +142,10 @@ def test_deliver_drops_and_logs_when_full(mocker):
     assert q.qsize() == 1  # 'second' dropped, not enqueued
     assert q.get_nowait() == 'first'
     mock_logger.warning.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_draining_with_nothing_in_flight_returns_at_once():
+    '''Closing a client that has no fetch running does not wait.'''
+    client = _ConcreteClient()
+    await asyncio.wait_for(client._drain_background(30), timeout=1)  # pylint: disable=protected-access
