@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.85.0] - 2026-12-24
+
+### Changed
+
+- A cancelled span ends ERROR with the description `cancelled` instead of UNSET (#1254). A cancellation is not an `Exception`, so `otel_span_wrapper`, `async_otel_span_wrapper` (and so `consumer_span`) and the server request spans left the span with no status; a pod rolling mid-scan produced the UNSET `markov.scan`, `markov.message_delete`, `prune_relations_before` and `retry_db_command` spans. A request whose handler raised on an unmatched route is ERROR with the exception recorded; it was UNSET. Instrumentation-library spans (SQLAlchemy, `s3_client`) are left as the library ends them.
+
 ## [3.84.0] - 2026-12-23
 
 ### Changed
