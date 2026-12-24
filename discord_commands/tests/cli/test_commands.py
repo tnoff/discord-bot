@@ -15,6 +15,7 @@ from discord_commands.cli import commands as commands_cli
 from discord_commands.clients.http_guild_roles_client import HttpGuildRolesClient
 
 from testing.pod_state_support import clean_pod_state  # pylint: disable=unused-import
+from testing.loop_lag_support import runs_beside_the_loop_lag_monitor
 
 
 DISPATCH_URL = 'http://dispatcher:8082'
@@ -333,3 +334,8 @@ async def test_main_loop_watches_the_executor_and_the_metrics_poller(mocker):
     assert metrics.run.call_args.kwargs == {'health': health}
     assert spec.workers[2].interval_seconds == 15.0
     assert spec.on_start == [executor.start, teardown.start]
+
+
+def test_commands_entrypoint_runs_its_loop_beside_the_lag_monitor():
+    '''The commands pod's own run_loop exports event_loop_lag_seconds, so its manifest documents it.'''
+    assert runs_beside_the_loop_lag_monitor(commands_cli.run_loop)

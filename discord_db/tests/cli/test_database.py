@@ -31,6 +31,7 @@ from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 from testing.db_helpers import fake_engine  # pylint: disable=unused-import
 from testing.signal_support import capture_signals, fire_sigterm
 from testing.api_paths import under
+from testing.loop_lag_support import runs_beside_the_loop_lag_monitor
 
 GUILD_ID = 8675
 
@@ -543,3 +544,8 @@ async def test_main_loop_runs_the_backup_worker_between_start_and_drain(mocker):
 
     assert order[0] == 'start'
     assert sorted(order[1:]) == ['drain', 'stop']
+
+
+def test_database_entrypoint_runs_its_loop_beside_the_lag_monitor():
+    '''The db pod's own run_loop exports event_loop_lag_seconds, so its manifest documents it.'''
+    assert runs_beside_the_loop_lag_monitor(database_cli.run_loop)

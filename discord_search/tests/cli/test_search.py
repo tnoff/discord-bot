@@ -21,6 +21,7 @@ from testing.worker_pod_cli_support import (
     GeneralConfig, WorkerPodCliSuite, assert_pod_served, health_server_mock, shutdown_mocks,
 )
 from testing.signal_support import capture_signals, fire_sigterm
+from testing.loop_lag_support import runs_beside_the_loop_lag_monitor
 
 
 def _settings(*, broker_url='http://broker:8081', extra_download=None, extra_general=None):
@@ -550,3 +551,8 @@ async def test_main_loop_polls_the_expansion_queues_even_with_no_workers(mocker)
         fire_sigterm(captured),
     )
     assert polled == [LOOP_HEALTH.get(search_cli.LOOP_EXPANSION_METRICS)]
+
+
+def test_search_entrypoint_runs_its_loop_beside_the_lag_monitor():
+    '''The search pod's own run_loop exports event_loop_lag_seconds, so its manifest documents it.'''
+    assert runs_beside_the_loop_lag_monitor(search_cli.run_loop)

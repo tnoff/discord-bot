@@ -16,6 +16,7 @@ from discord_broker.workers.download_result_worker import LOOP_DOWNLOAD_RESULT_W
 from discord_broker.workers.history_worker import LOOP_HISTORY_WORKER
 
 from testing.pod_state_support import clean_pod_state  # pylint: disable=unused-import
+from testing.loop_lag_support import runs_beside_the_loop_lag_monitor
 
 
 def _settings(*, dispatch_http_url=None, bucket='media-bucket', music_general=None,
@@ -522,3 +523,8 @@ def test_run_wires_retire_download_only_when_split(mocker):
 
     broker_cli.run(_settings(), _GeneralConfig())
     assert guild_queue.call_args.kwargs['retire_download'] is None
+
+
+def test_broker_entrypoint_runs_its_loop_beside_the_lag_monitor():
+    '''The broker's own run_loop exports event_loop_lag_seconds, so its manifest documents it.'''
+    assert runs_beside_the_loop_lag_monitor(broker_cli.run_loop)

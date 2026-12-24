@@ -12,6 +12,7 @@ from discord_dispatcher.cli.dispatcher import main as dispatcher_main
 from discord_dispatcher.cli.dispatcher import main_loop as dispatcher_main_loop
 from discord_dispatcher.cli.dispatcher import run as dispatcher_run
 from discord_dispatcher.cli.dispatcher import run_bot as dispatcher_run_bot
+from discord_dispatcher.cli.dispatcher import run_loop as dispatcher_run_loop
 from discord_dispatcher.workers.delete_messages import RedisScanLock
 from discord_dispatcher.workers.dispatch_metrics import DispatchMetrics, LOOP_DISPATCH_METRICS
 
@@ -20,6 +21,7 @@ from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from testing.helpers import fake_bot_yielder
 from testing.pod_cli_support import invoke_main_with_health_server, invoke_with_config
+from testing.loop_lag_support import runs_beside_the_loop_lag_monitor
 
 
 pytestmark = pytest.mark.usefixtures('quiet_pod_lifecycle')
@@ -245,3 +247,8 @@ def test_dispatcher_run_hands_the_pod_its_depth_poller(mocker):
     settings = {'general': {'discord_token': 'foo', 'redis_url': 'redis://localhost:6379/0'}}
     dispatcher_run(settings, GeneralConfig.model_validate(settings['general']))
     assert isinstance(run_bot.call_args.kwargs['metrics'], DispatchMetrics)
+
+
+def test_dispatcher_entrypoint_runs_its_loop_beside_the_lag_monitor():
+    '''The dispatcher's own run_loop exports event_loop_lag_seconds, so its manifest documents it.'''
+    assert runs_beside_the_loop_lag_monitor(dispatcher_run_loop)
