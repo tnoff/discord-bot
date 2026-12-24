@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.6] - 2026-12-24
+
+### Changed
+
+- Pins `s3-client` 0.6.1: every `s3_client` span ends OK, or ERROR `cancelled` when the call is cancelled, instead of UNSET (#1254).
+
 ## [3.6.5] - 2026-12-24
 
 ### Changed
