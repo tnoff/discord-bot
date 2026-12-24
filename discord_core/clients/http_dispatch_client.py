@@ -62,17 +62,15 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
     is available, then deliver it to the registered cog result queue.
     '''
 
-    #: The seam this client speaks, for HttpClientMixin.start_seam_check.
+    #: The seam this client speaks.
     SEAM = 'dispatch'
     ROUTES_CALLED = dispatch_routes.ALL
 
-    def __init__(self, base_url: str, session: aiohttp.ClientSession | None = None,
-                 seam_contract=None):
+    def __init__(self, base_url: str, session: aiohttp.ClientSession | None = None):
         self._base_url = base_url.rstrip('/')
         self._session = session
         self._cog_queues: dict[str, asyncio.Queue] = {}
         self._background: set[asyncio.Task] = set()
-        self._seam_contract_config = seam_contract
 
     async def start(self) -> None:
         '''No-op — no background poller needed (polling happens per-request).'''

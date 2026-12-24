@@ -49,20 +49,18 @@ class HttpQueueWorkerClient(HttpClientMixin):
     # subclass uses, which is the whole point. ROUTE_PREFIX is derived from it;
     # it used to be a bare literal here and an identical one on the server.
     ROUTES: ClassVar[QueueWorkerRoutes]
-    #: For HttpClientMixin.start_seam_check.
+    #: The seam this client speaks.
     SEAM = 'queue_worker'
     # otel span prefix ('downloader', 'youtube_music_search') — set by the subclass.
     SPAN_PREFIX: ClassVar[str]
 
-    def __init__(self, base_url: str, session=None, seam_contract=None):
+    def __init__(self, base_url: str, session=None):
         '''
         base_url : the worker pod's base URL.
         session : optional shared aiohttp session.
-        seam_contract : a SeamContractConfig enabling the peer route check
         '''
         self._base_url = base_url.rstrip('/')
         self._session = session
-        self._seam_contract_config = seam_contract
 
     def __init_subclass__(cls, **kwargs):
         """Derive ROUTE_PREFIX from ROUTES on every subclass.

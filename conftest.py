@@ -14,7 +14,7 @@ import pytest
 from opentelemetry.trace import SpanKind
 from otel_contract.capture import Recorder
 
-from discord_core.clients.http_client_base import SEAM_CLIENTS, HttpClientMixin
+from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE
 
@@ -75,20 +75,6 @@ def reset_pod_lifecycle():
 
 
 @pytest.fixture(autouse=True)
-def reset_seam_clients():
-    '''Clear the process-global seam-client registry between tests.
-
-    Same shape as LOOP_HEALTH above, and newly load-bearing: clients now enrol
-    themselves the moment they are given a seam contract config, so without this
-    a client built by one test is still enrolled for the next, and a later
-    start_seam_checks() walks every client the suite has ever constructed.
-    '''
-    SEAM_CLIENTS.reset()
-    yield
-    SEAM_CLIENTS.reset()
-
-
-@pytest.fixture(autouse=True)
 def request_spans(request, monkeypatch):
     '''Run every pod's (and the integration suites') tests with route-named client spans on.
 
@@ -127,10 +113,9 @@ def peer_client_spans_belong_to_the_peer(request, monkeypatch):
 @pytest.fixture(name='quiet_pod_lifecycle')
 def quiet_pod_lifecycle_fixture(mocker):
     '''For a test that runs a pod through `run_pod`: the pod names itself on the lifecycle, which registers a gauge,
-    so keep the real meter, the worker-health gauge and the seam probes out of it, and start from STARTING.'''
+    so keep the real meter and the worker-health gauge out of it, and start from STARTING.'''
     mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
     mocker.patch('discord_core.cli._lib.pod_runner.publish_worker_health')
-    mocker.patch('discord_core.cli._lib.pod_runner.start_seam_checks')
     POD_LIFECYCLE.reset()
 
 

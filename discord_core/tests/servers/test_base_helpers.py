@@ -3,7 +3,6 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from discord_core.routes import contract
 from discord_core.routes.route import Route
 from discord_core.servers.base import AiohttpServerBase
 
@@ -19,7 +18,6 @@ class _EchoServer(AiohttpServerBase):
             Route('POST', '/things'): self._handle_echo,
             Route('PUT', '/things'): self._handle_echo,
         })
-        self.add_contract_route(app)
         return app
 
     async def _handle_get(self, _request):
@@ -71,24 +69,6 @@ async def test_seam_routes_register_methods_and_head():
         assert (await client.delete('/things')).status == 405
     finally:
         await client.close()
-
-
-@pytest.mark.asyncio
-async def test_contract_route_lists_live_routes():
-    '''The contract body lists the registered routes, and is sorted by method then template.'''
-    client = await _started(_EchoServer())
-    try:
-        resp = await client.get(contract.CONTRACT_ROUTE.template)
-        payload = await resp.json()
-    finally:
-        await client.close()
-    served = contract.decode(payload)
-    assert ('POST', '/things') in served
-    assert ('PUT', '/things') in served
-    assert ('GET', '/things') in served
-    pairs = [(item[contract.METHOD_KEY], item[contract.TEMPLATE_KEY])
-             for item in payload[contract.ROUTES_KEY]]
-    assert pairs == sorted(pairs)
 
 
 def test_is_serving_follows_set_serving():

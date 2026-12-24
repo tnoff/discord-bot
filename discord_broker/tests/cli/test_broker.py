@@ -7,7 +7,6 @@ import pytest
 from click.testing import CliRunner
 
 from discord_core.exceptions import DiscordBotException
-from discord_core.utils.common import SeamContractConfig
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -40,12 +39,8 @@ def _settings(*, dispatch_http_url=None, bucket='media-bucket', music_general=No
 
 class _GeneralConfig:
     '''Stand-in for GeneralConfig with the fields run() reads.'''
-    def __init__(self, *, monitoring=None, seam_contract=None):
+    def __init__(self, *, monitoring=None):
         self.monitoring = monitoring
-        # The real GeneralConfig always has this -- it carries defaults -- so the
-        # stub does too. Defaulting it to None here rather than omitting it keeps
-        # the stub honest about what run() reads.
-        self.seam_contract = seam_contract or SeamContractConfig()
 
 
 def _patch_collaborators(mocker):
@@ -74,7 +69,7 @@ def test_run_wires_dispatcher_when_configured(mocker):
     broker_cli.run(settings, _GeneralConfig())
 
     mocks['HttpDispatchClient'].assert_called_once_with(
-        'http://dispatcher:8082', seam_contract=SeamContractConfig())
+        'http://dispatcher:8082')
     _, broker_kwargs = mocks['RedisBroker'].call_args
     assert broker_kwargs['dispatcher'] is mocks['HttpDispatchClient'].return_value
 
@@ -209,7 +204,6 @@ def _quiet_lifecycle(mocker):
     '''The pod names itself on the lifecycle, which registers a gauge: keep the real meter out of these tests.'''
     mocker.patch('discord_core.utils.pod_lifecycle.create_observable_gauge')
     mocker.patch('discord_core.cli._lib.pod_runner.publish_worker_health')
-    mocker.patch('discord_core.cli._lib.pod_runner.start_seam_checks')
 
 
 @pytest.mark.asyncio

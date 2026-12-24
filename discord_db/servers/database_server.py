@@ -192,7 +192,6 @@ class DatabaseHttpServer(AiohttpServerBase):
         self.register_seam_routes(app, handlers)
         logger.info('database server serving route groups: %s',
                     ', '.join(sorted(served)) or 'none')
-        self.add_contract_route(app)
         return app
 
     @staticmethod

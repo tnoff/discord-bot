@@ -36,7 +36,7 @@ def settings_with(music=None, **sections):
 def general_config(health=False, redis_url='redis://redis:6379/0'):
     health_server = SimpleNamespace(enabled=True, port=18080, bind_address='127.0.0.1') if health else None
     return SimpleNamespace(monitoring=SimpleNamespace(health_server=health_server) if health else None,
-                           seam_contract=None, redis_url=redis_url, redis_sentinel=None)
+                           redis_url=redis_url, redis_sentinel=None)
 
 
 @pytest.fixture(name='run_loop')
@@ -201,7 +201,6 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
         yield stop_event
 
     mocker.patch.object(pod_runner, 'shutdown_event_signals', fake_signals)
-    mocker.patch.object(pod_runner, 'start_seam_checks', side_effect=lambda: order.append('seams'))
     http_server = MagicMock()
     http_server.serve = AsyncMock(side_effect=lambda: order.append('serve'))
     http_server.drain_and_stop = AsyncMock(side_effect=lambda: order.append('drain'))
@@ -234,7 +233,7 @@ async def test_main_loop_serves_until_stopped_then_drains_before_closing_the_exe
     # The server refuses requests and the executor and teardown stop in the same step; the clients close after.
     assert sorted(order[-6:-3]) == ['close', 'drain', 'teardown']
     assert order[-3:] == ['dispatcher', 'store', 'playlist']
-    assert {'serve', 'health', 'seams'} <= set(order)
+    assert {'serve', 'health'} <= set(order)
     # What a previous pod left is picked up before anything is served.
     assert order.index('redis') < order.index('executor-start') < order.index('teardown-start') < order.index('serve')
 
@@ -251,7 +250,6 @@ async def test_main_loop_walks_the_pod_lifecycle_in_order(mocker):
         yield stop_event
 
     mocker.patch.object(pod_runner, 'shutdown_event_signals', fake_signals)
-    mocker.patch.object(pod_runner, 'start_seam_checks')
     http_server = MagicMock(serve=AsyncMock())
     http_server.drain_and_stop = AsyncMock(side_effect=lambda: seen.setdefault('http drain', POD_LIFECYCLE.phase))
     redis_manager = MagicMock(start=AsyncMock(side_effect=lambda: seen.setdefault('redis start', POD_LIFECYCLE.phase)),
@@ -282,7 +280,6 @@ async def test_main_loop_runs_without_a_health_server(mocker):
         yield stop_event
 
     mocker.patch.object(pod_runner, 'shutdown_event_signals', fake_signals)
-    mocker.patch.object(pod_runner, 'start_seam_checks')
     http_server = MagicMock()
     http_server.serve = AsyncMock()
     http_server.drain_and_stop = AsyncMock()

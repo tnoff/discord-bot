@@ -138,24 +138,24 @@ def run(settings: dict, general_config: GeneralConfig):
     dispatch_http_url = settings.get('general', {}).get('dispatch_http_url')
     if not dispatch_http_url:
         raise DiscordBotException('dispatch_http_url required for the commands pod')
-    dispatcher = HttpGuildRolesClient(dispatch_http_url, seam_contract=general_config.seam_contract)
+    dispatcher = HttpGuildRolesClient(dispatch_http_url)
     database_http_url = settings.get('general', {}).get('database_http_url')
     if not database_http_url:
         raise DiscordBotException('database_http_url required for the commands pod')
-    markov_store = HttpMarkovStore(database_http_url, seam_contract=general_config.seam_contract)
-    playlist_store = HttpPlaylistStore(database_http_url, seam_contract=general_config.seam_contract)
-    analytics_store = HttpGuildAnalyticsStore(database_http_url, seam_contract=general_config.seam_contract)
+    markov_store = HttpMarkovStore(database_http_url)
+    playlist_store = HttpPlaylistStore(database_http_url)
+    analytics_store = HttpGuildAnalyticsStore(database_http_url)
     markov_reject_list = settings.get('markov', {}).get('server_reject_list', [])
     music = settings.get('music', {})
     reply = dispatcher_reply(dispatcher)
 
-    broker_client = HttpBrokerClient(_music_url(music, 'broker_client'), seam_contract=general_config.seam_contract)
+    broker_client = HttpBrokerClient(_music_url(music, 'broker_client'))
     download_client = HttpDownloadClient(
-        _music_url(music, 'download_client'), seam_contract=general_config.seam_contract)
+        _music_url(music, 'download_client'))
     youtube_music_search_client = HttpYoutubeMusicSearchClient(
-        _music_url(music, 'youtube_music_search_client'), seam_contract=general_config.seam_contract)
+        _music_url(music, 'youtube_music_search_client'))
     media_search_client = HttpMediaSearchClient(
-        _music_url(music, 'media_search_client'), seam_contract=general_config.seam_contract)
+        _music_url(music, 'media_search_client'))
 
     message_delete_after = music.get('general', {}).get('message_delete_after', 300)
     server_playlist_max_size = music.get('playlist', {}).get('server_playlist_max_size', 64)

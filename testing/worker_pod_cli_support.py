@@ -14,22 +14,17 @@ import logging
 import pytest
 
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
-from discord_core.utils.common import SeamContractConfig
 from discord_core.utils.loop_health import LoopHealth, LoopStatus
 
 
 class GeneralConfig:
     '''Stand-in for GeneralConfig with the fields run() reads.'''
     def __init__(self, *, redis_url='redis://localhost:6379', redis_sentinel=None,
-                 monitoring=None, logging_config=None, seam_contract=None):
+                 monitoring=None, logging_config=None):
         self.redis_url = redis_url
         self.redis_sentinel = redis_sentinel
         self.monitoring = monitoring
         self.logging = logging_config
-        # The real GeneralConfig always has this -- it carries defaults -- so the
-        # stub does too. Defaulting it to None here rather than omitting it keeps
-        # the stub honest about what run() reads.
-        self.seam_contract = seam_contract or SeamContractConfig()
 
 
 def shutdown_mocks(mocker):

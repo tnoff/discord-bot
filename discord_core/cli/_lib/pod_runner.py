@@ -49,7 +49,6 @@ from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Iterable
 
 from discord_core.cli._lib.common import shutdown_event_signals
-from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.clients.redis_client import RedisManager
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth
 from discord_core.utils.otel import publish_worker_health
@@ -257,9 +256,6 @@ async def run_pod(spec: PodSpec) -> None:
                 await contexts.enter_async_context(context)
             for step in spec.on_start:
                 await step()
-            # Clients enrolled themselves when built, in the synchronous run(); the probes start here, in the
-            # first async context.
-            start_seam_checks()
             fronted = list(spec.servers)
             if spec.health_server:
                 spec.health_server.track_servers(spec.servers)

@@ -107,9 +107,7 @@ def test_run_wires_collaborators(mocker):
 
     mocks['setup_observability'].assert_called_once_with(general, PodName.DOWNLOADER)
     mocks['RedisManager'].from_general_config.assert_called_once_with(general)
-    mocks['HttpBrokerClient'].assert_called_once_with(
-        'http://broker:8081', bucket_name='media-bucket',
-        seam_contract=general.seam_contract)
+    mocks['HttpBrokerClient'].assert_called_once_with('http://broker:8081', bucket_name='media-bucket')
 
     # Worker wiring: broker client + redis manager + bucket forwarded.
     _, worker_kwargs = mocks['RedisDownloadWorker'].call_args

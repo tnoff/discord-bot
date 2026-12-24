@@ -15,15 +15,6 @@ Every metric a pod emits (type, unit, labels and what each label may hold) is on
 emit, so a new or changed metric fails the build until its `telemetry.yaml` says so. This page keeps what a table
 cannot: how to read the metrics.
 
-### `seam_contract_breach`
-
-Emitted by the pods that call a peer through a seam contract (broker, commands, gateway) and not covered by a pod
-test, so it is described here rather than in a manifest. An observable gauge, `1` when a peer has been missing a route
-this pod calls for longer than the grace window, `0` while the peer answers correctly. Labels: `seam` and
-`seam_prefix` (which peer and route prefix), and `seam_contract_reason` (`ok`, `routes_missing` or
-`no_contract_endpoint`). It emits nothing before the first definite answer, and nothing while the peer is unreachable,
-so a missing series means "not known", never "healthy".
-
 ## Queue depth
 
 `queue_depth{queue, state}` is the count of items in a queue, for every queue a pod holds work in. `state` is `waiting`

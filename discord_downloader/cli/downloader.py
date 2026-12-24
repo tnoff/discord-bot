@@ -234,8 +234,7 @@ def run(settings: dict, general_config: GeneralConfig):
                        'behind it were removed, so nothing is written to that bucket any more',
                        ', '.join(stale_report_keys))
     bucket_name = storage_cfg.get('bucket_name')
-    broker_client = HttpBrokerClient(broker_url, bucket_name=bucket_name,
-                                     seam_contract=general_config.seam_contract)
+    broker_client = HttpBrokerClient(broker_url, bucket_name=bucket_name)
 
     download_dir_path = download_cfg.get('download_dir_path')
     if download_dir_path:

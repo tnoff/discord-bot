@@ -78,7 +78,7 @@ each phase stays its own rule; this is where the phase is kept, so it can be rea
 
 | Phase | Meaning | `/ready` | stalled loops fail `/health` and zero `worker_healthy` |
 |---|---|---|---|
-| `STARTING` | everything before the pod serves: building clients, migrations, Redis, the startup sweeps, the seam checks, binding the servers | 503 | yes |
+| `STARTING` | everything before the pod serves: building clients, migrations, Redis, the startup sweeps, binding the servers | 503 | yes |
 | `RUNNING` | every HTTP server (and the health server) is bound and accepting requests | 200 | yes |
 | `DRAINING` | no new work, in-flight jobs finish within their budget; clients and Redis still open | 503 | **no** |
 | `CLOSING` | jobs stopped; outbound clients close, then Redis | 503 | no |

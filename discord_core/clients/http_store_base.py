@@ -40,7 +40,7 @@ class HttpStoreBase(HttpClientMixin):
     #: the identical string was generated server-side.
     GROUP = None
     ROUTE_PREFIX = ''
-    #: For HttpClientMixin.start_seam_check. Every store client speaks this seam.
+    #: Every store client speaks this seam.
     SEAM = 'database'
 
     def __init_subclass__(cls, **kwargs):
@@ -61,15 +61,13 @@ class HttpStoreBase(HttpClientMixin):
             cls.ROUTE_PREFIX = cls.GROUP.prefix
             cls.ROUTES_CALLED = cls.GROUP.all
 
-    def __init__(self, base_url: str, session=None, seam_contract=None):
+    def __init__(self, base_url: str, session=None):
         '''
         base_url : Root URL of the db pod, e.g. http://discord-db:8085
         session : Pre-built aiohttp session; the mixin makes one lazily otherwise
-        seam_contract : a SeamContractConfig enabling the peer route check
         '''
         self._base_url = base_url.rstrip('/')
         self._session = session
-        self._seam_contract_config = seam_contract
 
     async def _call(self, route: str, body: dict = None):
         '''

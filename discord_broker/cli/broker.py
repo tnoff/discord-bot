@@ -112,7 +112,7 @@ def main(config_file, flush_cache, yes):
 
 
 def _build_video_cache(cache_cfg: dict, database_http_url: str | None,
-                       bucket_name: str | None, seam_contract=None):
+                       bucket_name: str | None):
     '''Construct an HttpVideoCacheStore if caching is enabled and a db pod + bucket exist.
 
     **max_cache_files, max_cache_size_mb and storage_type are deliberately not
@@ -139,7 +139,7 @@ def _build_video_cache(cache_cfg: dict, database_http_url: str | None,
             'general.database_http_url' if not database_http_url else 'music.storage.bucket_name',
         )
         return None
-    return HttpVideoCacheStore(database_http_url, seam_contract=seam_contract)
+    return HttpVideoCacheStore(database_http_url)
 
 
 async def flush_cache_entries(settings: dict, general_config: GeneralConfig,
@@ -171,8 +171,7 @@ async def flush_cache_entries(settings: dict, general_config: GeneralConfig,
     cache_bucket_name = storage_settings.get('cache_bucket_name')
     video_cache = _build_video_cache(music_settings.get('download', {}).get('cache', {}),
                                      general_settings.get('database_http_url'),
-                                     cache_bucket_name or bucket_name,
-                                     seam_contract=general_config.seam_contract)
+                                     cache_bucket_name or bucket_name)
     if video_cache is None:
         raise DiscordBotException('Video cache is not enabled on this pod, nothing to flush')
 
@@ -276,13 +275,11 @@ def run(settings: dict, general_config: GeneralConfig):
 
     database_http_url = general_settings.get('database_http_url')
     video_cache = _build_video_cache(download_cfg.get('cache', {}), database_http_url,
-                                     cache_bucket_name or bucket_name,
-                                     seam_contract=general_config.seam_contract)
+                                     cache_bucket_name or bucket_name)
 
     dispatch_http_url = general_settings.get('dispatch_http_url')
     if dispatch_http_url:
-        dispatcher = HttpDispatchClient(dispatch_http_url,
-                                        seam_contract=general_config.seam_contract)
+        dispatcher = HttpDispatchClient(dispatch_http_url)
     else:
         # No dispatcher wired: the broker still tracks bundle state but every
         # request_bundle render / failure summary is silently dropped, so the
@@ -325,8 +322,8 @@ def run(settings: dict, general_config: GeneralConfig):
     if database_http_url:
         history_worker = HistoryWorker(
             guild_queues,
-            HttpHistoryPlaylistStore(database_http_url, seam_contract=general_config.seam_contract),
-            HttpPlayAnalyticsStore(database_http_url, seam_contract=general_config.seam_contract),
+            HttpHistoryPlaylistStore(database_http_url),
+            HttpPlayAnalyticsStore(database_http_url),
             max_size=int(music_settings.get('playlist', {}).get('server_playlist_max_size', 64)),
         )
     else:
@@ -352,7 +349,7 @@ def run(settings: dict, general_config: GeneralConfig):
     result_worker = DownloadResultWorker(
         DownloadResultClaims(redis_manager, f'{os.environ.get("HOSTNAME", "broker")}-{uuid4().hex[:8]}'),
         broker, guild_queue, gateway_intents,
-        HttpResultPlaylistStore(database_http_url, seam_contract=general_config.seam_contract)
+        HttpResultPlaylistStore(database_http_url)
         if database_http_url else None,
         queue_max_size=int(music_settings.get('player', {}).get('queue_max_size', 128)),
         server_playlist_max_size=int(music_settings.get('playlist', {}).get('server_playlist_max_size', 64)))

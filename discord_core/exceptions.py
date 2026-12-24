@@ -117,12 +117,8 @@ class SeamResponseInvalid(Exception):
     '''
     A peer answered on a seam, and this build could not parse what it sent.
 
-    The counterpart to the route check in clients/seam_contract. That check asks
-    "does my peer still serve the routes I call" and is **predictive** -- it
-    fires before any traffic, because the 2026-07-31 incident was a 404 on first
-    use killing a consumer permanently. This one is **reactive** by necessity:
-    a route that exists but whose body has gained a required field cannot be
-    seen by a route-set comparison, only by trying to parse a real response.
+    Reactive by necessity: a route that exists but whose body has gained a
+    required field can only be seen by trying to parse a real response.
 
     Raised in place of a bare pydantic ValidationError so the failure carries
     the peer's identity. An unwrapped ValidationError says a MarkovChannelEntry

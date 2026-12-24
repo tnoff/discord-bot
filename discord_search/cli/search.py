@@ -227,7 +227,7 @@ def run_search(driver: YoutubeMusicSearchDriver,
                        expansion=expansion, expansion_metrics=expansion_metrics))
 
 
-def build_expansion_driver(settings: dict, general_config: GeneralConfig, broker_client: HttpBrokerClient,
+def build_expansion_driver(settings: dict, broker_client: HttpBrokerClient,
                            worker: RedisYoutubeMusicSearchWorker,
                            media_search_client, input_queue: SearchInputQueue, track_queue: SearchTrackQueue,
                            queue_priority: dict[int, int]) -> Expansion | None:
@@ -244,7 +244,7 @@ def build_expansion_driver(settings: dict, general_config: GeneralConfig, broker
         logger.warning('Search :: music.download_client.url not set, not consuming !play inputs')
         return None
     queue_max_size = music.get('player', {}).get('queue_max_size', 128)
-    download_client = HttpDownloadClient(download_url, seam_contract=general_config.seam_contract)
+    download_client = HttpDownloadClient(download_url)
     queuer = TrackQueuer(broker_client, logger, queue_max_size, span_prefix='search')
     input_worker = SearchInputWorker(input_queue, track_queue, broker_client, SearchClient(media_search_client),
                                      logger, queue_max_size)
@@ -261,8 +261,7 @@ def run(settings: dict, general_config: GeneralConfig):
     redis_manager = require_redis_manager(general_config, 'search')
     # No bucket_name: the search pod never checks out media, it only pushes
     # lifecycle updates and resolutions.
-    broker_client = HttpBrokerClient(require_broker_url(settings, 'search'),
-                                     seam_contract=general_config.seam_contract)
+    broker_client = HttpBrokerClient(require_broker_url(settings, 'search'))
 
     download_cfg = settings.get('music', {}).get('download', {})
     # Reuse the already-validated LoggingConfig off general_config — the same
@@ -337,7 +336,7 @@ def run(settings: dict, general_config: GeneralConfig):
 
     search_metrics = SearchMetrics(worker)
 
-    expansion = build_expansion_driver(settings, general_config, broker_client, worker,
+    expansion = build_expansion_driver(settings, broker_client, worker,
                                        media_search_client, input_queue, track_queue, queue_priority)
 
     run_search(driver, search_http_server, health_server, redis_manager, search_metrics,

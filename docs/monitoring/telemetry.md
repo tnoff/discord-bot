@@ -29,9 +29,8 @@ produces is therefore not in a manifest until a test covers it.
 
 Metrics have one more gap. Observable gauges are read after every test body (the plugin's
 `--telemetry-collect-each-test`, which `ci/_run_tests.py` passes), so a loop's `heartbeat` and a pod's
-`pod_lifecycle_*` are seen if a test creates them for real. One is not: `seam_contract_breach` has no pod test that
-creates it, so it is described by hand in the [Metrics reference](metrics_reference.md#seam_contract_breach). Do not
-add an entry to a manifest by hand: `--telemetry-update` drops anything the run did not observe.
+`pod_lifecycle_*` are seen if a test creates them for real. Do not add an entry to a manifest by hand:
+`--telemetry-update` drops anything the run did not observe.
 
 ## Span status
 

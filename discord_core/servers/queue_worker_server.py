@@ -87,7 +87,6 @@ class QueueWorkerHttpServer(AiohttpServerBase):
             self.ROUTES.clear: self._handle_clear,
             self.ROUTES.block: self._handle_block,
         })
-        self.add_contract_route(app)
         return app
 
     async def _handle_submit(self, request: web.Request) -> web.Response:

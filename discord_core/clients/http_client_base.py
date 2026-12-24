@@ -1,6 +1,5 @@
 '''Shared aiohttp session helpers used by HTTP client classes.'''
 import logging
-import weakref
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 
@@ -9,7 +8,6 @@ from opentelemetry import trace
 from opentelemetry.propagate import inject
 from pydantic import ValidationError
 
-from discord_core.clients.seam_contract import SeamContractCheck
 from discord_core.exceptions import SeamResponseInvalid
 from discord_core.routes.route import Route, template_version
 from discord_core.utils.otel import (AttributeNaming, CLIENT_OPERATION_ATTRIBUTES, METER_PROVIDER, MetricNaming,
@@ -30,98 +28,6 @@ _RESPONSE_INVALID_COUNTER = METER_PROVIDER.create_counter(
 )
 
 
-class SeamClientRegistry:
-    """Every client in this process that was built with a seam contract config.
-
-    Enrolment is automatic -- see the _SeamContractConfig descriptor -- and that
-    is the whole design. This used to be an explicit argument list handed to
-    start_seam_checks, which meant every pod restated which of its clients to
-    check, and a client that was built but left off the list was checked by
-    nothing while looking entirely healthy. The bot's eight checks are wired in
-    TWO files (cli/bot.py and cogs/music.py), so it was the pod most exposed to
-    that, and the bot is where the 2026-09-15 regression showed up.
-
-    Holds WEAK references on purpose: a client is owned by the cog or entrypoint
-    that built it, never by this registry, and the suite constructs hundreds.
-    Enrolment must not be the thing keeping one alive.
-    """
-
-    def __init__(self):
-        self._clients = weakref.WeakSet()
-
-    def enroll(self, client) -> None:
-        """Record a client as needing its peer route check started."""
-        self._clients.add(client)
-
-    def withdraw(self, client) -> None:
-        """Drop a client so it is not started again. Safe if never enrolled."""
-        self._clients.discard(client)
-
-    @property
-    def clients(self) -> tuple:
-        """Everything currently enrolled, as a snapshot that is safe to iterate."""
-        return tuple(self._clients)
-
-    def reset(self) -> None:
-        """Forget every client. For tests; no caller in the app."""
-        self._clients.clear()
-
-
-#: Process-wide, like GAUGE_REGISTRY and for the same reason.
-SEAM_CLIENTS = SeamClientRegistry()
-
-
-class _SeamContractConfig:
-    """Descriptor enrolling a client the moment it is handed a seam config.
-
-    Hooks the ASSIGNMENT rather than a constructor because there is no shared
-    constructor to hook: HttpClientMixin is a mixin, and each of the five
-    concrete clients writes `self._seam_contract_config = seam_contract` in its
-    own __init__. Those five lines are untouched -- they now enrol as a side
-    effect, so a new client enrols by doing the thing it already had to do, and
-    there is no additional step for anyone to forget.
-
-    "Was given a config" is exactly the right condition rather than a proxy for
-    it: start_seam_check is already a no-op without one, so this enrols
-    precisely the set that could ever have been started.
-    """
-
-    #: Instance-dict key. A data descriptor takes precedence over the instance
-    #: dict, so the attribute name itself would be safe to reuse; a distinct key
-    #: makes it obvious at a glance that reads come through here.
-    SLOT = '_seam_contract_config_value'
-
-    def __get__(self, client, owner=None):
-        if client is None:
-            return None
-        return client.__dict__.get(self.SLOT)
-
-    def __set__(self, client, config):
-        client.__dict__[self.SLOT] = config
-        if config is not None:
-            SEAM_CLIENTS.enroll(client)
-
-
-def start_seam_checks() -> None:
-    """Start the peer route check on every client this process built.
-
-    **Takes no arguments, and that is the point.** What this replaces is a
-    client that exists, speaks a seam, and was simply left off a list -- a
-    failure invisible at runtime, because a check that never started looks
-    exactly like one that is passing. There is no longer a list to get wrong.
-
-    Safe to call repeatedly and from more than one place: SeamContractCheck.start
-    is a no-op while its task is live. The bot calls it from both cog_load and
-    on_ready for that reason -- whichever runs first covers the clients built by
-    then, and the later call picks up anything built after.
-
-    Call from an async context; see HttpClientMixin.start_seam_check for why
-    construction is the wrong place.
-    """
-    for client in SEAM_CLIENTS.clients:
-        client.start_seam_check()
-
-
 class HttpClientMixin:
     '''Mixin providing lazy aiohttp session management and trace header injection.'''
     _session: aiohttp.ClientSession | None = None
@@ -130,9 +36,9 @@ class HttpClientMixin:
     # pretending to own it.
     _base_url: str
     #: Set by subclasses that speak a seam with a route registry: the seam's
-    #: low-cardinality name and the routes this client actually calls. Left None
-    #: on clients whose seam has no registry yet, which makes start_seam_check a
-    #: no-op for them rather than something each one has to know not to call.
+    #: low-cardinality name and the routes this client actually calls. The seam
+    #: names the peer on a body it could not parse, and the routes are what the
+    #: topology and agreement tests read.
     SEAM: str | None = None
     ROUTES_CALLED: tuple = ()
     #: True: a call to a route has ONE CLIENT span, named `{METHOD} {route template}` (the retry wrapper's),
@@ -140,26 +46,6 @@ class HttpClientMixin:
     #: opens nothing of its own. False: the operation span and the retry span both open, as they did.
     #: Mirrors AiohttpServerBase.TRACE_REQUESTS; a pod turns it on with enable_request_spans().
     TRACE_REQUESTS: bool = False
-    _seam_check: SeamContractCheck | None = None
-    #: Captured at construction, which is synchronous; the probe task is
-    #: started later from an async context. Splitting it this way is what
-    #: keeps the wiring off the pod's startup path — see start_seam_check.
-    #:
-    #: A DESCRIPTOR, not a plain default: assigning it enrols the client with
-    #: SEAM_CLIENTS, so start_seam_checks needs no argument list and a client
-    #: cannot be built and then left unchecked. Concrete clients assign it
-    #: exactly as before and need to know nothing about this.
-    _seam_contract_config = _SeamContractConfig()
-
-    @property
-    def seam_check(self) -> SeamContractCheck | None:
-        """This client's live route check, or None if none was started.
-
-        Read-only, and public so a caller that ran start_seam_checks can see
-        which clients actually took -- start_seam_check returns the check, but
-        the fan-out helper deliberately returns nothing.
-        """
-        return self._seam_check
 
     def _get_session(self) -> aiohttp.ClientSession:
         '''Return the shared session, creating it lazily on first use.'''
@@ -168,49 +54,9 @@ class HttpClientMixin:
         return self._session
 
     async def close(self) -> None:
-        """Stop the seam check if one is running, then close the session.
-
-        Ordered deliberately: a probe in flight against a session that has just
-        been closed raises RuntimeError, and while SeamContractCheck survives
-        that, not causing it is better than tolerating it.
-        """
-        SEAM_CLIENTS.withdraw(self)
-        if self._seam_check is not None:
-            await self._seam_check.stop()
-            self._seam_check = None
+        """Close the shared session, if one was opened."""
         if self._session and not self._session.closed:
             await self._session.close()
-
-    def start_seam_check(self, meter_provider=METER_PROVIDER) -> SeamContractCheck | None:
-        """Begin checking that this client's peer serves the routes it calls.
-
-        **Call this from an async context**, not from the constructor. Clients
-        are built in the pods' synchronous `run()` functions, before
-        `asyncio.run`, so starting a task there would raise "no running event
-        loop" — on the pod's startup path, which is the one place this mechanism
-        must never be able to break. The config is captured at construction and
-        the task starts here.
-
-        Lives on the mixin rather than on each client because the bot, downloader
-        and search pods all talk to the same broker and should not each
-        re-implement the wiring. Returns None, harmlessly, for a client whose
-        seam has no registry yet or that was built without a config.
-        """
-        if self.SEAM is None or not self.ROUTES_CALLED:
-            return None
-        if self._seam_contract_config is None:
-            return None
-        if self._seam_check is None:
-            self._seam_check = SeamContractCheck(
-                self.SEAM, self._base_url, self.ROUTES_CALLED, self._get_session,
-                grace_seconds=self._seam_contract_config.grace_seconds,
-                # Labels WHICH client on the seam. Read off the class because the
-                # database stores and the two queue-worker clients derive it in
-                # __init_subclass__; '' for the broker, which has no prefix.
-                prefix=getattr(self, 'ROUTE_PREFIX', '') or '')
-            self._seam_check.register_gauge(meter_provider)
-        self._seam_check.start(self._seam_contract_config.interval_seconds)
-        return self._seam_check
 
     def _validate(self, model, payload):
         """Parse a peer's response body, naming the peer if it does not fit.
@@ -220,13 +66,10 @@ class HttpClientMixin:
         is not the try/except -- it is that `seam` and `prefix` are read off the
         client rather than passed in, so a caller cannot label a failure with the
         wrong peer, and a new client gets correct attribution by declaring the
-        same `SEAM` the route check already needs.
+        same `SEAM` as its route registry.
 
-        This is the *reactive* half of the seam contract. The route check in
-        seam_contract asks "does my peer serve the routes I call" before any
-        traffic; it cannot see a route that still exists but whose body gained a
-        required field, because a route-set comparison has nothing to compare.
-        Only a real response shows that, and only after it arrives.
+        A route that still exists but whose body gained a required field is only
+        visible in a real response, and only after it arrives.
 
         Control flow is unchanged: SeamResponseInvalid propagates exactly where
         the ValidationError did. `async_retry_broker_command` catches neither, so
