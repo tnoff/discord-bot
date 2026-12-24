@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.97] - 2026-12-24
+
+### Changed
+
+- Pins `discord_core` 3.86.0, which no longer has the peer route check or `GET /_contract/routes` (#1254).
+
 ## [3.17.96] - 2026-12-24
 
 ### Changed

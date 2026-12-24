@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.22] - 2026-12-24
+
+### Changed
+
+- Pins `discord_core` 3.86.0, which no longer has the peer route check or `GET /_contract/routes` (#1254). The manifest and telemetry page document `event_loop_lag_seconds`, which a test of the pod's own `run_loop` now exports.
+
 ## [0.23.21] - 2026-12-24
 
 ### Changed
