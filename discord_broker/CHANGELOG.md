@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.20] - 2026-12-24
+
+### Changed
+
+- Pins `discord_core` 3.85.0: a cancelled span ends ERROR with the description `cancelled` instead of UNSET (#1254).
+
 ## [3.14.19] - 2026-12-23
 
 ### Changed
