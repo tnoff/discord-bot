@@ -18,6 +18,7 @@ from testing.worker_pod_cli_support import (
     GeneralConfig, WorkerPodCliSuite, assert_pod_served, health_server_mock, shutdown_mocks,
 )
 from testing.signal_support import capture_signals, fire_sigterm
+from testing.loop_lag_support import runs_beside_the_loop_lag_monitor
 
 
 def _pod_worker(mocker):
@@ -602,3 +603,8 @@ def test_run_warns_that_the_egress_report_keys_no_longer_apply(mocker, caplog):
         downloader_cli.run(settings, GeneralConfig())
     assert ('music.download.egress_report, music.download.storage.egress_stats_bucket_name '
             'no longer applies') in caplog.text
+
+
+def test_downloader_entrypoint_runs_its_loop_beside_the_lag_monitor():
+    '''The downloader's own run_loop exports event_loop_lag_seconds, so its manifest documents it.'''
+    assert runs_beside_the_loop_lag_monitor(downloader_cli.run_loop)
