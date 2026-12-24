@@ -4,6 +4,8 @@ import signal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from discord_core.cli._lib import common
 from discord_core.exceptions import DiscordBotException
@@ -82,7 +84,8 @@ def test_setup_otlp_enabled_wires_traces_metrics_logs():
         started['BatchSpanProcessor'].return_value)
     started['MeterProvider'].assert_called_once_with(
         resource=started['get_aggregated_resources'].return_value,
-        metric_readers=[started['PeriodicExportingMetricReader'].return_value])
+        metric_readers=[started['PeriodicExportingMetricReader'].return_value],
+        views=[common.HTTP_CLIENT_METRIC_VIEW])
     started['set_meter_provider'].assert_called_once_with(started['MeterProvider'].return_value)
     started['set_logger_provider'].assert_called_once_with(started['LoggerProvider'].return_value)
     started['LoggerProvider'].return_value.add_log_record_processor.assert_called_once_with(
@@ -207,3 +210,16 @@ async def test_shutdown_event_signals_sets_event_on_signal(captured_signals):
         captured_signals[signal.SIGTERM](signal.SIGTERM, None)
         await asyncio.wait_for(stop_event.wait(), timeout=2)
     assert stop_event.is_set()
+
+
+def test_http_client_duration_keeps_its_method_and_status_but_not_the_host():
+    '''The instrumentation labels the histogram with the peer's hostname; a CDN's worth of them is a series each.'''
+    reader = InMemoryMetricReader()
+    provider = MeterProvider(metric_readers=[reader], views=[common.HTTP_CLIENT_METRIC_VIEW])
+    histogram = provider.get_meter('test').create_histogram('http.client.duration')
+    for host in ('rr1.googlevideo.com', 'rr2.googlevideo.com'):
+        histogram.record(5, {'http.method': 'GET', 'http.status_code': 200, 'http.host': host, 'net.peer.name': host})
+    (metric,) = reader.get_metrics_data().resource_metrics[0].scope_metrics[0].metrics
+    (point,) = metric.data.data_points
+    assert dict(point.attributes) == {'http.method': 'GET', 'http.status_code': 200}
+    assert point.count == 2

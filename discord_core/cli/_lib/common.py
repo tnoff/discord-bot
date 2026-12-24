@@ -12,6 +12,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.view import View
 from opentelemetry.metrics import set_meter_provider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.resources import get_aggregated_resources, OTELResourceDetector
@@ -74,6 +75,16 @@ def read_config(config_file: str) -> dict:
     return settings
 
 
+#: What the HTTP client instrumentation (requests, which yt-dlp and the catalog clients go through) may label its
+#: duration histogram with. It labels it with the host as well (`http.host`, `net.peer.name`, or `server.address`),
+#: and the downloader fetches from hundreds of distinct CDN hostnames: about 700 series, a twentieth of what Mimir holds,
+#: for a label nobody queries. The host stays on the span. Method, status and protocol are what a dashboard asks for.
+HTTP_CLIENT_METRIC_VIEW = View(
+    instrument_name='http.client.*',
+    attribute_keys={'http.method', 'http.request.method', 'http.status_code', 'http.response.status_code',
+                    'http.scheme', 'url.scheme', 'http.flavor', 'network.protocol.version'})
+
+
 def setup_otlp(general_config: GeneralConfig):
     '''
     Configure OpenTelemetry tracing, metrics, and logging.
@@ -101,7 +112,7 @@ def setup_otlp(general_config: GeneralConfig):
     resource = get_aggregated_resources(detectors=[OTELResourceDetector()])
     exporter = OTLPMetricExporter()
     reader = PeriodicExportingMetricReader(exporter)
-    provider = MeterProvider(resource=resource, metric_readers=[reader])
+    provider = MeterProvider(resource=resource, metric_readers=[reader], views=[HTTP_CLIENT_METRIC_VIEW])
     set_meter_provider(provider)
     logger_provider = LoggerProvider()
     set_logger_provider(logger_provider)
