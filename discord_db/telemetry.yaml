@@ -71,6 +71,65 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  GET /v1/dispatch/results/{request_id}:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v1/dispatch/results/{request_id}
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Poll the dispatcher for the result of a fetch it accepted
+    kind: client
+  POST /v1/dispatch/fetch_emojis:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_emojis
+      http.status_code:
+        values:
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the dispatcher to fetch a guild's custom emojis; it answers 202
+      with a request id
+    kind: client
+  POST /v1/dispatch/fetch_history:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/fetch_history
+      http.status_code:
+        values:
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the dispatcher to fetch a channel's message history; it answers
+      202 with a request id
+    kind: client
   POST /v2/database/guild_analytics/get_analytics:
     attributes:
       api_version:
@@ -709,6 +768,23 @@ spans:
     attributes: {}
     description: 'Database call: video cache, remove video'
     kind: internal
+  dispatch_client.fetch_emojis:
+    attributes:
+      discord.guild:
+        values:
+        - '1'
+    description: Call the dispatcher for a guild's custom emojis
+    kind: client
+  dispatch_client.fetch_history:
+    attributes:
+      discord.channel:
+        values:
+        - '2'
+      discord.guild:
+        values:
+        - '1'
+    description: Call the dispatcher for a channel's message history
+    kind: client
   markov.channel_check:
     attributes:
       discord.channel: *id002

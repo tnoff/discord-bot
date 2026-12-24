@@ -58,3 +58,24 @@ async def test_claims_on_different_names_do_not_collide(fake_engine):  #pylint:d
 
 def test_the_default_holder_is_unique_per_client():
     assert LoopLeaseClient(None).holder != LoopLeaseClient(None).holder
+
+
+@pytest.mark.asyncio
+async def test_a_refused_claim_inserts_nothing(fake_engine, mocker):  #pylint:disable=redefined-outer-name
+    '''A held claim is refused without an insert that fails on the primary key, which was an ERROR span per tick.'''
+    first = build_client(fake_engine, 'a')
+    second = build_client(fake_engine, 'b')
+    assert await first.acquire('sqlite_backup', 60) is True
+    insert_new = mocker.spy(second, '_claim_new')
+    assert await second.acquire('sqlite_backup', 60) is False
+    insert_new.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_two_replicas_racing_on_a_missing_row_leave_one_winner(fake_engine, mocker):  #pylint:disable=redefined-outer-name
+    '''The loser saw no row, so it inserts, and the primary key refuses it: False, with the session usable after.'''
+    first = build_client(fake_engine, 'a')
+    second = build_client(fake_engine, 'b')
+    assert await first.acquire('sqlite_backup', 60) is True
+    mocker.patch.object(LoopLeaseClient, '_row_exists', return_value=False)
+    assert await second.acquire('sqlite_backup', 60) is False
