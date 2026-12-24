@@ -86,10 +86,7 @@ def _major(path: str) -> int:
 def served_every_spelling(app) -> set:
     '''Every seam route `app` answers, the unversioned spelling a migrating pod keeps included:
     the router's real contents minus HEAD (an add_get affordance).'''
-    entries = {(route.method, route.resource.canonical) for route in app.router.routes() if route.method != 'HEAD'}
-    # The queue-worker servers (downloader, search) inherit core's build_app, which served the route-contract
-    # endpoint until core 3.86. Drop this once every pod pins 3.86.
-    return entries - {('GET', '/_contract/routes')}
+    return {(route.method, route.resource.canonical) for route in app.router.routes() if route.method != 'HEAD'}
 
 
 def _newest(entries: set) -> dict:

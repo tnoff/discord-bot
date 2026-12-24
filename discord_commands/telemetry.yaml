@@ -42,6 +42,11 @@ metrics:
         - rerun
     type: counter
     unit: '1'
+  event_loop_lag_seconds:
+    description: Max event-loop wake-up lag since the last export
+    labels: {}
+    type: gauge
+    unit: s
   pod_lifecycle_phase:
     description: 'Lifecycle phase: 0 starting, 1 running, 2 draining, 3 closing, 4
       stopped'
