@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.5] - 2026-12-24
+
+### Changed
+
+- A held loop lease is refused without an insert (#1254). The backup loop asks for its lease every tick and the claim stands for the whole interval, so each tick after the first updated nothing and then inserted into a row that already existed; the primary key refused it, which was an ERROR `INSERT` span and an ERROR `sql_retry.retry_db_command` span, around 720 a week. The lease now looks for the row first and answers False when it is there; the insert remains for two replicas racing on a missing row. The manifest documents the dispatch client's `dispatch_client.fetch_history` and `dispatch_client.fetch_emojis` spans and the `/v1/dispatch` client spans this pod emits, which a new test exercises against a stand-in dispatcher.
+
 ## [3.6.4] - 2026-12-24
 
 ### Changed
