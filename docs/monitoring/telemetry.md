@@ -35,13 +35,10 @@ add an entry to a manifest by hand: `--telemetry-update` drops anything the run 
 
 ## Span status
 
-Every span a pod emits ends OK or ERROR, never UNSET. Instrumentation libraries leave a successful span UNSET (the
-SQLAlchemy `SELECT`/`INSERT`/`connect` spans, a client library's own), which a dashboard counting OK and ERROR reads
-as a third bucket nobody owns. `discord_core.utils.span_status.FillSpanStatus` is registered on every pod's tracer
-provider (`setup_otlp`) and marks a span OK as it ends when nothing set its status. A cancelled span is the one it
-cannot fill truthfully, since a cancellation is not an exception: the span wrappers and the server request spans
-mark it ERROR with the description `cancelled` themselves, so a pod that stops with work in hand shows that work as
-cut off rather than as succeeded. A library's span cut short the same way is filled OK.
+Every span a pod's own code opens ends OK or ERROR. A cancellation is not an exception, so the span wrappers and the
+server request spans mark a cancelled span ERROR with the description `cancelled` themselves: the work did not
+finish. Spans from instrumentation libraries (SQLAlchemy `SELECT`/`INSERT`/`connect`) are not ours and are left as
+the library ends them, which is UNSET on success.
 
 ## How a pod is checked
 

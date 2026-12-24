@@ -39,7 +39,6 @@ from discord_core.utils.common import get_logger, GeneralConfig
 from discord_core.utils.gc_census import GcCensusProfiler
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, PodName
-from discord_core.utils.span_status import FillSpanStatus
 from discord_core.utils.loop_lag import EventLoopLagMonitor
 # HealthServer is intentionally NOT imported here — it transitively pulls in
 # sqlalchemy, which the dispatcher image (base extras only) does not install.
@@ -98,7 +97,6 @@ def setup_otlp(general_config: GeneralConfig):
     # not by this process's wrappers, but more to the point the filter was
     # name-based and redis names its spans after the bare command, which
     # collides with the HTTP client spans).
-    trace_provider.add_span_processor(FillSpanStatus())
     trace_provider.add_span_processor(BatchSpanProcessor(span_exporter))
     resource = get_aggregated_resources(detectors=[OTELResourceDetector()])
     exporter = OTLPMetricExporter()

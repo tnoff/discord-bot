@@ -406,7 +406,6 @@ ALL_IMAGES = frozenset({
     'discord_core.utils.pod_lifecycle',
     'discord_core.utils.process_metrics',
     'discord_core.utils.retry',
-    'discord_core.utils.span_status',
     'discord_core.workers.drain',
 })
 
