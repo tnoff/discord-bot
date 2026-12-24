@@ -42,7 +42,6 @@ from discord_core.cli._lib.common import (
 )
 from discord_core.cli._lib.gateway import build_bot, register_on_ready, unload_cogs
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
-from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodName
@@ -170,44 +169,12 @@ def run_bot(general_config: GeneralConfig, bot: Bot, cog_list: list, health_serv
                        closers=closers))
 
 
-def register_seam_checks(bot: Bot) -> None:
-    """Start each client's peer route check once the gateway is up.
-
-    Registered with ``add_listener`` rather than ``@bot.event``: the decorator
-    REPLACES the handler bound to an event name, so a second ``on_ready``
-    decorated anywhere would silently unregister ``register_on_ready``'s
-    guild-rejectlist pass. Listeners are additive; the decorator is not.
-
-    ``on_ready`` rather than a one-shot task because it is the first async point
-    this process reaches, and the clients are built in a synchronous ``run()``.
-    A gateway reconnect re-fires it, which is harmless: ``SeamContractCheck.start``
-    is a no-op while its task is still live.
-
-    **Lives here rather than in cli/_lib/common.py, and that is load-bearing.**
-    common.py is imported by all six images; importing the seam-check machinery
-    there pulled ``clients/http_client_base`` into the dispatcher image, which
-    serves its seam and calls none — measured as +2 modules by
-    tests/cli/image-closure.json. This function is bot-only, so it belongs in the
-    bot-only module. See http-seam-contract.md, acceptance criterion one.
-
-    Takes no client list. Every client that was given a seam contract config
-    enrolled itself when it was built, so this covers the ones this process owns
-    directly (its dispatch client) AND anything a cog built
-    in ``cog_load``, which runs first. The music cog also calls
-    ``start_seam_checks`` itself; both calls are no-ops for a check already
-    running, and between them nothing built in either place can be missed.
-    """
-    async def _on_ready_seam_checks():
-        start_seam_checks()
-    bot.add_listener(_on_ready_seam_checks, 'on_ready')
-
-
 def register_lifecycle_ready(bot: Bot) -> None:
     """Move the pod to RUNNING once the gateway is connected and ready.
 
     This is what lets ``/ready`` go green: the kubelet's readiness probe for this pod is HTTP ``/ready``,
-    which is false until RUNNING. A listener rather than ``@bot.event`` for the same reason as
-    ``register_seam_checks``: the decorator would replace ``register_on_ready``'s handler.
+    which is false until RUNNING. A listener rather than ``@bot.event``: the decorator would replace
+    ``register_on_ready``'s handler.
 
     Guarded on STARTING because ``on_ready`` fires again on every gateway reconnect, and advancing to
     RUNNING from DRAINING would raise (and must not flip a draining pod back to ready).
@@ -231,17 +198,13 @@ def run(settings: dict, general_config: GeneralConfig):
     if not general_settings.get('commands_http_url'):
         raise DiscordBotException('commands_http_url required for HA bot mode')
 
-    http_dispatcher = HttpDispatchClient(dispatch_http_url,
-                                         seam_contract=general_config.seam_contract)
+    http_dispatcher = HttpDispatchClient(dispatch_http_url)
     apply_dave_compat()
     bot = build_bot(general_config)
     cog_list = [CommandErrorHandler(bot, settings, http_dispatcher)]
     cog_list += load_cogs(bot, POSSIBLE_COGS, settings, http_dispatcher)
 
     register_on_ready(bot, general_config, logger)
-    # No client list: the dispatch client and the music cog's
-    # four all enrolled themselves at construction. See SeamClientRegistry.
-    register_seam_checks(bot)
     register_lifecycle_ready(bot)
     run_bot(general_config, bot, cog_list,
             health_server=setup_health_server(bot, general_config),

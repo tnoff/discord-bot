@@ -19,7 +19,6 @@ depends on runtime state.
 '''
 import re
 
-from discord_core.routes import contract
 from discord_core.routes import media_search as media_search_routes
 from discord_core.routes import database as database_routes
 from discord_core.routes import broker as broker_routes
@@ -39,8 +38,6 @@ from discord_downloader.servers.download_server import DownloadHttpServer
 
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker
-
-CONTRACT_ENTRY = (contract.CONTRACT_ROUTE.method, contract.CONTRACT_ROUTE.template)
 
 
 def fully_configured_database():
@@ -88,10 +85,11 @@ def _major(path: str) -> int:
 
 def served_every_spelling(app) -> set:
     '''Every seam route `app` answers, the unversioned spelling a migrating pod keeps included:
-    the router's real contents minus HEAD (an add_get affordance) and the contract endpoint
-    (served by every application server, owned by no seam).'''
-    entries = {entry for entry in contract.served_routes(app) if entry[0] != 'HEAD'}
-    return entries - {CONTRACT_ENTRY}
+    the router's real contents minus HEAD (an add_get affordance).'''
+    entries = {(route.method, route.resource.canonical) for route in app.router.routes() if route.method != 'HEAD'}
+    # The queue-worker servers (downloader, search) inherit core's build_app, which served the route-contract
+    # endpoint until core 3.86. Drop this once every pod pins 3.86.
+    return entries - {('GET', '/_contract/routes')}
 
 
 def _newest(entries: set) -> dict:

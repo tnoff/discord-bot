@@ -94,8 +94,7 @@ def test_run_wires_collaborators(mocker):
     mocks['setup_observability'].assert_called_once_with(general, PodName.SEARCH)
     mocks['RedisManager'].from_general_config.assert_called_once_with(general)
     # No bucket_name: the search pod never checks media out of S3.
-    mocks['HttpBrokerClient'].assert_called_once_with(
-        'http://broker:8081', seam_contract=general.seam_contract)
+    mocks['HttpBrokerClient'].assert_called_once_with('http://broker:8081')
 
     # Worker wiring: the injected ytmusic client + redis manager + backoff defaults.
     worker_args, worker_kwargs = mocks['RedisYoutubeMusicSearchWorker'].call_args
@@ -450,26 +449,25 @@ def _expansion_settings(url='http://downloader:8083', queue_max_size=None):
 def _build_driver(mocker, settings):
     mocks = _patch_collaborators(mocker)
     download_cls = mocker.patch.object(search_cli, 'HttpDownloadClient')
-    general = GeneralConfig()
     driver = search_cli.build_expansion_driver(
-        settings, general, mocks['HttpBrokerClient'].return_value,
+        settings, mocks['HttpBrokerClient'].return_value,
         mocks['RedisYoutubeMusicSearchWorker'].return_value, mocker.Mock(), mocker.Mock(), mocker.Mock(), {1: 5})
-    return driver, general, download_cls
+    return driver, download_cls
 
 
 def test_no_download_client_url_means_no_expansion_driver(mocker):
     '''A pod rolled before the downloader url is configured keeps serving and leaves inputs waiting.'''
-    driver, _, _ = _build_driver(mocker, _expansion_settings(url=None))
+    driver, _ = _build_driver(mocker, _expansion_settings(url=None))
     assert driver is None
 
 
 def test_the_expansion_driver_is_built_over_the_downloader_and_the_play_queue_size(mocker):
-    driver, general, download_cls = _build_driver(mocker, _expansion_settings(queue_max_size=50))
+    driver, download_cls = _build_driver(mocker, _expansion_settings(queue_max_size=50))
     input_worker, track_worker, download_client = driver.input_worker, driver.track_worker, driver.download_client
     assert isinstance(input_worker, SearchInputWorker) and isinstance(track_worker, SearchTrackWorker)
     assert input_worker.queue_max_size == 50
     assert track_worker.queue_priority == {1: 5}
-    download_cls.assert_called_once_with('http://downloader:8083', seam_contract=general.seam_contract)
+    download_cls.assert_called_once_with('http://downloader:8083')
     assert download_client is download_cls.return_value
     assert track_worker.queuer.span_prefix == 'search'
 

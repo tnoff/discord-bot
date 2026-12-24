@@ -88,12 +88,6 @@ class MetricNaming(Enum):
     QUEUE_WORKER_FAILURES = 'queue_worker_failures'
 
     # Seams.
-    # 1 when a peer has been missing a route this client calls for longer than
-    # the grace window. Deliberately NOT named for the mismatch itself: a
-    # mismatch inside the window is the normal middle of a rolling update, and a
-    # metric that fired on it would be muted within a week. The breach is the
-    # part worth alerting on.
-    SEAM_CONTRACT_BREACH = 'seam_contract_breach'
     # Incremented when a peer's response body fails validation. A COUNTER, not a
     # gauge: unlike the breach above there is no steady state to observe, only
     # events, and a rate() over this is what distinguishes one malformed row from
@@ -150,15 +144,11 @@ class AttributeNaming(Enum):
     # Provider-agnostic egress exit the download traffic left from (see
     # utils/integrations/egress_probe.py).  High-cardinality attribution lives on
     # spans/logs, never a metric label.
-    # Which pod-to-pod seam a contract check is about ('broker', 'database', ...).
+    # Which pod-to-pod seam a response came from ('broker', 'database', ...).
     # Low cardinality by construction: there are five seams and there will not be
     # many more. The MISSING ROUTES are not a label -- that would put up to 33
     # values on one series -- they go in the log line and the span.
     SEAM = 'seam'
-    # Why a seam check is unhappy: routes_missing, or no_contract_endpoint for a
-    # peer predating the advertisement. Separate values because an operator
-    # rolling the advertisement out wants to alert on one and not yet the other.
-    SEAM_CONTRACT_REASON = 'seam_contract_reason'
     # Which client on the seam, for pods that run several. The bot speaks the
     # database seam through three store clients at three prefixes; without this
     # they share one label set and a breach cannot be attributed to one of them.

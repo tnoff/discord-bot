@@ -19,7 +19,6 @@ from aiohttp.test_utils import TestClient, TestServer
 from click.testing import CliRunner
 from sqlalchemy import text
 
-from discord_core.cli._lib import pod_runner
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -54,14 +53,13 @@ class _Monitoring:
 class _GeneralConfig:
     '''Stand-in for GeneralConfig with the fields run() reads.'''
     def __init__(self, *, monitoring=None, run_migrations=False,
-                 sql_connection_statement='postgresql://u:p@db:5432/discord', seam_contract=None):
+                 sql_connection_statement='postgresql://u:p@db:5432/discord'):
         self.monitoring = monitoring
         # Defaults to off, like the real model. run() calls the migration runner
         # before it builds anything, so a stand-in missing these attributes
         # fails every test in this file rather than the one that added them.
         self.run_migrations = run_migrations
         self.sql_connection_statement = sql_connection_statement
-        self.seam_contract = seam_contract
 
 
 def _settings(*, cache=None, server=None):
@@ -469,7 +467,6 @@ async def test_main_loop_walks_the_pod_lifecycle_and_stops_the_loops_with_the_se
     worker.stop = mocker.AsyncMock(side_effect=lambda: seen.setdefault('backup stop', POD_LIFECYCLE.phase))
     dispatcher = mocker.Mock()
     dispatcher.close = mocker.AsyncMock(side_effect=lambda: seen.setdefault('dispatcher close', POD_LIFECYCLE.phase))
-    mocker.patch.object(pod_runner, 'start_seam_checks')
     captured = capture_signals(mocker)
 
     await asyncio.gather(database_cli.main_loop(server, None, [loop], dispatcher, worker), fire_sigterm(captured))
@@ -487,7 +484,6 @@ async def test_main_loop_runs_the_loops_between_start_and_drain(mocker):
     order = []
     server = _shutdown_collaborators(mocker)
     server.drain_and_stop.side_effect = lambda: order.append('drain')
-    seams = mocker.patch.object(pod_runner, 'start_seam_checks', side_effect=lambda: order.append('seams'))
     loop = mocker.Mock()
     loop.check_job = 'markov_check'
     loop.start = mocker.Mock(side_effect=lambda event: order.append('start'))
@@ -498,21 +494,10 @@ async def test_main_loop_runs_the_loops_between_start_and_drain(mocker):
 
     await asyncio.gather(database_cli.main_loop(server, None, [loop], dispatcher), fire_sigterm(captured))
 
-    seams.assert_called_once()
     # The server refuses requests and the loop stops in the same step; neither waits for the other.
-    assert order[:2] == ['seams', 'start']
-    assert sorted(order[2:4]) == ['drain', 'stop']
-    assert order[4] == 'close'
-
-
-@pytest.mark.asyncio
-async def test_main_loop_starts_the_seam_checks(mocker):
-    '''Every pod starts them, in the runner; a pod with no peer routes to check has nothing enrolled, so it is a no-op.'''
-    server = _shutdown_collaborators(mocker)
-    seams = mocker.patch.object(pod_runner, 'start_seam_checks')
-    captured = capture_signals(mocker)
-    await asyncio.gather(database_cli.main_loop(server, None), fire_sigterm(captured))
-    seams.assert_called_once_with()
+    assert order[0] == 'start'
+    assert sorted(order[1:3]) == ['drain', 'stop']
+    assert order[3] == 'close'
 
 
 def test_the_entrypoint_logs_through_the_main_logger():

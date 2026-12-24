@@ -103,9 +103,8 @@ def test_every_seam_resolves_to_a_serving_pod():
     '''The serving side, derived from the registry each server module imports.
 
     Exactly one pod per seam except queue_worker, which is the abstract base
-    subclassed twice. Pinned because the derivation excludes routes/route.py and
-    routes/contract.py by name -- both are fanout-6 machinery every server
-    imports, and letting either through would make every pod claim every seam.
+    subclassed twice. Pinned because the derivation excludes routes/route.py by name -- it is machinery
+    every server imports, and letting it through would make every pod claim every seam.
     '''
     assert serving_images() == {
         'broker': {'discord-broker': ''},

@@ -1,8 +1,7 @@
 '''Tests for the queue-worker, media-search, commands, guild-teardown, database and contract route registries.'''
 import pytest
-from aiohttp import web
 
-from discord_core.routes import commands, contract, guild_teardown, media_search, queue_worker
+from discord_core.routes import commands, guild_teardown, media_search, queue_worker
 from discord_core.routes.database import DatabaseGroup, GROUPS, MARKOV, ROUTE_PREFIX
 from discord_core.routes.route import Route
 
@@ -80,33 +79,3 @@ def test_database_group_bind_names_missing_and_unknown_handlers():
     assert "database group 'demo' handler mismatch" in message
     assert "no handler for ['one']" in message
     assert "handler for undefined ['extra']" in message
-
-
-def test_contract_encode_and_decode_round_trip_sorted():
-    '''encode sorts for stable diffing and decode recovers the set'''
-    routes = {('POST', '/b'), ('GET', '/a')}
-    payload = contract.encode(routes)
-    assert payload == {'routes': [{'method': 'GET', 'template': '/a'},
-                                  {'method': 'POST', 'template': '/b'}]}
-    assert contract.decode(payload) == routes
-
-
-def test_contract_decode_tolerates_malformed_payloads():
-    '''Garbage in gives an empty set, and bad entries are skipped'''
-    assert contract.decode('nope') == set()
-    assert contract.decode({'routes': 'nope'}) == set()
-    assert contract.decode({'routes': [{'method': 'GET'}, 3, {'method': 'GET', 'template': '/ok'}]}) == {
-        ('GET', '/ok')}
-
-
-def test_contract_served_routes_reads_the_built_router():
-    '''served_routes returns (method, canonical template) from the live app'''
-    async def handler(_request):
-        '''Return an empty response.'''
-        return web.Response()
-
-    app = web.Application()
-    app.router.add_get('/things/{id}', handler)
-    served = contract.served_routes(app)
-    assert ('GET', '/things/{id}') in served
-    assert all(method != 'HEAD' or template == '/things/{id}' for method, template in served)

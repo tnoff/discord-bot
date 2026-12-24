@@ -40,8 +40,7 @@ async def served(handlers, teardown=None):
 
 def test_it_serves_exactly_the_routes_in_the_registry():
     app = CommandsHttpServer(make_executor({}), stand_in_teardown()).build_app()
-    served_routes = {(r.method, r.resource.canonical) for r in app.router.routes()
-                     if r.method not in ('HEAD',) and r.resource.canonical != '/_contract'}
+    served_routes = {(r.method, r.resource.canonical) for r in app.router.routes() if r.method not in ('HEAD',)}
     assert {('POST', route.template) for route in command_routes.ALL} <= served_routes
     handlers = CommandsHttpServer(make_executor({}), stand_in_teardown()).route_handlers()
     assert set(handlers) == set(command_routes.ALL)

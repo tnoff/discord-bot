@@ -147,7 +147,7 @@ this diagram while writing it: the two agree on every edge.
      Regenerate with: UPDATE_SEAM_TOPOLOGY=1 pytest tests/checks/test_seam_topology.py -->
 
 The pod-to-pod HTTP topology, derived from the `SEAM` / `ROUTES_CALLED`
-declarations the runtime route check already reads and from the registry each
+declarations on each client and from the registry each
 server module imports. Measured by importing each image entrypoint in a clean
 interpreter. Nothing here is hand-maintained and there is no prefix-to-pod map
 written down anywhere, so it cannot drift from the registries.

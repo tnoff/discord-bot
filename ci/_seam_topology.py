@@ -29,10 +29,9 @@ registry, and a registry module's basename IS the seam name the clients declare
 derive the same token from the same file, and no prefix-to-pod map is written
 down anywhere.
 
-Two registry modules are excluded from that rule on purpose: ``route`` (the
-shared dataclass) and ``contract`` (the advertisement endpoint). Both are
-fanout-6 cross-cutting machinery imported by every server, so counting them
-would make every pod look like it serves every seam.
+One registry module is excluded from that rule on purpose: ``route`` (the shared dataclass). It is
+cross-cutting machinery imported by every server, so counting it would make every pod look like it serves
+every seam.
 
 Disambiguation, where a seam is served by more than one pod, is by prefix --
 ``queue_worker`` is served at ``/downloads`` by the downloader and at
@@ -77,8 +76,8 @@ _PROBE = (
 
 # The serving side. A server class carries no SEAM, but the module it lives in
 # imports exactly one route registry, and that registry's basename is the seam.
-# `route` and `contract` are excluded: every server imports them, so counting
-# them would make every pod appear to serve every seam.
+# `route` is excluded: every server imports it, so counting it would make every pod appear to serve every
+# seam.
 #
 # A registry is recognised by sitting in a `routes` package, NOT by a fixed
 # `discord_bot.routes.` prefix. The prefix form stopped matching the moment the
@@ -96,7 +95,7 @@ _SERVER_PROBE = (
     'import importlib, inspect, json, sys; '
     'importlib.import_module({entrypoint!r}); '
     'from discord_core.servers.base import AiohttpServerBase; '
-    'skip = {{"discord_core.routes.route", "discord_core.routes.contract"}}; '
+    'skip = {{"discord_core.routes.route"}}; '
     'roots = {roots!r}; '
     'found = {{}}; '
     '[found.setdefault(obj.__name__, {{'
@@ -224,7 +223,7 @@ def render_block() -> str:
     rows = _edges(topology, serving)
     lines = [
         'The pod-to-pod HTTP topology, derived from the `SEAM` / `ROUTES_CALLED`',
-        'declarations the runtime route check already reads and from the registry each',
+        'declarations on each client and from the registry each',
         'server module imports. Measured by importing each image entrypoint in a clean',
         'interpreter. Nothing here is hand-maintained and there is no prefix-to-pod map',
         'written down anywhere, so it cannot drift from the registries.',

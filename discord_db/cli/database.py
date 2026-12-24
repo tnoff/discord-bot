@@ -144,7 +144,7 @@ def build_session_generator(db_engine):
     return partial(with_db_session)
 
 
-def build_markov_loop(settings: dict, general_config: GeneralConfig, markov_store, session_generator):
+def build_markov_loop(settings: dict, markov_store, session_generator):
     '''
     The dispatcher client and loops for ``general.include.markov``; (None, []) when it is off.
 
@@ -156,7 +156,7 @@ def build_markov_loop(settings: dict, general_config: GeneralConfig, markov_stor
     dispatch_http_url = settings.get('general', {}).get('dispatch_http_url')
     if not dispatch_http_url:
         raise DiscordBotException('general.dispatch_http_url required for the database pod when include.markov is set')
-    dispatcher = HttpDispatchClient(dispatch_http_url, seam_contract=general_config.seam_contract)
+    dispatcher = HttpDispatchClient(dispatch_http_url)
     return dispatcher, build_dispatch_loops(settings, dispatcher, markov_store,
                                             LoopLeaseClient(session_generator), logger)
 
@@ -289,7 +289,7 @@ def run(settings: dict, general_config: GeneralConfig):
                     general_config).suppress_db_probe_auto_instrumentation,
             )
 
-        dispatcher, dispatch_loops = build_markov_loop(settings, general_config, markov_store, session_generator)
+        dispatcher, dispatch_loops = build_markov_loop(settings, markov_store, session_generator)
 
         backup_worker = build_backup_worker(settings, general_config, LoopLeaseClient(session_generator), logger)
 

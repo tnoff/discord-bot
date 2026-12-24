@@ -89,7 +89,6 @@ class MediaSearchHttpServer(AiohttpServerBase):
             media_search_routes.YOUTUBE: self._handle_youtube,
             media_search_routes.INPUT: self._handle_input,
         })
-        self.add_contract_route(app)
         return app
 
     @staticmethod

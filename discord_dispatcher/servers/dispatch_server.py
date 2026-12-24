@@ -80,7 +80,6 @@ class DispatchHttpServer(GuildRolesHandlersMixin, AiohttpServerBase):
         '''Build and return the aiohttp Application. Exposed for testing.'''
         app = web.Application(middlewares=[self._get_drain_middleware()])
         self.register_seam_routes(app, self.route_handlers())
-        self.add_contract_route(app)
         return app
 
     # ------------------------------------------------------------------

@@ -71,8 +71,7 @@ def test_run_constructs_broker_with_dispatcher_and_health(mocker):
     general_config = _general_config(health_enabled=True)
     broker_cli.run(_settings(), general_config)
     m['run_broker'].assert_called_once()
-    m['dispatch'].assert_called_once_with(
-        'http://disp', seam_contract=general_config.seam_contract)
+    m['dispatch'].assert_called_once_with('http://disp')
     m['health'].assert_called_once()
     # RedisBroker built with video_cache + bucket.
     kwargs = m['broker'].call_args.kwargs
@@ -110,10 +109,8 @@ def test_run_builds_the_history_worker_over_the_db_pod(mocker):
     general_config = _general_config(health_enabled=False)
     broker_cli.run(_settings(database_url='http://discord-db:8085'), general_config)
 
-    m['history_playlists'].assert_called_once_with(
-        'http://discord-db:8085', seam_contract=general_config.seam_contract)
-    m['history_analytics'].assert_called_once_with(
-        'http://discord-db:8085', seam_contract=general_config.seam_contract)
+    m['history_playlists'].assert_called_once_with('http://discord-db:8085')
+    m['history_analytics'].assert_called_once_with('http://discord-db:8085')
     m['history_worker'].assert_called_once_with(
         m['guild_queue_registry'].return_value, m['history_playlists'].return_value,
         m['history_analytics'].return_value, max_size=64)
@@ -126,8 +123,7 @@ def test_run_builds_the_result_worker_over_the_broker_and_the_db_pod(mocker):
     general_config = _general_config(health_enabled=False)
     broker_cli.run(_settings(database_url='http://discord-db:8085'), general_config)
 
-    m['result_playlists'].assert_called_once_with(
-        'http://discord-db:8085', seam_contract=general_config.seam_contract)
+    m['result_playlists'].assert_called_once_with('http://discord-db:8085')
     m['result_worker'].assert_called_once_with(
         m['claims'].return_value, m['broker'].return_value, m['guild_queue'].return_value,
         m['intents'].return_value, m['result_playlists'].return_value,

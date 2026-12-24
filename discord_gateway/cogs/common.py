@@ -4,7 +4,7 @@ from discord.ext.commands import Cog, Bot, Context
 from pydantic import BaseModel, ValidationError as PydanticValidationError
 
 from discord_core.exceptions import CogMissingRequiredArg, DiscordBotException
-from discord_core.utils.common import get_logger, LoggingConfig, seam_contract_from_settings
+from discord_core.utils.common import get_logger, LoggingConfig
 from discord_core.utils.otel import capture_span_context
 
 from discord_core.clients.dispatch_client_base import DispatchClientBase
@@ -30,7 +30,7 @@ def build_commands_client(settings: dict) -> HttpCommandsClient:
     commands_http_url = settings.get('general', {}).get('commands_http_url')
     if not commands_http_url:
         raise DiscordBotException('commands_http_url required to forward commands')
-    return HttpCommandsClient(commands_http_url, seam_contract=seam_contract_from_settings(settings))
+    return HttpCommandsClient(commands_http_url)
 
 
 def envelope_from_ctx(ctx: Context) -> CommandEnvelope:

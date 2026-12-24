@@ -48,15 +48,10 @@ def _served(app: web.Application) -> set[tuple[str, str]]:
 
     Read from the BUILT ROUTER, not from a constant — `resource.canonical` is
     the template aiohttp will match against, so this stays honest for servers
-    whose route set depends on runtime construction. It is the same read the
-    runtime advertisement will do.
+    whose route set depends on runtime construction.
     '''
-    # Two exclusions, for different reasons. HEAD is an aiohttp affordance that
-    # add_get registers alongside every GET; the registry declares GET, and
-    # asserting on HEAD would make it restate an implementation detail. The
-    # contract endpoint is served by every application server but belongs to no
-    # seam. Both are excluded HERE rather than inside served_routes(), because a
-    # client asking what its peer serves should get the honest answer.
+    # HEAD is an aiohttp affordance that add_get registers alongside every GET; the registry declares
+    # GET, and asserting on HEAD would make it restate an implementation detail.
     return seam_served(app)
 
 

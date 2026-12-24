@@ -326,13 +326,13 @@ which constructs it does and does not follow.
 
 | Source | Why | Expression |
 |---|---|---|
-| `discord_core/clients/http_client_base.py:271` | span name not statically determinable | `name` |
-| `discord_core/clients/http_store_base.py:99` | span name not statically determinable | `f'{self.SPAN_PREFIX}.{route}'` |
+| `discord_core/clients/http_client_base.py:114` | span name not statically determinable | `name` |
+| `discord_core/clients/http_store_base.py:97` | span name not statically determinable | `f'{self.SPAN_PREFIX}.{route}'` |
 | `discord_core/servers/base.py:139` | span name not statically determinable | `name` |
-| `discord_core/utils/otel.py:405` | span name not statically determinable | `span_name` |
+| `discord_core/utils/otel.py:395` | span name not statically determinable | `span_name` |
 | `discord_core/utils/retry.py:152` | span name not statically determinable | `span_name or f'{OTEL_SPAN_PREFIX}.retry_broker_command'` |
 | `discord_core/utils/track_queuer.py:54` | span name not statically determinable | `f'{self.span_prefix}.add_source_to_player'` |
-| `discord_gateway/clients/http_commands_client.py:99` | span name not statically determinable | `span_name` |
+| `discord_gateway/clients/http_commands_client.py:97` | span name not statically determinable | `span_name` |
 | `discord_gateway/utils/otel_command.py:64` | span name not statically determinable | `span_name` |
 
 <!-- END GENERATED(exempt-span-appendix) -->

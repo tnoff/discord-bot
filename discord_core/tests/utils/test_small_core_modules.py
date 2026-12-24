@@ -14,7 +14,6 @@ from discord_core.exceptions import (
     ThirdPartyException,
 )
 from discord_core.utils import otel
-from discord_core.utils.common import SeamContractConfig, seam_contract_from_settings
 from discord_core.utils.loop_health import LOOP_HEALTH
 
 
@@ -45,21 +44,6 @@ def test_database_unavailable_formats_the_detail():
 def test_shared_constants_describe_the_discord_limit():
     '''The constant modules hold the documented values'''
     assert common.DISCORD_MAX_MESSAGE_LENGTH == 2000
-
-
-def test_seam_contract_settings_default_when_the_block_is_absent():
-    '''No settings, no general block and a null block all give the defaults'''
-    for settings in (None, {}, {'general': {}}, {'general': {'seam_contract': None}}):
-        config = seam_contract_from_settings(settings)
-        assert (config.grace_seconds, config.interval_seconds) == (300.0, 60.0)
-
-
-def test_seam_contract_settings_read_the_block_and_reject_bad_values():
-    '''A present block overrides fields; a wrongly typed field fails validation'''
-    config = seam_contract_from_settings({'general': {'seam_contract': {'grace_seconds': 12}}})
-    assert config == SeamContractConfig(grace_seconds=12.0, interval_seconds=60.0)
-    with pytest.raises(ValueError):
-        seam_contract_from_settings({'general': {'seam_contract': {'grace_seconds': 'soon'}}})
 
 
 def test_sync_span_wrapper_records_and_reraises_the_exception(recording_tracer, monkeypatch):

@@ -476,7 +476,7 @@ def fake_bot_yielder(start_sleep: int = 0, user: Optional[Any] = None, guilds: O
             Modelled as the same list because both end up awaited on startup
             here. The distinction that matters on the real Bot is that event()
             REPLACES the handler bound to a name and add_listener does not,
-            which is why cli/bot.register_seam_checks uses this one.
+            which is why cli/bot.register_lifecycle_ready uses this one.
             '''
             self.startup_functions.append(func)
 

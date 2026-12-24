@@ -2,7 +2,6 @@
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from discord_core.routes import contract
 from discord_core.routes.queue_worker import at_prefix
 from discord_core.servers.queue_worker_server import QueueWorkerHttpServer
 from discord_core.tests.workers.queue_support import (
@@ -228,21 +227,6 @@ async def test_block_sets_flag(worker):
     finally:
         await client.close()
     assert await worker.guild_is_blocked(7) is True
-
-
-@pytest.mark.asyncio
-async def test_contract_route_lists_served_routes(worker):
-    '''The contract endpoint advertises the queue routes plus itself.'''
-    client = await _client(worker)
-    try:
-        resp = await client.get(contract.CONTRACT_ROUTE.template)
-        served = contract.decode(await resp.json())
-    finally:
-        await client.close()
-    expected = {(route.method, route.template) for route in ROUTES.all}
-    expected.add((contract.CONTRACT_ROUTE.method, contract.CONTRACT_ROUTE.template))
-    assert expected <= served
-    assert ('GET', '/qw/status') not in served
 
 
 @pytest.mark.asyncio

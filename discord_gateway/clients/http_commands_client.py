@@ -54,15 +54,13 @@ _BREAKER = CircuitBreaker(
 class HttpCommandsClient(HttpClientMixin):
     '''CommandsClient that POSTs to a remote commands pod.'''
 
-    #: The seam this client speaks, for HttpClientMixin.start_seam_check.
+    #: The seam this client speaks.
     SEAM = 'commands'
     ROUTES_CALLED = command_routes.ALL
 
-    def __init__(self, base_url: str, session: aiohttp.ClientSession | None = None,
-                 seam_contract=None):
+    def __init__(self, base_url: str, session: aiohttp.ClientSession | None = None):
         self._base_url = base_url.rstrip('/')
         self._session = session
-        self._seam_contract_config = seam_contract
 
     async def forward(self, command: str, envelope: CommandEnvelope, args: dict | None = None,
                       request_id: str | None = None,

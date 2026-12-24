@@ -18,11 +18,8 @@ from opentelemetry.metrics import Observation
 from pydantic import BaseModel, Field
 
 from discord_core.cli._lib.pod_runner import Worker
-from discord_core.clients.http_client_base import start_seam_checks
 from discord_core.exceptions import CogMissingRequiredArg, DiscordBotException, ExitEarlyException
-from discord_core.utils.common import (is_peer_unavailable, rm_tree,
-                                      return_loop_runner,
-                                      seam_contract_from_settings)
+from discord_core.utils.common import is_peer_unavailable, rm_tree, return_loop_runner
 from discord_core.utils.discord_context import DiscordContextNaming
 from discord_core.utils.otel import async_otel_span_wrapper, AttributeNaming, METER_PROVIDER, create_observable_gauge, publish_worker_health
 from discord_core.clients.http_broker_client import HttpBrokerClient
@@ -214,10 +211,8 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         # CheckoutResult(s3_key=...), and the client stamps bucket_name onto it so
         # MusicPlayer knows where to fetch the file from S3.  Without it the player
         # falls through to open() the raw s3_key and 404s.
-        seam_contract_config = seam_contract_from_settings(settings)
         self.broker_client: BrokerClient = HttpBrokerClient(
-            self.config.broker_client.url, bucket_name=storage_bucket_name,
-            seam_contract=seam_contract_config)
+            self.config.broker_client.url, bucket_name=storage_bucket_name)
         # Unlike the other logic classes this one holds state (a task per guild), so it is built once.
         self.intents_logic = GatewayIntentsLoop(
             self.logger, self.broker_client, CogPlayerGateway(self), self.gateway_id)
@@ -321,13 +316,6 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         '''
         When cog starts
         '''
-        # The bot is the client that broke twice on the broker seam: it depended on
-        # the broker's GET /search-results/next while a pre-MR2 broker was still the
-        # Service's only ready endpoint. Started here rather than in __init__
-        # because there is no running loop there, and it must never be able to
-        # stop the cog from loading.
-        #
-        start_seam_checks()
         # The loops are the pod's: see ``pod_workers``. A loop that starts before the broker is up does not wait
         # for it: every call retries behind a breaker and an unreachable peer is a warning, not a stall (see
         # ``return_loop_runner``). No embedded BrokerHttpServer either: the broker pod serves that surface, and

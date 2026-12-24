@@ -17,12 +17,11 @@ from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 
-@pytest.fixture(autouse=True, name='seam')
-def _seam():
-    '''Keep the real meter out of the lifecycle gauges, and the seam checks off the network.'''
-    with patch('discord_core.utils.pod_lifecycle.create_observable_gauge'), \
-            patch.object(pod_runner, 'start_seam_checks') as seam:
-        yield seam
+@pytest.fixture(autouse=True)
+def _quiet_gauges():
+    '''Keep the real meter out of the lifecycle gauges.'''
+    with patch('discord_core.utils.pod_lifecycle.create_observable_gauge'):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +60,7 @@ def _terminate_after(signals, delay=0.0):
 
 @pytest.mark.asyncio
 async def test_startup_runs_in_order_and_the_pod_walks_the_lifecycle(captured_signals):
-    '''Redis, the start steps, the seam probes, then the servers and workers; RUNNING only once they are up.'''
+    '''Redis, the start steps, then the servers and workers; RUNNING only once they are up.'''
     events = []
     phases = {}
     redis = _redis(events)
@@ -296,7 +295,7 @@ async def test_after_drain_runs_once_drained_and_before_the_clients_close(captur
 
 
 @pytest.mark.asyncio
-async def test_each_worker_is_registered_for_health_under_its_own_name(captured_signals, seam):
+async def test_each_worker_is_registered_for_health_under_its_own_name(captured_signals):
     '''A worker gets a LoopHealth entry under its name, which is what worker_healthy reports, so none can run unwatched.'''
     health_seen = {}
 
@@ -316,7 +315,6 @@ async def test_each_worker_is_registered_for_health_under_its_own_name(captured_
     assert health_seen['slow'] is LOOP_HEALTH.get('slow')
     # A slow worker gets three missed runs, not the default window.
     assert health_seen['slow'].stale_after_seconds == 1800
-    seam.assert_called_once_with()
 
 
 @pytest.mark.asyncio

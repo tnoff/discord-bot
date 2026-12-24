@@ -12,7 +12,6 @@ client-source assertions specific to it.
 '''
 import pytest
 
-from discord_core.routes import contract
 from discord_core.routes import media_search as media_search_routes
 from discord_core.routes import database as database_routes
 from discord_core.routes import broker as broker_routes
@@ -52,13 +51,11 @@ def test_registry_and_router_agree(name, factory, expected, _image):
 
 
 @pytest.mark.parametrize('name,factory,expected,_image', SEAMS, ids=[s[0] for s in SEAMS])
-def test_every_server_advertises_its_seam(name, factory, expected, _image):
-    '''The advertisement is what the client-side subset check reads, so a seam
-    whose routes are registered but not advertised would be invisible to it.'''
-    app = factory().build_app()
-    advertised = contract.served_routes(app)
+def test_every_server_serves_its_seam(name, factory, expected, _image):
+    '''Every route a seam declares is one its server built into its router.'''
+    served = _served(factory().build_app())
     for route in expected:
-        assert (route.method, route.template) in advertised, f'{name}: {route.template}'
+        assert (route.method, route.template) in served, f'{name}: {route.template}'
 
 
 def test_the_two_queue_worker_pods_do_not_overlap():
@@ -118,14 +115,12 @@ def test_co_hosted_seams_do_not_collide():
     assert media & ytmusic == set()
     composite = CompositeHttpServer([MediaSearchHttpServer(object()),
                                      YoutubeMusicSearchHttpServer(object())])
-    advertised = contract.served_routes(composite.build_app())
-    assert media | ytmusic <= advertised
+    assert media | ytmusic <= _served(composite.build_app())
 
 
 def test_a_bare_database_pod_serves_no_store_routes():
     '''The conditional groups, from the other end: a pod with no stores serves
-    only the contract route, so the registry describes the tier and the
-    advertisement describes the pod.'''
+    no store route, so the registry describes the tier and the router describes the pod.'''
     assert _served(DatabaseHttpServer().build_app()) == set()
 
 

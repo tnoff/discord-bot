@@ -9,7 +9,7 @@ from aiohttp import web
 from opentelemetry import trace
 from opentelemetry.propagate import extract
 
-from discord_core.routes import contract, versions
+from discord_core.routes import versions
 from discord_core.routes.route import template_version
 from discord_core.utils.otel import (METER_PROVIDER, TRACER, AttributeNaming, MetricNaming, SERVED_API_VERSION,
                                     create_observable_gauge, otel_span_wrapper, server_up_observations,
@@ -204,28 +204,6 @@ class AiohttpServerBase:
             if legacy is not None:
                 served.append(legacy)
         return served
-
-    def add_contract_route(self, app: web.Application) -> None:
-        """Register the route-contract endpoint on `app`.
-
-        Called at the end of every concrete `build_app()`. The handler reads
-        `request.app`, not `self`, so a server whose routes get merged into
-        someone else's Application still advertises the set that Application
-        really serves — which is what the composite search pod needs.
-        """
-        app.router.add_route(contract.CONTRACT_ROUTE.method,
-                             contract.CONTRACT_ROUTE.template,
-                             self._handle_route_contract)
-
-    @staticmethod
-    async def _handle_route_contract(request: web.Request) -> web.Response:
-        """Advertise the routes this listener actually serves.
-
-        Derived from the live router on every request rather than cached at
-        build time: `database_server` registers its store groups conditionally,
-        so the honest answer is whatever is registered right now.
-        """
-        return web.json_response(contract.encode(contract.served_routes(request.app)))
 
     def _get_drain_middleware(self):
         '''

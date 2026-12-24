@@ -56,7 +56,7 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
     results back: the downloaders POST them with register_download_result and the broker pod's own
     worker takes them from there.
     '''
-    #: The seam this client speaks, for HttpClientMixin.start_seam_check.
+    #: The seam this client speaks.
     SEAM = 'broker'
     #: Every route this client (with its player-session and guild-queue mixins) calls on the
     #: broker: the whole seam registry. The three result-poll routes are not in it any more: v2 dropped
@@ -68,19 +68,14 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
 
     def __init__(self, base_url: str, bucket_name: str | None = None,
                  session: aiohttp.ClientSession | None = None,
-                 seam_contract=None, trace_playback_loops: bool = False):
+                 trace_playback_loops: bool = False):
         '''
         trace_playback_loops : accepted and ignored since 3.70.0: the pollers are always traced and
                         their idle ticks are dropped by the collector. Goes with the pods' pass-through.
-        seam_contract : a SeamContractConfig enabling the peer route check.
-                        Omitted in tests and anywhere the check is not wanted,
-                        which makes start_seam_check a no-op rather than
-                        something callers must remember not to call.
         '''
         self._base_url = base_url.rstrip('/')
         self._bucket_name = bucket_name
         self._session = session
-        self._seam_contract_config = seam_contract
         # Kept only for the gateway's pass-through and its test; nothing reads it. Removed with them.
         self._trace_playback_loops = trace_playback_loops
 
