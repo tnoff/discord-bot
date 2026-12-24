@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.21] - 2026-12-24
+
+### Changed
+
+- No longer starts the peer route check or serves `GET /_contract/routes`, and passes no `seam_contract` to its clients (#1254). The `seam_contract_breach` metric is no longer emitted.
+
 ## [0.23.20] - 2026-12-24
 
 ### Changed
