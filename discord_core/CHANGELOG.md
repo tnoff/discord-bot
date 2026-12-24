@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.86.0] - 2026-12-24
+
+### Changed
+
+- Removes the peer route check (#1254). `SeamContractCheck`, the `seam_contract_breach` gauge, the `GET /_contract/routes` endpoint every server served, `SeamContractConfig` and `GeneralConfig.seam_contract`, `start_seam_checks` and the `seam_contract=` argument of every `Http*Client` are gone. The check asked each peer which routes it served and raised a breach when a route this pod calls stayed missing for five minutes, which guarded against a pod pinned to an old image; the pin check (`ci._package_pins`) and the route drift tests catch that in CI now. `SEAM`, `ROUTES_CALLED` and the `seam_response_invalid` counter stay.
+
 ## [3.85.0] - 2026-12-24
 
 ### Changed
