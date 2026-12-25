@@ -1,0 +1,1 @@
+The manifest names the queue and workers prod emits: `markov_result` for the result queue and `markov_check`/`markov_result` for the worker loops, in place of the `cog_*` names the tests had used. The markov result consumer spans carry the same queue name. `GET unmatched` is documented (#1254).
