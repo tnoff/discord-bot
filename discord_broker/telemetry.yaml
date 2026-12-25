@@ -355,6 +355,63 @@ spans:
     description: A request that matched no route (a 404, or a 405 for a wrong method),
       so a caller of something that is not there is visible
     kind: server
+  POST /v1/dispatch/remove_mutable:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/remove_mutable
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the dispatcher to take down a bundle's progress message
+    kind: client
+  POST /v1/dispatch/send:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/send
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the dispatcher to post a message, such as a bundle failure summary
+    kind: client
+  POST /v1/dispatch/update_mutable:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/update_mutable
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the dispatcher to create or edit a bundle's or a guild queue's progress message
+    kind: client
   POST /v2/bundles:
     attributes:
       api_version:
@@ -503,6 +560,271 @@ spans:
         - '422'
     description: Serve a POST request on /v2/cache/report-corrupt
     kind: server
+  POST /v2/database/guild_analytics/record_play:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/guild_analytics/record_play
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Count a finished play for a guild in the db pod
+    kind: client
+  POST /v2/database/playlist/add_items:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/add_items
+      http.status_code:
+        values:
+        - '200'
+      playlist.id:
+        unbounded: a playlist id; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Add the items of a playlist-add request to a playlist in the db pod
+    kind: client
+  POST /v2/database/playlist/delete_item:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/delete_item
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Delete one item from a playlist in the db pod
+    kind: client
+  POST /v2/database/playlist/ensure_history_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/ensure_history_playlist
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Create a guild's history playlist in the db pod if it has none, and return its id
+    kind: client
+  POST /v2/database/playlist/get_playlist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/get_playlist
+      http.status_code:
+        values:
+        - '200'
+      playlist.id:
+        unbounded: a playlist id; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Read one playlist from the db pod
+    kind: client
+  POST /v2/database/playlist/list_playlists:
+    attributes:
+      api_version:
+        values:
+        - v2
+      discord.guild:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/list_playlists
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: List a guild's playlists from the db pod
+    kind: client
+  POST /v2/database/playlist/record_history_item:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/playlist/record_history_item
+      http.status_code:
+        values:
+        - '200'
+      playlist.id:
+        unbounded: a playlist id; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Add a played track to a guild's history playlist in the db pod
+    kind: client
+  POST /v2/database/video_cache/get_cache_count:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/get_cache_count
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Count the cached files the db pod catalogs
+    kind: client
+  POST /v2/database/video_cache/get_deletable_entries:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/get_deletable_entries
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: List the cache rows flagged for deletion in the db pod
+    kind: client
+  POST /v2/database/video_cache/get_webpage_url_item:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/get_webpage_url_item
+      http.status_code:
+        values:
+        - '200'
+      music.media_download.video_url:
+        unbounded: the downloaded track's url; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Look up a track in the cache catalog by its url
+    kind: client
+  POST /v2/database/video_cache/iterate_file:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/iterate_file
+      http.status_code:
+        values:
+        - '200'
+      music.media_download.video_url:
+        unbounded: the downloaded track's url; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Bump a cached file's use count in the db pod's catalog
+    kind: client
+  POST /v2/database/video_cache/ready_remove:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/ready_remove
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Flag the cache rows over the limits for deletion in the db pod
+    kind: client
+  POST /v2/database/video_cache/remove_video_cache:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/remove_video_cache
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+      video_cache.count:
+        unbounded: how many catalog rows the call covered; span attribute only, never a metric label
+    description: Remove deleted files from the db pod's cache catalog
+    kind: client
   POST /v2/downloads:
     attributes:
       api_version:

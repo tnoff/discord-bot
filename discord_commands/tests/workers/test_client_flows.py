@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock, MagicMock
 import fakeredis.aioredis
 import pytest
 
-from discord_core.clients import http_client_base
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.clients.http_download_client import HttpDownloadClient
 from discord_core.clients.redis_client import RedisManager
@@ -41,12 +40,6 @@ from testing.fakes.stub_peer import StubPeer
 
 GUILD = 1
 LOGGER = getLogger('test')
-
-
-@pytest.fixture(autouse=True)
-def route_named_client_spans(monkeypatch):
-    '''The pod turns this on at start (`enable_request_spans`); the flows run with it on, as prod does.'''
-    monkeypatch.setattr(http_client_base.HttpClientMixin, 'TRACE_REQUESTS', True)
 
 
 def _broker_replies():
