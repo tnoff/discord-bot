@@ -7,9 +7,8 @@ collected from them, did not list them. Each flow runs one path through the real
 (testing/fakes/stub_peer.py) and asserts which routes it reached, so the manifest records what prod emits and a
 route a flow stops reaching fails here.
 '''
-import asyncio
 from logging import getLogger
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import fakeredis.aioredis
 import pytest
