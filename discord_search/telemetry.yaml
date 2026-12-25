@@ -116,6 +116,48 @@ metrics:
     type: gauge
     unit: '1'
 spans:
+  DELETE /v2/bundles/{uuid}:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - DELETE
+      http.route:
+        values:
+        - /v2/bundles/{uuid}
+      http.status_code:
+        values:
+        - '200'
+      music.bundle.uuid:
+        unbounded: a bundle uuid; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Ask the broker to delete the single-search bundle an album's banner bundle replaces
+    kind: client
+  GET /v2/guilds/{guild_id}/queue:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue
+      http.status_code:
+        values:
+        - '200'
+      music.guild_id:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Read a guild's play queue, to see whether it has a live player
+    kind: client
   GET unmatched:
     attributes:
       http.request.method:
@@ -130,6 +172,175 @@ spans:
     description: A request that matched no route (a 404, or a 405 for a wrong method),
       so a caller of something that is not there is visible
     kind: server
+  POST /v2/bundles:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/bundles
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the broker to create the banner bundle for a named collection
+    kind: client
+  POST /v2/bundles/{uuid}/total:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/bundles/{uuid}/total
+      http.status_code:
+        values:
+        - '200'
+      music.bundle.uuid:
+        unbounded: a bundle uuid; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Tell the broker how many tracks a bundle will receive
+    kind: client
+  POST /v2/cache/check:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/cache/check
+      http.status_code:
+        values:
+        - '200'
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Ask the broker whether a track is already in the cache
+    kind: client
+  POST /v2/downloads:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/downloads
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Hand a track to the downloader's queue
+    kind: client
+  POST /v2/downloads/register:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/downloads/register
+      http.status_code:
+        values:
+        - '200'
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Tell the broker about a cached track before it is queued for the guild's player
+    kind: client
+  POST /v2/guilds/{guild_id}/intents:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/intents
+      http.status_code:
+        values:
+        - '200'
+      music.guild_id:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.intent.kind:
+        values:
+        - wake
+      retry_count:
+        values:
+        - '0'
+    description: Ask the gateway, through the broker, to wake a guild's player
+    kind: client
+  POST /v2/guilds/{guild_id}/queue:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/guilds/{guild_id}/queue
+      http.status_code:
+        values:
+        - '200'
+      music.guild_id:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Add a track to a guild's play queue
+    kind: client
+  POST /v2/requests/{uuid}:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/requests/{uuid}
+      http.status_code:
+        values:
+        - '200'
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Register a track request with the broker
+    kind: client
   POST /v2/search/input:
     attributes:
       api_version:
@@ -262,19 +473,40 @@ spans:
         - '422'
     description: Serve a request to clear the YouTube Music search queue
     kind: server
+  PUT /v2/requests/{uuid}/status:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - PUT
+      http.route:
+        values:
+        - /v2/requests/{uuid}/status
+      http.status_code:
+        values:
+        - '200'
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Push a track's lifecycle status to the broker
+    kind: client
   music.search_youtube_music:
     attributes:
-      music.media_request.guild: &id002
+      music.media_request.guild: &id003
         unbounded: a Discord guild id; span attribute only, never a metric label
-      music.media_request.requester: &id003
+      music.media_request.requester: &id004
         unbounded: a Discord user id; span attribute only, never a metric label
-      music.media_request.search_string: &id001
+      music.media_request.search_string: &id002
         unbounded: what the user typed after !play; span attribute only, never a metric
           label
       music.media_request.search_type:
         values:
         - search
-      music.media_request.uuid: &id004
+      music.media_request.uuid: &id001
         unbounded: one per request; span attribute only, never a metric label
       queue:
         values:
@@ -288,26 +520,27 @@ spans:
   search.add_source_to_player:
     attributes:
       music.media_download.video_url:
-        unbounded: the downloaded track's url; span attribute only, never a metric label
-      music.media_request.uuid: *id004
+        unbounded: the downloaded track's url; span attribute only, never a metric
+          label
+      music.media_request.uuid: *id001
     description: Hand a downloaded track to the broker's play queue for its guild
     kind: internal
   search.check_source.check_source:
     attributes:
-      music.media_request.search_string: *id001
+      music.media_request.search_string: *id002
     description: Ask the search pod to resolve one !play input to tracks
     kind: client
   search.enqueue_media_request:
     attributes:
-      music.media_request.guild: *id002
-      music.media_request.requester: *id003
-      music.media_request.search_string: *id001
+      music.media_request.guild: *id003
+      music.media_request.requester: *id004
+      music.media_request.search_string: *id002
       music.media_request.search_type:
         values:
         - direct
         - search
         - youtube
-      music.media_request.uuid: *id004
+      music.media_request.uuid: *id001
       queue:
         values:
         - search_track
