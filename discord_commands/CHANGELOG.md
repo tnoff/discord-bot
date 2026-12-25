@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.23] - 2026-12-25
+
+### Changed
+
+- Pins `discord_core` 3.87.0: the `http.client.*` metrics no longer carry the peer's host label (#1254).
+
 ## [0.23.22] - 2026-12-24
 
 ### Changed
