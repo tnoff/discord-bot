@@ -130,3 +130,12 @@ async def test_a_store_failure_is_a_200_envelope_and_an_error_span(mocker, fake_
     (span,) = [s for s in exporter.get_finished_spans() if s.name == f'{route.method} {route.template}']
     assert span.status.status_code is StatusCode.ERROR
     assert span.attributes['http.status_code'] == 200
+
+
+@pytest.mark.asyncio
+async def test_a_path_no_route_serves_is_a_404_the_manifest_has_a_span_for(fake_engine):  #pylint:disable=redefined-outer-name
+    '''A caller asking for a route the pod does not have gets a 404 inside a `GET unmatched` span. The span is
+    recorded by the manifest run, not asserted here: a throwaway tracer would put it in a scope the manifest ignores.'''
+    server = await _server(fake_engine)
+    async with TestClient(TestServer(server.build_app())) as client:
+        assert (await client.get('/v2/database/nothing')).status == 404

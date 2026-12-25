@@ -285,6 +285,13 @@ spans:
     description: One YouTube Music search request, from the music cog's search loop
       to the search pod
     kind: consumer
+  search.add_source_to_player:
+    attributes:
+      music.media_download.video_url:
+        unbounded: the downloaded track's url; span attribute only, never a metric label
+      music.media_request.uuid: *id004
+    description: Hand a downloaded track to the broker's play queue for its guild
+    kind: internal
   search.check_source.check_source:
     attributes:
       music.media_request.search_string: *id001

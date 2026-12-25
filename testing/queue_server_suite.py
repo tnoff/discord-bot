@@ -169,6 +169,15 @@ class QueueServerSuite(QueueSuiteBase):
         assert resp.status == 503
 
     @pytest.mark.asyncio
+    async def test_a_path_no_route_serves_is_a_404_the_manifest_has_a_span_for(self):
+        '''A caller asking for a route the server does not have gets a 404 inside a `GET unmatched` span. The span
+        is recorded by the manifest run, not asserted here: a throwaway tracer would put it in a scope the
+        manifest ignores.'''
+        _, tc = self.served_client()
+        async with tc:
+            assert (await tc.get(f'{self.prefix}/nothing/here')).status == 404
+
+    @pytest.mark.asyncio
     async def test_server_up_observation_reflects_serving_state(self):
         '''server_up reports 0 before serving, tagged with the server's name.'''
         _, server = self.make_server()

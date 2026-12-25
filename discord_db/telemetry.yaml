@@ -41,7 +41,7 @@ metrics:
     labels:
       queue:
         values:
-        - cog_result
+        - markov_result
       state:
         values:
         - waiting
@@ -52,7 +52,7 @@ metrics:
     labels:
       queue:
         values:
-        - cog_result
+        - markov_result
     type: gauge
     unit: s
   server_up:
@@ -70,9 +70,9 @@ metrics:
     labels:
       worker:
         values:
-        - cog_check
-        - cog_result
         - db_backup
+        - markov_check
+        - markov_result
     type: gauge
     unit: '1'
 spans:
@@ -95,6 +95,20 @@ spans:
         - '0'
     description: Poll the dispatcher for the result of a fetch it accepted
     kind: client
+  GET unmatched:
+    attributes:
+      http.request.method:
+        values:
+        - GET
+      http.route:
+        values:
+        - unmatched
+      http.status_code:
+        values:
+        - '404'
+    description: A request that matched no route (a 404, or a 405 for a wrong method),
+      so a caller of something that is not there is visible
+    kind: server
   POST /v1/dispatch/fetch_emojis:
     attributes:
       api_version:
@@ -801,7 +815,7 @@ spans:
       discord.guild: *id001
       queue:
         values:
-        - cog_result
+        - markov_result
     description: Handle the emojis result the dispatcher returned for the markov loop
     kind: consumer
   markov.history_result:
@@ -810,7 +824,7 @@ spans:
       discord.guild: *id001
       queue:
         values:
-        - cog_result
+        - markov_result
     description: Handle the channel history the dispatcher returned for the markov
       loop
     kind: consumer
