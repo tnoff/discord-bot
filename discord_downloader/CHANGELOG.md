@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.24] - 2026-12-25
+
+### Changed
+
+- The manifest documents the `GET unmatched` span a request for a route the pod does not serve produces (#1254).
+
 ## [3.20.23] - 2026-12-25
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.8] - 2026-12-25
+
+### Changed
+
+- The manifest documents `dispatch_metrics` as a `worker_healthy` worker, which prod has emitted since the depth poller became a watched worker (#1254).
+
 ## [3.5.7] - 2026-12-25
 
 ### Changed

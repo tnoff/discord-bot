@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.24] - 2026-12-25
+
+### Changed
+
+- The manifest documents `search.add_source_to_player`, the span the pod's queuer opens when it hands a downloaded track to the broker (#1254).
+
 ## [3.7.23] - 2026-12-25
 
 ### Changed
