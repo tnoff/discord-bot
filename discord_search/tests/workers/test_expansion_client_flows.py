@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock, MagicMock
 import fakeredis.aioredis
 import pytest
 
-from discord_core.clients import http_client_base
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.clients.redis_client import RedisManager
 from discord_core.cogs.music_helpers.common import SearchType
@@ -39,12 +38,6 @@ from testing.helpers import fake_context, fake_media_download  # pylint: disable
 GUILD = 1
 BROKER_ROUTES = broker_routes.ALL
 DOWNLOADER_ROUTES = queue_worker_routes.DOWNLOADS.all
-
-
-@pytest.fixture(autouse=True)
-def route_named_client_spans(monkeypatch):
-    '''The pod turns this on at start (`enable_request_spans`); the flows run with it on, as prod does.'''
-    monkeypatch.setattr(http_client_base.HttpClientMixin, 'TRACE_REQUESTS', True)
 
 
 def _replies(check_cache=None):
