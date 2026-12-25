@@ -23,7 +23,7 @@ RequestHistory = Callable[..., Awaitable[None]]
 TakeLease = Callable[[], Awaitable[bool]]
 
 # The queue the result handlers consume, as `queue_depth` names it.
-RESULT_QUEUE = 'cog_result'
+RESULT_QUEUE = 'markov_result'
 
 
 def clean_message(content: str, emojis: List[dict]):

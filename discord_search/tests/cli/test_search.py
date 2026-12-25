@@ -1,6 +1,8 @@
 '''Tests for the standalone search CLI entrypoint (the shared search pod).'''
 import asyncio
 import signal
+from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -22,6 +24,8 @@ from testing.worker_pod_cli_support import (
 )
 from testing.signal_support import capture_signals, fire_sigterm
 from testing.loop_lag_support import runs_beside_the_loop_lag_monitor
+from testing.fakes.broker_mock import enqueue_broker_mock
+from testing.helpers import fake_context, fake_media_download  # pylint: disable=unused-import
 
 
 def _settings(*, broker_url='http://broker:8081', extra_download=None, extra_general=None):
@@ -471,6 +475,19 @@ def test_the_expansion_driver_is_built_over_the_downloader_and_the_play_queue_si
     download_cls.assert_called_once_with('http://downloader:8083')
     assert download_client is download_cls.return_value
     assert track_worker.queuer.span_prefix == 'search'
+
+
+@pytest.mark.asyncio
+async def test_the_pods_queuer_queues_a_track_inside_a_search_span(mocker, fake_context):  # pylint: disable=redefined-outer-name
+    '''The pod's own queuer (the prefix it was built with) is what names `search.add_source_to_player`, so this
+    runs it and the manifest records the span the pod emits.'''
+    driver, _ = _build_driver(mocker, _expansion_settings())
+    queuer = driver.track_worker.queuer
+    queuer.broker_client = enqueue_broker_mock()
+    queuer.broker_client.update_request_status = AsyncMock()
+    with TemporaryDirectory() as tmp_dir:
+        with fake_media_download(tmp_dir, fake_context=fake_context) as download:
+            assert await queuer.enqueue_download(download, AsyncMock()) is True
 
 
 @pytest.mark.asyncio

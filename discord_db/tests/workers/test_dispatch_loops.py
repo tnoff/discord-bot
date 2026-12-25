@@ -33,7 +33,7 @@ def make_dispatcher():
 def make_pair(process=None, request=None, dispatcher=None, grace=5.0):
     async def idle():
         await asyncio.sleep(0)
-    return DispatchLoopPair(dispatcher or make_dispatcher(), LOGGER, 'cog', 'cog_check', 'cog_result', 1.0,
+    return DispatchLoopPair(dispatcher or make_dispatcher(), LOGGER, COG_MARKOV, LOOP_MARKOV_CHECK, LOOP_MARKOV_RESULT, 1.0,
                             request or idle, process or AsyncMock(), 'Cog', grace=grace)
 
 
@@ -51,8 +51,8 @@ async def test_a_stalled_markov_loop_does_fail_the_pods_probes():
     pair = make_pair()
     pair.start(asyncio.Event())
     try:
-        LOOP_HEALTH.get('cog_check')._last_success -= 10 ** 6  # pylint: disable=protected-access
-        assert LOOP_HEALTH.stalled_names() == ['cog_check']
+        LOOP_HEALTH.get(LOOP_MARKOV_CHECK)._last_success -= 10 ** 6  # pylint: disable=protected-access
+        assert LOOP_HEALTH.stalled_names() == [LOOP_MARKOV_CHECK]
         assert not LOOP_HEALTH.is_healthy
     finally:
         await pair.stop()
@@ -64,11 +64,11 @@ async def test_start_registers_the_cog_queue_and_both_loops():
     pair = make_pair(dispatcher=dispatcher)
     pair.start(asyncio.Event())
     await asyncio.sleep(0)
-    dispatcher.register_cog_queue.assert_called_once_with('cog')
+    dispatcher.register_cog_queue.assert_called_once_with(COG_MARKOV)
     assert len(pair.tasks) == 2
-    assert LOOP_HEALTH.get('cog_check') is not None
-    assert LOOP_HEALTH.get('cog_result') is not None
-    for job in ('cog_check', 'cog_result'):
+    assert LOOP_HEALTH.get(LOOP_MARKOV_CHECK) is not None
+    assert LOOP_HEALTH.get(LOOP_MARKOV_RESULT) is not None
+    for job in (LOOP_MARKOV_CHECK, LOOP_MARKOV_RESULT):
         assert worker_healthy_of(job) is not None
     await pair.stop()
 
@@ -82,7 +82,7 @@ async def test_results_reach_the_processor_and_count_as_success():
     pair.queue.put_nowait('two')
     await wait_for(lambda: process.await_count == 2)
     assert [call.args for call in process.await_args_list] == [('one',), ('two',)]
-    assert LOOP_HEALTH.get('cog_result').consecutive_errors == 0
+    assert LOOP_HEALTH.get(LOOP_MARKOV_RESULT).consecutive_errors == 0
     await pair.stop()
 
 
@@ -114,10 +114,10 @@ async def test_stop_cancels_the_loops_and_the_pods_drain_reads_them_as_stopped()
     assert not pair.tasks
     # Stopping them is not what marks them stopped (a loop that died for another reason should go stalled);
     # the pod's drain does
-    assert LOOP_HEALTH.get('cog_check').status == 'ok'
+    assert LOOP_HEALTH.get(LOOP_MARKOV_CHECK).status == 'ok'
     POD_LIFECYCLE.advance(Phase.DRAINING)
-    assert LOOP_HEALTH.get('cog_check').status == 'stopped'
-    assert LOOP_HEALTH.get('cog_result').status == 'stopped'
+    assert LOOP_HEALTH.get(LOOP_MARKOV_CHECK).status == 'stopped'
+    assert LOOP_HEALTH.get(LOOP_MARKOV_RESULT).status == 'stopped'
 
 
 @pytest.mark.asyncio()
@@ -186,7 +186,7 @@ async def test_queue_depth_reports_the_result_queue():
     pair.start(stop_event)
     pair.queue.put_nowait('a')
     pair.queue.put_nowait('b')
-    assert queue_depth_of('cog_result') == 2
+    assert queue_depth_of(LOOP_MARKOV_RESULT) == 2
     stop_event.set()
     await pair.stop()
 
@@ -197,9 +197,9 @@ async def test_the_result_queue_reports_an_oldest_wait_of_its_head():
     pair = make_pair()
     stop_event = asyncio.Event()
     pair.start(stop_event)
-    assert oldest_wait_of('cog_result') == 0.0
+    assert oldest_wait_of(LOOP_MARKOV_RESULT) == 0.0
     pair.queue.put_nowait('a')
-    assert oldest_wait_of('cog_result') == 0.0
+    assert oldest_wait_of(LOOP_MARKOV_RESULT) == 0.0
     assert pair.queue.head() == 'a'
     stop_event.set()
     await pair.stop()

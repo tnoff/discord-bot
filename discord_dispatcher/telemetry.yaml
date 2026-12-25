@@ -69,6 +69,7 @@ metrics:
       worker:
         values:
         - delete_message_check
+        - dispatch_metrics
         - message_dispatcher
     type: gauge
     unit: '1'

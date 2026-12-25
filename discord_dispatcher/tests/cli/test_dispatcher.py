@@ -14,14 +14,17 @@ from discord_dispatcher.cli.dispatcher import run as dispatcher_run
 from discord_dispatcher.cli.dispatcher import run_bot as dispatcher_run_bot
 from discord_dispatcher.cli.dispatcher import run_loop as dispatcher_run_loop
 from discord_dispatcher.workers.delete_messages import RedisScanLock
-from discord_dispatcher.workers.dispatch_metrics import DispatchMetrics, LOOP_DISPATCH_METRICS
+from discord_dispatcher.workers.dispatch_metrics import DEFAULT_POLL_INTERVAL_SECONDS, DispatchMetrics, LOOP_DISPATCH_METRICS
 
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.otel import publish_worker_health
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from testing.helpers import fake_bot_yielder
 from testing.pod_cli_support import invoke_main_with_health_server, invoke_with_config
 from testing.loop_lag_support import runs_beside_the_loop_lag_monitor
+from testing.pod_state_support import worker_healthy_of
 
 
 pytestmark = pytest.mark.usefixtures('quiet_pod_lifecycle')
@@ -124,6 +127,7 @@ async def test_main_loop_runs_the_depth_poller_as_a_watched_worker(sigterm):
 
     async def run(stop, health):
         assert health is not None
+        assert LOOP_HEALTH.get(LOOP_DISPATCH_METRICS) is not None
         ran.set()
         await stop.wait()
 
@@ -133,6 +137,13 @@ async def test_main_loop_runs_the_depth_poller_as_a_watched_worker(sigterm):
                                metrics=metrics)
     assert ran.is_set()
     assert LOOP_DISPATCH_METRICS == 'dispatch_metrics'
+
+
+def test_the_depth_poller_reports_worker_healthy_under_its_own_name():
+    '''worker_healthy carries a series per worker the pod runs; the poller's is `dispatch_metrics`.'''
+    LOOP_HEALTH.register_for_interval(LOOP_DISPATCH_METRICS, DEFAULT_POLL_INTERVAL_SECONDS)
+    publish_worker_health()
+    assert worker_healthy_of(LOOP_DISPATCH_METRICS) is not None
 
 
 @pytest.mark.asyncio
