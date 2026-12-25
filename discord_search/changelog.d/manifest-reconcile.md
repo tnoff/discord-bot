@@ -1,1 +1,1 @@
-The manifest documents `search.add_source_to_player`, the span the pod's queuer opens when it hands a downloaded track to the broker (#1254).
+The manifest documents `search.add_source_to_player`, the span the pod's queuer opens when it hands a downloaded track to the broker (#1254). The outbound client spans to the broker and the downloader are recorded from flow tests that run its `!play` workers over the real clients.
