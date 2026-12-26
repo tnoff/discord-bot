@@ -58,10 +58,10 @@ def test_the_queue_worker_gauges_are_gone():
     '''
     The downloader and the search pod report their queues on `queue_depth` and `queue_oldest_wait_seconds`; the
     per-pod `queue_worker_*` gauges duplicated them (and the backoff window is logged, not exported). Asserting
-    the absence is what stops them growing back. (The `queue_worker_*` names join this list when the pods pin the
-    core that removes them; the installed pin still carries the enum members until then.)
+    the absence is what stops them growing back.
     '''
-    for gone in ('download_queue_depth', 'search_queue_depth',
+    for gone in ('queue_worker_depth', 'queue_worker_backoff_seconds', 'queue_worker_failures',
+                 'download_queue_depth', 'search_queue_depth',
                  'download_youtube_backoff_seconds', 'search_youtube_backoff_seconds',
                  'download_failure_count', 'search_failure_count'):
         assert gone not in ALL_NAMES, f'{gone} came back'
