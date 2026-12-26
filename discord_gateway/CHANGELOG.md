@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.99] - 2026-12-26
+
+### Changed
+
+- The manifest documents the CLIENT spans the pod makes to the broker (claim, heartbeat, queue state, finish, intents, sessions, open and close) and the session resume span, recorded from flow tests that run its intents loop, player and music cog over the real broker client (#1254).
+
 ## [3.17.98] - 2026-12-25
 
 ### Changed

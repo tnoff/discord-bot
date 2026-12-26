@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.25] - 2026-12-26
+
+### Changed
+
+- The manifest documents the CLIENT spans the pod makes to the db and dispatcher pods, recorded from flow tests that run its bundle rendering, cache eviction and history worker over the real clients (#1254).
+
 ## [3.14.24] - 2026-12-25
 
 ### Changed
