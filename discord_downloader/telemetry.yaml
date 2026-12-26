@@ -81,6 +81,30 @@ metrics:
         - download
     type: gauge
     unit: s
+  queue_worker_backoff_seconds:
+    description: Seconds remaining on the shared YouTube backoff window
+    labels:
+      background_job:
+        values:
+        - downloader
+    type: gauge
+    unit: s
+  queue_worker_depth:
+    description: Pending downloads across all guild queues
+    labels:
+      background_job:
+        values:
+        - downloader
+    type: gauge
+    unit: '1'
+  queue_worker_failures:
+    description: Failures in the shared YouTube failure queue
+    labels:
+      background_job:
+        values:
+        - downloader
+    type: gauge
+    unit: '1'
   server_up:
     description: 'Whether an HTTP server is accepting requests: 1 while it is, 0 once
       it is draining or stopped'

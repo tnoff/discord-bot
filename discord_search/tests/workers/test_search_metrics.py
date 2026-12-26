@@ -11,4 +11,4 @@ from testing.gauge_poller_suite import GaugePollerSuite
 class TestSearchMetrics(GaugePollerSuite):
     '''The shared gauge-poller cases, against the search pod.'''
     metrics_cls = SearchMetrics
-    queue = 'search'
+    job = 'youtube_music_search'
