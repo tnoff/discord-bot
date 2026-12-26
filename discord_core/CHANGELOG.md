@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.88.0] - 2026-12-26
+
+### Changed
+
+- The shared queue poller no longer exports `queue_worker_depth`, `queue_worker_backoff_seconds` and `queue_worker_failures`: the pod's queue is on `queue_depth` and `queue_oldest_wait_seconds`, and the backoff window is logged when it opens and closes (#1254).
+
 ## [3.87.0] - 2026-12-24
 
 ### Changed
