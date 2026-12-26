@@ -1,0 +1,1 @@
+The manifest documents the CLIENT spans the pod makes to the db and dispatcher pods, recorded from flow tests that run its bundle rendering, cache eviction and history worker over the real clients (#1254).

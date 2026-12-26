@@ -6,7 +6,6 @@ The database tests run on SQLite: `fake_db_dsn` hands each test a fresh file, an
 `setup_db` the db pod uses. Nothing here starts or needs a database server.
 '''
 
-import re
 import signal
 
 import fakeredis.aioredis
@@ -15,6 +14,8 @@ from opentelemetry.trace import SpanKind
 from otel_contract.capture import Recorder
 
 from discord_core.clients.http_client_base import HttpClientMixin
+from discord_core.routes import broker as broker_routes
+from discord_core.routes import dispatch as dispatch_routes
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE
 
@@ -86,8 +87,8 @@ def request_spans(request, monkeypatch):
         monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', True)
 
 
-SERVING_ONLY_PODS = ('discord_broker', 'discord_dispatcher')
-ROUTE_SPAN = re.compile(r'^(GET|POST|PUT|PATCH|DELETE) /')
+#: The routes a serving-only pod answers, by pod directory. Its tests call them through the real client.
+SERVING_ONLY_PODS = {'discord_broker': broker_routes.ALL, 'discord_dispatcher': dispatch_routes.ALL}
 
 
 @pytest.fixture(autouse=True)
@@ -96,14 +97,17 @@ def peer_client_spans_belong_to_the_peer(request, monkeypatch):
 
     These pods' tests drive their routes through the real client, which opens a route-named CLIENT span
     beside the pod's SERVER span. In production the caller is another pod and the span is in that pod's
-    manifest, so recording it here would document a kind the pod never emits.
+    manifest, so recording it here would document a kind the pod never emits. Only the pod's own routes are
+    skipped: a call it makes to a peer (the broker to the db pod and the dispatcher) is its own span.
     '''
-    if not any(pod in request.path.parts for pod in SERVING_ONLY_PODS):
+    own_routes = next((routes for pod, routes in SERVING_ONLY_PODS.items() if pod in request.path.parts), None)
+    if own_routes is None:
         return
+    own_names = {f'{route.method} {route.template}' for route in own_routes}
     record_span = Recorder.record_span
 
     def skip_peer_client_spans(self, span):
-        if span.kind == SpanKind.CLIENT and ROUTE_SPAN.match(span.name):
+        if span.kind == SpanKind.CLIENT and span.name in own_names:
             return
         record_span(self, span)
 

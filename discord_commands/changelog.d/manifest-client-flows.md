@@ -1,0 +1,1 @@
+The manifest documents the CLIENT spans the pod makes to the broker, the downloader and the search pod, recorded from flow tests that run its player gateway, enqueuer and guild teardown over the real clients (#1254).
