@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.88.1] - 2026-12-26
+
+### Changed
+
+- Remove the unused `queue_worker_*` MetricNaming members, now that no pod reads them (#1254).
+
 ## [3.88.0] - 2026-12-26
 
 ### Changed

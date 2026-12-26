@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.20.25] - 2026-12-26
+
+### Changed
+
+- Pin discord_core 3.88.0, which drops the `queue_worker_*` gauges from the shared queue poller (#1254).
+- Stop exporting the `queue_worker_*` gauges; the queue is on `queue_depth` and `queue_oldest_wait_seconds`, and the backoff window is logged (#1254).
+
 ## [3.20.24] - 2026-12-25
 
 ### Changed

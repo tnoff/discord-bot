@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.26] - 2026-12-26
+
+### Changed
+
+- Pin discord_core 3.88.0, which drops the `queue_worker_*` gauges from the shared queue poller (#1254).
+
 ## [3.14.25] - 2026-12-26
 
 ### Changed
