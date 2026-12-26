@@ -1,28 +1,20 @@
 '''
-Shared background metrics collector for the standalone worker pods.
+Shared background poller for the standalone worker pods.
 
-OTEL observable-gauge callbacks are synchronous, but a worker pod's state lives
-in Redis behind async calls (per-guild queue depth, the shared YouTube backoff
-window, the failure ZSET).  This poller periodically reads that state — via the
-worker's status_snapshot() — into cached values the sync gauge callbacks return,
-so a slow or unavailable Redis never blocks the metric export path; a failed
-refresh just keeps the last-known values until the next tick.  Mirrors
-BrokerMetrics.
+A worker pod's state lives in Redis behind async calls, and OTEL gauge callbacks are synchronous. This poller
+periodically reads the worker's status_snapshot() into cached values the callbacks return, so a slow or unavailable
+Redis never blocks the metric export path; a failed refresh keeps the last-known values until the next tick.
 
-The downloader and the YouTube-Music search pod publish the same three gauges
-over the same snapshot shape, so the body lives here once and each subclass
-supplies its metric names + job label (two copies would trip pylint's
-duplicate-code check).
+It publishes the pod's queue on the shared `queue_depth` and `queue_oldest_wait_seconds` gauges
+(`discord_core.utils.queue_depth`). The shared backoff window is logged when it opens and closes rather than
+exported: it is a number to read beside the logs, not one to alert on. The downloader and the YouTube-Music search
+pod share this body, and each subclass supplies its queue name.
 '''
 import asyncio
 import logging
 from typing import ClassVar
 
-from opentelemetry.metrics import Observation
-
 from discord_core.utils.loop_health import LoopHealth
-from discord_core.utils.otel import (create_observable_gauge, METER_PROVIDER,
-                                     AttributeNaming)
 from discord_core.utils.queue_depth import WAITING, publish_queue_depth
 from discord_core.workers.poller import poll_until_stopped
 
@@ -32,51 +24,18 @@ DEFAULT_POLL_INTERVAL_SECONDS = 15.0
 
 
 class QueueMetricsBase:
-    '''Polls a Redis-backed worker's status_snapshot into gauge-friendly values.'''
+    '''Polls a Redis-backed worker's status_snapshot into the shared queue gauges.'''
 
-    # Metric names + descriptions and the background_job label — set by subclasses.
-    QUEUE_DEPTH_METRIC: ClassVar[str]
-    QUEUE_DEPTH_DESCRIPTION: ClassVar[str]
-    BACKOFF_METRIC: ClassVar[str]
-    BACKOFF_DESCRIPTION: ClassVar[str]
-    FAILURE_COUNT_METRIC: ClassVar[str]
-    FAILURE_COUNT_DESCRIPTION: ClassVar[str]
-    JOB_LABEL: ClassVar[str]
-    # The ``queue`` this pod's depth is reported under on queue_depth. Unset reports only the legacy gauge.
-    QUEUE_NAME: ClassVar[str | None] = None
+    # The ``queue`` this pod's depth is reported under on queue_depth.
+    QUEUE_NAME: ClassVar[str]
 
     def __init__(self, worker):
         self._worker = worker
         self._queue_depth = 0
         self._oldest_wait_seconds = 0.0
-        self._backoff_seconds = 0
-        self._failure_count = 0
-        self._job_attributes = {AttributeNaming.BACKGROUND_JOB.value: self.JOB_LABEL}
-        create_observable_gauge(METER_PROVIDER, self.QUEUE_DEPTH_METRIC,
-                                self.queue_depth_observations,
-                                self.QUEUE_DEPTH_DESCRIPTION)
-        create_observable_gauge(METER_PROVIDER, self.BACKOFF_METRIC,
-                                self.backoff_observations,
-                                self.BACKOFF_DESCRIPTION, unit='s')
-        create_observable_gauge(METER_PROVIDER, self.FAILURE_COUNT_METRIC,
-                                self.failure_count_observations,
-                                self.FAILURE_COUNT_DESCRIPTION)
-        if self.QUEUE_NAME is not None:
-            publish_queue_depth(self.QUEUE_NAME, lambda: {WAITING: self._queue_depth},
-                                lambda: self._oldest_wait_seconds)
-
-    # OTEL observable-gauge callbacks — public so they can be exercised directly.
-    def queue_depth_observations(self, _options=None):
-        '''Total pending requests across all guild queues (cached).'''
-        return [Observation(self._queue_depth, attributes=self._job_attributes)]
-
-    def backoff_observations(self, _options=None):
-        '''Seconds left on the shared YouTube backoff window.'''
-        return [Observation(self._backoff_seconds, attributes=self._job_attributes)]
-
-    def failure_count_observations(self, _options=None):
-        '''Failures currently in the shared YouTube failure ZSET.'''
-        return [Observation(self._failure_count, attributes=self._job_attributes)]
+        self._backoff_open = False
+        publish_queue_depth(self.QUEUE_NAME, lambda: {WAITING: self._queue_depth},
+                            lambda: self._oldest_wait_seconds)
 
     async def oldest_wait_seconds(self) -> float:
         '''
@@ -95,9 +54,16 @@ class QueueMetricsBase:
         '''
         snapshot = await self._worker.status_snapshot()
         self._queue_depth = sum(snapshot['queue_sizes'].values())
-        self._backoff_seconds = snapshot['backoff_seconds_remaining'] or 0
-        self._failure_count = snapshot['failure_count']
+        self._log_backoff(snapshot['backoff_seconds_remaining'] or 0)
         self._oldest_wait_seconds = await self.oldest_wait_seconds()
+
+    def _log_backoff(self, seconds: float) -> None:
+        '''Log the shared backoff window when it opens and when it closes, not on every poll.'''
+        if seconds and not self._backoff_open:
+            logger.info('%s backoff window open, %s seconds remaining', self.__class__.__name__, seconds)
+        elif not seconds and self._backoff_open:
+            logger.info('%s backoff window closed', self.__class__.__name__)
+        self._backoff_open = bool(seconds)
 
     async def run(self, stop_event: asyncio.Event, interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
                   health: LoopHealth | None = None) -> None:
