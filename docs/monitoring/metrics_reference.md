@@ -29,7 +29,7 @@ the pod started, since a restart forgets it.
 
 Both are single instruments per process whose callbacks walk the queues registered through
 `discord_core.utils.queue_depth.publish_queue_depth`; a queue that is not registered in a process leaves no series, so
-absence means "not held here". The per-queue gauges that predate them (`queue_worker_depth`, `result_queue_depth`,
+absence means "not held here". The per-queue gauges that predate them (`result_queue_depth`,
 `history_event_queue_depth`, `command_queue_depth`, `command_queue_held`, `search_expansion_queue_depth`) are emitted
 beside them until their consumers have moved.
 

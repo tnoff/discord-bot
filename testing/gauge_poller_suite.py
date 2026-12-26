@@ -1,9 +1,8 @@
 '''
 The tests the queue-worker gauge pollers share.
 
-DownloadMetrics and SearchMetrics poll a worker's ``status_snapshot()`` and publish the same
-three gauges under a per-pod ``background_job`` label. A pod's test module subclasses
-``GaugePollerSuite`` and sets ``metrics_cls`` and ``job``.
+DownloadMetrics and SearchMetrics poll a worker's ``status_snapshot()`` and publish the pod's queue on the shared
+queue gauges. A pod's test module subclasses ``GaugePollerSuite`` and sets ``metrics_cls`` and ``queue``.
 
 Test names here must not be exactly 40 characters long: trufflehog's Lob detector matches
 `test_` + 35 chars, the shape of a Lob test API key, and fails pr-check:secrets.
@@ -22,8 +21,8 @@ class GaugePollerSuite:
     Not collected itself; a subclass in a ``test_*`` module supplies the attributes below.
     '''
     metrics_cls: type
-    # The background_job label the pod's gauges carry.
-    job = ''
+    # The queue name the pod's depth is published under.
+    queue = ''
 
     def make_metrics(self, snapshot=None):
         '''A poller over a worker with a stubbed status_snapshot.'''
@@ -31,36 +30,23 @@ class GaugePollerSuite:
         worker.status_snapshot = AsyncMock(return_value=snapshot or status_snapshot())
         return self.metrics_cls(worker)
 
-    def test_initial_observations_are_zero_tagged_with_the_job(self):
-        '''Before any refresh, all gauges read 0 under the pod's background_job label.'''
-        metrics = self.make_metrics()
-        for callback in (metrics.queue_depth_observations,
-                         metrics.backoff_observations,
-                         metrics.failure_count_observations):
-            (observation,) = callback()
-            assert observation.value == 0
-            assert observation.attributes == {'background_job': self.job}
-
     @pytest.mark.asyncio
-    async def test_refresh_caches_snapshot_values(self):
-        '''refresh() sums queue depth and caches backoff + failure count.'''
-        metrics = self.make_metrics(status_snapshot(
-            queue_sizes={'7': 3, '12': 1}, backoff=42, failure_count=5))
+    async def test_refresh_reports_the_summed_depth_on_the_shared_gauge(self, monkeypatch):
+        '''refresh() sums queue depth across guilds into the pod's queue_depth series.'''
+        published = {}
+        monkeypatch.setattr('discord_core.workers.queue_metrics.publish_queue_depth',
+                            lambda queue, states, _oldest=None: published.setdefault(queue, states))
+        metrics = self.make_metrics(status_snapshot(queue_sizes={'7': 3, '12': 1}, backoff=42, failure_count=5))
         await metrics.refresh()
-        (depth,) = metrics.queue_depth_observations()
-        (backoff,) = metrics.backoff_observations()
-        (failures,) = metrics.failure_count_observations()
-        assert depth.value == 4
-        assert backoff.value == 42
-        assert failures.value == 5
+        assert published[self.queue]() == {'waiting': 4}
 
     @pytest.mark.asyncio
-    async def test_refresh_treats_a_none_backoff_as_zero(self):
-        '''A None backoff (no active window) is reported as 0, not None.'''
+    async def test_refresh_treats_a_none_backoff_as_closed(self, caplog):
+        '''A None backoff (no active window) is not logged as open.'''
         metrics = self.make_metrics(status_snapshot(backoff=None))
-        await metrics.refresh()
-        (backoff,) = metrics.backoff_observations()
-        assert backoff.value == 0
+        with caplog.at_level('INFO'):
+            await metrics.refresh()
+        assert 'backoff window' not in caplog.text
 
     @pytest.mark.asyncio
     async def test_run_refreshes_then_exits_when_stopped(self, mocker):

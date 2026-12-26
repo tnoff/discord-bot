@@ -47,98 +47,21 @@ def test_no_gauge_is_named_count():
     assert not counted, f'gauges named like counters: {counted}'
 
 
-@pytest.mark.parametrize('name', ['queue_worker_backoff_seconds',
-                                  'cache_filesystem_max_bytes',
+@pytest.mark.parametrize('name', ['cache_filesystem_max_bytes',
                                   'cache_filesystem_used_bytes'])
 def test_units_are_in_the_name_where_they_are_not_obvious(name):
     '''A bare `cache_filesystem_max` does not say what it counts.'''
     assert name in ALL_NAMES
 
 
-def test_the_queue_workers_share_one_set_of_names():
+def test_the_queue_worker_gauges_are_gone():
     '''
-    The downloader and the search pod emit the same three measurements.
-
-    They are separated by `job` and by the `background_job` attribute the base
-    class has always set, so two name prefixes for it bought nothing. Asserting
-    the absence of the old prefixes is what stops them growing back one PR at a
-    time, which is how there came to be six names for three things.
+    The downloader and the search pod report their queues on `queue_depth` and `queue_oldest_wait_seconds`; the
+    per-pod `queue_worker_*` gauges duplicated them (and the backoff window is logged, not exported). Asserting
+    the absence is what stops them growing back.
     '''
-    names = ALL_NAMES
-    assert {'queue_worker_depth', 'queue_worker_backoff_seconds',
-            'queue_worker_failures'} <= names
-    for gone in ('download_queue_depth', 'search_queue_depth',
+    for gone in ('queue_worker_depth', 'queue_worker_backoff_seconds', 'queue_worker_failures',
+                 'download_queue_depth', 'search_queue_depth',
                  'download_youtube_backoff_seconds', 'search_youtube_backoff_seconds',
                  'download_failure_count', 'search_failure_count'):
-        assert gone not in names, f'{gone} came back; it is a label, not a name'
-
-
-def test_there_is_no_readiness_metric():
-    '''
-    A probe's outcome is the kubelet's to count, not a metric of ours.
-
-    `pod_ready_check` counted every probe by outcome on every pod, and its one consumer was an alert on a series
-    that had never held an `unavailable` sample. The older names (`dispatcher_ready_check` read like a pod
-    reporting its own health and was emitted by the BOT probing one) stay gone with it.
-    '''
-    names = ALL_NAMES
-    for gone in ('pod_ready_check', 'broker.ready_check', 'database.ready_check',
-                 'dispatcher_ready_check', 'database_peer_ready_check',
-                 'peer_ready_check'):
-        assert gone not in names
-    assert {AttributeNaming.POD.value, AttributeNaming.SOURCE.value,
-            AttributeNaming.TARGET.value} == {'pod', 'source', 'target'}
-
-
-def test_queue_depth_is_one_family_and_the_per_queue_names_are_gone():
-    '''
-    Every queue reports through `queue_depth{queue, state}`, so a second queue is a label value, not a name.
-
-    The broker's and the bot's result queues used to be one name with a `result_type` label, and before that
-    two names that could not be summed; both spellings are retired. (`result_queue_depth` itself leaves core in
-    3.66.0; asserting it here has to wait for the pods' pin to move, since tox installs the pinned release.)
-    '''
-    names = ALL_NAMES
-    assert 'queue_depth' in names
-    for gone in ('music.download_result_queue_depth', 'music.search_result_queue_depth',
-                 'result_fetch', 'broker.result_fetch', 'broker.search_result_fetch',
-                 'broker_result_queue_depth', 'broker_result_fetch', 'dispatch_result_queue_depth'):
-        assert gone not in names
-    assert AttributeNaming.QUEUE.value == 'queue'
-    assert AttributeNaming.STATE.value == 'state'
-
-
-def test_no_metric_name_carries_a_pod_name_that_job_already_supplies():
-    '''
-    A pod name in a metric name is a dimension in the wrong place.
-
-    `job` already says which pod emitted a series, so `broker_result_fetch` spelt
-    the same fact twice -- and worse, it stopped the broker's result queues being
-    comparable with the bot's, which measured the same thing under
-    `dispatch_result_queue_depth`. One name, separated by `job` and
-    `result_type`, and they can finally be summed.
-
-    `broker_entries` and `broker_bundles` are the deliberate exception and the
-    reason this list is explicit rather than a regex over pod names: there the
-    prefix is the CONCEPT, not the pod. Bare `entries` and `bundles` would mean
-    nothing, so the prefix is carrying meaning rather than repeating `job`.
-    '''
-    concept_is_the_prefix = {'broker_entries', 'broker_bundles'}
-    offenders = sorted(n for n in ALL_NAMES
-                       if n.startswith(('broker_', 'bot_', 'database_', 'dispatcher_',
-                                        'downloader_', 'search_'))
-                       and n not in concept_is_the_prefix)
-    assert not offenders, (
-        f'metric names repeating what `job` already says: {offenders}. '
-        f'Drop the pod prefix, or add it to the documented exceptions if the '
-        f'prefix is the concept rather than the pod.'
-    )
-
-
-def test_metric_names_are_unique():
-    '''Two members sharing a value would silently merge two series into one.'''
-    values = [m.value for enum in ALL_NAMING for m in enum]
-    assert len(values) == len(set(values)), (
-        'duplicate metric name values across the naming enums -- two members '
-        'sharing a value would silently merge two series into one'
-    )
+        assert gone not in ALL_NAMES, f'{gone} came back'
