@@ -74,18 +74,8 @@ class MetricNaming(Enum):
     # One family for every queue a pod holds work in, whatever holds it (Redis, an asyncio.Queue):
     # `queue` says which, `state` says what the count is of (waiting: stored and untaken; held: taken and
     # not yet finished). It replaces the per-queue names below and the ones in the pod metrics modules
-    # (tnoff/discord-bot#1254); they are emitted beside it until the dashboards and alerts have moved.
+    # (tnoff/discord-bot#1254).
     QUEUE_DEPTH = 'queue_depth'
-
-    # Queue workers. One set of names for the downloader and the search pod,
-    # which emit the same three measurements from different processes -- already
-    # separated by `job`, and by the `background_job` attribute the base class
-    # has always set. Two name prefixes for it bought nothing.
-    QUEUE_WORKER_DEPTH = 'queue_worker_depth'
-    QUEUE_WORKER_BACKOFF_SECONDS = 'queue_worker_backoff_seconds'
-    # A GAUGE of the current failure queue, not a counter of failures. The old
-    # name said _count and it has never been one.
-    QUEUE_WORKER_FAILURES = 'queue_worker_failures'
 
     # Seams.
     # Incremented when a peer's response body fails validation. A COUNTER, not a
