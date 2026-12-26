@@ -108,9 +108,9 @@ async def test_the_player_claims_a_track_beats_for_it_watches_the_queue_and_fini
     assert broker.calls[-1] == guild_queue_routes.FINISH_TRACK
 
 
-def _cog(fake_context, mocker, broker):
+def _cog(context, mocker, broker):
     '''The music cog with its broker client replaced by the real one over the stub, and no sleeping.'''
-    cog = Music(fake_context['bot'], music_config(), fake_context['dispatcher'])
+    cog = Music(context['bot'], music_config(), context['dispatcher'])
     cog.broker_client = HttpBrokerClient(broker.url)
     mocker.patch('discord_gateway.cogs.music.sleep', return_value=True)
     return cog
