@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.25] - 2026-12-26
+
+### Changed
+
+- The manifest documents the CLIENT spans the pod makes to the broker and the downloader, recorded from flow tests that run its `!play` workers over the real clients (#1254).
+
 ## [3.7.24] - 2026-12-25
 
 ### Changed

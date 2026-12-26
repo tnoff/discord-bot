@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.24] - 2026-12-26
+
+### Changed
+
+- The manifest documents the CLIENT spans the pod makes to the broker, the downloader and the search pod, recorded from flow tests that run its player gateway, enqueuer and guild teardown over the real clients (#1254).
+
 ## [0.23.23] - 2026-12-25
 
 ### Changed
