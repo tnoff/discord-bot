@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.29] - 2026-12-27
+
+### Changed
+
+- Removed the `download_results_processed` counter and `download_results_processing` gauge: the `queue_*` gauges and the `broker.process_download_result` consumer span carry the same signal, and a reaped, given-up or unreadable result is logged (#1254).
+
 ## [3.14.28] - 2026-12-27
 
 ### Changed
