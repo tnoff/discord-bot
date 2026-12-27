@@ -60,8 +60,9 @@ SEAMS = [
     ('database', fully_configured_database, database_routes.ALL, 'discord-db'),
     ('dispatch', lambda: DispatchHttpServer(object(), object()), dispatch_routes.ALL,
      'discord-dispatcher'),
-    ('media_search', lambda: MediaSearchHttpServer(object()), media_search_routes.ALL,
-     'discord-search'),
+    # Beside the current major's routes, the two the server still answers at /v2 until it is retired (#1254).
+    ('media_search', lambda: MediaSearchHttpServer(object()),
+     (*media_search_routes.ALL, media_search_routes.SPOTIFY, media_search_routes.YOUTUBE), 'discord-search'),
     ('queue_worker/downloads', lambda: DownloadHttpServer(object()),
      queue_worker_routes.DOWNLOADS.all, 'discord-downloader'),
     ('queue_worker/ytmusic', lambda: YoutubeMusicSearchHttpServer(object()),
