@@ -160,7 +160,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: List the bundles a guild has, for its pending-download count and for its teardown
+    description: List the bundles a guild has, for its pending-download count and
+      for its teardown
     kind: client
   GET /v2/guilds/{guild_id}/queue:
     attributes:
@@ -329,7 +330,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: Ask the broker to create the bundle that holds a command's tracks and their progress row
+    description: Ask the broker to create the bundle that holds a command's tracks
+      and their progress row
     kind: client
   POST /v2/database/guild_analytics/get_analytics:
     attributes:
@@ -753,7 +755,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: Stop the downloader taking more requests for a guild, as its teardown's last step
+    description: Stop the downloader taking more requests for a guild, as its teardown's
+      last step
     kind: client
   POST /v2/downloads/clear:
     attributes:
@@ -772,7 +775,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: Drop a guild's queued requests from the downloader, as its teardown's first step
+    description: Drop a guild's queued requests from the downloader, as its teardown's
+      first step
     kind: client
   POST /v2/guilds/{guild_id}/intents:
     attributes:
@@ -796,27 +800,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: Ask the gateway, through the broker, to act on a guild's player (join, stop, move)
-    kind: client
-  POST /v2/search/input:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/search/input
-      http.status_code:
-        values:
-        - '200'
-        - '202'
-      retry_count:
-        values:
-        - '0'
-    description: Serve or call POST /v2/search/input
+    description: Ask the gateway, through the broker, to act on a guild's player (join,
+      stop, move)
     kind: client
   POST /v2/search/spotify:
     attributes:
@@ -856,17 +841,37 @@ spans:
         - '0'
     description: Ask the search pod for a YouTube lookup
     kind: client
-  POST /v2/search/ytmusic:
+  POST /v3/search/input:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/search/ytmusic
+        - /v3/search/input
+      http.status_code:
+        values:
+        - '200'
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call POST /v2/search/input
+    kind: client
+  POST /v3/search/ytmusic:
+    attributes:
+      api_version:
+        values:
+        - v3
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v3/search/ytmusic
       http.status_code:
         values:
         - '202'
@@ -877,17 +882,17 @@ spans:
         - '0'
     description: Serve or call POST /v2/search/ytmusic
     kind: client
-  POST /v2/search/ytmusic/block:
+  POST /v3/search/ytmusic/block:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/search/ytmusic/block
+        - /v3/search/ytmusic/block
       http.status_code:
         values:
         - '200'
@@ -896,17 +901,17 @@ spans:
         - '0'
     description: Ask the search pod to block the YouTube Music search queue
     kind: client
-  POST /v2/search/ytmusic/clear:
+  POST /v3/search/ytmusic/clear:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/search/ytmusic/clear
+        - /v3/search/ytmusic/clear
       http.status_code:
         values:
         - '200'

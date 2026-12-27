@@ -184,7 +184,7 @@ EXPECTED_WIRE_PATHS = {
         'POST /dispatch/fetch_roles', 'POST /dispatch/fetch_member',
         'POST /dispatch/fetch_role_members', 'POST /dispatch/change_member_role',
     },
-    'media_search': {'POST /search/spotify', 'POST /search/youtube', 'POST /search/input'},
+    'media_search': {'POST /search/input'},
     'queue_worker': {
         'POST /downloads', 'POST /downloads/clear', 'POST /downloads/block',
         'POST /search/ytmusic', 'POST /search/ytmusic/clear',

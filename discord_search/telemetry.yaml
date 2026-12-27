@@ -111,7 +111,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: Ask the broker to delete the single-search bundle an album's banner bundle replaces
+    description: Ask the broker to delete the single-search bundle an album's banner
+      bundle replaces
     kind: client
   GET /v2/guilds/{guild_id}/queue:
     attributes:
@@ -247,7 +248,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: Tell the broker about a cached track before it is queued for the guild's player
+    description: Tell the broker about a cached track before it is queued for the
+      guild's player
     kind: client
   POST /v2/guilds/{guild_id}/intents:
     attributes:
@@ -317,24 +319,6 @@ spans:
         - '0'
     description: Register a track request with the broker
     kind: client
-  POST /v2/search/input:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/search/input
-      http.status_code:
-        values:
-        - '202'
-        - '422'
-        - '503'
-    description: Serve a request to store a !play input for the search pod to expand
-    kind: server
   POST /v2/search/spotify:
     attributes:
       api_version:
@@ -391,17 +375,35 @@ spans:
     description: Serve a YouTube lookup (video or playlist) for the gateway; media_search.reason
       says why it failed
     kind: server
-  POST /v2/search/ytmusic:
+  POST /v3/search/input:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/search/ytmusic
+        - /v3/search/input
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+        - '503'
+    description: Serve a request to store a !play input for the search pod to expand
+    kind: server
+  POST /v3/search/ytmusic:
+    attributes:
+      api_version:
+        values:
+        - v3
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v3/search/ytmusic
       http.status_code:
         values:
         - '202'
@@ -415,34 +417,34 @@ spans:
         - QueueFull
     description: Serve a POST request on /v2/search/ytmusic
     kind: server
-  POST /v2/search/ytmusic/block:
+  POST /v3/search/ytmusic/block:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/search/ytmusic/block
+        - /v3/search/ytmusic/block
       http.status_code:
         values:
         - '200'
         - '422'
     description: Serve a request to block the YouTube Music search queue
     kind: server
-  POST /v2/search/ytmusic/clear:
+  POST /v3/search/ytmusic/clear:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/search/ytmusic/clear
+        - /v3/search/ytmusic/clear
       http.status_code:
         values:
         - '200'
