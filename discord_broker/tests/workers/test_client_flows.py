@@ -21,6 +21,7 @@ from discord_core.routes import dispatch as dispatch_routes
 from discord_broker.clients.http_history_stores import HttpHistoryPlaylistStore, HttpPlayAnalyticsStore
 from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
+from discord_broker.workers.cache_manifest import CacheManifest
 from discord_broker.workers.guild_queue_registry import GuildQueueRegistry, HISTORY_EVENTS_KEY
 from discord_broker.workers.history_worker import HistoryWorker, Outcome
 from discord_broker.workers.redis_broker import RedisBroker
@@ -53,27 +54,29 @@ async def test_a_bundle_the_broker_renders_and_then_fails_goes_through_the_dispa
 
 
 @pytest.mark.asyncio
-async def test_a_download_is_catalogued_looked_up_and_evicted_through_the_db_pod(fake_context, mocker):  # pylint: disable=redefined-outer-name
-    '''Registering a download iterates its catalog row; a cache check looks the URL up; eviction flags, lists, and removes.'''
-    mocker.patch('discord_broker.interfaces.broker_protocols.delete_file_async')
-    entry = {'id': 5, 'video_url': 'https://example.com/old', 'base_path': 'cache/old.mp3'}
+async def test_a_hit_is_linked_and_an_eviction_drops_and_checks_links_through_the_db_pod(fake_context, mocker):  # pylint: disable=redefined-outer-name
+    '''A cache hit links the guild's use; eviction drops the over-limit links, asks which are still linked, and deletes the rest.'''
+    audio = 'cache/0123456789abcdef/old.mp3'
+    mocker.patch('discord_broker.workers.cache_eviction.read_manifest_at',
+                 return_value=CacheManifest(url='https://example.com/old', audio_key=audio))
+    mocker.patch('discord_broker.workers.cache_eviction.delete_entry_objects')
     replies = {}
-    for name, result in (('iterate_file', True), ('get_webpage_url_item', None), ('ready_remove', True),
-                         ('get_deletable_entries', [entry]), ('remove_video_cache', True)):
+    for name, result in (('touch_link', True), ('evict_links', [audio]), ('links_exist', [])):
         replies.update(_db(database_routes.VIDEO_CACHE, name, result))
     async with StubPeer(database_routes.VIDEO_CACHE.all, replies) as db:
         store = HttpVideoCacheStore(db.url)
-        broker = RedisBroker(RedisBrokerRegistry(_manager()), video_cache=store, bucket_name='queue')
+        broker = RedisBroker(RedisBrokerRegistry(_manager()), video_cache=store, bucket_name='queue',
+                             cache_bucket_name='cache')
         with TemporaryDirectory() as tmp_dir:
             with fake_media_download(tmp_dir, fake_context=fake_context) as download:
-                await broker.register_request(download.media_request)
-                await broker.register_download(download)
-                assert await broker.check_cache(download.media_request) is None
+                mocker.patch('discord_broker.interfaces.broker_protocols.read_manifest',
+                             return_value=CacheManifest(url=str(download.webpage_url), audio_key=audio))
+                hit = await broker.check_cache(download.media_request)
+                assert hit.cache_hit is True
         assert await broker.evict_cache() == 1
         await store.close()
     routes = database_routes.VIDEO_CACHE.routes
-    assert db.calls == [routes['iterate_file'], routes['get_webpage_url_item'], routes['ready_remove'],
-                        routes['get_deletable_entries'], routes['remove_video_cache']]
+    assert db.calls == [routes['touch_link'], routes['evict_links'], routes['links_exist']]
 
 
 @pytest.mark.asyncio

@@ -18,6 +18,7 @@ from testing.tracing_support import record_spans
 
 from discord_broker.interfaces.broker_protocols import Zone, bucket_for_key
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
+from discord_broker.workers.cache_manifest import CacheManifest, audio_key_for
 from discord_broker.workers.guild_queue import GuildQueueBroker
 from discord_broker.workers.guild_queue_registry import (
     ENQUEUE_CLOSED,
@@ -601,9 +602,13 @@ def _make_split(video_cache=None) -> tuple[RedisBroker, GuildQueueBroker]:
 
 def _catalog() -> MagicMock:
     video_cache = MagicMock()
-    video_cache.iterate_file = AsyncMock()
-    video_cache.get_webpage_url_item = AsyncMock(return_value=None)
+    video_cache.touch_link = AsyncMock(return_value=True)
     return video_cache
+
+
+def _cache_key(title: str) -> str:
+    """Where a promoted `title.pcm` lands: under its URL's prefix in the cache bucket."""
+    return audio_key_for(f'https://example.com/{title}', f'{title}.pcm')
 
 
 async def _playing(broker: RedisBroker, queues: GuildQueueBroker, title: str, **kwargs) -> str:
@@ -615,15 +620,13 @@ async def _playing(broker: RedisBroker, queues: GuildQueueBroker, title: str, **
 
 
 @pytest.mark.asyncio
-async def test_split_fresh_download_is_not_cataloged_until_played():
-    """With split buckets a download joins the catalog after it plays; a cache hit still bumps its row."""
+async def test_split_registering_a_download_links_nothing():
+    """A fresh download joins the cache after it plays, and a hit was linked when it was found."""
     video_cache = _catalog()
     broker, _ = _make_split(video_cache)
     await _available(broker, 'fresh', file_path='queue/fresh.pcm')
-    video_cache.iterate_file.assert_not_awaited()
-
-    await _available(broker, 'hit', file_path='cache/hit.pcm', cache_hit=True)
-    video_cache.iterate_file.assert_awaited_once()
+    await _available(broker, 'hit', file_path='cache/0123456789abcdef/hit.pcm', cache_hit=True)
+    video_cache.touch_link.assert_not_awaited()
 
 
 def test_bucket_for_key_follows_the_prefix_only_when_split():
@@ -641,16 +644,16 @@ async def test_split_claim_names_the_bucket_of_the_key():
     await _playing(broker, queues, 'queued', file_path='queue/queued.pcm')
     playing = (await queues.get_queue(GUILD)).playing
     assert playing.entry.download.file_path == Path('queue/queued.pcm')
-    cached = await _available(broker, 'cached', file_path='cache/cached.pcm', cache_hit=True)
+    cached = await _available(broker, 'cached', file_path='cache/0123456789abcdef/cached.pcm', cache_hit=True)
     checkout = await broker.checkout(cached, GUILD)
     assert checkout.bucket_name == CACHE_BUCKET
-    assert checkout.s3_key == 'cache/cached.pcm'
+    assert checkout.s3_key == 'cache/0123456789abcdef/cached.pcm'
     assert (await queues.claim_next(GUILD, 'gw-1')) is None  # nothing else queued
 
 
 @pytest.mark.asyncio
 async def test_finish_played_track_is_promoted_to_the_cache_then_deleted_from_the_queue():
-    """A played track is copied into the cache bucket, cataloged under its new key, and removed from the queue bucket."""
+    """A played track is copied under its URL's prefix, committed by its manifest, linked, and removed from the queue bucket."""
     video_cache = _catalog()
     broker, queues = _make_split(video_cache)
     uuid = await _playing(broker, queues, 'song', file_path='queue/song.pcm')
@@ -663,17 +666,22 @@ async def test_finish_played_track_is_promoted_to_the_cache_then_deleted_from_th
     def fake_upload(bucket, path, key):
         calls.append(('upload', bucket, key, Path(path).read_bytes()))
 
+    async def fake_write(bucket, manifest):
+        calls.append(('manifest', bucket, manifest.audio_key, manifest.url, manifest.title))
+        return True
+
     with patch(f'{S3}.get_file_async', side_effect=fake_get), patch(f'{S3}.upload_file_async', side_effect=fake_upload), \
+            patch(f'{S3}.write_manifest', side_effect=fake_write), \
             patch(f'{S3}.delete_file_async', side_effect=lambda bucket, key: calls.append(('delete', bucket, key))):
         await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
         await queues.wait_for_retired()
 
+    key = _cache_key('song')
     assert calls == [('get', BUCKET, 'queue/song.pcm'),
-                     ('upload', CACHE_BUCKET, 'cache/song.pcm', b'pcm'),
+                     ('upload', CACHE_BUCKET, key, b'pcm'),
+                     ('manifest', CACHE_BUCKET, key, 'https://example.com/song', 'song'),
                      ('delete', BUCKET, 'queue/song.pcm')]
-    [(promoted,), _] = video_cache.iterate_file.await_args
-    assert promoted.file_path == Path('cache/song.pcm')
-    assert promoted.title == 'song'
+    video_cache.touch_link.assert_awaited_once_with(GUILD, key, None)
 
 
 @pytest.mark.asyncio
@@ -692,7 +700,7 @@ async def test_finish_skipped_track_is_deleted_without_being_cached():
     delete_file.assert_called_once_with(BUCKET, 'queue/song.pcm')
     get_file.assert_not_called()
     upload_file.assert_not_called()
-    video_cache.iterate_file.assert_not_awaited()
+    video_cache.touch_link.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -704,12 +712,13 @@ async def test_retire_keeps_a_queue_object_another_entry_still_uses():
     await _available(broker, 'song-again', file_path='queue/song.pcm')
 
     with patch(f'{S3}.get_file_async', side_effect=lambda bucket, key, path: Path(path).write_bytes(b'pcm')), \
-            patch(f'{S3}.upload_file_async'), patch(f'{S3}.delete_file_async') as delete_file:
+            patch(f'{S3}.upload_file_async'), patch(f'{S3}.write_manifest', return_value=True), \
+            patch(f'{S3}.delete_file_async') as delete_file:
         await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
         await queues.wait_for_retired()
 
     delete_file.assert_not_called()
-    video_cache.iterate_file.assert_awaited_once()
+    video_cache.touch_link.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -717,8 +726,7 @@ async def test_retire_leaves_cache_objects_alone():
     """A track played from the cache (a hit) has nothing in the queue bucket to promote or delete."""
     video_cache = _catalog()
     broker, queues = _make_split(video_cache)
-    uuid = await _playing(broker, queues, 'hit', file_path='cache/hit.pcm', cache_hit=True)
-    video_cache.iterate_file.reset_mock()
+    uuid = await _playing(broker, queues, 'hit', file_path='cache/0123456789abcdef/hit.pcm', cache_hit=True)
 
     with patch(f'{S3}.get_file_async') as get_file, patch(f'{S3}.delete_file_async') as delete_file:
         await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
@@ -726,7 +734,7 @@ async def test_retire_leaves_cache_objects_alone():
 
     get_file.assert_not_called()
     delete_file.assert_not_called()
-    video_cache.iterate_file.assert_not_awaited()
+    video_cache.touch_link.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -743,45 +751,67 @@ async def test_retire_failed_copy_keeps_the_queue_object_and_does_not_raise(capl
         await queues.wait_for_retired()
 
     delete_file.assert_not_called()
-    video_cache.iterate_file.assert_not_awaited()
+    video_cache.touch_link.assert_not_awaited()
     assert 'Could not retire queue/song.pcm' in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_retire_failure_in_the_catalog_is_logged_by_the_task(caplog):
-    """A catalog error after the upload surfaces as a warning, not as an unretrieved task exception."""
+async def test_retire_failure_in_the_db_is_logged_by_the_task(caplog):
+    """A db error after the commit surfaces as a warning, not as an unretrieved task exception."""
     video_cache = _catalog()
-    video_cache.iterate_file = AsyncMock(side_effect=RuntimeError('db down'))
+    video_cache.touch_link = AsyncMock(side_effect=RuntimeError('db down'))
     broker, queues = _make_split(video_cache)
     uuid = await _playing(broker, queues, 'song', file_path='queue/song.pcm')
 
     with caplog.at_level(logging.WARNING), \
             patch(f'{S3}.get_file_async', side_effect=lambda bucket, key, path: Path(path).write_bytes(b'pcm')), \
-            patch(f'{S3}.upload_file_async'), patch(f'{S3}.delete_file_async') as delete_file:
+            patch(f'{S3}.upload_file_async'), patch(f'{S3}.write_manifest', return_value=True), \
+            patch(f'{S3}.delete_file_async') as delete_file:
         await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
         await queues.wait_for_retired()
 
     assert 'Retiring a queue-bucket object failed' in caplog.text
-    # The cache object just uploaded has no catalog row, so it is removed; the queue object stays
-    # for the bucket's expiry.
-    delete_file.assert_called_once_with(CACHE_BUCKET, 'cache/song.pcm')
+    # The entry is committed but unlinked, so the sweep collects it once it is old and unused; the queue
+    # object stays for the bucket's expiry.
+    delete_file.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_promote_drops_its_copy_when_the_catalog_already_holds_another_for_the_video():
-    """A second copy of a video (another digest in the key) is not cataloged, so its object is removed."""
+async def test_promote_that_loses_the_race_drops_its_copy_and_links_the_winners():
+    """A second promotion of a URL (another digest in the key) deletes its own audio and links the one that won."""
     video_cache = _catalog()
-    video_cache.get_webpage_url_item = AsyncMock(return_value=MagicMock(file_path=Path('cache/other.pcm')))
     broker, queues = _make_split(video_cache)
     uuid = await _playing(broker, queues, 'song', file_path='queue/song.pcm')
+    winner = CacheManifest(url='https://example.com/song', audio_key='cache/0123456789abcdef/other.pcm')
 
     with patch(f'{S3}.get_file_async', side_effect=lambda bucket, key, path: Path(path).write_bytes(b'pcm')), \
-            patch(f'{S3}.upload_file_async'), patch(f'{S3}.delete_file_async') as delete_file:
+            patch(f'{S3}.upload_file_async'), patch(f'{S3}.write_manifest', return_value=False), \
+            patch(f'{S3}.read_manifest', return_value=winner), patch(f'{S3}.delete_file_async') as delete_file:
         await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
         await queues.wait_for_retired()
 
-    assert [call.args for call in delete_file.call_args_list] == [(CACHE_BUCKET, 'cache/song.pcm'),
+    assert [call.args for call in delete_file.call_args_list] == [(CACHE_BUCKET, _cache_key('song')),
                                                                   (BUCKET, 'queue/song.pcm')]
+    video_cache.touch_link.assert_awaited_once_with(GUILD, 'cache/0123456789abcdef/other.pcm', None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('winner', [None, 'same'], ids=['gone', 'same-audio'])
+async def test_promote_that_loses_the_race_keeps_audio_the_winner_shares(winner):
+    """The same bytes make the same key, so deleting this copy would delete the winner's: it stays."""
+    video_cache = _catalog()
+    broker, queues = _make_split(video_cache)
+    uuid = await _playing(broker, queues, 'song', file_path='queue/song.pcm')
+    manifest = CacheManifest(url='https://example.com/song', audio_key=_cache_key('song')) if winner else None
+
+    with patch(f'{S3}.get_file_async', side_effect=lambda bucket, key, path: Path(path).write_bytes(b'pcm')), \
+            patch(f'{S3}.upload_file_async'), patch(f'{S3}.write_manifest', return_value=False), \
+            patch(f'{S3}.read_manifest', return_value=manifest), patch(f'{S3}.delete_file_async') as delete_file:
+        await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
+        await queues.wait_for_retired()
+
+    assert [call.args for call in delete_file.call_args_list] == [(BUCKET, 'queue/song.pcm')]
+    video_cache.touch_link.assert_awaited_once_with(GUILD, _cache_key('song'), None)
 
 
 @pytest.mark.asyncio
@@ -831,7 +861,7 @@ async def test_close_and_clear_delete_queue_objects_without_caching():
         await queues.close(GUILD)
         await queues.wait_for_retired()
     delete_file.assert_called_once_with(BUCKET, 'queue/three.pcm')
-    video_cache.iterate_file.assert_not_awaited()
+    video_cache.touch_link.assert_not_awaited()
 
 
 async def _queued_split(broker: RedisBroker, queues: GuildQueueBroker, *titles: str) -> list[str]:
@@ -870,7 +900,7 @@ async def test_retiring_a_queue_object_is_a_span_of_its_own_linked_to_the_reques
     uuid = await _playing(broker, queues, 'song', file_path='queue/song.pcm')
     failure = ObjectStorageException('boom') if fails else None
     with patch(f'{S3}.get_file_async', side_effect=failure), patch(f'{S3}.upload_file_async'), \
-            patch(f'{S3}.delete_file_async'):
+            patch(f'{S3}.write_manifest', return_value=True), patch(f'{S3}.delete_file_async'):
         await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
         await queues.wait_for_retired()
     tracer.assert_called()

@@ -9,41 +9,40 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from s3_client import ObjectDigestMismatch, ObjectStorageException, key_digest
-from s3_client.aio import delete_file_async, get_file_async
-
-from discord_core.types.media_request import MediaRequest
+from s3_client.aio import get_file_async
 
 from discord_broker.interfaces.broker_protocols import MediaBrokerBase, bucket_for_key
+from discord_broker.workers.cache_manifest import delete_entry_objects, manifest_key_for_audio, read_manifest_at
 
 logger = logging.getLogger(__name__)
 
 
-async def evict_corrupt_object(broker: MediaBrokerBase, media_request: MediaRequest, key: str) -> bool:
+async def evict_corrupt_object(broker: MediaBrokerBase, key: str) -> bool:
     '''
     Evict a cached object whose bytes a player found do not match the digest in its key.
 
     The report is a claim, not proof: a fetch can be cut short in transit, and a healthy song is
     not worth losing to that. So this reads the object itself, and evicts only if that read fails
-    the digest check too. Returns True if the object and its catalog row were removed.
+    the digest check too. Returns True if the entry was removed.
 
-    Nothing is done (False) for a key with no digest, one the catalog does not hold for this
-    request (already evicted, or replaced by another copy), or an object that cannot be read for any
-    other reason, which proves nothing about its bytes.
+    Nothing is done (False) for a key with no digest, one whose entry has no manifest naming it (already
+    evicted, or replaced by another copy), or an object that cannot be read for any other reason, which
+    proves nothing about its bytes.
 
-    The row goes before the object, and the object only once the row is confirmed gone: a row left
-    pointing at a missing object would serve cache hits that cannot be played, where an object left
-    without its row is only wasted space.
+    The manifest goes first, then the audio, then every guild's links: a manifest left pointing at a missing
+    object would serve hits that cannot be played, where audio left without its manifest is only wasted space
+    for the sweep to collect, and a link to nothing is never read.
 
-    broker : The broker holding the catalog and the bucket names
-    media_request : The request the player fetched the object for; names the catalog row
+    broker : The broker holding the db store and the bucket names
     key : The object key that failed the check
     '''
-    if not broker.video_cache or key_digest(key) is None:
-        return False
-    cached = await broker.video_cache.get_webpage_url_item(media_request)
-    if cached is None or str(cached.file_path) != key:
+    manifest_key = manifest_key_for_audio(key)
+    if not broker.video_cache or key_digest(key) is None or manifest_key is None:
         return False
     bucket = bucket_for_key(key, broker.bucket_name, broker.cache_bucket_name)
+    manifest = await read_manifest_at(bucket, manifest_key)
+    if manifest is None or manifest.audio_key != key:
+        return False
     with TemporaryDirectory() as tmp_dir:
         try:
             await get_file_async(bucket, key, Path(tmp_dir) / Path(key).name)
@@ -56,12 +55,6 @@ async def evict_corrupt_object(broker: MediaBrokerBase, media_request: MediaRequ
             logger.info('%s passed its digest check on re-read, leaving it', key)
             return False
     logger.warning('Evicting %s: its bytes do not match the digest in its key', key)
-    await broker.video_cache.remove_video_cache([], base_paths=[key])
-    # A db pod from before base_paths answers this call without removing anything. Deleting the
-    # object then would leave a cache hit that can never play, so confirm the row is gone first.
-    remaining = await broker.video_cache.get_webpage_url_item(media_request)
-    if remaining is not None and str(remaining.file_path) == key:
-        logger.error('The catalog still holds %s after asking it to drop the row, leaving the object', key)
-        return False
-    await delete_file_async(bucket, key)
+    await delete_entry_objects(bucket, key)
+    await broker.video_cache.remove_links([key])
     return True

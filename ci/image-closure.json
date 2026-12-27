@@ -24,6 +24,8 @@
         "discord_broker.workers",
         "discord_broker.workers.broker_metrics",
         "discord_broker.workers.broker_registry",
+        "discord_broker.workers.cache_eviction",
+        "discord_broker.workers.cache_manifest",
         "discord_broker.workers.corrupt_object",
         "discord_broker.workers.download_result_claims",
         "discord_broker.workers.download_result_worker",

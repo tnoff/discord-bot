@@ -111,7 +111,8 @@ Configure with:
                                     cache_bucket_name is set
     music.storage.cache_bucket_name — optional S3 bucket for songs that have played. Set, the queue and
                                     cache are split (discord-bot#1188): a song is cached only after it
-                                    has played. Unset, one bucket holds both, as before.
+                                    has played. The video cache needs it: unset,
+                                    the broker runs with the cache off.
     music.download.cache          — optional video-cache config. Only
                                     enable_cache_files is read here; the eviction
                                     policy belongs to the db pod that owns the rows.

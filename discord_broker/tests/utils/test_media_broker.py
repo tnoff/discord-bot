@@ -1,6 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -368,10 +368,8 @@ async def test_get_cache_count_no_video_cache_returns_zero():
 
 
 @pytest.mark.asyncio
-async def test_get_cache_count_delegates_to_video_cache():
-    broker = AsyncioBroker()
-    mock_cache = AsyncMock()
-    mock_cache.get_cache_count.return_value = 42
-    broker.video_cache = mock_cache
-    assert await broker.get_cache_count() == 42
-    mock_cache.get_cache_count.assert_awaited_once()
+async def test_get_cache_count_counts_manifests_in_the_cache_bucket():
+    broker = AsyncioBroker(video_cache=AsyncMock(), bucket_name='queue', cache_bucket_name='cache')
+    with patch('discord_broker.workers.cache_eviction.list_objects_async',
+               return_value=[{'key': 'cache/aaaaaaaaaaaaaaaa/manifest.json'}, {'key': 'cache/aaaaaaaaaaaaaaaa/a.mp3'}]):
+        assert await broker.get_cache_count() == 1
