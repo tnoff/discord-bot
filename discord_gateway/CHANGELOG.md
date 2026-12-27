@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.103] - 2026-12-27
+
+### Changed
+
+- Pinned `discord_core` 3.94.0, which adds the database API's cache link routes (#1571).
+
 ## [3.17.102] - 2026-12-27
 
 ### Changed
