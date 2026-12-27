@@ -19,6 +19,7 @@ import pytest
 import yaml
 
 from ci._seam_topology import serving_images
+from discord_core.routes.database import DatabaseGroup
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -36,7 +37,10 @@ def _served_by_pod() -> dict[str, set[str]]:
     '''
     served: dict[str, set[str]] = {}
     for seam, images in serving_images().items():
-        routes = importlib.import_module(f'discord_core.routes.{seam}').ALL
+        registry = importlib.import_module(f'discord_core.routes.{seam}')
+        # `ALL` is the current major's routes; a group kept at an older major beside it is served all the same.
+        routes = (*registry.ALL, *(route for value in vars(registry).values() if isinstance(value, DatabaseGroup)
+                                    for route in value.all if route not in registry.ALL))
         for image, prefix in images.items():
             pod = image.removeprefix('discord-')
             served.setdefault(pod, set()).update(

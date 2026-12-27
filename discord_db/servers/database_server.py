@@ -181,26 +181,24 @@ class DatabaseHttpServer(AiohttpServerBase):
             }))
             served.append(database_routes.PLAYLIST.name)
         if self._video_cache_store is not None:
-            video_cache_handlers = {
+            video_cache_v2_handlers = {
                 'iterate_file': self._handle_iterate_file,
                 'get_webpage_url_item': self._handle_get_webpage_url_item,
                 'remove_video_cache': self._handle_remove_video_cache,
                 'ready_remove': self._handle_ready_remove,
                 'get_deletable_entries': self._handle_get_deletable_entries,
                 'get_cache_count': self._handle_get_cache_count,
+            }
+            video_cache_handlers = {
                 'touch_link': self._handle_touch_link,
                 'evict_links': self._handle_evict_links,
                 'links_exist': self._handle_links_exist,
                 'remove_links': self._handle_remove_links,
             }
-            # The catalog routes /v3 dropped are still answered at /v2 (#1571), as a group of their own in core.
-            # Merged here so the exact-match check still covers every handler. An older core, which this pod can
-            # still be pinned to, has all of them in VIDEO_CACHE and nothing to add.
-            legacy = getattr(database_routes, 'VIDEO_CACHE_V2', database_routes.VIDEO_CACHE)
-            video_cache = database_routes.DatabaseGroup(
-                database_routes.VIDEO_CACHE.name, {**database_routes.VIDEO_CACHE.routes, **legacy.routes})
-            handlers.update(video_cache.bind(video_cache_handlers))
-            served.append(video_cache.name)
+            handlers.update(database_routes.VIDEO_CACHE.bind(video_cache_handlers))
+            # The catalog routes /v3 dropped are still answered at /v2 (#1571), until it is retired.
+            handlers.update(database_routes.VIDEO_CACHE_V2.bind(video_cache_v2_handlers))
+            served.append(database_routes.VIDEO_CACHE.name)
         self.register_seam_routes(app, handlers)
         logger.info('database server serving route groups: %s',
                     ', '.join(sorted(served)) or 'none')

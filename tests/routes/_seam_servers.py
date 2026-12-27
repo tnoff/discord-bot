@@ -57,7 +57,7 @@ SEAMS = [
      broker_routes.ALL, 'discord-broker'),
     ('commands', lambda: CommandsHttpServer(object(), object()),
      command_routes.ALL, 'discord-commands'),
-    ('database', fully_configured_database, database_routes.ALL, 'discord-db'),
+    ('database', fully_configured_database, (*database_routes.ALL, *database_routes.VIDEO_CACHE_V2.all), 'discord-db'),
     ('dispatch', lambda: DispatchHttpServer(object(), object()), dispatch_routes.ALL,
      'discord-dispatcher'),
     ('media_search', MediaSearchHttpServer, media_search_routes.ALL,
