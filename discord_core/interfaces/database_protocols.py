@@ -167,6 +167,42 @@ class VideoCacheStore(Protocol):
     async def get_cache_count(self) -> int:
         '''Return the number of rows in the catalog.'''
 
+    async def touch_link(self, guild_id: int, cache_key: str, size_bytes: int | None = None) -> bool:
+        '''
+        Record that a guild used a cached object: create its link to the object, or bump the one it has.
+
+        The links are what each guild is charged for, and the only thing the catalog says about an object
+        (#1571). Written before a hit is served, so a sweep cannot delete an object a guild is about to play.
+
+        guild_id : The guild using the object
+        cache_key : The object's key (the audio's)
+        size_bytes : The object's size, kept on the link so eviction needs no listing of the bucket
+        '''
+
+    async def evict_links(self, evict_all: bool = False) -> List[str]:
+        '''
+        Drop each guild's oldest links until it is within its limits, and return the keys dropped.
+
+        Only links go: the object is deleted by the caller, once no shard links it any more (``links_exist``).
+
+        evict_all : Drop every link, ignoring the limits
+        '''
+
+    async def links_exist(self, cache_keys: List[str]) -> List[str]:
+        '''
+        Return the keys, of those given, that this store holds at least one link to.
+
+        cache_keys : Object keys to ask about
+        '''
+
+    async def remove_links(self, cache_keys: List[str]) -> int:
+        '''
+        Drop every link to the given objects, whichever guild holds it, and return how many were dropped. For an
+        object found corrupt: the caller deletes the object itself.
+
+        cache_keys : Object keys whose links to drop
+        '''
+
 
 @runtime_checkable
 class MarkovStore(Protocol):

@@ -1,0 +1,1 @@
+Added the database API's per-guild cache link routes under `video_cache` (`touch_link`, `evict_links`, `links_exist`, `remove_links`), their request models and the matching `VideoCacheStore` methods (#1571). They sit beside the existing catalog routes and change none of them.
