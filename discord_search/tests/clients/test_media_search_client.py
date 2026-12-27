@@ -13,14 +13,13 @@ from spotipy.exceptions import SpotifyException, SpotifyOauthError
 
 from discord_core.exceptions import MediaSearchError
 
-from discord_search.utils.catalog import CatalogResponse, CatalogItem
-
-from testing.tracing_support import recording_tracer
-
-from discord_search.utils.integrations.youtube import YoutubeApiError
 from discord_search.clients.media_search_client import (
     LocalMediaSearchClient, build_media_search_client,
 )
+from discord_search.utils.catalog import CatalogResponse, CatalogItem
+from discord_search.utils.integrations.youtube import YoutubeApiError
+
+from testing.tracing_support import recording_tracer
 
 
 class MockSpotify():

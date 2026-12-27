@@ -144,7 +144,7 @@ def test_run_wires_collaborators(mocker):
     # Both families are fronted on the one bind, and marking the composite up
     # marks each child up with it -- otherwise their heartbeats read 0 on a
     # healthy pod, which is the whole reason CompositeHttpServer exists.
-    media_args, media_kwargs = mocks['MediaSearchHttpServer'].call_args
+    _, media_kwargs = mocks['MediaSearchHttpServer'].call_args
     assert isinstance(media_kwargs.pop('input_sink'), SearchInputQueue)
     assert media_kwargs == {'host': '0.0.0.0', 'port': 8084}
     composite.set_serving(True)

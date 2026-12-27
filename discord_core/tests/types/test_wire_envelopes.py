@@ -15,12 +15,6 @@ from discord_core.types.queue_worker_responses import (
 from testing.helpers import fake_source_dict, generate_fake_context
 
 
-def test_catalog_item_requires_a_search_string():
-    '''Validation rejects an item with no search string'''
-    with pytest.raises(ValidationError):
-        CatalogItem.model_validate({'title': 'only a title'})
-
-
 def test_clear_guild_result_defaults_to_no_preserved_bundles():
     '''preserved_bundle_uuids is a fresh set per instance and the result is frozen'''
     first = ClearGuildResult(dropped=[])

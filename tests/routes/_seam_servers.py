@@ -60,7 +60,7 @@ SEAMS = [
     ('database', fully_configured_database, database_routes.ALL, 'discord-db'),
     ('dispatch', lambda: DispatchHttpServer(object(), object()), dispatch_routes.ALL,
      'discord-dispatcher'),
-    ('media_search', lambda: MediaSearchHttpServer(), media_search_routes.ALL,
+    ('media_search', MediaSearchHttpServer, media_search_routes.ALL,
      'discord-search'),
     ('queue_worker/downloads', lambda: DownloadHttpServer(object()),
      queue_worker_routes.DOWNLOADS.all, 'discord-downloader'),
