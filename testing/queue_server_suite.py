@@ -18,17 +18,10 @@ from testing.queue_worker_support import FakeQueueWorker, QueueSuiteBase, playli
 from testing.tracing_support import record_spans
 
 
-class QueueServerSuite(QueueSuiteBase):
-    '''Cases every queue-worker HTTP server must pass.'''
+class QueueServerBase(QueueSuiteBase):
+    '''Cases every queue-worker HTTP server must pass, submit aside: clear, block, draining and the heartbeat.'''
     # The server's route prefix, e.g. '/v2/downloads'.
     prefix = ''
-    # Where submit is answered, when that is not the bare prefix (the search pod holds it at an older major).
-    submit_path = ''
-
-    @property
-    def submit_at(self) -> str:
-        '''The path the submit tests post to.'''
-        return self.submit_path or self.prefix
     # The server's name on server_up (its SERVER_NAME).
     heartbeat_job = ''
 
@@ -46,66 +39,6 @@ class QueueServerSuite(QueueSuiteBase):
         '''A submit body, as the request model serialises it.'''
         return SubmitRequestBody(guild_id=7, media_request=request or self.request(7),
                                  **fields).model_dump(mode='json')
-
-    # -- submit ------------------------------------------------------------------------------
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize('kind', ['plain', 'playlist_add'])
-    async def test_submit_hands_the_worker_the_request_and_priority(self, kind):
-        '''The worker gets the guild, the priority and the request as the kind it was sent (a plain request or a
-        playlist add), and the caller is told it was accepted.'''
-        sent = self.request(7) if kind == 'plain' else playlist_add_request(7)
-        worker, tc = self.served_client()
-        async with tc:
-            resp = await tc.post(self.submit_at, json=self.submit_body(sent, priority=2))
-            body = await resp.json()
-        assert (resp.status, body) == (202, {'status': 'ok'})
-        worker.submit.assert_awaited_once()
-        args, kwargs = worker.submit.await_args
-        assert args[0] == 7
-        assert type(args[1]) is type(sent)  # pylint: disable=unidiomatic-typecheck
-        assert args[1].search_result.raw_search_string == sent.search_result.raw_search_string
-        assert kwargs['priority'] == 2
-        assert isinstance(args[1], PlaylistAddRequest) is (kind == 'playlist_add')
-
-    @pytest.mark.parametrize('rejection', [PutsBlocked, QueueFull])
-    @pytest.mark.asyncio
-    async def test_a_refusal_is_its_declared_status_and_names_the_exception(self, rejection):
-        '''A refusal is a deterministic answer, not a fault: the status the contract declares for it, with the
-        exception's class name for the client to turn back into the exception.
-
-        Parametrised against SUBMIT_REJECTION_STATUS as well, so adding an entry to the mapping without wiring the
-        server's catch fails here and not as a silent 500.'''
-        assert rejection in SUBMIT_REJECTION_STATUS
-        worker, tc = self.served_client()
-        worker.submit.side_effect = rejection('refused')
-        async with tc:
-            resp = await tc.post(self.submit_at, json=self.submit_body())
-            body = await resp.json()
-        assert resp.status == SUBMIT_REJECTION_STATUS[rejection]
-        assert body == {'status': 'rejected', 'reason': rejection.__name__, 'detail': 'refused'}
-
-    @pytest.mark.asyncio
-    async def test_a_refusal_leaves_the_server_span_ok(self, mocker):
-        '''A refusal is a decision, so the request's span ends OK or every blocked-guild submit reads as an error.'''
-        exporter = record_spans(mocker)
-        worker, tc = self.served_client()
-        worker.submit.side_effect = PutsBlocked('blocked')
-        async with tc:
-            await tc.post(self.submit_at, json=self.submit_body())
-        (span,) = [s for s in exporter.get_finished_spans() if s.kind.name == 'SERVER']
-        assert span.name.startswith('POST ')
-        assert span.status.status_code.name != 'ERROR'
-        assert span.attributes['queue.submit_rejection'] == 'PutsBlocked'
-
-    @pytest.mark.asyncio
-    async def test_a_genuine_fault_is_still_a_500(self):
-        '''Only the two queue-contract exceptions are translated; anything else is a real server fault.'''
-        worker, tc = self.served_client()
-        worker.submit.side_effect = RuntimeError('boom')
-        async with tc:
-            resp = await tc.post(self.submit_at, json=self.submit_body())
-        assert resp.status == 500
 
     # -- clear / block -----------------------------------------------------------------------
 
@@ -147,8 +80,6 @@ class QueueServerSuite(QueueSuiteBase):
     # -- refusing a body, draining, heartbeat ------------------------------------------------
 
     @pytest.mark.parametrize('suffix, body', [
-        ('', {'priority': 1}),
-        ('', {'guild_id': 7, 'media_request': {'not': 'a request'}}),
         ('/clear', {}),
         ('/clear', {'guild_id': 7, 'preserve_playlist_adds': 'maybe'}),
         ('/block', {}),
@@ -159,7 +90,7 @@ class QueueServerSuite(QueueSuiteBase):
         bool) is a 422, and nothing reaches the worker.'''
         worker, tc = self.served_client()
         async with tc:
-            resp = await tc.post(f'{self.prefix}{suffix}' if suffix else self.submit_at, json=body)
+            resp = await tc.post(f'{self.prefix}{suffix}', json=body)
         assert resp.status == 422
         worker.submit.assert_not_awaited()
         worker.clear_guild_queue.assert_not_awaited()
@@ -192,3 +123,80 @@ class QueueServerSuite(QueueSuiteBase):
         assert observation.value == 0
         assert observation.attributes == {'server': self.heartbeat_job}
         assert server.server_name == self.heartbeat_job
+
+
+class QueueServerSuite(QueueServerBase):
+    '''Every case, for a server that also takes submits.'''
+
+    # -- submit ------------------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize('kind', ['plain', 'playlist_add'])
+    async def test_submit_hands_the_worker_the_request_and_priority(self, kind):
+        '''The worker gets the guild, the priority and the request as the kind it was sent (a plain request or a
+        playlist add), and the caller is told it was accepted.'''
+        sent = self.request(7) if kind == 'plain' else playlist_add_request(7)
+        worker, tc = self.served_client()
+        async with tc:
+            resp = await tc.post(self.prefix, json=self.submit_body(sent, priority=2))
+            body = await resp.json()
+        assert (resp.status, body) == (202, {'status': 'ok'})
+        worker.submit.assert_awaited_once()
+        args, kwargs = worker.submit.await_args
+        assert args[0] == 7
+        assert type(args[1]) is type(sent)  # pylint: disable=unidiomatic-typecheck
+        assert args[1].search_result.raw_search_string == sent.search_result.raw_search_string
+        assert kwargs['priority'] == 2
+        assert isinstance(args[1], PlaylistAddRequest) is (kind == 'playlist_add')
+
+    @pytest.mark.parametrize('rejection', [PutsBlocked, QueueFull])
+    @pytest.mark.asyncio
+    async def test_a_refusal_is_its_declared_status_and_names_the_exception(self, rejection):
+        '''A refusal is a deterministic answer, not a fault: the status the contract declares for it, with the
+        exception's class name for the client to turn back into the exception.
+
+        Parametrised against SUBMIT_REJECTION_STATUS as well, so adding an entry to the mapping without wiring the
+        server's catch fails here and not as a silent 500.'''
+        assert rejection in SUBMIT_REJECTION_STATUS
+        worker, tc = self.served_client()
+        worker.submit.side_effect = rejection('refused')
+        async with tc:
+            resp = await tc.post(self.prefix, json=self.submit_body())
+            body = await resp.json()
+        assert resp.status == SUBMIT_REJECTION_STATUS[rejection]
+        assert body == {'status': 'rejected', 'reason': rejection.__name__, 'detail': 'refused'}
+
+    @pytest.mark.asyncio
+    async def test_a_refusal_leaves_the_server_span_ok(self, mocker):
+        '''A refusal is a decision, so the request's span ends OK or every blocked-guild submit reads as an error.'''
+        exporter = record_spans(mocker)
+        worker, tc = self.served_client()
+        worker.submit.side_effect = PutsBlocked('blocked')
+        async with tc:
+            await tc.post(self.prefix, json=self.submit_body())
+        (span,) = [s for s in exporter.get_finished_spans() if s.kind.name == 'SERVER']
+        assert span.name.startswith('POST ')
+        assert span.status.status_code.name != 'ERROR'
+        assert span.attributes['queue.submit_rejection'] == 'PutsBlocked'
+
+    @pytest.mark.asyncio
+    async def test_a_genuine_fault_is_still_a_500(self):
+        '''Only the two queue-contract exceptions are translated; anything else is a real server fault.'''
+        worker, tc = self.served_client()
+        worker.submit.side_effect = RuntimeError('boom')
+        async with tc:
+            resp = await tc.post(self.prefix, json=self.submit_body())
+        assert resp.status == 500
+
+    @pytest.mark.parametrize('body', [
+        {'priority': 1},
+        {'guild_id': 7, 'media_request': {'not': 'a request'}},
+    ])
+    @pytest.mark.asyncio
+    async def test_submit_rejects_a_malformed_body(self, body):
+        '''A body the request model refuses is a 422, and nothing reaches the worker.'''
+        worker, tc = self.served_client()
+        async with tc:
+            resp = await tc.post(self.prefix, json=body)
+        assert resp.status == 422
+        worker.submit.assert_not_awaited()

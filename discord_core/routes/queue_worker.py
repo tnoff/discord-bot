@@ -37,28 +37,28 @@ class QueueWorkerRoutes:
     instantiated per prefix. `submit` is the bare prefix itself, with no suffix,
     which is why it cannot be derived by appending a name.
     '''
-    submit: Route
+    submit: Route | None
     clear: Route
     block: Route
-    #: The prefix the clear and block routes hang off, which is the submit route's own template unless submit
-    #: is held at an older major (see `at_prefix`).
+    #: The prefix the routes hang off. The submit route is the bare prefix itself, and the search pod's group has
+    #: none (see `at_prefix`), so it cannot be read off it.
     prefix: str
 
     @property
     def all(self) -> tuple[Route, ...]:
         '''Every route in this group, for the drift test and the subset check.'''
-        return (self.submit, self.clear, self.block)
+        return tuple(route for route in (self.submit, self.clear, self.block) if route is not None)
 
 
-def at_prefix(prefix: str, submit_path: str | None = None) -> QueueWorkerRoutes:
+def at_prefix(prefix: str, submit: bool = True) -> QueueWorkerRoutes:
     '''
     Build the queue-worker route set for one pod's prefix.
 
-    submit_path : where the submit route is answered when it is not the bare prefix. A route held at an older
-        major keeps its own path there (a route with no twin under the current major is not aliased).
+    submit : False for a pod that takes no submit over HTTP: its group has no submit route, and its server
+        and client have none to call.
     '''
     return QueueWorkerRoutes(
-        submit=Route('POST', submit_path or prefix),
+        submit=Route('POST', prefix) if submit else None,
         clear=Route('POST', f'{prefix}/clear'),
         block=Route('POST', f'{prefix}/block'),
         prefix=prefix,
@@ -69,9 +69,9 @@ def at_prefix(prefix: str, submit_path: str | None = None) -> QueueWorkerRoutes:
 DOWNLOADS = at_prefix(versions.versioned('discord_downloader', '/downloads'))
 #: The search pod's set. Shares the search pod with the media-search seam's
 #: /search/spotify and /search/youtube, which live in routes/media_search.py.
-#: Its submit route is the one v4 dropped (#1254): nothing calls it, and the search pod's own workers enqueue
-#: straight onto the Redis queue. Still answered at /v3, as its own route, until /v3 is retired.
-YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'), '/v3/search/ytmusic')
+#: Without a submit route: v4 dropped it (#1254). Nothing called it, and the search pod's own workers enqueue straight
+#: onto the Redis queue.
+YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'), submit=False)
 
 #: Both groups, for a test that wants every route this seam serves anywhere.
 ALL = DOWNLOADS.all + YTMUSIC.all

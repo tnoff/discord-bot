@@ -20,12 +20,6 @@ from testing.contracts.model import Contract, reply
 def contracts_for(routes: queue_worker_routes.QueueWorkerRoutes, noun: str) -> dict:
     '''The routes of one prefix, described for the `noun` the pod works through.'''
     contracts = {
-        routes.submit: Contract(
-            f'Queue a request for {noun}.', request=SubmitRequestBody,
-            replies=(reply(202, out.SubmitAcceptedResponse),
-                     reply(409, out.SubmitRejectedResponse, doc='The guild is blocked.'),
-                     reply(429, out.SubmitRejectedResponse, doc='The queue is full.'),
-                     reply(422, doc='guild_id or media_request is missing or invalid.'))),
         routes.clear: Contract(
             "Drop a guild's pending requests, returning what was dropped.", request=ClearRequestBody,
             replies=(reply(200, out.ClearGuildResponse), reply(422, doc='guild_id is missing.'))),
@@ -33,6 +27,13 @@ def contracts_for(routes: queue_worker_routes.QueueWorkerRoutes, noun: str) -> d
             'Refuse new requests for a guild.', request=BlockRequestBody,
             replies=(reply(200, out.BlockResponse), reply(422, doc='guild_id is missing.'))),
     }
+    if routes.submit is not None:
+        contracts[routes.submit] = Contract(
+            f'Queue a request for {noun}.', request=SubmitRequestBody,
+            replies=(reply(202, out.SubmitAcceptedResponse),
+                     reply(409, out.SubmitRejectedResponse, doc='The guild is blocked.'),
+                     reply(429, out.SubmitRejectedResponse, doc='The queue is full.'),
+                     reply(422, doc='guild_id or media_request is missing or invalid.')))
     return contracts
 
 

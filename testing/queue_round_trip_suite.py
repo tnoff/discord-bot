@@ -22,8 +22,8 @@ from testing.queue_worker_support import FakeQueueWorker, QueueSuiteBase, playli
 from testing.tracing_support import record_spans
 
 
-class QueueRoundTripSuite(QueueSuiteBase):
-    '''Cases that need a real client and a real server together.'''
+class QueueRoundTripBase(QueueSuiteBase):
+    '''The cases a pod that takes no submit passes: a real client and a real server, clear and block.'''
 
     def make_pod(self, worker=None):
         '''A (worker, TestClient) pair: a real server over a fake worker.'''
@@ -33,6 +33,29 @@ class QueueRoundTripSuite(QueueSuiteBase):
     def make_client(self, tc):
         '''A real client pointed at the TestClient's server.'''
         return self.client_cls(str(tc.make_url('')), session=tc.session)
+
+    @pytest.mark.asyncio
+    async def test_a_clear_round_trip_preserves_what_the_predicate_keeps(self):
+        '''The predicate becomes a flag on the wire and a predicate again in the pod: the playlist add is kept (its
+        bundle reported back) and only the download is dropped, deserialised back to a request.'''
+        _, tc = self.make_pod(FakeQueueWorker(clear_items=[
+            self.request(7), playlist_add_request(7, bundle_uuid='keep-bundle')]))
+        async with tc:
+            result = await self.make_client(tc).clear_guild_queue(7, preserve_predicate=lambda r: not r.download_file)
+        assert [item.download_file for item in result.dropped] == [True]
+        assert result.preserved_bundle_uuids == {'keep-bundle'}
+
+    @pytest.mark.asyncio
+    async def test_a_block_round_trip_blocks_the_guild(self):
+        '''block_guild reaches the worker and reports True.'''
+        worker, tc = self.make_pod()
+        async with tc:
+            assert await self.make_client(tc).block_guild(7) is True
+        worker.block_guild.assert_awaited_once_with(7)
+
+
+class QueueRoundTripSuite(QueueRoundTripBase):
+    '''Every case, for a pod that also takes submits: the refusals and the span behaviour of a submit.'''
 
     @pytest.mark.asyncio
     async def test_a_submit_reaches_the_worker_with_its_priority(self):
@@ -97,22 +120,3 @@ class QueueRoundTripSuite(QueueSuiteBase):
         by_kind = {s.kind.name: s.name for s in exporter.get_finished_spans()}
         assert by_kind['CLIENT'] == by_kind['SERVER']
         assert by_kind['CLIENT'].startswith('POST ')
-
-    @pytest.mark.asyncio
-    async def test_a_clear_round_trip_preserves_what_the_predicate_keeps(self):
-        '''The predicate becomes a flag on the wire and a predicate again in the pod: the playlist add is kept (its
-        bundle reported back) and only the download is dropped, deserialised back to a request.'''
-        _, tc = self.make_pod(FakeQueueWorker(clear_items=[
-            self.request(7), playlist_add_request(7, bundle_uuid='keep-bundle')]))
-        async with tc:
-            result = await self.make_client(tc).clear_guild_queue(7, preserve_predicate=lambda r: not r.download_file)
-        assert [item.download_file for item in result.dropped] == [True]
-        assert result.preserved_bundle_uuids == {'keep-bundle'}
-
-    @pytest.mark.asyncio
-    async def test_a_block_round_trip_blocks_the_guild(self):
-        '''block_guild reaches the worker and reports True.'''
-        worker, tc = self.make_pod()
-        async with tc:
-            assert await self.make_client(tc).block_guild(7) is True
-        worker.block_guild.assert_awaited_once_with(7)

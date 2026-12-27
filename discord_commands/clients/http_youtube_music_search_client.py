@@ -1,7 +1,7 @@
 '''
 Cog-facing YouTube-Music search client.
 
-HttpYoutubeMusicSearchClient forwards the submit/clear/block half of the
+HttpYoutubeMusicSearchClient forwards the clear/block half of the
 cog-facing YoutubeMusicSearchClient Protocol surface to a standalone search pod,
 over the shared HttpQueueWorkerClient base.  It is the only implementation any
 deployment builds.
@@ -35,7 +35,7 @@ class HttpYoutubeMusicSearchClient(HttpQueueWorkerClient):
     YoutubeMusicSearchClient that forwards the cog-facing surface to a remote
     search pod.
 
-    Producer calls (submit / block_guild / clear_guild_queue) POST to the pod's
+    Producer calls (block_guild / clear_guild_queue) POST to the pod's
     YoutubeMusicSearchHttpServer; the cached read surface (failure_summary /
     backoff_seconds_remaining / queue_size) is refreshed by the shared background
     poller from GET /search/ytmusic/status.  Everything comes from HttpQueueWorkerClient —

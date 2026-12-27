@@ -43,13 +43,54 @@ class QueueClientBase(QueueSuiteBase):
         return self.client_cls(str(tc.make_url('')), session=tc.session, **kwargs)
 
 
-class QueueClientSuite(QueueClientBase):
-    '''The producer half every HTTP queue-worker client must pass: submit, clear and block.'''
+class QueueClientProducerBase(QueueClientBase):
+    '''The producer half every HTTP queue-worker client must pass, submit aside: clear and block.'''
 
     @pytest.fixture(autouse=True)
     def _request_spans(self, monkeypatch):
         '''The suite asserts the spans a pod's client emits, and a pod's main turns request spans on.'''
         monkeypatch.setattr(HttpClientMixin, 'TRACE_REQUESTS', True)
+
+    # -- clear / block -----------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_clear_with_a_predicate_asks_the_pod_to_preserve_playlist_adds(self):
+        '''A predicate cannot cross HTTP, so supplying one sends the flag; what the pod dropped comes back as the
+        requests it was, and the bundles it kept as a set.'''
+        stub = self.make_stub()
+        stub.script(self.routes.clear, out.ClearGuildResponse(
+            dropped=[self.request(7).model_dump(mode='json')], preserved_bundle_uuids=['keep-bundle']))
+        async with serving(stub) as tc:
+            result = await self.make_client(tc).clear_guild_queue(7, preserve_predicate=lambda r: not r.download_file)
+        assert stub.calls_to(self.routes.clear) == [{'guild_id': 7, 'preserve_playlist_adds': True}]
+        assert [type(item) for item in result.dropped] == [MediaRequest]
+        assert result.preserved_bundle_uuids == {'keep-bundle'}
+
+    @pytest.mark.asyncio
+    async def test_clear_without_a_predicate_keeps_nothing(self):
+        '''No predicate sends the flag as false, and each dropped request comes back as its own kind.'''
+        stub = self.make_stub()
+        stub.script(self.routes.clear, out.ClearGuildResponse(
+            dropped=[self.request(7).model_dump(mode='json'), playlist_add_request(7).model_dump(mode='json')],
+            preserved_bundle_uuids=[]))
+        async with serving(stub) as tc:
+            result = await self.make_client(tc).clear_guild_queue(7)
+        assert stub.calls_to(self.routes.clear) == [{'guild_id': 7, 'preserve_playlist_adds': False}]
+        assert [type(item) for item in result.dropped] == [MediaRequest, PlaylistAddRequest]
+        assert result.preserved_bundle_uuids == set()
+
+    @pytest.mark.asyncio
+    async def test_block_guild_posts_the_guild_and_returns_true(self):
+        '''block_guild sends the guild to the block route.'''
+        stub = self.make_stub()
+        stub.script(self.routes.block, out.BlockResponse())
+        async with serving(stub) as tc:
+            assert await self.make_client(tc).block_guild(7) is True
+        assert stub.calls_to(self.routes.block) == [{'guild_id': 7}]
+
+
+class QueueClientSuite(QueueClientProducerBase):
+    '''Every case, for a client that also submits.'''
 
     # -- submit ------------------------------------------------------------------------------
 
@@ -103,40 +144,3 @@ class QueueClientSuite(QueueClientBase):
         (span,) = [s for s in exporter.get_finished_spans() if s.kind.name == 'CLIENT']
         assert span.name.startswith('POST ')
         assert span.attributes['http.status_code'] == 409
-
-    # -- clear / block -----------------------------------------------------------------------
-
-    @pytest.mark.asyncio
-    async def test_clear_with_a_predicate_asks_the_pod_to_preserve_playlist_adds(self):
-        '''A predicate cannot cross HTTP, so supplying one sends the flag; what the pod dropped comes back as the
-        requests it was, and the bundles it kept as a set.'''
-        stub = self.make_stub()
-        stub.script(self.routes.clear, out.ClearGuildResponse(
-            dropped=[self.request(7).model_dump(mode='json')], preserved_bundle_uuids=['keep-bundle']))
-        async with serving(stub) as tc:
-            result = await self.make_client(tc).clear_guild_queue(7, preserve_predicate=lambda r: not r.download_file)
-        assert stub.calls_to(self.routes.clear) == [{'guild_id': 7, 'preserve_playlist_adds': True}]
-        assert [type(item) for item in result.dropped] == [MediaRequest]
-        assert result.preserved_bundle_uuids == {'keep-bundle'}
-
-    @pytest.mark.asyncio
-    async def test_clear_without_a_predicate_keeps_nothing(self):
-        '''No predicate sends the flag as false, and each dropped request comes back as its own kind.'''
-        stub = self.make_stub()
-        stub.script(self.routes.clear, out.ClearGuildResponse(
-            dropped=[self.request(7).model_dump(mode='json'), playlist_add_request(7).model_dump(mode='json')],
-            preserved_bundle_uuids=[]))
-        async with serving(stub) as tc:
-            result = await self.make_client(tc).clear_guild_queue(7)
-        assert stub.calls_to(self.routes.clear) == [{'guild_id': 7, 'preserve_playlist_adds': False}]
-        assert [type(item) for item in result.dropped] == [MediaRequest, PlaylistAddRequest]
-        assert result.preserved_bundle_uuids == set()
-
-    @pytest.mark.asyncio
-    async def test_block_guild_posts_the_guild_and_returns_true(self):
-        '''block_guild sends the guild to the block route.'''
-        stub = self.make_stub()
-        stub.script(self.routes.block, out.BlockResponse())
-        async with serving(stub) as tc:
-            assert await self.make_client(tc).block_guild(7) is True
-        assert stub.calls_to(self.routes.block) == [{'guild_id': 7}]

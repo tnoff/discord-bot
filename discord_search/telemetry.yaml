@@ -5,10 +5,6 @@ ignore:
   - s3_client
   - test
 logs:
-  aiohttp.server:
-    fields: {}
-    levels:
-    - ERROR
   discord_core.cli._lib.worker_pod:
     fields: {}
     levels:
@@ -319,30 +315,6 @@ spans:
         - '0'
     description: Register a track request with the broker
     kind: client
-  POST /v3/search/ytmusic:
-    attributes:
-      api_version:
-        values:
-        - v3
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v3/search/ytmusic
-      http.status_code:
-        values:
-        - '202'
-        - '409'
-        - '422'
-        - '429'
-        - '500'
-      queue.submit_rejection:
-        values:
-        - PutsBlocked
-        - QueueFull
-    description: Serve a POST request on /v2/search/ytmusic
-    kind: server
   POST /v4/search/input:
     attributes:
       api_version:

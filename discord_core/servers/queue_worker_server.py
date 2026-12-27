@@ -82,11 +82,10 @@ class QueueWorkerHttpServer(AiohttpServerBase):
     def build_app(self) -> web.Application:
         '''Build and return the aiohttp Application. Exposed for testing.'''
         app = web.Application(middlewares=[self._get_drain_middleware()])
-        self.register_seam_routes(app, {
-            self.ROUTES.submit: self._handle_submit,
-            self.ROUTES.clear: self._handle_clear,
-            self.ROUTES.block: self._handle_block,
-        })
+        handlers = {self.ROUTES.clear: self._handle_clear, self.ROUTES.block: self._handle_block}
+        if self.ROUTES.submit is not None:
+            handlers[self.ROUTES.submit] = self._handle_submit
+        self.register_seam_routes(app, handlers)
         return app
 
     async def _handle_submit(self, request: web.Request) -> web.Response:

@@ -81,6 +81,44 @@ class HttpQueueWorkerClient(HttpClientMixin):
             # healthy peer into a permanent breach.
             cls.ROUTES_CALLED = routes.all
 
+    async def block_guild(self, guild_id: int) -> bool:
+        '''POST {prefix}/block — refuse subsequent submits for this guild.'''
+        async with self.op_span(f'{self.SPAN_PREFIX}.block'):
+            await self._call_route(self.ROUTES.block, BlockRequestBody(guild_id=guild_id).model_dump())
+        return True
+
+    async def clear_guild_queue(self, guild_id: int,
+                                preserve_predicate: Callable[[MediaRequest], bool] | None = None,
+                                ) -> ClearGuildResult:
+        '''POST {prefix}/clear — drop the guild's pending requests.
+
+        A predicate can't cross HTTP, so we forward preserve_playlist_adds=True when
+        a predicate is supplied (the cog only passes one to preserve the metadata-only
+        playlist-add items); the worker pod translates that to a server-side predicate.
+        The response carries the dropped requests (so the cog can still push their
+        DISCARDED lifecycle states from the bot pod) and the bundle_uuids the pod
+        preserved (so the cog skips deleting those bundles — the reconciliation the
+        in-memory client does in-process).
+        '''
+        body = ClearRequestBody(guild_id=guild_id,
+                                preserve_playlist_adds=preserve_predicate is not None).model_dump()
+        async with self.op_span(f'{self.SPAN_PREFIX}.clear'):
+            resp = await self._call_route(self.ROUTES.clear, body)
+        resp = resp or {}
+        return ClearGuildResult(
+            dropped=[parse_media_request(item) for item in resp.get('dropped', [])],
+            preserved_bundle_uuids=set(resp.get('preserved_bundle_uuids', [])),
+        )
+
+
+class HttpSubmittingQueueWorkerClient(HttpQueueWorkerClient):
+    '''
+    A queue-worker client for a pod that also takes submits over HTTP: the downloader's.
+
+    The search pod takes none (its own workers enqueue straight onto its Redis queue, #1254), so its client
+    is the base and has no `submit` to call.
+    '''
+
     @staticmethod
     def _build_submit_body(guild_id: int, media_request: MediaRequest,
                            priority: int | None) -> dict:
@@ -114,32 +152,3 @@ class HttpQueueWorkerClient(HttpClientMixin):
                 span.set_attributes({AttributeNaming.SUBMIT_REJECTION.value: rejection_type.__name__})
         if rejection is not None:
             raise rejection
-
-    async def block_guild(self, guild_id: int) -> bool:
-        '''POST {prefix}/block — refuse subsequent submits for this guild.'''
-        async with self.op_span(f'{self.SPAN_PREFIX}.block'):
-            await self._call_route(self.ROUTES.block, BlockRequestBody(guild_id=guild_id).model_dump())
-        return True
-
-    async def clear_guild_queue(self, guild_id: int,
-                                preserve_predicate: Callable[[MediaRequest], bool] | None = None,
-                                ) -> ClearGuildResult:
-        '''POST {prefix}/clear — drop the guild's pending requests.
-
-        A predicate can't cross HTTP, so we forward preserve_playlist_adds=True when
-        a predicate is supplied (the cog only passes one to preserve the metadata-only
-        playlist-add items); the worker pod translates that to a server-side predicate.
-        The response carries the dropped requests (so the cog can still push their
-        DISCARDED lifecycle states from the bot pod) and the bundle_uuids the pod
-        preserved (so the cog skips deleting those bundles — the reconciliation the
-        in-memory client does in-process).
-        '''
-        body = ClearRequestBody(guild_id=guild_id,
-                                preserve_playlist_adds=preserve_predicate is not None).model_dump()
-        async with self.op_span(f'{self.SPAN_PREFIX}.clear'):
-            resp = await self._call_route(self.ROUTES.clear, body)
-        resp = resp or {}
-        return ClearGuildResult(
-            dropped=[parse_media_request(item) for item in resp.get('dropped', [])],
-            preserved_bundle_uuids=set(resp.get('preserved_bundle_uuids', [])),
-        )

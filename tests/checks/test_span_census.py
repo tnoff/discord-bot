@@ -32,16 +32,17 @@ def test_trace_linking_doc_is_current():
 
 
 def test_subclass_fanout_resolves_the_queue_worker_span_prefix():
-    '''`HttpQueueWorkerClient.submit/block/clear` declare `SPAN_PREFIX` with no
-    default -- only `HttpDownloadClient` ('downloader') and
+    '''`HttpQueueWorkerClient.block/clear` and `HttpSubmittingQueueWorkerClient.submit` declare
+    `SPAN_PREFIX` with no default -- only `HttpDownloadClient` ('downloader') and
     `HttpYoutubeMusicSearchClient` ('youtube_music_search') supply real
-    values. Pins the fan-out behaviour the resolver depends on for this
-    (and the `HttpStoreBase`/per-store) call sites.
+    values, and the search client has no submit (#1254). Pins the fan-out
+    behaviour the resolver depends on for this (and the `HttpStoreBase`/per-store)
+    call sites.
     '''
     resolved, _exempt = measure()
     names = {e.name for e in resolved}
     assert 'downloader.submit' in names
-    assert 'youtube_music_search.submit' in names
+    assert 'youtube_music_search.submit' not in names
     assert 'downloader.block' in names
     assert 'youtube_music_search.block' in names
 

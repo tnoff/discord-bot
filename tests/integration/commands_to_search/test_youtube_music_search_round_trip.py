@@ -10,10 +10,10 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_commands.clients.http_youtube_music_search_client import HttpYoutubeMusicSearchClient
 from discord_search.servers.youtube_music_search_server import YoutubeMusicSearchHttpServer
 
-from testing.queue_round_trip_suite import QueueRoundTripSuite
+from testing.queue_round_trip_suite import QueueRoundTripBase
 
 
-class TestYoutubeMusicSearchRoundTrip(QueueRoundTripSuite):
+class TestYoutubeMusicSearchRoundTrip(QueueRoundTripBase):
     '''The shared round trips, between the bot's client and the search pod.'''
     client_cls = HttpYoutubeMusicSearchClient
     server_cls = YoutubeMusicSearchHttpServer
