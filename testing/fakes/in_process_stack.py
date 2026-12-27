@@ -74,7 +74,6 @@ def attach_in_process_broker(cog: Any, video_cache: Optional[Any] = None,
             config.download.cache.max_cache_files,
             partial(async_mock_session, db_engine),
             max_cache_size_bytes=(max_mb * 1024 * 1024 if max_mb else None),
-            storage_type='s3',
         )
     broker = AsyncioBroker(
         video_cache=video_cache,

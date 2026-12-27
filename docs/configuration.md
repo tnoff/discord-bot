@@ -208,7 +208,7 @@ Configure with:
     backup.*                         — enabled, bucket, interval_seconds, retry_seconds,
                                        staging_dir, key: back the SQLite file up to object
                                        storage on a timer (see docs/db_backup.md)
-    music.download.cache             — VideoCache catalog config. Disabled or
+    music.download.cache             — cache link config. Disabled or
                                        absent means the video_cache routes are
                                        not registered at all and answer 404,
                                        which is the server's designed behaviour
