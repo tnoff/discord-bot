@@ -18,6 +18,20 @@ def test_queue_worker_prefixes_build_the_three_routes():
     assert routes.all == (routes.submit, routes.clear, routes.block)
 
 
+def test_a_submit_route_held_at_an_older_major_keeps_its_own_path():
+    '''clear and block hang off the prefix; submit sits where `submit_path` says, so it is not aliased'''
+    routes = queue_worker.at_prefix('/v4/x', '/v3/x')
+    assert routes.submit == Route('POST', '/v3/x')
+    assert routes.clear == Route('POST', '/v4/x/clear')
+    assert routes.prefix == '/v4/x'
+
+
+def test_ytmusic_submit_is_only_answered_at_the_older_major():
+    '''v4 dropped POST /search/ytmusic; /v3 still answers it until that major is retired'''
+    assert queue_worker.YTMUSIC.submit == Route('POST', '/v3/search/ytmusic')
+    assert queue_worker.YTMUSIC.clear.template == under('discord_search', '/search/ytmusic/clear')
+
+
 def test_queue_worker_serves_downloads_and_ytmusic_prefixes():
     '''The registry lists six routes across the two pods, with no overlap'''
     assert queue_worker.DOWNLOADS.prefix == under('discord_downloader', '/downloads')

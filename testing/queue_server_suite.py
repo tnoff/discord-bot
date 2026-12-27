@@ -22,6 +22,13 @@ class QueueServerSuite(QueueSuiteBase):
     '''Cases every queue-worker HTTP server must pass.'''
     # The server's route prefix, e.g. '/v2/downloads'.
     prefix = ''
+    # Where submit is answered, when that is not the bare prefix (the search pod holds it at an older major).
+    submit_path = ''
+
+    @property
+    def submit_at(self) -> str:
+        '''The path the submit tests post to.'''
+        return self.submit_path or self.prefix
     # The server's name on server_up (its SERVER_NAME).
     heartbeat_job = ''
 
@@ -50,7 +57,7 @@ class QueueServerSuite(QueueSuiteBase):
         sent = self.request(7) if kind == 'plain' else playlist_add_request(7)
         worker, tc = self.served_client()
         async with tc:
-            resp = await tc.post(self.prefix, json=self.submit_body(sent, priority=2))
+            resp = await tc.post(self.submit_at, json=self.submit_body(sent, priority=2))
             body = await resp.json()
         assert (resp.status, body) == (202, {'status': 'ok'})
         worker.submit.assert_awaited_once()
@@ -73,7 +80,7 @@ class QueueServerSuite(QueueSuiteBase):
         worker, tc = self.served_client()
         worker.submit.side_effect = rejection('refused')
         async with tc:
-            resp = await tc.post(self.prefix, json=self.submit_body())
+            resp = await tc.post(self.submit_at, json=self.submit_body())
             body = await resp.json()
         assert resp.status == SUBMIT_REJECTION_STATUS[rejection]
         assert body == {'status': 'rejected', 'reason': rejection.__name__, 'detail': 'refused'}
@@ -85,7 +92,7 @@ class QueueServerSuite(QueueSuiteBase):
         worker, tc = self.served_client()
         worker.submit.side_effect = PutsBlocked('blocked')
         async with tc:
-            await tc.post(self.prefix, json=self.submit_body())
+            await tc.post(self.submit_at, json=self.submit_body())
         (span,) = [s for s in exporter.get_finished_spans() if s.kind.name == 'SERVER']
         assert span.name.startswith('POST ')
         assert span.status.status_code.name != 'ERROR'
@@ -97,7 +104,7 @@ class QueueServerSuite(QueueSuiteBase):
         worker, tc = self.served_client()
         worker.submit.side_effect = RuntimeError('boom')
         async with tc:
-            resp = await tc.post(self.prefix, json=self.submit_body())
+            resp = await tc.post(self.submit_at, json=self.submit_body())
         assert resp.status == 500
 
     # -- clear / block -----------------------------------------------------------------------
