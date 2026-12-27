@@ -16,17 +16,17 @@ from typing import ClassVar
 from discord_core.routes import queue_worker as queue_worker_routes
 from discord_core.routes.queue_worker import QueueWorkerRoutes
 
-from discord_core.clients.http_queue_worker_client import HttpQueueWorkerClient
+from discord_core.clients.http_queue_worker_client import HttpSubmittingQueueWorkerClient
 
 __all__ = ['HttpDownloadClient']
 
 
-class HttpDownloadClient(HttpQueueWorkerClient):
+class HttpDownloadClient(HttpSubmittingQueueWorkerClient):
     '''
     DownloadClient that forwards the cog-facing surface to a remote downloader pod.
 
     The whole surface — producer calls (submit / block_guild / clear_guild_queue)
-    against the downloader's DownloadHttpServer — lives on HttpQueueWorkerClient,
+    against the downloader's DownloadHttpServer — lives on HttpQueueWorkerClient and HttpSubmittingQueueWorkerClient,
     which the search pod's client shares.  Only the route and span prefixes differ.
 
     There is no `run` or `local_worker`: the download consumer loop runs in the

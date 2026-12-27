@@ -8,12 +8,12 @@ from discord_core.cogs.music_helpers.common import SearchType
 
 from discord_search.servers.youtube_music_search_server import YoutubeMusicSearchHttpServer
 
-from testing.queue_server_suite import QueueServerSuite
+from testing.queue_server_suite import QueueServerBase
 from testing.queue_worker_support import FakeQueueWorker
 from testing.api_paths import under
 
 
-class TestYoutubeMusicSearchHttpServer(QueueServerSuite):
+class TestYoutubeMusicSearchHttpServer(QueueServerBase):
     '''The shared queue-server cases, against the search pod.
 
     The heartbeat job is the search pod's own label, NOT `youtube_music_search`, which the bot cog's search loop
@@ -21,8 +21,6 @@ class TestYoutubeMusicSearchHttpServer(QueueServerSuite):
     '''
     server_cls = YoutubeMusicSearchHttpServer
     prefix = under('discord_search', '/search/ytmusic')
-    # v4 dropped the submit route; the pod answers it at /v3 until that major is retired (#1254).
-    submit_path = '/v3/search/ytmusic'
     request_search_type = SearchType.SEARCH
     request_search_string = 'some song name'
     heartbeat_job = 'youtube_music_search_server'

@@ -1,6 +1,6 @@
 '''
 The queue-worker seam, served twice: by the downloader at /downloads and by the search pod at
-/search/ytmusic. The four routes are the same shape, so one table is built per prefix.
+/search/ytmusic. The routes are the same shape, so one table is built per prefix; the search pod's has no submit.
 '''
 from unittest.mock import AsyncMock
 
@@ -69,16 +69,17 @@ async def one_queued(env) -> dict:
 def operations(contracts: dict, routes: queue_worker_routes.QueueWorkerRoutes) -> dict:
     '''The shared contract of one prefix, with the calls that prove it on the serving pod.'''
     operations_by_route = {
-        routes.submit: operation(contracts[routes.submit], (
-            Call(202, body=submit_body()),
-            Call(409, body=submit_body(), arrange=blocked),
-            Call(429, body=submit_body(), arrange=full),
-            Call(422, body={}))),
         routes.clear: operation(contracts[routes.clear], (
             Call(200, body={'guild_id': GUILD}, arrange=one_queued), Call(422, body={}))),
         routes.block: operation(contracts[routes.block], (
             Call(200, body={'guild_id': GUILD}), Call(422, body={}))),
     }
+    if routes.submit is not None:
+        operations_by_route[routes.submit] = operation(contracts[routes.submit], (
+            Call(202, body=submit_body()),
+            Call(409, body=submit_body(), arrange=blocked),
+            Call(429, body=submit_body(), arrange=full),
+            Call(422, body={})))
     return operations_by_route
 
 

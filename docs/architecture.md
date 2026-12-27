@@ -183,7 +183,7 @@ composite app.
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpGuildRolesClient` | 12 |
 | `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 1 |
 | `discord-commands` | `discord-downloader` | queue_worker | `/v2/downloads` | `HttpDownloadClient` | 3 |
-| `discord-commands` | `discord-search` | queue_worker | `/v4/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 3 |
+| `discord-commands` | `discord-search` | queue_worker | `/v4/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 2 |
 | `discord-db` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
 | `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
@@ -201,7 +201,7 @@ composite app.
 | database | `discord-db` | `discord-broker`, `discord-commands` | 29 |
 | dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-db`, `discord-gateway` | 12 |
 | media_search | `discord-search` | `discord-commands` | 1 |
-| queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 6 |
+| queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 5 |
 
 #### API versions
 
@@ -218,7 +218,7 @@ are retired.
 | `discord-db` | v2 | — | — |
 | `discord-dispatcher` | v1 | — | — |
 | `discord-downloader` | v2 | — | — |
-| `discord-search` | v4 | v3 | — |
+| `discord-search` | v4 | — | — |
 
 #### Images that call no seam
 

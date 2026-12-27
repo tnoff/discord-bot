@@ -803,27 +803,6 @@ spans:
     description: Ask the gateway, through the broker, to act on a guild's player (join,
       stop, move)
     kind: client
-  POST /v3/search/ytmusic:
-    attributes:
-      api_version:
-        values:
-        - v3
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v3/search/ytmusic
-      http.status_code:
-        values:
-        - '202'
-        - '409'
-        - '429'
-      retry_count:
-        values:
-        - '0'
-    description: Serve or call POST /v2/search/ytmusic
-    kind: client
   POST /v4/search/input:
     attributes:
       api_version:

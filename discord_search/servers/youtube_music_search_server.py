@@ -2,7 +2,7 @@
 HTTP server for the YouTube-Music search worker pod.
 
 Fronts a RedisYoutubeMusicSearchWorker so bot pods (via
-HttpYoutubeMusicSearchClient) can submit / clear / block searches and poll
+HttpYoutubeMusicSearchClient) can clear / block searches and poll
 queue/backoff status over HTTP.  The search pod drives its own consumer loop
 in-process to drain the Redis queue and hands resolutions back to the bot through
 the broker's search-result queue (the seam MR 2 built) — resolutions never come
@@ -29,7 +29,6 @@ class YoutubeMusicSearchHttpServer(QueueWorkerHttpServer):
     aiohttp HTTP server fronting a RedisYoutubeMusicSearchWorker.
 
     Routes:
-        POST /search/ytmusic          submit
         POST /search/ytmusic/clear    clear_guild_queue (preserve_playlist_adds flag)
         POST /search/ytmusic/block    block_guild
         GET  /search/ytmusic/status   queue_size + failure_summary + backoff snapshot

@@ -18,26 +18,26 @@ def test_queue_worker_prefixes_build_the_three_routes():
     assert routes.all == (routes.submit, routes.clear, routes.block)
 
 
-def test_a_submit_route_held_at_an_older_major_keeps_its_own_path():
-    '''clear and block hang off the prefix; submit sits where `submit_path` says, so it is not aliased'''
-    routes = queue_worker.at_prefix('/v4/x', '/v3/x')
-    assert routes.submit == Route('POST', '/v3/x')
-    assert routes.clear == Route('POST', '/v4/x/clear')
-    assert routes.prefix == '/v4/x'
+def test_a_group_without_submit_lists_only_clear_and_block():
+    '''submit=False leaves the group with the two routes the pod serves'''
+    routes = queue_worker.at_prefix('/x', submit=False)
+    assert routes.submit is None
+    assert routes.all == (routes.clear, routes.block)
+    assert routes.prefix == '/x'
 
 
-def test_ytmusic_submit_is_only_answered_at_the_older_major():
-    '''v4 dropped POST /search/ytmusic; /v3 still answers it until that major is retired'''
-    assert queue_worker.YTMUSIC.submit == Route('POST', '/v3/search/ytmusic')
+def test_the_search_pod_takes_no_submit_over_http():
+    '''v4 dropped POST /search/ytmusic and /v3 is retired with it (#1254)'''
+    assert queue_worker.YTMUSIC.submit is None
     assert queue_worker.YTMUSIC.clear.template == under('discord_search', '/search/ytmusic/clear')
 
 
 def test_queue_worker_serves_downloads_and_ytmusic_prefixes():
-    '''The registry lists six routes across the two pods, with no overlap'''
+    '''The registry lists five routes across the two pods, with no overlap'''
     assert queue_worker.DOWNLOADS.prefix == under('discord_downloader', '/downloads')
     assert queue_worker.YTMUSIC.prefix == under('discord_search', '/search/ytmusic')
-    assert len(queue_worker.ALL) == 6
-    assert len(set(queue_worker.ALL)) == 6
+    assert len(queue_worker.ALL) == 5
+    assert len(set(queue_worker.ALL)) == 5
 
 
 def test_media_search_registry_lists_the_input_route():
