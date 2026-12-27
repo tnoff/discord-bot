@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.89.0] - 2026-12-27
+
+### Changed
+
+- Removed the `/search/spotify` and `/search/youtube` routes from the media-search registry. Nothing called them: the search pod expands a Spotify or YouTube playlist in process from its `!play` input worker. The wire types only they used stay until the pods stop importing them (#1254).
+
 ## [3.88.1] - 2026-12-26
 
 ### Changed
