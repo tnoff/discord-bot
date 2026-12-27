@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.13] - 2026-12-27
+
+### Changed
+
+- Moves to core 3.95.0 (db API `/v3`) (#1571).
+
 ## [3.5.12] - 2026-12-27
 
 ### Changed

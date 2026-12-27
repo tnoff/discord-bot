@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.18] - 2026-12-27
+
+### Changed
+
+- Moves to core 3.95.0: serves the link routes at `/v3` and the six `video_cache` catalog routes at `/v2` only, until `/v2` is retired (#1571).
+
 ## [3.6.17] - 2026-12-27
 
 ### Changed

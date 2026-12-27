@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.33] - 2026-12-27
+
+### Changed
+
+- Moves to core 3.95.0 and drops the catalog methods of `HttpVideoCacheStore` (`iterate_file`, `get_webpage_url_item`, `remove_video_cache`, `ready_remove`, `get_deletable_entries`, `get_cache_count`): only the link calls are left, and the db calls are on `/v3` (#1571).
+
 ## [3.14.32] - 2026-12-27
 
 ### Changed
