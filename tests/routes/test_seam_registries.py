@@ -113,7 +113,7 @@ def test_co_hosted_seams_do_not_collide():
     media = {(r.method, r.template) for r in media_search_routes.ALL}
     ytmusic = {(r.method, r.template) for r in queue_worker_routes.YTMUSIC.all}
     assert media & ytmusic == set()
-    composite = CompositeHttpServer([MediaSearchHttpServer(object()),
+    composite = CompositeHttpServer([MediaSearchHttpServer(),
                                      YoutubeMusicSearchHttpServer(object())])
     assert media | ytmusic <= _served(composite.build_app())
 

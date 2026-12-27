@@ -304,12 +304,9 @@ def run(settings: dict, general_config: GeneralConfig):
     host = server_cfg.get('host', '0.0.0.0')  # nosec B104
     port = int(server_cfg.get('port', DEFAULT_SEARCH_SERVER_PORT))
 
-    # The 2nd provider family: source expansion for Spotify and YouTube-playlist
-    # URLs. Credentials are optional here on purpose — an absent one yields a None
-    # provider client, whose route then answers MISSING_CREDENTIALS, which the cog
-    # renders into the same message a bot without credentials shows today. The pod
-    # serving the route either way is what keeps "are credentials configured" a
-    # question the pod answers rather than one the bot has to guess about.
+    # Source expansion for Spotify and YouTube-playlist URLs, done in process by the `!play` input worker.
+    # Credentials are optional on purpose: an absent one yields a None provider client, which answers
+    # MISSING_CREDENTIALS, rendered into the same message a bot without credentials shows.
     spotify_cfg = download_cfg.get('spotify_credentials') or {}
     media_search_client = build_media_search_client(
         spotify_client_id=spotify_cfg.get('client_id'),
@@ -325,8 +322,7 @@ def run(settings: dict, general_config: GeneralConfig):
     search_http_server = CompositeHttpServer(
         [
             YoutubeMusicSearchHttpServer(worker, host=host, port=port),
-            MediaSearchHttpServer(media_search_client, host=host, port=port,
-                                  input_sink=input_queue),
+            MediaSearchHttpServer(host=host, port=port, input_sink=input_queue),
         ],
         host=host,
         port=port,
