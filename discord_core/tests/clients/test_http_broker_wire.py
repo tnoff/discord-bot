@@ -107,7 +107,7 @@ async def test_uuid_only_calls_post_to_their_own_route(method_name):
     async with serve(server) as (url, session):
         await getattr(HttpBrokerClient(url, session=session), method_name)(REQUEST_UUID)
     call = server.calls_to(route)[0]
-    assert (call['method'], call['path']) == ('POST', under('discord_broker', f'/requests/{REQUEST_UUID}/{method_name}'))
+    assert (call['method'], call['path']) == ('POST', route.path(uuid=REQUEST_UUID))
     assert call['body'] is None
     assert len(server.calls) == 1
 
@@ -240,7 +240,7 @@ async def test_cache_cleanup_reports_whether_anything_was_removed():
         assert await client.cache_cleanup() is True
         assert await client.cache_cleanup() is False
         assert await client.cache_cleanup() is False
-    assert server.calls[0]['path'] == under('discord_broker', '/cache/cleanup')
+    assert server.calls[0]['path'] == R.CACHE_CLEANUP.template
 
 
 @pytest.mark.asyncio
@@ -422,4 +422,4 @@ async def test_the_client_builds_its_own_session_when_none_is_given():
         client = HttpBrokerClient(url + '/')
         assert await client.get_cache_count() == 1
         await client.close()
-    assert server.calls[0]['path'] == under('discord_broker', '/cache/count')
+    assert server.calls[0]['path'] == R.CACHE_COUNT.template

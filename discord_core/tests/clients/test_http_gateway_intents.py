@@ -145,7 +145,7 @@ async def test_claim_with_nothing_pending_marks_its_span_idle(mocker, monkeypatc
     async with _connected(stub) as client:
         await client.claim_intents(GATEWAY)
     span, = exporter.get_finished_spans()
-    assert span.name == 'POST /v2/gateways/{gateway_id}/intents/claim'
+    assert span.name == f'POST {intent_routes.CLAIM_INTENTS.template}'
     assert span.attributes['discord.idle_poll'] is True
 
 

@@ -145,14 +145,14 @@ def test_get_routes_still_answer_head():
 
 
 def test_route_path_fills_its_placeholders():
-    assert broker_routes.CHECKOUT.path(uuid='abc') == under('discord_broker', '/requests/abc/checkout')
-    assert broker_routes.CACHE_COUNT.path() == under('discord_broker', '/cache/count')
+    assert broker_routes.DISCARD.path(uuid='abc') == under('discord_broker', '/requests/abc/discard')
+    assert broker_routes.CHECK_CACHE.path() == under('discord_broker', '/cache/check')
 
 
 def test_route_path_rejects_a_missing_param():
     '''An unfilled placeholder raises rather than requesting a literal path.'''
     with pytest.raises(KeyError):
-        broker_routes.CHECKOUT.path()
+        broker_routes.DISCARD.path()
 
 
 def test_collect_finds_only_route_instances():
