@@ -1,0 +1,1 @@
+The db pod's API moves to `/v3`, which drops the six `video_cache` catalog routes (`iterate_file`, `get_webpage_url_item`, `remove_video_cache`, `ready_remove`, `get_deletable_entries`, `get_cache_count`): the broker finds a cached song by its manifest now. `/v2` still answers them beside `/v3` until it is retired (#1571).

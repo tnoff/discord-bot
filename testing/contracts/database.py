@@ -25,6 +25,9 @@ from testing.contracts.model import Contract, reply
 
 GA, MK, PL, VC = (database_routes.GUILD_ANALYTICS, database_routes.MARKOV, database_routes.PLAYLIST,
                   database_routes.VIDEO_CACHE)
+# The catalog routes /v3 dropped are still answered at /v2 as a group of their own. Across the core bump the
+# pinned core still has them in VIDEO_CACHE, so read the new group when there is one.
+VC2 = getattr(database_routes, 'VIDEO_CACHE_V2', VC)
 
 
 def _title(name: str) -> str:
@@ -69,12 +72,12 @@ CONTRACTS = dict([
          'Drop the item at a zero-based position and return it, or null if out of range.'),
     _row(PL, 'record_history_item', bool,
          'Write one played track to the history playlist, evicting the oldest to make room.'),
-    _row(VC, 'iterate_file', bool, 'Catalog a finished download.'),
-    _row(VC, 'get_webpage_url_item', CachedDownload, 'Look up a cache hit for a request. A miss is a null result.'),
-    _row(VC, 'remove_video_cache', bool, 'Drop cache rows by id.'),
-    _row(VC, 'ready_remove', bool, 'Apply the eviction policy, or flag every row when `evict_all` is set.'),
-    _row(VC, 'get_deletable_entries', list[VideoCacheEntry], 'The rows flagged for deletion.'),
-    _row(VC, 'get_cache_count', int, 'How many rows the catalog holds.'),
+    _row(VC2, 'iterate_file', bool, 'Catalog a finished download.'),
+    _row(VC2, 'get_webpage_url_item', CachedDownload, 'Look up a cache hit for a request. A miss is a null result.'),
+    _row(VC2, 'remove_video_cache', bool, 'Drop cache rows by id.'),
+    _row(VC2, 'ready_remove', bool, 'Apply the eviction policy, or flag every row when `evict_all` is set.'),
+    _row(VC2, 'get_deletable_entries', list[VideoCacheEntry], 'The rows flagged for deletion.'),
+    _row(VC2, 'get_cache_count', int, 'How many rows the catalog holds.'),
     _row(VC, 'touch_link', bool, 'Record that a guild used a cached object: create its link or bump it.'),
     _row(VC, 'evict_links', list[str], "Drop the links over each guild's limits, or all of them, and return the keys dropped."),
     _row(VC, 'links_exist', list[str], 'Which of the given object keys this store still holds a link to.'),
