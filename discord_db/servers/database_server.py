@@ -93,6 +93,7 @@ from discord_core.interfaces.database_protocols import (
     VideoCacheStore,
 )
 from discord_core.routes import database as database_routes
+from discord_core.types import database_requests
 from discord_core.types.database_wire import DatabaseErrorBody, DatabaseResponse
 from discord_core.types.database_requests import (
     AddItemsRequest, DeleteItemByIndexRequest, DeleteItemRequest, GenerateWordsRequest,
@@ -180,14 +181,24 @@ class DatabaseHttpServer(AiohttpServerBase):
             }))
             served.append(database_routes.PLAYLIST.name)
         if self._video_cache_store is not None:
-            handlers.update(database_routes.VIDEO_CACHE.bind({
+            video_cache_handlers = {
                 'iterate_file': self._handle_iterate_file,
                 'get_webpage_url_item': self._handle_get_webpage_url_item,
                 'remove_video_cache': self._handle_remove_video_cache,
                 'ready_remove': self._handle_ready_remove,
                 'get_deletable_entries': self._handle_get_deletable_entries,
                 'get_cache_count': self._handle_get_cache_count,
-            }))
+                'touch_link': self._handle_touch_link,
+                'evict_links': self._handle_evict_links,
+                'links_exist': self._handle_links_exist,
+                'remove_links': self._handle_remove_links,
+            }
+            # The four link routes arrive with core 3.94.0 (#1571). Written to hold on either side of the pin that
+            # brings them, so this PR stays green against the previous core: before it the group lacks them and they
+            # are left out, after it the group has them and `bind` wants every one. The pin-bump PR drops the filter.
+            handlers.update(database_routes.VIDEO_CACHE.bind(
+                {name: handler for name, handler in video_cache_handlers.items()
+                 if name in database_routes.VIDEO_CACHE.routes}))
             served.append(database_routes.VIDEO_CACHE.name)
         self.register_seam_routes(app, handlers)
         logger.info('database server serving route groups: %s',
@@ -562,3 +573,44 @@ class DatabaseHttpServer(AiohttpServerBase):
             return await self._video_cache_store.get_cache_count()
 
         return await self._respond('video_cache.get_cache_count', call)
+
+    async def _handle_touch_link(self, request: web.Request) -> web.Response:
+        '''POST /database/video_cache/touch_link — a guild used a cached object: create its link, or bump it.'''
+        _, body = await self._read_body(request)
+        request_body = self._parse(database_requests.TouchLinkRequest, body)
+
+        async def call():
+            return await self._video_cache_store.touch_link(
+                request_body.guild_id, request_body.cache_key, size_bytes=request_body.size_bytes)
+
+        return await self._respond('video_cache.touch_link', call)
+
+    async def _handle_evict_links(self, request: web.Request) -> web.Response:
+        '''POST /database/video_cache/evict_links — drop the links over each guild's limits, and say which keys went.'''
+        _, body = await self._read_body(request)
+        evict_all = self._parse(database_requests.EvictLinksRequest, body).evict_all
+
+        async def call():
+            return await self._video_cache_store.evict_links(evict_all=evict_all)
+
+        return await self._respond('video_cache.evict_links', call)
+
+    async def _handle_links_exist(self, request: web.Request) -> web.Response:
+        '''POST /database/video_cache/links_exist — which of the given objects this store still holds a link to.'''
+        _, body = await self._read_body(request)
+        cache_keys = self._parse(database_requests.CacheKeysRequest, body).cache_keys
+
+        async def call():
+            return await self._video_cache_store.links_exist(cache_keys)
+
+        return await self._respond('video_cache.links_exist', call)
+
+    async def _handle_remove_links(self, request: web.Request) -> web.Response:
+        '''POST /database/video_cache/remove_links — drop every link to the given objects, whichever guild holds it.'''
+        _, body = await self._read_body(request)
+        cache_keys = self._parse(database_requests.CacheKeysRequest, body).cache_keys
+
+        async def call():
+            return await self._video_cache_store.remove_links(cache_keys)
+
+        return await self._respond('video_cache.remove_links', call)

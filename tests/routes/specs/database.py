@@ -132,3 +132,13 @@ OPERATIONS = dict([
     row(VC, 'get_deletable_entries', {}, [CACHE_ENTRY]),
     row(VC, 'get_cache_count', {}, 7),
 ])
+
+#: The cache link routes (core 3.94.0, #1571): a row only for a route the installed core declares, as in
+#: testing/contracts/database.py. The pin-bump PR folds these into OPERATIONS.
+LINK_OPERATIONS = (
+    ('touch_link', {'guild_id': GUILD, 'cache_key': 'cache/a/audio.mp3', 'size_bytes': 10}, True),
+    ('evict_links', {}, ['cache/a/audio.mp3']),
+    ('links_exist', {'cache_keys': ['cache/a/audio.mp3']}, ['cache/a/audio.mp3']),
+    ('remove_links', {'cache_keys': ['cache/a/audio.mp3']}, 1),
+)
+OPERATIONS.update(row(VC, name, body, sample) for name, body, sample in LINK_OPERATIONS if name in VC.routes)

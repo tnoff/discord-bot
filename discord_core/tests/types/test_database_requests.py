@@ -58,7 +58,24 @@ def test_remove_video_cache_base_paths_are_optional():
     assert not requests.RemoveVideoCacheRequest(video_cache_ids=[1]).base_paths
 
 
+def test_a_link_is_a_guild_an_object_key_and_an_optional_size():
+    '''The size rides along when the caller knows it; eviction reads it off the link.'''
+    assert requests.TouchLinkRequest(guild_id=1, cache_key='cache/a/b').size_bytes is None
+    assert requests.TouchLinkRequest(guild_id=1, cache_key='cache/a/b', size_bytes=0).size_bytes == 0
+
+
+def test_evict_links_defaults_to_the_limits_and_the_object_routes_take_keys_only():
+    '''No guild on the key routes: a shard answers for the links it holds, so the caller asks each one.'''
+    assert requests.EvictLinksRequest().evict_all is False
+    assert set(requests.CacheKeysRequest.model_fields) == {'cache_keys'}
+
+
 @pytest.mark.parametrize('model, body', [
+    (requests.TouchLinkRequest, {'guild_id': 1}),
+    (requests.TouchLinkRequest, {'cache_key': 'k'}),
+    (requests.TouchLinkRequest, {'guild_id': 1, 'cache_key': 'k', 'size_bytes': 'big'}),
+    (requests.CacheKeysRequest, {}),
+    (requests.CacheKeysRequest, {'cache_keys': 'k'}),
     (requests.GuildRequest, {}),
     (requests.GuildRequest, {'guild_id': None}),
     (requests.GuildRequest, {'guild_id': 'x'}),

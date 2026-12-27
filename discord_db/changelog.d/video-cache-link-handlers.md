@@ -1,0 +1,1 @@
+The db server has handlers for the cache link routes (`touch_link`, `evict_links`, `links_exist`, `remove_links`), served once the pinned core declares them (#1571). The store methods behind them follow in the pin-bump release; until then the routes are not served.
