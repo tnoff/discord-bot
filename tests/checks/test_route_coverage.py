@@ -19,7 +19,6 @@ import pytest
 import yaml
 
 from ci._seam_topology import serving_images
-from discord_core.routes.route import Route
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,10 +36,7 @@ def _served_by_pod() -> dict[str, set[str]]:
     '''
     served: dict[str, set[str]] = {}
     for seam, images in serving_images().items():
-        registry = importlib.import_module(f'discord_core.routes.{seam}')
-        # `ALL` is the current major's routes; a route kept at an older major beside it is a module-level Route
-        # outside it, and the pod serves it all the same.
-        routes = (*registry.ALL, *(value for value in vars(registry).values() if isinstance(value, Route)))
+        routes = importlib.import_module(f'discord_core.routes.{seam}').ALL
         for image, prefix in images.items():
             pod = image.removeprefix('discord-')
             served.setdefault(pod, set()).update(
