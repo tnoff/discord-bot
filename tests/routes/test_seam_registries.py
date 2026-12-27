@@ -247,11 +247,6 @@ def test_database_wire_paths_are_unchanged():
     assert {g.name: len(g.all) for g in database_routes.GROUPS} == {
         'guild_analytics': 2, 'markov': 5, 'playlist': 16, 'video_cache': 4,
     }
-    # The catalog routes /v3 dropped are still answered at /v2, as a group of their own, until it is retired.
-    assert [route.template for route in database_routes.VIDEO_CACHE_V2.all] == [
-        f'/v2/database/video_cache/{name}' for name in (
-            'iterate_file', 'get_webpage_url_item', 'remove_video_cache', 'ready_remove',
-            'get_deletable_entries', 'get_cache_count')]
     for group in database_routes.GROUPS:
         for name, route in group.routes.items():
             assert route.method == 'POST'

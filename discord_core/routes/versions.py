@@ -62,15 +62,13 @@ PENDING_VERSIONING: frozenset[str] = frozenset()
 #: the broker's, downloader's and search pod's were retired once no client called them. A pod that breaks its
 #: contract bumps `API_MAJOR` and lists the major it leaves here; clients move to the new one and the old one
 #: is then retired (below).
-#: The db pod answers /v2 beside /v3 until no client is left on it: v3 drops the six `video_cache` catalog routes,
-#: which stay answered at /v2 as their own routes (#1571).
-OLDER_MAJORS: dict[str, tuple[int, ...]] = {'discord_db': (2,)}
+OLDER_MAJORS: dict[str, tuple[int, ...]] = {}
 
 #: Majors a pod no longer serves, which a PR may therefore remove from its documents. Breaking a
 #: still-served major fails ci/_openapi_compat.py; the way through is a new major beside the old
 #: one, and then listing the old one here when it is time to drop it.
 RETIRED_MAJORS: dict[str, frozenset[int]] = {
-    'discord_db': frozenset({1}), 'discord_broker': frozenset({1}), 'discord_downloader': frozenset({1}),
+    'discord_db': frozenset({1, 2}), 'discord_broker': frozenset({1}), 'discord_downloader': frozenset({1}),
     'discord_search': frozenset({1, 2, 3})}
 
 #: Versioned pods that still also answer the unversioned paths -> the core version

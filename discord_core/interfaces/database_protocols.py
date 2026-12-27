@@ -87,8 +87,6 @@ batch and `generate_words` returns a whole sentence for exactly this reason.
 from datetime import datetime
 from typing import List, Protocol, runtime_checkable
 
-from discord_core.types.media_download import MediaDownload
-from discord_core.types.media_request import MediaRequest
 
 from discord_core.types.guild_analytics import GuildAnalyticsEntry
 from discord_core.types.markov import MarkovChannelEntry, MarkovMessageWrite
@@ -98,74 +96,17 @@ from discord_core.types.playlist import (
     PlaylistItemEntry,
     PlaylistItemWrite,
 )
-from discord_core.types.video_cache import VideoCacheEntry
 
 
 @runtime_checkable
 class VideoCacheStore(Protocol):
     '''
-    The `video_cache` catalog: what has been downloaded, how big, how stale.
+    The cache's per-guild links: who used which cached object, how big, how stale (#1571).
 
-    Rows only. Every file operation on the objects these rows describe belongs
-    to the broker -- it holds the bucket name and the Redis checkout registry,
-    and `cache_cleanup` interleaves all three stores (catalog row, checkout
-    state, S3 object) in one loop. That interleave is why the orchestration
-    stays in the broker and only the catalog moves: pulling `cache_cleanup`
-    across would make the persistence tier need the broker's Redis registry,
-    leaking the boundary in the opposite direction.
+    A cached song is found by its manifest in the cache bucket, so the db holds nothing else about it. Every file
+    operation on the objects belongs to the broker, which holds the bucket names and the Redis checkout registry;
+    eviction is the db deciding which links go and the broker deleting the objects nothing links or holds.
     '''
-
-    async def iterate_file(self, media_download: MediaDownload) -> bool:
-        '''
-        Record a completed download: insert a row, or bump an existing one.
-
-        media_download : The finished download to catalog
-        '''
-
-    async def get_webpage_url_item(self, media_request: MediaRequest) -> MediaDownload | None:
-        '''
-        Return a cache hit for the request's resolved URL, or None.
-
-        None is the miss answer and covers both "no such row" and "the row was
-        written under a different storage_type" -- the latter also flags the
-        stale row for eviction. Neither is an error.
-
-        media_request : The request whose resolved search string to look up
-        '''
-
-    async def remove_video_cache(self, video_cache_ids: List[int], base_paths: List[str] | None = None) -> bool:
-        '''
-        Delete catalog rows by id, and by object key.
-
-        The caller deletes the S3 objects first; this method never touches
-        storage.
-
-        base_paths : Object keys whose rows to delete, for a caller that knows the key of a bad
-            object but not its row id
-
-        video_cache_ids : Row ids to delete
-        '''
-
-    async def ready_remove(self, evict_all: bool = False) -> bool:
-        '''
-        Apply the eviction policy, flagging excess rows `ready_for_deletion`.
-
-        Marks only -- nothing is deleted here, and the flagged rows come back
-        from `get_deletable_entries` so the caller can drop their files first.
-
-        evict_all : Flag every row, ignoring the count and size limits
-        '''
-
-    async def get_deletable_entries(self) -> List[VideoCacheEntry]:
-        '''
-        Return the rows currently flagged `ready_for_deletion`.
-
-        Entries, not ORM rows: the caller reads `base_path` and `id` after the
-        loading session has closed, which a live instance would refuse.
-        '''
-
-    async def get_cache_count(self) -> int:
-        '''Return the number of rows in the catalog.'''
 
     async def touch_link(self, guild_id: int, cache_key: str, size_bytes: int | None = None) -> bool:
         '''
