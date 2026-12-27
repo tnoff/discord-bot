@@ -49,10 +49,10 @@ SERVING_PODS = (
 #: only the markov loop called (#1358), which now runs in the db pod against its local client. So are the
 #: broker (v2 drops the three result-poll routes), the downloader (drops GET /downloads/status) and the
 #: search pod (drops GET /search/ytmusic/status), none of which anything calls any more (#1396). The search
-#: pod is on its third: v3 drops POST /search/spotify and /search/youtube, which no client called (#1254), and
-#: /v2 is retired with them.
+#: pod is on its third: v3 drops POST /search/spotify and /search/youtube, which no client called (#1254), and /v2 is retired with them. v4 drops POST /search/ytmusic, which nothing
+#: calls either.
 API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS} | {
-    'discord_db': 2, 'discord_broker': 2, 'discord_downloader': 2, 'discord_search': 3}
+    'discord_db': 2, 'discord_broker': 2, 'discord_downloader': 2, 'discord_search': 4}
 
 #: Pods whose routes are still unversioned.
 PENDING_VERSIONING: frozenset[str] = frozenset()
@@ -61,7 +61,9 @@ PENDING_VERSIONING: frozenset[str] = frozenset()
 #: the broker's, downloader's and search pod's were retired once no client called them. A pod that breaks its
 #: contract bumps `API_MAJOR` and lists the major it leaves here; clients move to the new one and the old one
 #: is then retired (below).
-OLDER_MAJORS: dict[str, tuple[int, ...]] = {}
+#: The search pod answers /v3 beside /v4 until no client is left on it: v4 drops the ytmusic submit route, which
+#: stays answered at /v3 as its own route (#1254).
+OLDER_MAJORS: dict[str, tuple[int, ...]] = {'discord_search': (3,)}
 
 #: Majors a pod no longer serves, which a PR may therefore remove from its documents. Breaking a
 #: still-served major fails ci/_openapi_compat.py; the way through is a new major beside the old

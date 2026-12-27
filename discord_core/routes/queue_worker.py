@@ -40,24 +40,28 @@ class QueueWorkerRoutes:
     submit: Route
     clear: Route
     block: Route
+    #: The prefix the clear and block routes hang off, which is the submit route's own template unless submit
+    #: is held at an older major (see `at_prefix`).
+    prefix: str
 
     @property
     def all(self) -> tuple[Route, ...]:
         '''Every route in this group, for the drift test and the subset check.'''
         return (self.submit, self.clear, self.block)
 
-    @property
-    def prefix(self) -> str:
-        '''The prefix these routes hang off — the submit route's own template.'''
-        return self.submit.template
 
+def at_prefix(prefix: str, submit_path: str | None = None) -> QueueWorkerRoutes:
+    '''
+    Build the queue-worker route set for one pod's prefix.
 
-def at_prefix(prefix: str) -> QueueWorkerRoutes:
-    '''Build the queue-worker route set for one pod's prefix.'''
+    submit_path : where the submit route is answered when it is not the bare prefix. A route held at an older
+        major keeps its own path there (a route with no twin under the current major is not aliased).
+    '''
     return QueueWorkerRoutes(
-        submit=Route('POST', prefix),
+        submit=Route('POST', submit_path or prefix),
         clear=Route('POST', f'{prefix}/clear'),
         block=Route('POST', f'{prefix}/block'),
+        prefix=prefix,
     )
 
 
@@ -65,7 +69,9 @@ def at_prefix(prefix: str) -> QueueWorkerRoutes:
 DOWNLOADS = at_prefix(versions.versioned('discord_downloader', '/downloads'))
 #: The search pod's set. Shares the search pod with the media-search seam's
 #: /search/spotify and /search/youtube, which live in routes/media_search.py.
-YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'))
+#: Its submit route is the one v4 dropped (#1254): nothing calls it, and the search pod's own workers enqueue
+#: straight onto the Redis queue. Still answered at /v3, as its own route, until /v3 is retired.
+YTMUSIC = at_prefix(versions.versioned('discord_search', '/search/ytmusic'), '/v3/search/ytmusic')
 
 #: Both groups, for a test that wants every route this seam serves anywhere.
 ALL = DOWNLOADS.all + YTMUSIC.all
