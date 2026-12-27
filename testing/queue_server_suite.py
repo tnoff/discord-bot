@@ -159,7 +159,7 @@ class QueueServerSuite(QueueSuiteBase):
         bool) is a 422, and nothing reaches the worker.'''
         worker, tc = self.served_client()
         async with tc:
-            resp = await tc.post(f'{self.prefix}{suffix}', json=body)
+            resp = await tc.post(f'{self.prefix}{suffix}' if suffix else self.submit_at, json=body)
         assert resp.status == 422
         worker.submit.assert_not_awaited()
         worker.clear_guild_queue.assert_not_awaited()

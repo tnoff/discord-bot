@@ -803,26 +803,6 @@ spans:
     description: Ask the gateway, through the broker, to act on a guild's player (join,
       stop, move)
     kind: client
-  POST /v3/search/input:
-    attributes:
-      api_version:
-        values:
-        - v3
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v3/search/input
-      http.status_code:
-        values:
-        - '200'
-        - '202'
-      retry_count:
-        values:
-        - '0'
-    description: Serve or call POST /v2/search/input
-    kind: client
   POST /v3/search/ytmusic:
     attributes:
       api_version:
@@ -844,17 +824,37 @@ spans:
         - '0'
     description: Serve or call POST /v2/search/ytmusic
     kind: client
-  POST /v3/search/ytmusic/block:
+  POST /v4/search/input:
     attributes:
       api_version:
         values:
-        - v3
+        - v4
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v3/search/ytmusic/block
+        - /v4/search/input
+      http.status_code:
+        values:
+        - '200'
+        - '202'
+      retry_count:
+        values:
+        - '0'
+    description: Serve or call POST /v2/search/input
+    kind: client
+  POST /v4/search/ytmusic/block:
+    attributes:
+      api_version:
+        values:
+        - v4
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v4/search/ytmusic/block
       http.status_code:
         values:
         - '200'
@@ -863,17 +863,17 @@ spans:
         - '0'
     description: Ask the search pod to block the YouTube Music search queue
     kind: client
-  POST /v3/search/ytmusic/clear:
+  POST /v4/search/ytmusic/clear:
     attributes:
       api_version:
         values:
-        - v3
+        - v4
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v3/search/ytmusic/clear
+        - /v4/search/ytmusic/clear
       http.status_code:
         values:
         - '200'
