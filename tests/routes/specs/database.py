@@ -21,7 +21,7 @@ from discord_core.types.video_cache import VideoCacheEntry
 from discord_db.servers.database_server import DatabaseHttpServer
 
 from testing.fakes.worker_requests import direct_request
-from testing.contracts.database import CONTRACTS, GA, MK, PL, VC
+from testing.contracts.database import CONTRACTS, GA, MK, PL, VC, VC2
 from tests.routes.specs._model import Call, operation, serving
 
 GUILD = 5
@@ -125,12 +125,12 @@ OPERATIONS = dict([
     row(PL, 'delete_item_by_index', {**PLAYLIST_BODY, 'index': 0}, ITEM),
     row(PL, 'record_history_item',
         {**PLAYLIST_BODY, 'item': ITEM_WRITE, 'max_size': 100}, True),
-    row(VC, 'iterate_file', {'media_download': DOWNLOAD}, True),
-    row(VC, 'get_webpage_url_item', {'media_request': MEDIA_REQUEST}, CACHED),
-    row(VC, 'remove_video_cache', {'video_cache_ids': [8]}, True),
-    row(VC, 'ready_remove', {}, True),
-    row(VC, 'get_deletable_entries', {}, [CACHE_ENTRY]),
-    row(VC, 'get_cache_count', {}, 7),
+    row(VC2, 'iterate_file', {'media_download': DOWNLOAD}, True),
+    row(VC2, 'get_webpage_url_item', {'media_request': MEDIA_REQUEST}, CACHED),
+    row(VC2, 'remove_video_cache', {'video_cache_ids': [8]}, True),
+    row(VC2, 'ready_remove', {}, True),
+    row(VC2, 'get_deletable_entries', {}, [CACHE_ENTRY]),
+    row(VC2, 'get_cache_count', {}, 7),
     row(VC, 'touch_link', {'guild_id': GUILD, 'cache_key': 'cache/a/audio.mp3', 'size_bytes': 10}, True),
     row(VC, 'evict_links', {}, ['cache/a/audio.mp3']),
     row(VC, 'links_exist', {'cache_keys': ['cache/a/audio.mp3']}, ['cache/a/audio.mp3']),

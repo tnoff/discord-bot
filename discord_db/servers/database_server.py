@@ -193,8 +193,14 @@ class DatabaseHttpServer(AiohttpServerBase):
                 'links_exist': self._handle_links_exist,
                 'remove_links': self._handle_remove_links,
             }
-            handlers.update(database_routes.VIDEO_CACHE.bind(video_cache_handlers))
-            served.append(database_routes.VIDEO_CACHE.name)
+            # The catalog routes /v3 dropped are still answered at /v2 (#1571), as a group of their own in core.
+            # Merged here so the exact-match check still covers every handler. An older core, which this pod can
+            # still be pinned to, has all of them in VIDEO_CACHE and nothing to add.
+            legacy = getattr(database_routes, 'VIDEO_CACHE_V2', database_routes.VIDEO_CACHE)
+            video_cache = database_routes.DatabaseGroup(
+                database_routes.VIDEO_CACHE.name, {**database_routes.VIDEO_CACHE.routes, **legacy.routes})
+            handlers.update(video_cache.bind(video_cache_handlers))
+            served.append(video_cache.name)
         self.register_seam_routes(app, handlers)
         logger.info('database server serving route groups: %s',
                     ', '.join(sorted(served)) or 'none')

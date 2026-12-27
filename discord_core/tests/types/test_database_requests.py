@@ -14,7 +14,8 @@ from discord_core.types.media_download import MediaDownload, media_download_from
 from discord_core.tests.routes.test_database_route_models import store_protocol
 from testing.fakes.worker_requests import queue_request
 
-ROUTES = [(group.name, route_name) for group in db_routes.GROUPS for route_name in group.routes]
+# /v2 still answers the catalog routes /v3 dropped, so their bodies stay defined until it is retired.
+ROUTES = [(group.name, route_name) for group in (*db_routes.GROUPS, db_routes.VIDEO_CACHE_V2) for route_name in group.routes]
 
 
 def test_every_route_has_an_entry_and_nothing_else_does():
