@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.90.0] - 2026-12-27
+
+### Changed
+
+- The search pod's API moves to `/v3`, which drops `POST /search/spotify` and `/search/youtube` (nothing called them); `/v2` is retired with them (#1254).
+
 ## [3.89.0] - 2026-12-27
 
 ### Changed
