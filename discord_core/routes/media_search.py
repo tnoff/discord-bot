@@ -25,9 +25,3 @@ ROUTE_PREFIX = versions.versioned('discord_search', '/search')
 INPUT = Route('POST', f'{ROUTE_PREFIX}/input')
 
 ALL = collect(globals())
-
-# Retired: nothing calls these, so they are out of ALL and no pod should serve them. The names stay for one release
-# because the pods of the previous pin still build their routers from them; the pods PR that moves to this core
-# stops serving them, and the release after it deletes these two lines.
-SPOTIFY = Route('POST', f'{ROUTE_PREFIX}/spotify')
-YOUTUBE = Route('POST', f'{ROUTE_PREFIX}/youtube')
