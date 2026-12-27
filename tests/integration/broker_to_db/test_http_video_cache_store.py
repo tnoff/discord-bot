@@ -99,6 +99,22 @@ class _RecordingStore(RecordingStoreBase):
         self._record('get_cache_count')
         return 0
 
+    async def touch_link(self, guild_id, cache_key, size_bytes=None):
+        self._record('touch_link', guild_id, cache_key, size_bytes)
+        return True
+
+    async def evict_links(self, evict_all=False):
+        self._record('evict_links', evict_all)
+        return []
+
+    async def links_exist(self, cache_keys):
+        self._record('links_exist', cache_keys)
+        return []
+
+    async def remove_links(self, cache_keys):
+        self._record('remove_links', cache_keys)
+        return 0
+
 
 def test_http_video_cache_is_a_video_cache_store():
     '''The HTTP store is a VideoCacheStore, structurally.'''
@@ -279,3 +295,19 @@ async def test_video_cache_routes_can_be_left_out():
         resp = await tc.post(under('discord_db', '/database/video_cache/get_cache_count'), json={})
 
     assert resp.status == 404
+
+
+@pytest.mark.asyncio
+async def test_links_round_trip_over_the_wire(fake_engine):  #pylint:disable=redefined-outer-name
+    '''A guild's link is made, found, evicted when over its limit and removed, through the real server and store.'''
+    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
+    keys = ['cache/1/a.mp3', 'cache/2/a.mp3', 'cache/3/a.mp3']
+    async with TestClient(TestServer(server.build_app())) as tc:
+        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
+        for key in keys:
+            assert await client.touch_link(GUILD_ID, key, size_bytes=5) is True
+        assert sorted(await client.links_exist(keys + ['cache/other/a.mp3'])) == sorted(keys)
+        assert await client.evict_links() == [keys[0]]
+        assert await client.links_exist([keys[0]]) == []
+        assert await client.remove_links(keys) == 2
+        assert await client.evict_links(evict_all=True) == []

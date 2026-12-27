@@ -518,6 +518,23 @@ spans:
         - '200'
     description: Serve a request to rename a playlist
     kind: server
+  POST /v2/database/video_cache/evict_links:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/evict_links
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a request to drop the links over each guild's limits, or all
+      of them
+    kind: server
   POST /v2/database/video_cache/get_cache_count:
     attributes:
       api_version:
@@ -582,6 +599,22 @@ spans:
         - '200'
     description: Serve a request to catalog a finished download
     kind: server
+  POST /v2/database/video_cache/links_exist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/links_exist
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a request for which of the given objects still have a link
+    kind: server
   POST /v2/database/video_cache/ready_remove:
     attributes:
       api_version:
@@ -599,6 +632,22 @@ spans:
     description: Serve a request to apply the eviction policy, or flag every row for
       removal
     kind: server
+  POST /v2/database/video_cache/remove_links:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/remove_links
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a request to drop every link to the given objects
+    kind: server
   POST /v2/database/video_cache/remove_video_cache:
     attributes:
       api_version:
@@ -614,6 +663,22 @@ spans:
         values:
         - '200'
     description: Serve a request to drop video cache rows by id and object key
+    kind: server
+  POST /v2/database/video_cache/touch_link:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/touch_link
+      http.status_code:
+        values:
+        - '200'
+    description: Serve a request to record that a guild used a cached object
     kind: server
   POST unmatched:
     attributes:
@@ -737,6 +802,21 @@ spans:
     attributes: {}
     description: 'Database call: playlist store, record history item'
     kind: internal
+  db.video_cache.evict_links:
+    attributes:
+      db.video_cache.evict_all:
+        values:
+        - 'False'
+        - 'True'
+      db.video_cache.guilds:
+        unbounded: a count per sweep; span attribute only, never a metric label
+      db.video_cache.guilds_over_limit:
+        unbounded: a count per sweep; span attribute only, never a metric label
+      db.video_cache.links_dropped:
+        unbounded: a count per sweep; span attribute only, never a metric label
+    description: One sweep that drops each guild's oldest cache links while it is
+      over its limits
+    kind: internal
   db.video_cache.get_webpage_url:
     attributes:
       music.media_request.guild:
@@ -783,9 +863,17 @@ spans:
     description: One sweep that flags video cache rows for removal when a guild is
       over its limit
     kind: internal
+  db.video_cache.remove_links:
+    attributes: {}
+    description: Drop every guild's link to the given cached objects
+    kind: internal
   db.video_cache.remove_video:
     attributes: {}
     description: 'Database call: video cache, remove video'
+    kind: internal
+  db.video_cache.touch_link:
+    attributes: {}
+    description: Create a guild's link to a cached object, or bump the one it has
     kind: internal
   dispatch_client.fetch_emojis:
     attributes:

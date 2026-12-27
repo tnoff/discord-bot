@@ -122,6 +122,47 @@ async def test_the_count_is_read_from_the_reply():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('size, expected', [
+    (None, {'guild_id': 9, 'cache_key': 'cache/a/a.mp3', 'size_bytes': None}),
+    (10, {'guild_id': 9, 'cache_key': 'cache/a/a.mp3', 'size_bytes': 10}),
+])
+async def test_a_link_is_a_guild_a_key_and_a_size_when_known(size, expected):
+    '''The size crosses when the caller has it, and as null when it does not.'''
+    stub = answering(ROUTES['touch_link'], True)
+    async with serving(stub) as tc:
+        assert await _client(tc).touch_link(9, 'cache/a/a.mp3', size_bytes=size) is True
+    assert stub.calls_to(ROUTES['touch_link']) == [expected]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('evict_all', [False, True])
+async def test_evict_links_returns_the_keys_dropped(evict_all):
+    '''`evict_all` always crosses; the answer is the keys whose links went.'''
+    stub = answering(ROUTES['evict_links'], ['cache/a/a.mp3'])
+    async with serving(stub) as tc:
+        assert await _client(tc).evict_links(evict_all=evict_all) == ['cache/a/a.mp3']
+    assert stub.calls_to(ROUTES['evict_links']) == [{'evict_all': evict_all}]
+
+
+@pytest.mark.asyncio
+async def test_links_exist_sends_the_whole_batch_and_returns_what_is_linked():
+    '''One request for any number of keys; only the still-linked ones come back.'''
+    stub = answering(ROUTES['links_exist'], ['cache/a/a.mp3'])
+    async with serving(stub) as tc:
+        assert await _client(tc).links_exist(['cache/a/a.mp3', 'cache/b/a.mp3']) == ['cache/a/a.mp3']
+    assert stub.calls_to(ROUTES['links_exist']) == [{'cache_keys': ['cache/a/a.mp3', 'cache/b/a.mp3']}]
+
+
+@pytest.mark.asyncio
+async def test_remove_links_returns_how_many_were_dropped():
+    '''The count of links dropped is the answer.'''
+    stub = answering(ROUTES['remove_links'], 2)
+    async with serving(stub) as tc:
+        assert await _client(tc).remove_links(['cache/a/a.mp3']) == 2
+    assert stub.calls_to(ROUTES['remove_links']) == [{'cache_keys': ['cache/a/a.mp3']}]
+
+
+@pytest.mark.asyncio
 async def test_a_failure_is_unavailable_and_asked_once():
     '''The pod's error body is re-raised as DatabaseUnavailable and, being a 200, is not retried.'''
     stub = failing(ROUTES['get_cache_count'])

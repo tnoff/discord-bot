@@ -1,53 +1,18 @@
 '''
-The cache link routes' handlers (#1571), driven without the routes.
-
-The four routes arrive with core 3.94.0, and this pod's tests run on the previous pin, whose registry does not
-have them, so the server leaves them out and `build_app` never serves them here. Each handler is mounted at a
-path of its own instead, which is all a request needs to reach it. The request models are core's too, so until
-the pin moves the test stands in for them with the same fields. The pin-bump PR drops this file's stand-ins and
-serves the routes through `test_database_server_routes.py` with the rest.
+The cache link handlers' own behaviour: the wire body becomes the store call, a body that does not fit is a 422 that
+never reaches the store, and a store failure is a 200 envelope. The routes themselves are served by
+`test_database_server_routes.py` with the rest.
 '''
 from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
-from pydantic import BaseModel
-
-from discord_core.routes import database as database_routes
-from discord_core.types import database_requests
 
 from discord_db.servers.database_server import DatabaseHttpServer
 
 
-class StandInTouchLinkRequest(BaseModel):
-    '''core 3.94.0's TouchLinkRequest.'''
-    guild_id: int
-    cache_key: str
-    size_bytes: int | None = None
-
-
-class StandInEvictLinksRequest(BaseModel):
-    '''core 3.94.0's EvictLinksRequest.'''
-    evict_all: bool = False
-
-
-class StandInCacheKeysRequest(BaseModel):
-    '''core 3.94.0's CacheKeysRequest.'''
-    cache_keys: list[str]
-
-
-STAND_INS = {'TouchLinkRequest': StandInTouchLinkRequest, 'EvictLinksRequest': StandInEvictLinksRequest,
-             'CacheKeysRequest': StandInCacheKeysRequest}
 KEYS = ['cache/a/audio.mp3', 'cache/b/audio.mp3']
-
-
-@pytest.fixture(autouse=True)
-def core_models(monkeypatch):
-    '''The models the installed core lacks, until the pin brings them.'''
-    for name, model in STAND_INS.items():
-        if not hasattr(database_requests, name):
-            monkeypatch.setattr(database_requests, name, model, raising=False)
 
 
 def _client(store: AsyncMock) -> TestClient:
@@ -115,13 +80,3 @@ async def test_a_store_failure_is_a_200_envelope(route, body):
         payload = await response.json()
     assert response.status == 200
     assert payload['error'] is not None
-
-
-def test_the_server_serves_a_link_route_only_when_core_declares_it():
-    '''Core on the previous pin leaves the four out, a core with them serves all four.'''
-    declared = {name for name in database_routes.VIDEO_CACHE.routes
-                if name in ('touch_link', 'evict_links', 'links_exist', 'remove_links')}
-    app = DatabaseHttpServer(video_cache_store=AsyncMock()).build_app()
-    served = {resource.canonical.rsplit('/', 1)[-1] for resource in app.router.resources()}
-    assert declared <= served
-    assert not ({'touch_link', 'evict_links', 'links_exist', 'remove_links'} - declared) & served
