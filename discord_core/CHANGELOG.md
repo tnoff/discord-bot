@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.92.0] - 2026-12-27
+
+### Changed
+
+- The search pod's API moves to `/v4`, which drops `POST /search/ytmusic` (nothing called it) and answers `/v3` beside it for one release (#1254).
+
 ## [3.91.0] - 2026-12-27
 
 ### Changed
