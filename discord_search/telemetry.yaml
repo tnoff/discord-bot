@@ -319,24 +319,6 @@ spans:
         - '0'
     description: Register a track request with the broker
     kind: client
-  POST /v3/search/input:
-    attributes:
-      api_version:
-        values:
-        - v3
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v3/search/input
-      http.status_code:
-        values:
-        - '202'
-        - '422'
-        - '503'
-    description: Serve a request to store a !play input for the search pod to expand
-    kind: server
   POST /v3/search/ytmusic:
     attributes:
       api_version:
@@ -361,34 +343,52 @@ spans:
         - QueueFull
     description: Serve a POST request on /v2/search/ytmusic
     kind: server
-  POST /v3/search/ytmusic/block:
+  POST /v4/search/input:
     attributes:
       api_version:
         values:
-        - v3
+        - v4
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v3/search/ytmusic/block
+        - /v4/search/input
+      http.status_code:
+        values:
+        - '202'
+        - '422'
+        - '503'
+    description: Serve a request to store a !play input for the search pod to expand
+    kind: server
+  POST /v4/search/ytmusic/block:
+    attributes:
+      api_version:
+        values:
+        - v4
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v4/search/ytmusic/block
       http.status_code:
         values:
         - '200'
         - '422'
     description: Serve a request to block the YouTube Music search queue
     kind: server
-  POST /v3/search/ytmusic/clear:
+  POST /v4/search/ytmusic/clear:
     attributes:
       api_version:
         values:
-        - v3
+        - v4
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v3/search/ytmusic/clear
+        - /v4/search/ytmusic/clear
       http.status_code:
         values:
         - '200'

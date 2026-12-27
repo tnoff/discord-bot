@@ -21,6 +21,8 @@ class TestYoutubeMusicSearchHttpServer(QueueServerSuite):
     '''
     server_cls = YoutubeMusicSearchHttpServer
     prefix = under('discord_search', '/search/ytmusic')
+    # v4 dropped the submit route; the pod answers it at /v3 until that major is retired (#1254).
+    submit_path = '/v3/search/ytmusic'
     request_search_type = SearchType.SEARCH
     request_search_string = 'some song name'
     heartbeat_job = 'youtube_music_search_server'
