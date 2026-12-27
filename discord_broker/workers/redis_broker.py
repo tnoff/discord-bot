@@ -5,7 +5,6 @@ Checkout returns the S3 object key rather than staging files locally —
 file I/O is the caller's responsibility (HttpBrokerClient). S3 is required;
 local-disk mode will not work across separate pods.
 '''
-import copy
 import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,9 +23,10 @@ from discord_core.types.playlist_add_request import parse_media_request
 from discord_core.types.player_session import PlayerSession
 
 from discord_broker.interfaces.broker_protocols import (
-    CACHE_KEY_PREFIX, QUEUE_KEY_PREFIX, BrokerEntry, CheckoutResult, MediaBrokerBase, Zone, bucket_for_key,
+    QUEUE_KEY_PREFIX, BrokerEntry, CheckoutResult, MediaBrokerBase, Zone, bucket_for_key,
 )
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
+from discord_broker.workers.cache_manifest import CacheManifest, audio_key_for, read_manifest, write_manifest
 from discord_broker.workers.media_bundle import BundleRenderer, BundleState
 
 logger = logging.getLogger(__name__)
@@ -216,10 +216,8 @@ class RedisBroker(MediaBrokerBase):
             data['download'] = download_dict
             data['zone'] = 'available'
             await self._registry.set_entry(key, data)
-        # With split buckets a fresh download is not cached yet: it joins the catalog when it has
-        # played (retire_download). A cache hit is already in the catalog, and this bumps its use.
-        if self.video_cache and (not self.cache_bucket_name or media_download.cache_hit):
-            await self.video_cache.iterate_file(media_download)
+        # A fresh download joins the cache when it has played (retire_download), and a cache hit was
+        # linked to its guild when it was found (check_cache): nothing to record here.
         # Render under the bundle lock so it doesn't race with concurrent
         # register_request / status pushes touching the same bundle.
         bundle_uuid = media_download.media_request.bundle_uuid
@@ -302,26 +300,27 @@ class RedisBroker(MediaBrokerBase):
             logger.warning('Could not retire %s from the queue bucket', key, exc_info=True)
 
     async def _promote_to_cache(self, download: MediaDownload, queue_key: str) -> None:
-        '''Copy the queue object into the cache bucket and catalog it under its new key.'''
-        cache_key = CACHE_KEY_PREFIX + queue_key[len(QUEUE_KEY_PREFIX):]
+        '''
+        Commit a played song to the cache: copy its audio under the URL's prefix, write the manifest last, link it.
+
+        The manifest is the commit marker and is written only if the URL has none. When another promotion got
+        there first, this one's audio is deleted (unless it is the very same object: the same bytes give the same
+        key) and the guild is linked to the winner's.
+        '''
+        url = str(download.webpage_url)
+        cache_key = audio_key_for(url, Path(queue_key).name)
         with TemporaryDirectory() as tmp_dir:
             local_path = Path(tmp_dir) / Path(queue_key).name
             await get_file_async(self.bucket_name, queue_key, local_path)
             await upload_file_async(self.cache_bucket_name, local_path, cache_key)
-        promoted = copy.copy(download)
-        promoted.file_path = Path(cache_key)
-        try:
-            await self.video_cache.iterate_file(promoted)
-        except Exception:
-            # Not cataloged, so the cache could never evict it: drop the object just uploaded.
-            await delete_file_async(self.cache_bucket_name, cache_key)
-            raise
-        # The catalog keeps one row per video. A second copy of a video promoted while the first is
-        # cataloged (different audio, so a different digest in the key) is not recorded, and nothing
-        # would ever evict that object, so it goes.
-        kept = await self.video_cache.get_webpage_url_item(download.media_request)
-        if kept is not None and str(kept.file_path) != cache_key:
-            await delete_file_async(self.cache_bucket_name, cache_key)
+        linked_key = cache_key
+        if not await write_manifest(self.cache_bucket_name, CacheManifest.from_download(download, cache_key)):
+            winner = await read_manifest(self.cache_bucket_name, url)
+            if winner is not None and winner.audio_key != cache_key:
+                await delete_file_async(self.cache_bucket_name, cache_key)
+                linked_key = winner.audio_key
+        # A failure here leaves a committed entry with no link; the sweep removes it once it is old and unused.
+        await self.video_cache.touch_link(download.media_request.guild_id, linked_key, download.file_size_bytes)
 
     async def _key_in_use(self, key: str) -> bool:
         '''True if a registry entry still points at this object key.'''
@@ -361,11 +360,6 @@ class RedisBroker(MediaBrokerBase):
         '''Several entries in one round trip, None where an entry is gone.'''
         return [_entry_from_dict(data) if data else None
                 for data in await self._registry.get_entries(media_request_uuids)]
-
-    async def get_cache_count(self) -> int:
-        if not self.video_cache:
-            return 0
-        return await self.video_cache.get_cache_count()
 
     async def get_checked_out_by(self, guild_id: int) -> List[BrokerEntry]:
         entries = await self._registry.all_entries()

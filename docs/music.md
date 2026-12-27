@@ -248,11 +248,13 @@ music:
       bucket_name: my-music-bucket
 ```
 
-The videos downloaded will be stored in a `VideoCache` table within the database. The database will also store the relevant video metadata (such as title and duration) used by the bot later. The video is identified by the full URL of the download, and should be used with all extractors.
+A cached video is two objects in the cache bucket under one prefix, `cache/<h>/`, where `<h>` is a hash of the video's URL: the audio, and a `manifest.json` holding the video's metadata (title, uploader, duration) and the audio's key. A cache hit is a single read of the manifest, found from the URL alone, so the database is not on that path. The database keeps only each guild's links to the objects it has used, with their sizes, which is what the limits below are counted over. The video is identified by the full URL of the download, and should be used with all extractors.
+
+Caching needs the split queue and cache buckets (see [Separate queue and cache buckets](#separate-queue-and-cache-buckets)): a song is committed to the cache when it is promoted out of the queue bucket. Without `cache_bucket_name` the broker runs with the cache off and logs a warning.
 
 You can configure how many cached videos are stored on disk, with the video last used (sometimes called "iterated") being deleted first.
 
-Both limits below apply **per guild** (#1470). A video is stored once however many guilds play it, but each guild is charged for the videos it has used, so a guild that plays a lot only pushes out its own entries, never another guild's. A stored video is deleted once no guild has it within its limits. This means the cache as a whole can hold up to the limit times the number of guilds (less, where guilds share videos). Entries cataloged before this change belong to no guild: a guild adopts one the next time it plays it, and the rest age out under the limits applied across all of them.
+Both limits below apply **per guild** (#1470). A video is stored once however many guilds play it, but each guild is charged for the videos it has used, so a guild that plays a lot only pushes out its own entries, never another guild's. A stored video is deleted once no guild has it within its limits. This means the cache as a whole can hold up to the limit times the number of guilds (less, where guilds share videos).
 
 ```
 music:
@@ -280,9 +282,11 @@ To empty the cache by hand (for example after a bad download was cached), run th
 kubectl exec -it -n discord deploy/discord-broker -- discord-broker /opt/discord/cnf/discord.cnf --flush-cache
 ```
 
-It prints the entry count and asks before deleting; `--yes` skips the prompt. The S3 object and the catalog row go for every entry that no queue, bundle or player holds. Entries still in use are kept, so nothing queued or playing loses its file. They are flagged for deletion and the regular cleanup removes them once they are free.
+It prints the entry count and asks before deleting; `--yes` skips the prompt. Every guild's links are dropped, and the manifest and audio go for every entry that no queue, bundle or player holds. Entries still in use are kept, so nothing queued or playing loses its file. They are left unlinked and the cleanup sweep removes them once they are free.
 
-Do not empty the bucket by hand. The catalog rows would still count as cache hits and point at objects that no longer exist, and queued tracks use the same `cache/` keys.
+Do not empty the bucket by hand while the broker is running. The links would still count against the guilds' limits, and a song that was queued from the cache could lose its file before it plays.
+
+Two things collect what eviction cannot. The cleanup sweep, at most every ten minutes, lists the cache and deletes audio that has no manifest (a promotion that crashed between the upload and the manifest) and entries no guild links (a song that was in use when its links were dropped), once they are an hour old. And a manifest is only written if the video has none, so two promotions of the same video cannot both win: the second deletes its own audio and links the first's.
 
 Here is a diagram of how the layers of caching interact with each other:
 
@@ -604,13 +608,13 @@ music:
 
 The uploads send the object's MD5 (`Content-MD5`), so S3 refuses an upload whose bytes do not match, and `get_file_async` compares the download with the object's ETag. The ETag check only logs a warning, and it is skipped for multipart ETags.
 
-A key can also name its content: `key_with_digest` turns `queue/a.pcm` into `queue/a.sha256-<digest>.pcm`, where the digest is the first 32 hex characters of the file's SHA-256. an upload then refuses a file that does not hash to that digest, and `get_file_async` raises `ObjectDigestMismatch` (an `ObjectStorageException`) rather than write bytes that do not, so a corrupt or truncated object fails the fetch wherever it is read (the gateway's playback and prefetch, the broker's copy into the cache). The digest lives in the key, which is all the broker registry, the cache catalog and the HTTP seam carry, so it needs no field of its own. The downloader embeds the digest in every key it uploads (`queue/<file>.sha256-<digest>.pcm`, or `cache/…` without a cache bucket), so each song is checked on every later read. Objects uploaded before that carry no digest and are not checked.
+A key can also name its content: `key_with_digest` turns `queue/a.pcm` into `queue/a.sha256-<digest>.pcm`, where the digest is the first 32 hex characters of the file's SHA-256. an upload then refuses a file that does not hash to that digest, and `get_file_async` raises `ObjectDigestMismatch` (an `ObjectStorageException`) rather than write bytes that do not, so a corrupt or truncated object fails the fetch wherever it is read (the gateway's playback and prefetch, the broker's copy into the cache). The digest lives in the key, which is all the broker registry, the cache catalog and the HTTP seam carry, so it needs no field of its own. The downloader embeds the digest in every key it uploads (`queue/<file>.sha256-<digest>.pcm`), so each song is checked on every later read. Objects uploaded before that carry no digest and are not checked.
 
-A cached (`cache/`) object that fails the check would fail every replay, so the gateway reports it (`POST /cache/report-corrupt`) and skips the track. The broker does not take the report on trust, since a fetch can be cut short in transit: it re-reads the object itself and, only if that read fails the digest check too, deletes the catalog row and then the object. The next request for the song downloads it again. A `queue/` object that fails was bad when it was uploaded; it is skipped without a report and the queue bucket's expiry removes it. Deploy the db pod, then the broker, then the gateway: the broker's catalog call needs the new `base_paths` argument, and the gateway's report needs the broker's route.
+A cached (`cache/`) object that fails the check would fail every replay, so the gateway reports it (`POST /cache/report-corrupt`) and skips the track. The broker does not take the report on trust, since a fetch can be cut short in transit: it re-reads the object itself and, only if that read fails the digest check too, deletes the song's manifest, then the object, then every guild's link to it. The next request for the song downloads it again. A `queue/` object that fails was bad when it was uploaded; it is skipped without a report and the queue bucket's expiry removes it. Deploy the broker, then the gateway: the gateway's report needs the broker's route.
 
 #### Separate queue and cache buckets
 
-By default one bucket holds both the songs waiting to be played and the cached ones. Set `cache_bucket_name` to split them, so the cache can have its own retention, access policy and cost:
+One bucket holds the songs waiting to be played and another the cached ones, so the cache can have its own retention, access policy and cost. Set `cache_bucket_name` to split them; the video cache needs it (without it the cache is off):
 
 ```
 music:
@@ -626,10 +630,10 @@ music:
 With the split on, `bucket_name` is the queue bucket and a song is cached only after it has played:
 
 1. The downloader uploads the song to the queue bucket as `queue/<file>` (the file name carries a content digest, see Object integrity), and the player reads it from there.
-2. When the track plays to the end, the broker copies it to the cache bucket as `cache/<file>` (the same name, so the digest goes with it), adds it to the cache catalog, and deletes the queue object. A track that is skipped, cleared, or dropped when the guild closes is only deleted.
-3. A later request for the same song is a cache hit and plays from the cache bucket.
+2. When the track plays to the end, the broker copies it to the cache bucket as `cache/<h>/<file>` (the same file name, so the digest goes with it), writes the song's `manifest.json` beside it, links it to the guild, and deletes the queue object. The manifest is written last and only if the song has none, so it is the commit marker. A track that is skipped, cleared, or dropped when the guild closes is only deleted.
+3. A later request for the same song reads the manifest, which is a cache hit, and plays from the cache bucket.
 
-Which bucket an object is in is decided by its key: `cache/` keys are in the cache bucket and anything else in the queue bucket. Objects and catalog rows from before the split are already `cache/` keys, so the old bucket just becomes the cache bucket and nothing is migrated. Give the queue bucket an expiry of a few days as a safety net: anything the broker could not clean up (a crash between steps, a failed copy) is removed, and a failed copy is logged rather than raised.
+Which bucket an object is in is decided by its key: `cache/` keys are in the cache bucket and anything else in the queue bucket. Flat `cache/<file>` objects from before the manifest are no longer found or evicted: flush the cache (`--flush-cache`) before deploying the manifest release, then delete what is left under `cache/`. Give the queue bucket an expiry of a few days as a safety net: anything the broker could not clean up (a crash between steps, a failed copy) is removed, and a failed copy is logged rather than raised.
 
 Set `cache_bucket_name` on the broker, downloader and gateway together, after all three run a version that knows it. The downloader only uses it to pick the `queue/` prefix and never touches the cache bucket. The broker needs read and write access to both buckets, the gateway read access to both, and the downloader write access to the queue bucket.
 

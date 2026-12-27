@@ -5,17 +5,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import fakeredis.aioredis
 import pytest
+from s3_client import ObjectStorageException
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.types.download import LifecycleEvent, DownloadResult, DownloadStatus, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
-from discord_core.types.video_cache import VideoCacheEntry
 
 from discord_core.types.player_session import PlayerSession
 
 from discord_broker.interfaces.broker_protocols import BrokerEntry, Zone
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
+from discord_broker.workers.cache_manifest import CacheManifest
 from discord_broker.workers.redis_broker import RedisBroker, _download_from_dict, _download_to_dict, _entry_from_dict
 
 from testing.fakes.worker_requests import direct_request
@@ -392,15 +393,13 @@ async def test_register_download_creates_entry_if_missing():
 
 
 @pytest.mark.asyncio
-async def test_register_download_calls_video_cache_iterate():
-    '''register_download calls video_cache.iterate_file when cache is configured.'''
+async def test_register_download_does_not_touch_the_cache_store():
+    '''A fresh download joins the cache when it has played, and a hit was linked when it was found.'''
     video_cache = MagicMock()
-    video_cache.iterate_file = AsyncMock()
-    broker = _make_broker(video_cache=video_cache)
+    broker = _make_broker(video_cache=video_cache, bucket_name='queue-bucket', cache_bucket_name='cache-bucket')
     req = direct_request()
-    dl = _make_download(req, Path('/s3/key.mp3'))
-    await broker.register_download(dl)
-    video_cache.iterate_file.assert_called_once_with(dl)
+    await broker.register_download(_make_download(req, Path('/s3/key.mp3')))
+    assert not video_cache.mock_calls
 
 
 # ---------------------------------------------------------------------------
@@ -500,14 +499,13 @@ async def test_discard_deletes_s3_file_when_no_cache():
 
 
 @pytest.mark.asyncio
-async def test_discard_skips_s3_delete_when_video_cache_configured():
-    '''discard does not delete from S3 when a video_cache manages the file.'''
+async def test_discard_skips_s3_delete_of_a_cached_object():
+    '''With split buckets a cached object is still the cache's, however the request ended.'''
     video_cache = MagicMock()
-    video_cache.iterate_file = AsyncMock()
-    broker = _make_broker(video_cache=video_cache, bucket_name='my-bucket')
+    broker = _make_broker(video_cache=video_cache, bucket_name='my-bucket', cache_bucket_name='cache-bucket')
     req = direct_request()
     await broker.register_request(req)
-    dl = _make_download(req, Path('/s3/key.mp3'))
+    dl = _make_download(req, Path('cache/0123456789abcdef/key.mp3'))
     await broker.register_download(dl)
     with patch('discord_broker.workers.redis_broker.delete_file_async') as mock_delete:
         await broker.discard(str(req.uuid))
@@ -608,12 +606,14 @@ async def test_get_cache_count_returns_zero_without_cache():
 
 
 @pytest.mark.asyncio
-async def test_get_cache_count_delegates_to_video_cache():
-    '''get_cache_count returns the cache count from video_cache.'''
-    video_cache = MagicMock()
-    video_cache.get_cache_count = AsyncMock(return_value=7)
-    broker = _make_broker(video_cache=video_cache)
-    assert await broker.get_cache_count() == 7
+async def test_get_cache_count_counts_the_manifests_in_the_cache_bucket():
+    '''One cached song is one manifest, wherever its audio is.'''
+    broker = _make_broker(video_cache=MagicMock(), bucket_name='queue-bucket', cache_bucket_name='cache-bucket')
+    listing = [{'key': 'cache/aaaaaaaaaaaaaaaa/manifest.json'}, {'key': 'cache/aaaaaaaaaaaaaaaa/a.mp3'},
+               {'key': 'cache/bbbbbbbbbbbbbbbb/manifest.json'}, {'key': 'cache/flat.mp3'}]
+    with patch('discord_broker.workers.cache_eviction.list_objects_async', return_value=listing) as listed:
+        assert await broker.get_cache_count() == 2
+    assert listed.call_args.args == ('cache-bucket', 'cache/')
 
 
 @pytest.mark.asyncio
@@ -658,81 +658,127 @@ async def test_check_cache_returns_none_without_video_cache():
 
 
 # ---------------------------------------------------------------------------
-# cache_cleanup eviction (base _get_evictable_entries + RedisBroker.can_evict_base)
+# check_cache and eviction over the manifest cache
 # ---------------------------------------------------------------------------
 
-@pytest.mark.asyncio
-async def test_cache_cleanup_evicts_via_batch_fetch():
-    '''cache_cleanup evicts entries not referenced by any in-use registry entry.'''
+EVICTION = 'discord_broker.workers.cache_eviction'
+AUDIO = 'cache/0123456789abcdef/youtube.vid1.sha256-0123456789abcdef0123456789abcdef.mp3'
+
+
+def _store(**answers) -> MagicMock:
     video_cache = MagicMock()
-    # A real VideoCacheEntry, not a MagicMock: a mock answers any attribute, so
-    # it would keep passing if the store started handing back a shape
-    # cache_cleanup cannot read.
-    deletable = VideoCacheEntry(id=99, video_url='https://example.com/other',
-                                base_path='/s3/other.mp3')
-    video_cache.ready_remove = AsyncMock()
-    video_cache.get_deletable_entries = AsyncMock(return_value=[deletable])
-    video_cache.remove_video_cache = AsyncMock()
-    broker = _make_broker(video_cache=video_cache, bucket_name='my-bucket')
-    with patch('discord_broker.interfaces.broker_protocols.delete_file_async') as mock_delete:
-        result = await broker.cache_cleanup()
-    assert result is True
-    mock_delete.assert_called_once_with('my-bucket', '/s3/other.mp3')
+    for name in ('touch_link', 'evict_links', 'links_exist', 'remove_links'):
+        setattr(video_cache, name, AsyncMock(return_value=answers.get(name)))
+    return video_cache
+
+
+def _split_broker(video_cache) -> RedisBroker:
+    return _make_broker(video_cache=video_cache, bucket_name='queue-bucket', cache_bucket_name='cache-bucket')
 
 
 @pytest.mark.asyncio
-async def test_evict_cache_evict_all_flags_every_row_and_counts():
-    '''evict_all asks the catalog to flag every row, and the return value is the number removed.'''
-    video_cache = MagicMock()
-    deletable = [VideoCacheEntry(id=1, video_url='https://example.com/a', base_path='cache/a.pcm'),
-                 VideoCacheEntry(id=2, video_url='https://example.com/b', base_path='cache/b.pcm')]
-    video_cache.ready_remove = AsyncMock()
-    video_cache.get_deletable_entries = AsyncMock(return_value=deletable)
-    video_cache.remove_video_cache = AsyncMock()
-    broker = _make_broker(video_cache=video_cache, bucket_name='my-bucket')
-    with patch('discord_broker.interfaces.broker_protocols.delete_file_async') as mock_delete:
-        removed = await broker.evict_cache(evict_all=True)
-    assert removed == 2
-    video_cache.ready_remove.assert_awaited_once_with(evict_all=True)
-    assert [call.args for call in mock_delete.call_args_list] == [('my-bucket', 'cache/a.pcm'), ('my-bucket', 'cache/b.pcm')]
-    video_cache.remove_video_cache.assert_awaited_once_with([1, 2])
+async def test_the_cache_is_off_without_split_buckets():
+    '''A song is committed when it leaves the queue bucket, so one bucket has nothing to commit it with.'''
+    broker = _make_broker(video_cache=_store(), bucket_name='one-bucket')
+    assert broker.video_cache is None
+    assert await broker.check_cache(direct_request()) is None
 
 
 @pytest.mark.asyncio
-async def test_evict_cache_evict_all_keeps_entries_in_use():
-    '''An entry a queue or player holds is not deleted, even under evict_all.'''
-    video_cache = MagicMock()
-    in_use = VideoCacheEntry(id=7, video_url='https://example.com/queued', base_path='cache/queued.pcm')
-    video_cache.ready_remove = AsyncMock()
-    video_cache.get_deletable_entries = AsyncMock(return_value=[in_use])
-    video_cache.remove_video_cache = AsyncMock()
-    broker = _make_broker(video_cache=video_cache, bucket_name='my-bucket')
+async def test_a_hit_is_one_manifest_read_and_a_link_before_it_is_served():
+    '''The hit is built from the manifest, and the guild is linked to the audio before the caller gets it.'''
+    video_cache = _store(touch_link=True)
+    broker = _split_broker(video_cache)
+    request = direct_request(guild_id=7)
+    manifest = CacheManifest(url=request.search_result.resolved_search_string, audio_key=AUDIO, video_id='vid1',
+                             extractor='youtube', title='A song', uploader='someone', duration=90, file_size_bytes=12)
+    with patch('discord_broker.interfaces.broker_protocols.read_manifest', return_value=manifest) as read:
+        hit = await broker.check_cache(request)
+    assert read.call_args.args == ('cache-bucket', request.search_result.resolved_search_string)
+    video_cache.touch_link.assert_awaited_once_with(7, AUDIO, 12)
+    assert (hit.file_path, hit.title, hit.uploader, hit.duration, hit.extractor, hit.file_size_bytes, hit.cache_hit) == (
+        Path(AUDIO), 'A song', 'someone', 90, 'youtube', 12, True)
+    assert hit.media_request is request
+
+
+@pytest.mark.asyncio
+async def test_a_miss_links_nothing():
+    video_cache = _store()
+    broker = _split_broker(video_cache)
+    with patch('discord_broker.interfaces.broker_protocols.read_manifest', return_value=None):
+        assert await broker.check_cache(direct_request()) is None
+    video_cache.touch_link.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_eviction_deletes_the_objects_nothing_links_or_holds():
+    '''The db drops the links; an object no shard still links goes, manifest first.'''
+    video_cache = _store(evict_links=[AUDIO], links_exist=[])
+    broker = _split_broker(video_cache)
+    manifest = CacheManifest(url='https://example.com/video', audio_key=AUDIO)
+    with patch(f'{EVICTION}.read_manifest_at', return_value=manifest), \
+            patch(f'{EVICTION}.delete_entry_objects') as delete_objects:
+        assert await broker.evict_cache() == 1
+    video_cache.evict_links.assert_awaited_once_with(evict_all=False)
+    video_cache.links_exist.assert_awaited_once_with([AUDIO])
+    delete_objects.assert_awaited_once_with('cache-bucket', AUDIO)
+
+
+@pytest.mark.asyncio
+async def test_eviction_keeps_an_object_another_guild_still_links():
+    video_cache = _store(evict_links=[AUDIO], links_exist=[AUDIO])
+    broker = _split_broker(video_cache)
+    with patch(f'{EVICTION}.delete_entry_objects') as delete_objects:
+        assert await broker.evict_cache() == 0
+    delete_objects.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_evict_all_drops_every_link_and_keeps_what_a_player_holds():
+    '''An object a queue or player holds is left, unlinked, for the sweep.'''
+    video_cache = _store(evict_links=[AUDIO], links_exist=[])
+    broker = _split_broker(video_cache)
     broker.can_evict_base = AsyncMock(return_value=False)
-    with patch('discord_broker.interfaces.broker_protocols.delete_file_async') as mock_delete:
-        removed = await broker.evict_cache(evict_all=True)
-    assert removed == 0
-    mock_delete.assert_not_called()
-    video_cache.remove_video_cache.assert_not_awaited()
+    manifest = CacheManifest(url='https://example.com/queued', audio_key=AUDIO)
+    with patch(f'{EVICTION}.read_manifest_at', return_value=manifest), \
+            patch(f'{EVICTION}.delete_entry_objects') as delete_objects:
+        assert await broker.evict_cache(evict_all=True) == 0
+    video_cache.evict_links.assert_awaited_once_with(evict_all=True)
+    broker.can_evict_base.assert_awaited_once_with('https://example.com/queued')
+    delete_objects.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_eviction_with_nothing_dropped_asks_nothing_more():
+    video_cache = _store(evict_links=[])
+    assert await _split_broker(video_cache).evict_cache() == 0
+    video_cache.links_exist.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_delete_is_logged_and_left_for_the_sweep(caplog):
+    video_cache = _store(evict_links=[AUDIO], links_exist=[])
+    broker = _split_broker(video_cache)
+    with patch(f'{EVICTION}.read_manifest_at', return_value=None), \
+            patch(f'{EVICTION}.delete_entry_objects', side_effect=ObjectStorageException('down')):
+        assert await broker.evict_cache() == 0
+    assert 'leaving it for the next sweep' in caplog.text
 
 
 @pytest.mark.asyncio
 async def test_evict_cache_without_video_cache_removes_nothing():
-    '''No catalog configured: nothing to flag, nothing removed.'''
+    '''No cache configured: nothing to drop, nothing removed.'''
     assert await _make_broker().evict_cache(evict_all=True) == 0
 
 
 @pytest.mark.asyncio
-async def test_cache_cleanup_deletes_from_the_cache_bucket_when_split():
-    '''Evicted cache entries are cache/ keys, which live in the cache bucket, not the queue bucket.'''
-    video_cache = MagicMock()
-    video_cache.ready_remove = AsyncMock()
-    video_cache.get_deletable_entries = AsyncMock(return_value=[
-        VideoCacheEntry(id=1, video_url='https://example.com/a', base_path='cache/a.pcm')])
-    video_cache.remove_video_cache = AsyncMock()
-    broker = _make_broker(video_cache=video_cache, bucket_name='queue-bucket', cache_bucket_name='cache-bucket')
-    with patch('discord_broker.interfaces.broker_protocols.delete_file_async') as mock_delete:
+async def test_the_sweep_runs_with_the_cleanup_but_not_every_time():
+    '''Listing the cache is not cheap, so cleanup sweeps once per interval.'''
+    broker = _split_broker(_store(evict_links=[]))
+    with patch('discord_broker.interfaces.broker_protocols.sweep_cache', return_value=3) as sweep:
         assert await broker.cache_cleanup() is True
-    mock_delete.assert_called_once_with('cache-bucket', 'cache/a.pcm')
+        assert await broker.cache_cleanup() is False
+    sweep.assert_awaited_once_with(broker)
 
 
 # ---------------------------------------------------------------------------

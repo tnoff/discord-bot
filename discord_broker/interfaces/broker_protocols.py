@@ -10,13 +10,13 @@ broker pod's BrokerHttpServer; the cog only depends on BrokerClient.
 '''
 import asyncio
 import logging
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, List, Protocol
 
 from opentelemetry.trace import SpanKind
-from s3_client.aio import delete_file_async
 
 from discord_core.types.download import DownloadResult, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
@@ -29,15 +29,19 @@ from discord_core.interfaces.broker_client_protocol import BrokerClient
 from discord_core.interfaces.player_session_store import PlayerSessionStore
 from discord_core.types.checkout_result import CheckoutResult
 
+from discord_broker.workers.cache_eviction import count_entries, evict_unlinked, sweep_cache
+from discord_broker.workers.cache_manifest import CACHE_KEY_PREFIX, read_manifest
 from discord_broker.workers.media_bundle import BundleRenderer, BundleState
 
 logger = logging.getLogger(__name__)
+
+#: The least time between two sweeps of the cache bucket for orphans, which list it whole.
+SWEEP_INTERVAL_SECONDS = 600
 
 # Object key prefixes (discord-bot#1188). The downloader keys a song under QUEUE_KEY_PREFIX while the
 # buckets are split, and the broker moves it to CACHE_KEY_PREFIX in the cache bucket once it has
 # played. The downloader and the gateway hold the same two strings; the pods cannot import each other.
 QUEUE_KEY_PREFIX = 'queue/'
-CACHE_KEY_PREFIX = 'cache/'
 
 
 def bucket_for_key(key: str, bucket_name: str | None, cache_bucket_name: str | None) -> str | None:
@@ -217,44 +221,52 @@ class MediaBrokerBase(BundleFlowMixin, PlayerSessionStore, ABC):
     # ------------------------------------------------------------------
 
     async def check_cache(self, media_request: MediaRequest) -> MediaDownload | None:
-        '''Return a cached MediaDownload for the request URL, or None if no cache hit.'''
+        '''
+        Return a cached MediaDownload for the request URL, or None if no cache hit.
+
+        One read of the URL's manifest in the cache bucket. The guild's link is written before the hit is
+        served, so an eviction between here and the player's fetch cannot delete what it is about to play.
+        '''
         if not self.video_cache:
             return None
-        return await self.video_cache.get_webpage_url_item(media_request)
+        manifest = await read_manifest(self.cache_bucket_name, str(media_request.search_result.resolved_search_string))
+        if manifest is None:
+            return None
+        await self.video_cache.touch_link(media_request.guild_id, manifest.audio_key, manifest.file_size_bytes)
+        return manifest.to_download(media_request)
 
-    async def _get_evictable_entries(self) -> list:
-        return [
-            vc
-            for vc in await self.video_cache.get_deletable_entries()
-            if await self.can_evict_base(vc.video_url)
-        ]
+    async def get_cache_count(self) -> int:
+        '''Return how many songs the cache holds (its manifests), or 0 if no cache is configured.'''
+        if not self.video_cache:
+            return 0
+        return await count_entries(self)
 
     async def cache_cleanup(self) -> bool:
-        '''Evict stale cache entries. Returns True if at least one file was removed.'''
-        return await self.evict_cache() > 0
+        '''Evict stale cache entries, and now and then sweep up orphans. Returns True if anything was removed.'''
+        removed = await self.evict_cache()
+        if self.video_cache and time.monotonic() - self._last_sweep >= SWEEP_INTERVAL_SECONDS:
+            self._last_sweep = time.monotonic()
+            async with async_otel_span_wrapper('music.broker.cache_sweep', kind=SpanKind.INTERNAL) as span:
+                swept = await sweep_cache(self)
+                span.set_attribute('music.broker.swept_count', swept)
+            removed += swept
+        return removed > 0
 
     async def evict_cache(self, evict_all: bool = False) -> int:
         '''
         Evict cache entries and return how many were removed.
 
-        evict_all : Flag every catalog row instead of only the ones over the limits.
-            Entries a queue or player still holds are skipped as always; they stay
-            flagged, so the regular cleanup removes them once they are free.
+        evict_all : Drop every guild's links instead of only the ones over the limits.
+            Objects a queue or player still holds are skipped as always; the sweep removes them once they are free.
         '''
         if not self.video_cache:
             return 0
         async with async_otel_span_wrapper('music.broker.cache_cleanup', kind=SpanKind.INTERNAL) as span:
             span.set_attribute('music.broker.evict_all', evict_all)
-            await self.video_cache.ready_remove(evict_all=evict_all)
-            to_delete = await self._get_evictable_entries()
-            span.set_attribute('music.broker.evicted_count', len(to_delete))
-            if not to_delete:
-                return 0
-            for vc in to_delete:
-                await delete_file_async(
-                    bucket_for_key(str(vc.base_path), self.bucket_name, self.cache_bucket_name), str(vc.base_path))
-            await self.video_cache.remove_video_cache([vc.id for vc in to_delete])
-            return len(to_delete)
+            dropped = await self.video_cache.evict_links(evict_all=evict_all)
+            removed = await evict_unlinked(self, dropped)
+            span.set_attributes({'music.broker.links_dropped': len(dropped), 'music.broker.evicted_count': removed})
+            return removed
 
     # ------------------------------------------------------------------
     # Abstract interface
@@ -306,10 +318,6 @@ class MediaBrokerBase(BundleFlowMixin, PlayerSessionStore, ABC):
         '''Return the registry entry for a given UUID, or None if not present.'''
 
     @abstractmethod
-    async def get_cache_count(self) -> int:
-        '''Return the current VideoCache entry count, or 0 if no cache is configured.'''
-
-    @abstractmethod
     async def get_checked_out_by(self, guild_id: int) -> List[BrokerEntry]:
         '''Return all entries currently checked out by the given guild.'''
 
@@ -342,7 +350,13 @@ class MediaBrokerBase(BundleFlowMixin, PlayerSessionStore, ABC):
         finished bundle's "Completed N/N" summary (and the failure
         summary).  None leaves them until manually removed.
         '''
+        if video_cache is not None and not cache_bucket_name:
+            # A cached song is committed when it is promoted out of the queue bucket (#1571), so the cache
+            # needs the split buckets. Without them there is no promotion to hang the commit on.
+            logger.warning('The video cache needs music.storage.cache_bucket_name; running without a cache')
+            video_cache = None
         self.video_cache = video_cache
+        self._last_sweep = float('-inf')
         self.bucket_name = bucket_name
         self.cache_bucket_name = cache_bucket_name
         self.dispatcher = dispatcher

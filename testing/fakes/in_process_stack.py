@@ -67,6 +67,7 @@ def attach_in_process_broker(cog: Any, video_cache: Optional[Any] = None,
     '''
     config = pod_music_config(cog)
     bucket_name = config.download.storage.bucket_name if config.download.storage else None
+    cache_bucket_name = config.download.storage.cache_bucket_name if config.download.storage else None
     if video_cache is None and config.download.cache.enable_cache_files and db_engine and bucket_name:
         max_mb = config.download.cache.max_cache_size_mb
         video_cache = VideoCacheClient(
@@ -78,6 +79,7 @@ def attach_in_process_broker(cog: Any, video_cache: Optional[Any] = None,
     broker = AsyncioBroker(
         video_cache=video_cache,
         bucket_name=bucket_name,
+        cache_bucket_name=cache_bucket_name,
         dispatcher=cog.dispatcher,
         message_delete_after=config.general.message_delete_after,
     )

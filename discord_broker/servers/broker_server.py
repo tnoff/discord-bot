@@ -234,10 +234,11 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         _, body = await self._read_body(request)
         try:
             key = str(body['key'])
-            media_request = parse_media_request(body['media_request'])
+            # Still part of the wire body, and still checked; the entry is found by the key alone now.
+            parse_media_request(body['media_request'])
         except Exception as exc:
             raise web.HTTPUnprocessableEntity() from exc
-        evicted = await evict_corrupt_object(self._broker, media_request, key)
+        evicted = await evict_corrupt_object(self._broker, key)
         return web.json_response(broker_responses.ReportCorruptCacheObjectResponse(evicted=bool(evicted)).model_dump())
 
     async def _handle_cache_cleanup(self, _request: web.Request) -> web.Response:

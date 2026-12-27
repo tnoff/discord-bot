@@ -19,6 +19,14 @@ logs:
     fields: {}
     levels:
     - WARNING
+  discord_broker.workers.cache_eviction:
+    fields: {}
+    levels:
+    - WARNING
+  discord_broker.workers.cache_manifest:
+    fields: {}
+    levels:
+    - WARNING
   discord_broker.workers.corrupt_object:
     fields: {}
     levels:
@@ -1456,8 +1464,19 @@ spans:
         - 'True'
       music.broker.evicted_count:
         unbounded: rows evicted in one call; span attribute only, never a metric label
+      music.broker.links_dropped:
+        unbounded: links dropped in one call; span attribute only, never a metric
+          label
     description: Run one cache eviction pass in the broker; evicted_count is how many
       entries it removed
+    kind: internal
+  music.broker.cache_sweep:
+    attributes:
+      music.broker.swept_count:
+        unbounded: entries one sweep removed; span attribute only, never a metric
+          label
+    description: Sweep the cache bucket for entries nothing will evict (audio with
+      no manifest, entries no link names)
     kind: internal
   music.broker.checkout:
     attributes:

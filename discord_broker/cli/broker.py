@@ -29,7 +29,8 @@ Configure with:
                                     cache_bucket_name is set
     music.storage.cache_bucket_name — optional S3 bucket for songs that have played. Set, the queue and
                                     cache are split (discord-bot#1188): a song is cached only after it
-                                    has played. Unset, one bucket holds both, as before.
+                                    has played. The video cache needs it: unset,
+                                    the broker runs with the cache off.
     music.download.cache          — optional video-cache config. Only
                                     enable_cache_files is read here; the eviction
                                     policy belongs to the db pod that owns the rows.
@@ -185,7 +186,7 @@ async def flush_cache_entries(settings: dict, general_config: GeneralConfig,
             click.confirm('Delete every entry that is not queued or playing?', abort=True)
         removed = await broker.evict_cache(evict_all=True)
         click.echo(f'Removed {removed}, kept {await broker.get_cache_count()} still in use '
-                   '(flagged, so the regular cleanup removes them once they are free)')
+                   '(unlinked, so the cleanup sweep removes them once they are free)')
         return removed
     finally:
         await video_cache.close()

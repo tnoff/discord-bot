@@ -130,7 +130,8 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
 
     async def report_corrupt_cache_object(self, media_request, key: str) -> bool:
         '''Evict through the broker engine, as the broker's handler does.'''
-        return await evict_corrupt_object(self._broker, media_request, key)
+        del media_request  # on the wire, but the entry is found by the key alone
+        return await evict_corrupt_object(self._broker, key)
 
     async def get_cache_count(self) -> int:
         '''Delegate to broker.get_cache_count.'''
