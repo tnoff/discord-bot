@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.27] - 2026-12-27
+
+### Changed
+
+- Pins `discord_core` 3.90.0, which moves the search pod's API to `/v3` beside `/v2` (#1254).
+
 ## [3.7.26] - 2026-12-26
 
 ### Changed
