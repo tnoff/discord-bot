@@ -1,12 +1,11 @@
-'''Tests for the wire envelopes: catalog, media search, database and queue-worker bodies.'''
+'''Tests for the wire envelopes: catalog, database and queue-worker bodies.'''
 import pytest
 from pydantic import ValidationError
 
-from discord_core.exceptions import DatabaseUnavailable, MediaSearchError
+from discord_core.exceptions import DatabaseUnavailable
 from discord_core.types.catalog import CatalogItem, CatalogResponse
 from discord_core.types.clear_guild_result import ClearGuildResult
 from discord_core.types.database_wire import DatabaseErrorBody, DatabaseResponse
-from discord_core.types.media_search import MediaSearchErrorBody, MediaSearchResponse
 from discord_core.types.queue_worker_responses import (
     BlockResponse,
     ClearGuildResponse,
@@ -71,33 +70,6 @@ def test_database_response_holds_any_result_and_defaults_to_none():
     assert DatabaseResponse.model_validate(ok.model_dump()).result == {'id': 3, 'names': ['a']}
     failed = DatabaseResponse(error=DatabaseErrorBody(detail='x'))
     assert DatabaseResponse.model_validate_json(failed.model_dump_json()).error.detail == 'x'
-
-
-def test_media_search_error_body_round_trips_a_media_search_error():
-    '''Flattening and rebuilding keeps provider, reason, status and the message text'''
-    original = MediaSearchError(MediaSearchError.SPOTIFY, MediaSearchError.NOT_FOUND, 'ignored', http_status=404)
-    body = MediaSearchErrorBody.from_exception(original)
-    assert (body.provider, body.reason, body.http_status) == ('spotify', 'not_found', 404)
-    rebuilt = body.to_exception()
-    assert isinstance(rebuilt, MediaSearchError)
-    assert (rebuilt.provider, rebuilt.reason, rebuilt.http_status) == ('spotify', 'not_found', 404)
-    assert str(rebuilt) == 'spotify media search failed: not_found'
-
-
-def test_media_search_error_body_status_is_optional():
-    '''A provider failure without an HTTP status leaves http_status None'''
-    body = MediaSearchErrorBody(provider='youtube', reason='api_error')
-    assert body.to_exception().http_status is None
-
-
-def test_media_search_response_carries_a_catalog_or_an_error():
-    '''Both halves default to None and parse from nested JSON'''
-    assert MediaSearchResponse().catalog is None
-    parsed = MediaSearchResponse.model_validate({'catalog': {'items': [{'search_string': 'x'}]}})
-    assert parsed.catalog.items[0].search_string == 'x'
-    assert parsed.error is None
-    failed = MediaSearchResponse.model_validate({'error': {'provider': 'spotify', 'reason': 'auth_error'}})
-    assert failed.error.reason == 'auth_error'
 
 
 def test_submit_bodies_have_fixed_status_literals():

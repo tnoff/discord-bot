@@ -1,0 +1,1 @@
+Removed the `/search/spotify` and `/search/youtube` routes from the media-search registry, and the `MediaSearchResponse`, `MediaSearchErrorBody`, `SpotifySourceRequest` and `YoutubeSourceRequest` wire types that only they used. Nothing called them: the search pod expands a Spotify or YouTube playlist in process from its `!play` input worker (#1254).
