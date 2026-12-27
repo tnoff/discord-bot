@@ -13,7 +13,7 @@ from spotipy.exceptions import SpotifyException, SpotifyOauthError
 
 from discord_core.exceptions import MediaSearchError
 
-from discord_core.types.catalog import CatalogResponse, CatalogItem
+from discord_search.utils.catalog import CatalogResponse, CatalogItem
 
 from testing.tracing_support import recording_tracer
 

@@ -1,0 +1,1 @@
+Removed the `MediaSearchResponse`, `MediaSearchErrorBody`, `SpotifySourceRequest` and `YoutubeSourceRequest` wire types, which only the removed `/search/spotify` and `/search/youtube` routes used, and moved the catalog type to the search pod, the only one that uses it (#1254).

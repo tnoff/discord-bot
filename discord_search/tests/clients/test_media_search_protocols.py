@@ -1,7 +1,7 @@
 '''Tests for the media-search Protocol and the YouTube prefixes the search pod shares.'''
 import pytest
 
-from discord_core.types.catalog import CatalogResponse
+from discord_search.utils.catalog import CatalogResponse
 
 from discord_search.clients.media_search_protocols import MediaSearchClient
 from discord_search.utils.integrations import common as integration_common
