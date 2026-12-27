@@ -1,0 +1,1 @@
+Every SQLite backup is now read back after the upload: a HEAD of the key must find an object of the size uploaded, otherwise the run fails with an ERROR `db.backup.run` span. An upload the store accepted but did not keep is no longer reported as a good backup, which is what the external freshness CronJob was there to catch.
