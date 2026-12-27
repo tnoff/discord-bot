@@ -95,6 +95,10 @@ async def _server(engine) -> DatabaseHttpServer:
     )
 
 
+# /v2 still answers the catalog routes /v3 dropped, so they are served and need a body until it is retired.
+ROUTES = (*database_routes.ALL, *database_routes.VIDEO_CACHE_V2.all)
+
+
 def _key(route) -> tuple[str, str]:
     '''`(group, route)` from `/v2/database/{group}/{route}`.'''
     group, name = route.template.rsplit('/', 2)[-2:]
@@ -103,12 +107,12 @@ def _key(route) -> tuple[str, str]:
 
 def test_every_route_has_a_body():
     '''A route added to the registry must be served here, so it reaches the manifest.'''
-    assert {_key(route) for route in database_routes.ALL} == set(BODIES)
+    assert {_key(route) for route in ROUTES} == set(BODIES)
     assert set(BODIES) == set(REQUESTS)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('route', database_routes.ALL, ids=lambda route: route.template)
+@pytest.mark.parametrize('route', ROUTES, ids=lambda route: route.template)
 async def test_each_route_is_served(fake_engine, route):  #pylint:disable=redefined-outer-name
     '''Each route answers 200 with no error envelope: the handler ran and its store call succeeded.'''
     server = await _server(fake_engine)
@@ -125,7 +129,7 @@ async def test_a_store_failure_is_a_200_envelope_and_an_error_span(mocker, fake_
     failing store has to show in it. A second playlist of the same name breaks the unique constraint.'''
     exporter = record_spans(mocker)
     server = await _server(fake_engine)
-    route = next(r for r in database_routes.ALL if _key(r) == ('playlist', 'create_playlist'))
+    route = next(r for r in ROUTES if _key(r) == ('playlist', 'create_playlist'))
     async with TestClient(TestServer(server.build_app())) as client:
         response = await client.request(route.method, route.template, json={'guild_id': GUILD, 'name': 'seed'})
         payload = await response.json()

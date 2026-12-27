@@ -31,6 +31,7 @@ from discord_commands.clients.http_markov_store import HttpMarkovStore
 from discord_db.clients.markov_client import MarkovClient
 from discord_db.servers.database_server import DatabaseHttpServer
 
+from testing.api_paths import under
 from testing.tracing_support import record_spans
 from testing.helpers import assert_one_connected_trace
 from testing.db_helpers import fake_engine  # pylint:disable=unused-import
@@ -61,7 +62,7 @@ async def test_a_db_route_arrives_as_one_connected_tree(mocker, fake_engine):  #
     spans = await _capture_add_channel(mocker, fake_engine)
 
     root = assert_one_connected_trace(spans)
-    assert root.name == 'POST /v2/database/markov/add_channel'
+    assert root.name == f"POST {under('discord_db', '/database/markov/add_channel')}"
 
 
 @pytest.mark.asyncio
@@ -77,7 +78,7 @@ async def test_the_tree_actually_crosses_the_process_seam(mocker, fake_engine): 
 
     remote_parents = [span.name for span in spans
                       if span.parent is not None and span.parent.is_remote]
-    assert remote_parents == ['POST /v2/database/markov/add_channel']
+    assert remote_parents == [f"POST {under('discord_db', '/database/markov/add_channel')}"]
 
 
 @pytest.mark.asyncio

@@ -19,7 +19,8 @@ from discord_core.types.database_requests import REQUESTS
 from tests.routes.specs.database import DOWNLOAD, MEDIA_REQUEST, OPERATIONS, environment
 
 REBUILT = {('video_cache', 'iterate_file'), ('video_cache', 'get_webpage_url_item')}
-ROUTES = [(group.name, name) for group in database_routes.GROUPS for name in group.routes
+LEGACY = database_routes.VIDEO_CACHE_V2
+ROUTES = [(group.name, name) for group in (*database_routes.GROUPS, LEGACY) for name in group.routes
           if REQUESTS[(group.name, name)] is not None and (group.name, name) not in REBUILT]
 
 
@@ -32,7 +33,7 @@ def _signature(group: str, name: str) -> list:
 
 async def _post(env, group: str, name: str):
     '''Post the route's first spec call and return the body it sent and the store method it reached.'''
-    route = next(g for g in database_routes.GROUPS if g.name == group).routes[name]
+    route = next(g for g in (*database_routes.GROUPS, LEGACY) if g.name == group and name in g.routes).routes[name]
     call = OPERATIONS[route].calls[0]
     await call.arrange(env)
     response = await env.client.post(route.template, json=call.body)
@@ -78,7 +79,7 @@ async def test_a_removal_forwards_the_object_keys_it_was_given():
     '''base_paths is the optional half of remove_video_cache, absent from the spec's body, and dropping it would
     leave the object-store keys behind.'''
     async with environment() as env:
-        await env.client.post(database_routes.VIDEO_CACHE.routes['remove_video_cache'].template,
+        await env.client.post(LEGACY.routes['remove_video_cache'].template,
                               json={'video_cache_ids': [8, 9], 'base_paths': ['cache/a', 'cache/b']})
         env.parts.video_cache.remove_video_cache.assert_awaited_once_with(
             [8, 9], base_paths=['cache/a', 'cache/b'])
@@ -89,5 +90,5 @@ async def test_a_removal_forwards_the_object_keys_it_was_given():
 async def test_a_ready_remove_forwards_whether_to_evict_everything(body, expected):
     '''evict_all flags every row rather than applying the policy, and defaults to the policy.'''
     async with environment() as env:
-        await env.client.post(database_routes.VIDEO_CACHE.routes['ready_remove'].template, json=body)
+        await env.client.post(LEGACY.routes['ready_remove'].template, json=body)
         env.parts.video_cache.ready_remove.assert_awaited_once_with(evict_all=expected)

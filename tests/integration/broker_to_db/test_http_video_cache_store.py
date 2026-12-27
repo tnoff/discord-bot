@@ -6,12 +6,8 @@ the real VideoCacheClient on a real SQLite database, so what is asserted is that
 implementations of one Protocol are interchangeable rather than that a fake
 agrees with itself.
 
-What is worth the round trip here is different from the other groups. This is
-the only Protocol whose signatures name a domain object, so the properties under
-test are about what survives being taken apart and put back together: the file
-path as a Path rather than a string, `cache_hit`, and — the one that would be
-silently wrong — the caller's own MediaRequest instance coming back attached,
-rather than an equal copy carrying a different uuid.
+What is worth the round trip is the link table (#1571): a guild's link is made, found, evicted over its limit and
+removed through the real server and the real SQLite-backed client.
 '''
 # NOTE: test names here deliberately avoid being exactly 40 characters long.
 # trufflehog's Lob detector matches `test_` + 35 chars, so a 40-char test
@@ -26,9 +22,6 @@ from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.search import SearchResult
-
-from discord_core.interfaces.database_protocols import VideoCacheStore
-from discord_core.types.video_cache import VideoCacheEntry
 
 from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
@@ -116,164 +109,13 @@ class _RecordingStore(RecordingStoreBase):
         return 0
 
 
-def test_http_video_cache_is_a_video_cache_store():
-    '''The HTTP store is a VideoCacheStore, structurally.'''
-    assert isinstance(HttpVideoCacheStore('http://localhost:9999'), VideoCacheStore)
+def test_the_http_store_has_the_link_methods_the_broker_calls():
+    '''The catalog methods of the Protocol are gone from the HTTP store; the four link methods are what is left.
 
-
-@pytest.mark.asyncio
-async def test_catalog_round_trip_over_the_wire(fake_engine, tmp_path):  #pylint:disable=redefined-outer-name
-    '''A cataloged download comes back as an equivalent MediaDownload.'''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    request = _media_request()
-    download = _media_download(tmp_path, request)
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        assert await client.iterate_file(download) is True
-        assert await client.get_cache_count() == 1
-
-        hit = await client.get_webpage_url_item(request)
-
-    assert hit is not None
-    assert hit.title == 'a track'
-    assert hit.webpage_url == request.search_result.resolved_search_string
-    assert hit.duration == 120
-    assert hit.extractor == 'youtube'
-    assert hit.file_size_bytes == download.file_size_bytes
-
-
-@pytest.mark.asyncio
-async def test_file_path_survives_as_a_path(fake_engine, tmp_path):  #pylint:disable=redefined-outer-name
-    '''base_path crosses as a string and is rebuilt as a Path, not left one.
-
-    The row column is text; a caller that got a str back would still pass
-    truthiness checks and only fail later on a Path method.
+    Not an isinstance check against VideoCacheStore: that Protocol still names the catalog until /v2 is retired.
     '''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    request = _media_request()
-    download = _media_download(tmp_path, request)
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        await client.iterate_file(download)
-        hit = await client.get_webpage_url_item(request)
-
-    assert isinstance(hit.file_path, Path)
-    assert hit.file_path == download.file_path
-
-
-@pytest.mark.asyncio
-async def test_the_hit_keeps_the_callers_request(fake_engine, tmp_path):  #pylint:disable=redefined-outer-name
-    '''The returned download carries the caller's own MediaRequest instance.
-
-    A rebuilt copy would be equal but carry a fresh uuid, and the cog tracks a
-    download by the uuid of the request it submitted -- so the copy would look
-    right in every assertion except the one that matters at the seam.
-    '''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    request = _media_request()
-    download = _media_download(tmp_path, request)
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        await client.iterate_file(download)
-        hit = await client.get_webpage_url_item(request)
-
-    assert hit.media_request is request
-    assert hit.media_request.uuid == request.uuid
-
-
-@pytest.mark.asyncio
-async def test_a_hit_is_flagged_as_a_cache_hit(fake_engine, tmp_path):  #pylint:disable=redefined-outer-name
-    '''cache_hit is what stops the caller re-downloading; it must survive.'''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    request = _media_request()
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        await client.iterate_file(_media_download(tmp_path, request))
-        hit = await client.get_webpage_url_item(request)
-
-    assert hit.cache_hit is True
-
-
-@pytest.mark.asyncio
-async def test_a_miss_is_none_and_not_an_error(fake_engine):  #pylint:disable=redefined-outer-name
-    '''An uncached URL answers None over the wire, and does not raise.'''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        assert await client.get_webpage_url_item(_media_request()) is None
-
-
-@pytest.mark.asyncio
-async def test_recataloging_bumps_rather_than_dupes(fake_engine, tmp_path):  #pylint:disable=redefined-outer-name
-    '''The second iterate_file for a URL updates the row instead of adding one.'''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    request = _media_request()
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        await client.iterate_file(_media_download(tmp_path, request))
-        await client.iterate_file(_media_download(tmp_path, request))
-
-        assert await client.get_cache_count() == 1
-
-
-@pytest.mark.asyncio
-async def test_eviction_is_decided_remotely(fake_engine, tmp_path):  #pylint:disable=redefined-outer-name
-    '''ready_remove applies the ceiling remotely and the flagged rows come back.
-
-    The ceiling is the store's, not the caller's -- nothing about max_cache_files
-    crosses the wire -- so this asserts the policy still ran and that the entries
-    are readable after the loading session closed.
-    '''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        for index in range(MAX_CACHE_FILES + 1):
-            request = _media_request(f'https://foo.example/{index}')
-            await client.iterate_file(_media_download(tmp_path, request, title=f'track{index}'))
-
-        assert await client.get_cache_count() == MAX_CACHE_FILES + 1
-        assert await client.ready_remove() is True
-        entries = await client.get_deletable_entries()
-
-    assert entries, 'the ceiling was exceeded but nothing was flagged'
-    assert all(isinstance(entry, VideoCacheEntry) for entry in entries)
-    assert all(entry.base_path for entry in entries)
-
-
-@pytest.mark.asyncio
-async def test_evict_all_flags_every_row_remotely(fake_engine, tmp_path):  #pylint:disable=redefined-outer-name
-    '''evict_all crosses the wire as a flag and every row comes back flagged, limits unexceeded.'''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        for index in range(2):
-            request = _media_request(f'https://foo.example/{index}')
-            await client.iterate_file(_media_download(tmp_path, request, title=f'track{index}'))
-
-        await client.ready_remove()
-        assert not await client.get_deletable_entries()
-        assert await client.ready_remove(evict_all=True) is True
-        entries = await client.get_deletable_entries()
-
-    assert len(entries) == 2
-
-
-@pytest.mark.asyncio
-async def test_removing_rows_is_one_request(fake_engine, tmp_path):  #pylint:disable=redefined-outer-name
-    '''A batch of ids is deleted in a single call, and the rows are gone.'''
-    server = DatabaseHttpServer(video_cache_store=_live_store(fake_engine))
-    async with TestClient(TestServer(server.build_app())) as tc:
-        client = HttpVideoCacheStore(str(tc.make_url('')), session=tc.session)
-        for index in range(MAX_CACHE_FILES + 1):
-            request = _media_request(f'https://foo.example/{index}')
-            await client.iterate_file(_media_download(tmp_path, request, title=f'track{index}'))
-        await client.ready_remove()
-        entries = await client.get_deletable_entries()
-
-        assert await client.remove_video_cache([entry.id for entry in entries]) is True
-        remaining = await client.get_cache_count()
-
-    assert remaining == MAX_CACHE_FILES + 1 - len(entries)
+    store = HttpVideoCacheStore('http://localhost:9999')
+    assert all(callable(getattr(store, name)) for name in ('touch_link', 'evict_links', 'links_exist', 'remove_links'))
 
 
 @pytest.mark.asyncio
@@ -281,8 +123,8 @@ async def test_a_malformed_request_is_rejected():
     '''A body that is not request-shaped is 422, propagated without a ladder.'''
     store = _RecordingStore()
     async with TestClient(TestServer(DatabaseHttpServer(video_cache_store=store).build_app())) as tc:
-        resp = await tc.post(under('discord_db', '/database/video_cache/get_webpage_url_item'),
-                             json={'media_request': {'guild_id': 'not-an-int'}})
+        resp = await tc.post(under('discord_db', '/database/video_cache/touch_link'),
+                             json={'guild_id': 'not-an-int', 'cache_key': 'cache/a/a.mp3'})
 
     assert resp.status == 422
     assert not store.calls, 'a malformed body reached the database'
@@ -292,7 +134,7 @@ async def test_a_malformed_request_is_rejected():
 async def test_video_cache_routes_can_be_left_out():
     '''A server built without the store answers 404 for the group.'''
     async with TestClient(TestServer(DatabaseHttpServer().build_app())) as tc:
-        resp = await tc.post(under('discord_db', '/database/video_cache/get_cache_count'), json={})
+        resp = await tc.post(under('discord_db', '/database/video_cache/links_exist'), json={'cache_keys': []})
 
     assert resp.status == 404
 

@@ -25,9 +25,8 @@ from testing.contracts.model import Contract, reply
 
 GA, MK, PL, VC = (database_routes.GUILD_ANALYTICS, database_routes.MARKOV, database_routes.PLAYLIST,
                   database_routes.VIDEO_CACHE)
-# The catalog routes /v3 dropped are still answered at /v2 as a group of their own. Across the core bump the
-# pinned core still has them in VIDEO_CACHE, so read the new group when there is one.
-VC2 = getattr(database_routes, 'VIDEO_CACHE_V2', VC)
+# The catalog routes /v3 dropped are still answered at /v2 as a group of their own, until it is retired.
+VC2 = database_routes.VIDEO_CACHE_V2
 
 
 def _title(name: str) -> str:
