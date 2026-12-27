@@ -392,7 +392,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: Ask the dispatcher to create or edit a bundle's or a guild queue's progress message
+    description: Ask the dispatcher to create or edit a bundle's or a guild queue's
+      progress message
     kind: client
   POST /v2/bundles:
     attributes:
@@ -622,7 +623,8 @@ spans:
       retry_count:
         values:
         - '0'
-    description: Create a guild's history playlist in the db pod if it has none, and return its id
+    description: Create a guild's history playlist in the db pod if it has none, and
+      return its id
     kind: client
   POST /v2/database/playlist/get_playlist:
     attributes:
@@ -687,6 +689,25 @@ spans:
         - '0'
     description: Add a played track to a guild's history playlist in the db pod
     kind: client
+  POST /v2/database/video_cache/evict_links:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/evict_links
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the db pod to drop the cache links over each guild's limits
+    kind: client
   POST /v2/database/video_cache/get_cache_count:
     attributes:
       api_version:
@@ -740,7 +761,8 @@ spans:
         values:
         - '200'
       music.media_download.video_url:
-        unbounded: the downloaded track's url; span attribute only, never a metric label
+        unbounded: the downloaded track's url; span attribute only, never a metric
+          label
       retry_count:
         values:
         - '0'
@@ -761,11 +783,34 @@ spans:
         values:
         - '200'
       music.media_download.video_url:
-        unbounded: the downloaded track's url; span attribute only, never a metric label
+        unbounded: the downloaded track's url; span attribute only, never a metric
+          label
       retry_count:
         values:
         - '0'
     description: Bump a cached file's use count in the db pod's catalog
+    kind: client
+  POST /v2/database/video_cache/links_exist:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/links_exist
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+      video_cache.count:
+        unbounded: how many keys the call covered; span attribute only, never a metric
+          label
+    description: Ask the db pod which of the given cached objects still have a link
     kind: client
   POST /v2/database/video_cache/ready_remove:
     attributes:
@@ -786,6 +831,28 @@ spans:
         - '0'
     description: Flag the cache rows over the limits for deletion in the db pod
     kind: client
+  POST /v2/database/video_cache/remove_links:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/remove_links
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+      video_cache.count:
+        unbounded: how many keys the call covered; span attribute only, never a metric
+          label
+    description: Ask the db pod to drop every link to the given cached objects
+    kind: client
   POST /v2/database/video_cache/remove_video_cache:
     attributes:
       api_version:
@@ -804,8 +871,28 @@ spans:
         values:
         - '0'
       video_cache.count:
-        unbounded: how many catalog rows the call covered; span attribute only, never a metric label
+        unbounded: how many catalog rows the call covered; span attribute only, never
+          a metric label
     description: Remove deleted files from the db pod's cache catalog
+    kind: client
+  POST /v2/database/video_cache/touch_link:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v2/database/video_cache/touch_link
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the db pod to record that a guild used a cached object
     kind: client
   POST /v2/downloads:
     attributes:

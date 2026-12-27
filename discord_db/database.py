@@ -157,6 +157,25 @@ class VideoCacheGuild(BASE):
     last_iterated_at = Column(UTCDateTime())
 
 
+class VideoCacheLink(BASE):
+    '''
+    One guild's use of one cached object, named by the object's key (#1571).
+
+    Replaces `video_cache` plus `video_cache_guild` once the broker has moved over: the object is found by
+    its own name in the bucket, so there is no shared catalog row to join to, and a shard that owns a guild
+    holds everything it needs to charge that guild. The key is the audio object's; its manifest sits beside it.
+    '''
+    __tablename__ = 'video_cache_link'
+    __table_args__ = (UniqueConstraint('guild_id', 'cache_key', name='uq_video_cache_link'),)
+    id = Column(Integer, primary_key=True)
+    guild_id = Column(BigInteger, nullable=False, index=True)
+    cache_key = Column(String(1024), nullable=False, index=True)
+    size_bytes = Column(BigInteger, nullable=True)
+    count = Column(Integer, default=0)
+    created_at = Column(UTCDateTime())
+    last_iterated_at = Column(UTCDateTime())
+
+
 class Guild(BASE):
     '''
     Discord Guild

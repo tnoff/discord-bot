@@ -71,6 +71,10 @@ BODIES = {
     ('video_cache', 'ready_remove'): {'evict_all': False},
     ('video_cache', 'get_deletable_entries'): {},
     ('video_cache', 'get_cache_count'): {},
+    ('video_cache', 'touch_link'): {'guild_id': GUILD, 'cache_key': 'cache/a/audio.mp3', 'size_bytes': 10},
+    ('video_cache', 'evict_links'): {'evict_all': False},
+    ('video_cache', 'links_exist'): {'cache_keys': ['cache/a/audio.mp3']},
+    ('video_cache', 'remove_links'): {'cache_keys': ['cache/a/audio.mp3']},
 }
 
 

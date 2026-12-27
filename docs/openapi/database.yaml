@@ -445,6 +445,25 @@ paths:
                 $ref: '#/components/schemas/PlaylistRenamePlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
+  /v2/database/video_cache/evict_links:
+    post:
+      operationId: post-v2-database-video_cache-evict_links
+      summary: Drop the links over each guild's limits, or all of them, and return the keys dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvictLinksRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheEvictLinksResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
   /v2/database/video_cache/get_cache_count:
     post:
       operationId: post-v2-database-video_cache-get_cache_count
@@ -509,6 +528,25 @@ paths:
                 $ref: '#/components/schemas/VideoCacheIterateFileResponse'
         '422':
           description: A required field is missing or has the wrong shape.
+  /v2/database/video_cache/links_exist:
+    post:
+      operationId: post-v2-database-video_cache-links_exist
+      summary: Which of the given object keys this store still holds a link to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheKeysRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheLinksExistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
   /v2/database/video_cache/ready_remove:
     post:
       operationId: post-v2-database-video_cache-ready_remove
@@ -528,6 +566,25 @@ paths:
                 $ref: '#/components/schemas/VideoCacheReadyRemoveResponse'
         '422':
           description: A required field is missing or has the wrong shape.
+  /v2/database/video_cache/remove_links:
+    post:
+      operationId: post-v2-database-video_cache-remove_links
+      summary: Drop every link to the given objects and return how many were dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheKeysRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheRemoveLinksResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
   /v2/database/video_cache/remove_video_cache:
     post:
       operationId: post-v2-database-video_cache-remove_video_cache
@@ -545,6 +602,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VideoCacheRemoveVideoCacheResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v2/database/video_cache/touch_link:
+    post:
+      operationId: post-v2-database-video_cache-touch_link
+      summary: 'Record that a guild used a cached object: create its link or bump it.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TouchLinkRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheTouchLinkResponse'
         '422':
           description: A required field is missing or has the wrong shape.
 components:
@@ -569,6 +645,21 @@ components:
       - items
       - max_size
       title: AddItemsRequest
+      type: object
+    CacheKeysRequest:
+      description: 'video_cache/links_exist and remove_links: objects by key, whichever guild links them.
+        A shard answers for the
+
+        links it holds, so the caller asks every shard.'
+      properties:
+        cache_keys:
+          items:
+            type: string
+          title: Cache Keys
+          type: array
+      required:
+      - cache_keys
+      title: CacheKeysRequest
       type: object
     CachedDownload:
       description: 'The download record carried with a cache hit.
@@ -663,6 +754,16 @@ components:
       required:
       - item_id
       title: DeleteItemRequest
+      type: object
+    EvictLinksRequest:
+      description: 'video_cache/evict_links: drop the links over the per-guild limits, or every link with
+        `evict_all`.'
+      properties:
+        evict_all:
+          default: false
+          title: Evict All
+          type: boolean
+      title: EvictLinksRequest
       type: object
     GenerateWordsRequest:
       description: markov/generate_words
@@ -1593,6 +1694,30 @@ components:
       - search
       title: SearchType
       type: string
+    TouchLinkRequest:
+      description: 'video_cache/touch_link: a guild used a cached object. The far side creates the guild''s
+        link to it or bumps the
+
+        one it has. The object is named by its key (the audio''s, under the entry''s own prefix), not
+        by a catalog row.'
+      properties:
+        guild_id:
+          title: Guild Id
+          type: integer
+        cache_key:
+          title: Cache Key
+          type: string
+        size_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Size Bytes
+      required:
+      - guild_id
+      - cache_key
+      title: TouchLinkRequest
+      type: object
     VideoCacheEntry:
       description: One cached download's catalog row, detached from any DB session.
       properties:
@@ -1683,6 +1808,23 @@ components:
       - id
       title: VideoCacheEntry
       type: object
+    VideoCacheEvictLinksResponse:
+      properties:
+        result:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: Result
+        error:
+          anyOf:
+          - $ref: '#/components/schemas/DatabaseErrorBody'
+          - type: 'null'
+          default: null
+      title: VideoCacheEvictLinksResponse
+      type: object
     VideoCacheGetCacheCountResponse:
       properties:
         result:
@@ -1744,6 +1886,23 @@ components:
           default: null
       title: VideoCacheIterateFileResponse
       type: object
+    VideoCacheLinksExistResponse:
+      properties:
+        result:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          default: null
+          title: Result
+        error:
+          anyOf:
+          - $ref: '#/components/schemas/DatabaseErrorBody'
+          - type: 'null'
+          default: null
+      title: VideoCacheLinksExistResponse
+      type: object
     VideoCacheReadyRemoveResponse:
       properties:
         result:
@@ -1759,6 +1918,21 @@ components:
           default: null
       title: VideoCacheReadyRemoveResponse
       type: object
+    VideoCacheRemoveLinksResponse:
+      properties:
+        result:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Result
+        error:
+          anyOf:
+          - $ref: '#/components/schemas/DatabaseErrorBody'
+          - type: 'null'
+          default: null
+      title: VideoCacheRemoveLinksResponse
+      type: object
     VideoCacheRemoveVideoCacheResponse:
       properties:
         result:
@@ -1773,4 +1947,19 @@ components:
           - type: 'null'
           default: null
       title: VideoCacheRemoveVideoCacheResponse
+      type: object
+    VideoCacheTouchLinkResponse:
+      properties:
+        result:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          default: null
+          title: Result
+        error:
+          anyOf:
+          - $ref: '#/components/schemas/DatabaseErrorBody'
+          - type: 'null'
+          default: null
+      title: VideoCacheTouchLinkResponse
       type: object

@@ -36,9 +36,9 @@ owns. Sending them would let two callers disagree about one catalog's policy.
 import logging
 from typing import List
 
-from discord_core.types.database_requests import (GetWebpageUrlItemRequest, IterateFileRequest,
-                                                  MediaDownloadPayload, ReadyRemoveRequest,
-                                                  RemoveVideoCacheRequest)
+from discord_core.types.database_requests import (CacheKeysRequest, EvictLinksRequest, GetWebpageUrlItemRequest,
+                                                  IterateFileRequest, MediaDownloadPayload, ReadyRemoveRequest,
+                                                  RemoveVideoCacheRequest, TouchLinkRequest)
 from discord_core.types.media_download import (MediaDownload, media_download_from_dict,
                                               media_download_to_dict)
 from discord_core.types.media_request import MediaRequest
@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 
 
 class HttpVideoCacheStore(HttpStoreBase):
-    '''Forwards the video-cache catalog's six calls to a remote db pod.'''
+    '''Forwards the video-cache catalog's calls, and the per-guild cache link calls, to a remote db pod.'''
 
     SPAN_PREFIX = 'video_cache_store'
     GROUP = database_routes.VIDEO_CACHE
@@ -130,3 +130,42 @@ class HttpVideoCacheStore(HttpStoreBase):
         '''Return the number of rows in the catalog.'''
         async with self._span('get_cache_count'):
             return await self._call('get_cache_count')
+
+    async def touch_link(self, guild_id: int, cache_key: str, size_bytes: int | None = None) -> bool:
+        '''
+        Record that a guild used a cached object: create its link, or bump the one it has.
+
+        guild_id : The guild using the object
+        cache_key : The object's key (the audio's)
+        size_bytes : The object's size, kept on the link so eviction needs no listing of the bucket
+        '''
+        request = TouchLinkRequest(guild_id=guild_id, cache_key=cache_key, size_bytes=size_bytes)
+        async with self._span('touch_link'):
+            return await self._call('touch_link', request.model_dump(mode='json'))
+
+    async def evict_links(self, evict_all: bool = False) -> List[str]:
+        '''
+        Drop each guild's oldest links until it is within its limits, and return the keys dropped.
+
+        evict_all : Drop every link instead of applying the limits
+        '''
+        async with self._span('evict_links'):
+            return await self._call('evict_links', EvictLinksRequest(evict_all=evict_all).model_dump(mode='json'))
+
+    async def links_exist(self, cache_keys: List[str]) -> List[str]:
+        '''
+        Return the keys, of those given, that this store still holds a link to.
+
+        cache_keys : Object keys to ask about
+        '''
+        async with self._span('links_exist', {'video_cache.count': len(cache_keys)}):
+            return await self._call('links_exist', CacheKeysRequest(cache_keys=cache_keys).model_dump(mode='json'))
+
+    async def remove_links(self, cache_keys: List[str]) -> int:
+        '''
+        Drop every link to the given objects, whichever guild holds it, and return how many were dropped.
+
+        cache_keys : Object keys whose links to drop
+        '''
+        async with self._span('remove_links', {'video_cache.count': len(cache_keys)}):
+            return await self._call('remove_links', CacheKeysRequest(cache_keys=cache_keys).model_dump(mode='json'))

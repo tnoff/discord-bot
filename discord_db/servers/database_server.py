@@ -193,12 +193,7 @@ class DatabaseHttpServer(AiohttpServerBase):
                 'links_exist': self._handle_links_exist,
                 'remove_links': self._handle_remove_links,
             }
-            # The four link routes arrive with core 3.94.0 (#1571). Written to hold on either side of the pin that
-            # brings them, so this PR stays green against the previous core: before it the group lacks them and they
-            # are left out, after it the group has them and `bind` wants every one. The pin-bump PR drops the filter.
-            handlers.update(database_routes.VIDEO_CACHE.bind(
-                {name: handler for name, handler in video_cache_handlers.items()
-                 if name in database_routes.VIDEO_CACHE.routes}))
+            handlers.update(database_routes.VIDEO_CACHE.bind(video_cache_handlers))
             served.append(database_routes.VIDEO_CACHE.name)
         self.register_seam_routes(app, handlers)
         logger.info('database server serving route groups: %s',
