@@ -1,1 +1,0 @@
-Retired the search pod's `/v3` (`RETIRED_MAJORS`) and removed the ytmusic submit route: the queue-worker group for the search pod has no `submit`, `QueueWorkerHttpServer` registers one only when its group has it, and `submit` moved to `HttpSubmittingQueueWorkerClient`, which the downloader's client extends (#1254).

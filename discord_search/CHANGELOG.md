@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.30] - 2026-12-27
+
+### Changed
+
+- The search pod stops serving `POST /search/ytmusic`, which nothing called (#1254).
+
 ## [3.7.29] - 2026-12-27
 
 ### Changed

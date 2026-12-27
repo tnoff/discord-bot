@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.29] - 2026-12-27
+
+### Changed
+
+- `HttpYoutubeMusicSearchClient` has no `submit`: nothing called it, and the search pod no longer serves the route (#1254).
+
 ## [0.23.28] - 2026-12-27
 
 ### Changed
