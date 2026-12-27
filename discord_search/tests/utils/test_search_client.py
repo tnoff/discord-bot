@@ -4,7 +4,7 @@ from spotipy.exceptions import SpotifyException, SpotifyOauthError
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.search import SearchResult, SearchCollection
 
-from discord_core.types.catalog import CatalogResponse, CatalogItem
+from discord_search.utils.catalog import CatalogResponse, CatalogItem
 from discord_search.utils.integrations.common import YOUTUBE_VIDEO_PREFIX
 from discord_search.utils.integrations.youtube import YoutubeApiError
 

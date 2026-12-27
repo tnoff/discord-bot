@@ -25,9 +25,3 @@ ROUTE_PREFIX = versions.versioned('discord_search', '/search')
 INPUT = Route('POST', f'{ROUTE_PREFIX}/input')
 
 ALL = collect(globals())
-
-# The two provider routes v3 dropped (#1254): nothing calls them, and the search pod expands playlists in process.
-# Still answered at /v2, as their own routes (a route with no v3 twin is not aliased), until /v2 is retired; then
-# this goes, with the handlers and everything that names it. Out of ALL, which is the current major's routes.
-SPOTIFY = Route('POST', '/v2/search/spotify')
-YOUTUBE = Route('POST', '/v2/search/youtube')

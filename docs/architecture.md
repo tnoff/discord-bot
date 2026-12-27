@@ -218,7 +218,7 @@ are retired.
 | `discord-db` | v2 | — | — |
 | `discord-dispatcher` | v1 | — | — |
 | `discord-downloader` | v2 | — | — |
-| `discord-search` | v3 | v2 | — |
+| `discord-search` | v3 | — | — |
 
 #### Images that call no seam
 

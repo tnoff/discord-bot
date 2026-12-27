@@ -803,44 +803,6 @@ spans:
     description: Ask the gateway, through the broker, to act on a guild's player (join,
       stop, move)
     kind: client
-  POST /v2/search/spotify:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/search/spotify
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Ask the search pod for a Spotify lookup
-    kind: client
-  POST /v2/search/youtube:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/search/youtube
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Ask the search pod for a YouTube lookup
-    kind: client
   POST /v3/search/input:
     attributes:
       api_version:
