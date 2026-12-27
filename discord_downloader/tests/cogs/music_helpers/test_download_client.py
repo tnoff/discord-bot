@@ -15,8 +15,10 @@ from opentelemetry.trace.status import StatusCode
 from yt_dlp.utils import DownloadError
 from s3_client import content_digest, key_digest, key_with_digest
 
+from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
+from discord_core.routes import broker as broker_routes
 from discord_core.types.download import DownloadErrorType, LifecycleEvent, DownloadResult, DownloadStatus as DlStatus, is_rejection
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.utils.otel import otel_span_wrapper
@@ -34,6 +36,7 @@ from discord_downloader.utils.integrations.egress_pool import (
 
 from testing.tracing_support import record_spans
 from testing.fakes.asyncio_download_worker import AsyncioDownloadWorker
+from testing.fakes.stub_peer import StubPeer
 from testing.helpers import fake_source_dict, generate_fake_context
 
 
@@ -1751,6 +1754,24 @@ async def test_run_success_reports_result_to_broker():
     # No backoff active → no BACKOFF status emitted; only IN_PROGRESS
     assert LifecycleEvent.BACKOFF not in broker_events
     assert LifecycleEvent.IN_PROGRESS in broker_events
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_run_reports_progress_and_result_over_the_real_broker_client():
+    '''The same download, with the worker's broker the real HTTP client: it marks the request in progress, then
+    registers the result. The mock-broker tests never make these CLIENT calls, so they were not in the manifest.'''
+    fake_context = generate_fake_context()
+    async with StubPeer(broker_routes.ALL) as broker:
+        broker_client = HttpBrokerClient(broker.url)
+        with NamedTemporaryFile(delete=False) as tmp_file:
+            client = make_download_client(MockYTDLP(fake_file_path=Path(tmp_file.name)), broker=broker_client)
+            mr = fake_source_dict(fake_context)
+            await client.submit(mr.guild_id, mr)
+            pcm_path = make_pcm(Path(tmp_file.name))
+            with patch('discord_downloader.interfaces.download_protocols.edit_audio_file', return_value=pcm_path):
+                await client.run(asyncio.Event())
+        await broker_client.close()
+    assert broker.calls == [broker_routes.UPDATE_STATUS, broker_routes.REGISTER_DOWNLOAD]
 
 
 @pytest.mark.asyncio(loop_scope="session")

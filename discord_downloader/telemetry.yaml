@@ -128,6 +128,7 @@ spans:
         - /v2/downloads
       http.status_code:
         values:
+        - '200'
         - '202'
         - '409'
         - '422'
@@ -137,8 +138,13 @@ spans:
         values:
         - PutsBlocked
         - QueueFull
-    description: Serve a POST request on /v2/downloads
-    kind: server
+      retry_count:
+        values:
+        - '0'
+    description: Serve a POST request on /v2/downloads; as a client, register a download result with the broker
+    kind:
+    - client
+    - server
   POST /v2/downloads/block:
     attributes:
       api_version:
@@ -173,6 +179,27 @@ spans:
         - '422'
     description: Serve a request to drop the queued downloads
     kind: server
+  PUT /v2/requests/{uuid}/status:
+    attributes:
+      api_version:
+        values:
+        - v2
+      http.request.method:
+        values:
+        - PUT
+      http.route:
+        values:
+        - /v2/requests/{uuid}/status
+      http.status_code:
+        values:
+        - '200'
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Push a track's lifecycle status to the broker
+    kind: client
   audio.edit_file:
     attributes:
       file_path:
