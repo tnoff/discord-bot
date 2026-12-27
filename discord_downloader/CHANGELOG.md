@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.26] - 2026-12-27
+
+### Changed
+
+- The manifest documents the CLIENT spans the pod makes to the broker (`PUT /v2/requests/{uuid}/status`, and the result registration on `POST /v2/downloads`), recorded from a flow test that runs the worker over the real broker client (#1254).
+
 ## [3.20.25] - 2026-12-26
 
 ### Changed
