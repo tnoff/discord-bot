@@ -55,8 +55,6 @@ class BrokerMetricNaming(Enum):
     # bare `entries` and `bundles` mean nothing on their own.
     BROKER_ENTRIES = 'broker_entries'
     BROKER_BUNDLES = 'broker_bundles'
-    DOWNLOAD_RESULTS_PROCESSED = 'download_results_processed'
-    DOWNLOAD_RESULTS_PROCESSING = 'download_results_processing'
 
 
 _KNOWN_ZONES = ('in_flight', 'available', 'checked_out')

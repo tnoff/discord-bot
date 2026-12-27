@@ -122,6 +122,25 @@ class ReadyRemoveRequest(BaseModel):
     evict_all: bool = False
 
 
+class TouchLinkRequest(BaseModel):
+    '''video_cache/touch_link: a guild used a cached object. The far side creates the guild's link to it or bumps the
+    one it has. The object is named by its key (the audio's, under the entry's own prefix), not by a catalog row.'''
+    guild_id: int
+    cache_key: str
+    size_bytes: int | None = None
+
+
+class EvictLinksRequest(BaseModel):
+    '''video_cache/evict_links: drop the links over the per-guild limits, or every link with `evict_all`.'''
+    evict_all: bool = False
+
+
+class CacheKeysRequest(BaseModel):
+    '''video_cache/links_exist and remove_links: objects by key, whichever guild links them. A shard answers for the
+    links it holds, so the caller asks every shard.'''
+    cache_keys: list[str]
+
+
 #: Every route's request model, keyed `(group, route)`; None for a route that takes no arguments.
 #: Not trusted by hand: `tests/types/test_database_requests.py` checks it covers every route in
 #: `routes/database.py` and that each model's fields are the arguments of the Protocol method the route is named for.
@@ -155,4 +174,8 @@ REQUESTS: dict[tuple[str, str], type[BaseModel] | None] = {
     ('video_cache', 'ready_remove'): ReadyRemoveRequest,
     ('video_cache', 'get_deletable_entries'): None,
     ('video_cache', 'get_cache_count'): None,
+    ('video_cache', 'touch_link'): TouchLinkRequest,
+    ('video_cache', 'evict_links'): EvictLinksRequest,
+    ('video_cache', 'links_exist'): CacheKeysRequest,
+    ('video_cache', 'remove_links'): CacheKeysRequest,
 }

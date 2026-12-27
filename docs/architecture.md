@@ -173,7 +173,7 @@ composite app.
 | `discord-broker` | `discord-db` | database | `/v2/database/playlist` | `HttpHistoryPlaylistStore` | 16 |
 | `discord-broker` | `discord-db` | database | `/v2/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
 | `discord-broker` | `discord-db` | database | `/v2/database/playlist` | `HttpResultPlaylistStore` | 16 |
-| `discord-broker` | `discord-db` | database | `/v2/database/video_cache` | `HttpVideoCacheStore` | 6 |
+| `discord-broker` | `discord-db` | database | `/v2/database/video_cache` | `HttpVideoCacheStore` | 10 |
 | `discord-broker` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
 | `discord-commands` | `discord-db` | database | `/v2/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
@@ -198,7 +198,7 @@ composite app.
 |---|---|---|---|
 | broker | `discord-broker` | `discord-commands`, `discord-downloader`, `discord-gateway`, `discord-search` | 40 |
 | commands | `discord-commands` | `discord-gateway` | 2 |
-| database | `discord-db` | `discord-broker`, `discord-commands` | 29 |
+| database | `discord-db` | `discord-broker`, `discord-commands` | 33 |
 | dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-db`, `discord-gateway` | 12 |
 | media_search | `discord-search` | `discord-commands` | 1 |
 | queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 5 |

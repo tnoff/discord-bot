@@ -76,3 +76,13 @@ CONTRACTS = dict([
     _row(VC, 'get_deletable_entries', list[VideoCacheEntry], 'The rows flagged for deletion.'),
     _row(VC, 'get_cache_count', int, 'How many rows the catalog holds.'),
 ])
+
+#: The cache link routes (core 3.94.0, #1571). Before the pin reaches that release the group does not have them,
+#: so a row is made only for a route the installed core declares; the pin-bump PR folds these into CONTRACTS.
+LINK_ROWS = (
+    ('touch_link', bool, "Record that a guild used a cached object: create its link or bump it."),
+    ('evict_links', list[str], 'Drop the links over each guild\'s limits, or all of them, and return the keys dropped.'),
+    ('links_exist', list[str], 'Which of the given object keys this store still holds a link to.'),
+    ('remove_links', int, 'Drop every link to the given objects and return how many were dropped.'),
+)
+CONTRACTS.update(_row(VC, name, result, summary) for name, result, summary in LINK_ROWS if name in VC.routes)

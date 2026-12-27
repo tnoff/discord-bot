@@ -477,14 +477,6 @@ async def test_close_closes_the_db_client_when_there_is_one():
     await Rig(playlists=None).worker.close()
 
 
-def test_processing_observation_reports_what_is_held():
-    '''The gauge reads the count the worker keeps, labelled with the loop.'''
-    worker = Rig().worker
-    worker._processing = 1  # pylint: disable=protected-access
-    [observation] = worker.processing_observations()
-    assert (observation.value, observation.attributes['background_job']) == (1, 'download_result_worker')
-
-
 # ---------------------------------------------------------------------------
 # The loop
 # ---------------------------------------------------------------------------

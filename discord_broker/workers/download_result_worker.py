@@ -20,7 +20,6 @@ import logging
 from contextlib import suppress
 from enum import Enum
 
-from opentelemetry.metrics import Observation
 from opentelemetry.trace.status import StatusCode
 
 from discord_core.types.download import DownloadResult, LifecycleEvent, LifecycleStatusUpdate, is_rejection
@@ -30,10 +29,8 @@ from discord_core.types.media_request import media_request_attributes
 from discord_core.types.playlist import PlaylistItemAddStatus, PlaylistItemWrite
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.utils.loop_health import LoopHealth
-from discord_core.utils.otel import (AttributeNaming, METER_PROVIDER, capture_span_context, consumer_span,
-                                     create_observable_gauge)
+from discord_core.utils.otel import capture_span_context, consumer_span
 
-from discord_broker.workers.broker_metrics import BrokerMetricNaming
 from discord_broker.workers.download_result_claims import DownloadResultClaims
 from discord_broker.workers.gateway_intents import GatewayIntentRegistry
 from discord_broker.workers.guild_queue import GuildQueueBroker
@@ -52,13 +49,6 @@ DEFAULT_IDLE_INTERVAL_SECONDS = 5.0
 DEFAULT_ERROR_BACKOFF_SECONDS = 5.0
 DEFAULT_REAP_INTERVAL_SECONDS = 30.0
 MAX_ATTEMPTS = 5
-
-_PROCESSED_COUNTER = METER_PROVIDER.create_counter(
-    name=BrokerMetricNaming.DOWNLOAD_RESULTS_PROCESSED.value,
-    description='Download results handed on, by outcome',
-    unit='1',
-)
-
 
 class ResultOutcome(Enum):
     '''What one pass over the result list did.'''
@@ -95,15 +85,6 @@ class DownloadResultWorker:
         self._error_backoff = error_backoff
         self._reap_interval = reap_interval
         self._max_attempts = max_attempts
-        self._processing = 0
-        create_observable_gauge(METER_PROVIDER, BrokerMetricNaming.DOWNLOAD_RESULTS_PROCESSING.value,
-                                self.processing_observations,
-                                'Download results this broker pod holds mid hand-off')
-
-    def processing_observations(self, _options=None):
-        '''Results claimed and not yet acknowledged; stuck above 0 means a hand-off is wedged.'''
-        return [Observation(self._processing, attributes={
-            AttributeNaming.BACKGROUND_JOB.value: LOOP_DOWNLOAD_RESULT_WORKER})]
 
     # ------------------------------------------------------------------
     # The hand-off
@@ -253,44 +234,40 @@ class DownloadResultWorker:
         raw = await self._claims.claim()
         if raw is None:
             return ResultOutcome.IDLE
-        self._processing = 1
         try:
-            try:
-                result = DownloadResult.model_validate_json(raw)
-            except ValueError:
-                logger.exception('Dropping a download result that cannot be read: %s', raw)
-                await self._claims.ack(raw)
-                return ResultOutcome.UNREADABLE
-            request_uuid = str(result.media_request.uuid)
-            if await self._claims.is_done(request_uuid):
-                logger.info('Download result for "%s" was already handed off, skipping', result.media_request)
-                await self._claims.ack(raw)
-                return ResultOutcome.DUPLICATE
-            try:
-                await self.hand_off(result)
-            except asyncio.CancelledError:
-                # Only the pod's shutdown cancels the worker, once its drain budget is spent. Put the
-                # result back for the next pod rather than waiting for this worker's lease to lapse.
-                logger.warning('Download result for "%s" cancelled at shutdown, putting it back', result.media_request)
-                await asyncio.shield(self._claims.release())
-                raise
-            except Exception as exc:
-                attempts = await self._claims.record_attempt(request_uuid)
-                if attempts >= self._max_attempts:
-                    logger.exception('Download result for "%s" failed %s times', result.media_request, attempts)
-                    await self._give_up(result, attempts)
-                    await self._claims.ack(raw)
-                    return ResultOutcome.GAVE_UP
-                logger.warning('Could not hand off the download result for "%s" (attempt %s of %s), will retry: %s',
-                               result.media_request, attempts, self._max_attempts, exc)
-                await self._claims.release()
-                return ResultOutcome.RETRY
-            await self._claims.mark_done(request_uuid)
+            result = DownloadResult.model_validate_json(raw)
+        except ValueError:
+            logger.exception('Dropping a download result that cannot be read: %s', raw)
             await self._claims.ack(raw)
-            await self._clean_cache()
-            return ResultOutcome.HANDED_OFF
-        finally:
-            self._processing = 0
+            return ResultOutcome.UNREADABLE
+        request_uuid = str(result.media_request.uuid)
+        if await self._claims.is_done(request_uuid):
+            logger.info('Download result for "%s" was already handed off, skipping', result.media_request)
+            await self._claims.ack(raw)
+            return ResultOutcome.DUPLICATE
+        try:
+            await self.hand_off(result)
+        except asyncio.CancelledError:
+            # Only the pod's shutdown cancels the worker, once its drain budget is spent. Put the
+            # result back for the next pod rather than waiting for this worker's lease to lapse.
+            logger.warning('Download result for "%s" cancelled at shutdown, putting it back', result.media_request)
+            await asyncio.shield(self._claims.release())
+            raise
+        except Exception as exc:
+            attempts = await self._claims.record_attempt(request_uuid)
+            if attempts >= self._max_attempts:
+                logger.exception('Download result for "%s" failed %s times', result.media_request, attempts)
+                await self._give_up(result, attempts)
+                await self._claims.ack(raw)
+                return ResultOutcome.GAVE_UP
+            logger.warning('Could not hand off the download result for "%s" (attempt %s of %s), will retry: %s',
+                           result.media_request, attempts, self._max_attempts, exc)
+            await self._claims.release()
+            return ResultOutcome.RETRY
+        await self._claims.mark_done(request_uuid)
+        await self._claims.ack(raw)
+        await self._clean_cache()
+        return ResultOutcome.HANDED_OFF
 
     async def _pause(self, stop_event: asyncio.Event, outcome: ResultOutcome) -> None:
         '''Wait before the next pass: for a result to arrive when idle, a fixed backoff after a failure; a stop ends the wait.'''
@@ -320,7 +297,6 @@ class DownloadResultWorker:
                     reaped = await self._claims.reap()
                     if reaped:
                         logger.warning('Put back %s download result(s) held by a worker that is gone', reaped)
-                        _PROCESSED_COUNTER.add(reaped, {AttributeNaming.OUTCOME.value: 'reaped'})
                 outcome = await self.process_one()
             except Exception:
                 logger.exception('DownloadResultWorker :: pass failed')
@@ -329,7 +305,5 @@ class DownloadResultWorker:
                 health.record_error()
             else:
                 health.record_success()
-            if outcome is not ResultOutcome.IDLE:
-                _PROCESSED_COUNTER.add(1, {AttributeNaming.OUTCOME.value: outcome.value})
             if outcome in (ResultOutcome.IDLE, ResultOutcome.RETRY):
                 await self._pause(stop_event, outcome)

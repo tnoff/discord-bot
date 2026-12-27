@@ -74,24 +74,6 @@ metrics:
         - in_flight
     type: gauge
     unit: '1'
-  download_results_processed:
-    description: Download results handed on, by outcome
-    labels:
-      outcome:
-        values:
-        - handed_off
-        - reaped
-        - retry
-    type: counter
-    unit: '1'
-  download_results_processing:
-    description: Download results this broker pod holds mid hand-off
-    labels:
-      background_job:
-        values:
-        - download_result_worker
-    type: gauge
-    unit: '1'
   event_loop_lag_seconds:
     description: Max event-loop wake-up lag since the last export
     labels: {}
