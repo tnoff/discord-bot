@@ -181,7 +181,7 @@ composite app.
 | `discord-commands` | `discord-db` | database | `/v2/database/playlist` | `HttpPlaylistStore` | 16 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpGuildRolesClient` | 12 |
-| `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 3 |
+| `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 1 |
 | `discord-commands` | `discord-downloader` | queue_worker | `/v2/downloads` | `HttpDownloadClient` | 3 |
 | `discord-commands` | `discord-search` | queue_worker | `/v2/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 3 |
 | `discord-db` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
@@ -200,7 +200,7 @@ composite app.
 | commands | `discord-commands` | `discord-gateway` | 2 |
 | database | `discord-db` | `discord-broker`, `discord-commands` | 29 |
 | dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-db`, `discord-gateway` | 12 |
-| media_search | `discord-search` | `discord-commands` | 3 |
+| media_search | `discord-search` | `discord-commands` | 1 |
 | queue_worker | `discord-downloader`, `discord-search` | `discord-commands`, `discord-search` | 6 |
 
 #### API versions
