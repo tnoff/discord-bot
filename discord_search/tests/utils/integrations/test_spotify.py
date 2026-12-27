@@ -3,7 +3,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 from spotipy.exceptions import SpotifyException
 
-from discord_core.types.catalog import CatalogResponse
+from discord_search.utils.catalog import CatalogResponse
 
 from discord_search.utils.integrations.spotify import SpotifyClient
 

@@ -144,8 +144,7 @@ def test_run_wires_collaborators(mocker):
     # Both families are fronted on the one bind, and marking the composite up
     # marks each child up with it -- otherwise their heartbeats read 0 on a
     # healthy pod, which is the whole reason CompositeHttpServer exists.
-    media_args, media_kwargs = mocks['MediaSearchHttpServer'].call_args
-    assert media_args[0] is not None
+    _, media_kwargs = mocks['MediaSearchHttpServer'].call_args
     assert isinstance(media_kwargs.pop('input_sink'), SearchInputQueue)
     assert media_kwargs == {'host': '0.0.0.0', 'port': 8084}
     composite.set_serving(True)
@@ -168,11 +167,10 @@ def test_media_search_routes_get_the_configured_credentials(mocker):
 
 def test_media_search_credentials_are_optional(mocker):
     '''
-    A pod with no provider credentials still serves the routes.
+    A pod with no provider credentials still starts.
 
-    The route then answers MISSING_CREDENTIALS, which the cog renders into the
-    same message a credential-less bot shows today -- so "are credentials
-    configured" stays a question the pod answers rather than one the bot guesses.
+    The provider client is built with none, and an expansion then raises MISSING_CREDENTIALS, which is rendered
+    into the same message a credential-less bot shows.
     '''
     _patch_collaborators(mocker)
     build = mocker.patch.object(search_cli, 'build_media_search_client')
