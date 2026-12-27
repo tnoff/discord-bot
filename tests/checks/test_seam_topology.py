@@ -17,6 +17,8 @@ See docs/projects/http-seam-contract.md.
 '''
 import os
 
+import re
+
 from ci import _seam_topology
 from ci._seam_topology import (
     ARCHITECTURE_DOC, measure_all, render_architecture_doc, resolve_peer, serving_images,
@@ -82,6 +84,11 @@ def test_every_seam_declared_has_a_caller():
     assert seams == {'broker', 'commands', 'database', 'dispatch', 'media_search', 'queue_worker'}
 
 
+def _no_major(prefix: str) -> str:
+    '''`prefix` without its API major: measured from the checkout's core, which a pod's pin can trail by a major.'''
+    return re.sub(r'/v\d+(?=/)', '/v*', prefix)
+
+
 def test_queue_worker_is_called_at_two_prefixes():
     '''The one seam served by two pods, which the graph must not collapse.
 
@@ -91,11 +98,11 @@ def test_queue_worker_is_called_at_two_prefixes():
     prefix from the seam name would silently merge two real dependencies into one.
     '''
     commands_clients = measure_all()['discord-commands']
-    prefixes = {name: client['prefix'] for name, client in commands_clients.items()
+    prefixes = {name: _no_major(client['prefix']) for name, client in commands_clients.items()
                 if client['seam'] == 'queue_worker'}
     assert prefixes == {
-        'HttpDownloadClient': '/v2/downloads',
-        'HttpYoutubeMusicSearchClient': '/v2/search/ytmusic',
+        'HttpDownloadClient': '/v*/downloads',
+        'HttpYoutubeMusicSearchClient': '/v*/search/ytmusic',
     }
 
 
@@ -106,15 +113,16 @@ def test_every_seam_resolves_to_a_serving_pod():
     subclassed twice. Pinned because the derivation excludes routes/route.py by name -- it is machinery
     every server imports, and letting it through would make every pod claim every seam.
     '''
-    assert serving_images() == {
+    assert {seam: {image: _no_major(prefix) for image, prefix in images.items()}
+            for seam, images in serving_images().items()} == {
         'broker': {'discord-broker': ''},
         'commands': {'discord-commands': ''},
         'database': {'discord-db': ''},
         'dispatch': {'discord-dispatcher': ''},
         'media_search': {'discord-search': ''},
         'queue_worker': {
-            'discord-downloader': '/v2/downloads',
-            'discord-search': '/v2/search/ytmusic',
+            'discord-downloader': '/v*/downloads',
+            'discord-search': '/v*/search/ytmusic',
         },
     }
 
@@ -145,8 +153,9 @@ def test_the_two_queue_worker_peers_are_different_pods():
     depends on two, and hide the downloader seam entirely behind the search one.
     '''
     serving = serving_images()
-    assert resolve_peer(serving, 'queue_worker', '/v2/downloads') == 'discord-downloader'
-    assert resolve_peer(serving, 'queue_worker', '/v2/search/ytmusic') == 'discord-search'
+    serving = {seam: {image: _no_major(prefix) for image, prefix in images.items()} for seam, images in serving.items()}
+    assert resolve_peer(serving, 'queue_worker', '/v*/downloads') == 'discord-downloader'
+    assert resolve_peer(serving, 'queue_worker', '/v*/search/ytmusic') == 'discord-search'
 
 
 def test_topology_doc_is_current():

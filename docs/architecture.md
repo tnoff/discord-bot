@@ -183,7 +183,7 @@ composite app.
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpGuildRolesClient` | 12 |
 | `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 1 |
 | `discord-commands` | `discord-downloader` | queue_worker | `/v2/downloads` | `HttpDownloadClient` | 3 |
-| `discord-commands` | `discord-search` | queue_worker | `/v2/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 3 |
+| `discord-commands` | `discord-search` | queue_worker | `/v3/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 3 |
 | `discord-db` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
 | `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
@@ -218,7 +218,7 @@ are retired.
 | `discord-db` | v2 | — | — |
 | `discord-dispatcher` | v1 | — | — |
 | `discord-downloader` | v2 | — | — |
-| `discord-search` | v2 | — | — |
+| `discord-search` | v3 | v2 | — |
 
 #### Images that call no seam
 
