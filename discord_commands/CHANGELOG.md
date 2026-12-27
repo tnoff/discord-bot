@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.27] - 2026-12-27
+
+### Changed
+
+- `HttpMediaSearchClient` drops `spotify_source` and `youtube_source`, which nothing called; `submit_input` is all it does (#1254).
+
 ## [0.23.26] - 2026-12-27
 
 ### Changed

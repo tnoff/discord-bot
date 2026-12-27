@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.91.0] - 2026-12-27
+
+### Changed
+
+- Retired the search pod's `/v2` (`RETIRED_MAJORS`) and removed `SPOTIFY` and `YOUTUBE`, the wire types only they used, and the catalog type, which moved to the search pod, the only one that uses it (#1254).
+
 ## [3.90.0] - 2026-12-27
 
 ### Changed

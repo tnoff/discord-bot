@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.28] - 2026-12-27
+
+### Changed
+
+- The search pod stops serving `POST /search/spotify` and `/search/youtube`, which nothing called, and the catalog type moves in from `discord_core` (#1254).
+
 ## [3.7.27] - 2026-12-27
 
 ### Changed
