@@ -19,10 +19,14 @@ import pytest
 import yaml
 
 from ci._seam_topology import serving_images
+from discord_core.routes.route import Route
 
 ROOT = Path(__file__).resolve().parents[2]
 
 SERVER_SPAN = re.compile(r'^(GET|POST|PUT|PATCH|DELETE) /')
+#: The API major in a path. A pod's manifest is written by its own tests against the core it pins and this check
+#: reads the routes of the checkout's core, so across a major bump the two spell the same route differently.
+MAJOR = re.compile(r'/v\d+(?=/)')
 
 
 def _served_by_pod() -> dict[str, set[str]]:
@@ -33,18 +37,21 @@ def _served_by_pod() -> dict[str, set[str]]:
     '''
     served: dict[str, set[str]] = {}
     for seam, images in serving_images().items():
-        routes = importlib.import_module(f'discord_core.routes.{seam}').ALL
+        registry = importlib.import_module(f'discord_core.routes.{seam}')
+        # `ALL` is the current major's routes; a route kept at an older major beside it is a module-level Route
+        # outside it, and the pod serves it all the same.
+        routes = (*registry.ALL, *(value for value in vars(registry).values() if isinstance(value, Route)))
         for image, prefix in images.items():
             pod = image.removeprefix('discord-')
             served.setdefault(pod, set()).update(
-                f'{route.method} {route.template}' for route in routes if prefix in route.template)
+                MAJOR.sub('/v*', f'{route.method} {route.template}') for route in routes if MAJOR.sub('/v*', prefix) in MAJOR.sub('/v*', route.template))
     return served
 
 
 def _server_spans(pod: str) -> set[str]:
     '''The server-kind request spans in a pod's manifest. Client spans carry the same names.'''
     spans = yaml.safe_load((ROOT / f'discord_{pod}' / 'telemetry.yaml').read_text()).get('spans') or {}
-    return {name for name, span in spans.items() if SERVER_SPAN.match(name)
+    return {MAJOR.sub('/v*', name) for name, span in spans.items() if SERVER_SPAN.match(name)
             and 'server' in (span['kind'] if isinstance(span['kind'], list) else [span['kind']])}
 
 
