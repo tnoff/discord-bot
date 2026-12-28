@@ -10,6 +10,7 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from discord_core.routes import broker as broker_routes
 from discord_core.servers.health_server_base import close_writer
 from discord_core.types.download import LifecycleEvent
 from discord_core.types.playlist_add_request import PlaylistAddRequest
@@ -66,7 +67,7 @@ class TestServe:
         try:
             async with aiohttp.ClientSession() as session:
                 resp = await session.post(
-                    'http://127.0.0.1:19200' + under('discord_broker', '/requests/unknown/release')
+                    'http://127.0.0.1:19200' + broker_routes.RELEASE.path(uuid='unknown')
                 )
                 assert resp.status == 200
         finally:
@@ -224,7 +225,7 @@ class TestCheckout:
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
             resp = await client.post(
-                under('discord_broker', '/requests/unknown-uuid/checkout'),
+                broker_routes.CHECKOUT.path(uuid='unknown-uuid'),
                 json={'guild_id': 123},
             )
             assert resp.status == 200
@@ -239,7 +240,7 @@ class TestCheckout:
             with TemporaryDirectory() as guild_dir:
                 async with TestClient(TestServer(server.build_app())) as client:
                     resp = await client.post(
-                        under('discord_broker', f'/requests/{mr.uuid}/checkout'),
+                        broker_routes.CHECKOUT.path(uuid=mr.uuid),
                         json={'guild_id': 123, 'guild_path': guild_dir},
                     )
                     assert resp.status == 200
@@ -250,7 +251,7 @@ class TestCheckout:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(under('discord_broker', '/requests/some-uuid/checkout'), json={})
+            resp = await client.post(broker_routes.CHECKOUT.path(uuid='some-uuid'), json={})
             assert resp.status == 422
 
 
@@ -261,7 +262,7 @@ class TestRelease:
         await broker.register_request(mr)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(under('discord_broker', f'/requests/{mr.uuid}/release'))
+            resp = await client.post(broker_routes.RELEASE.path(uuid=mr.uuid))
             assert resp.status == 200
             data = await resp.json()
             assert data['status'] == 'ok'
@@ -272,7 +273,7 @@ class TestRelease:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(under('discord_broker', '/requests/nonexistent/release'))
+            resp = await client.post(broker_routes.RELEASE.path(uuid='nonexistent'))
             assert resp.status == 200
 
 
@@ -283,7 +284,7 @@ class TestRemove:
         await broker.register_request(mr)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(under('discord_broker', f'/requests/{mr.uuid}/remove'))
+            resp = await client.post(broker_routes.REMOVE.path(uuid=mr.uuid))
             assert resp.status == 200
             data = await resp.json()
             assert data['status'] == 'ok'
@@ -293,7 +294,7 @@ class TestRemove:
         broker = _make_broker()
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(under('discord_broker', '/requests/nonexistent/remove'))
+            resp = await client.post(broker_routes.REMOVE.path(uuid='nonexistent'))
             assert resp.status == 200
 
 
@@ -378,7 +379,7 @@ class TestCacheEndpoints:
         broker.cache_cleanup = AsyncMock(return_value=True)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(under('discord_broker', '/cache/cleanup'))
+            resp = await client.post(broker_routes.CACHE_CLEANUP.template)
             assert resp.status == 200
             assert (await resp.json()) == {'removed': True}
 
@@ -406,7 +407,7 @@ class TestCacheEndpoints:
         broker.get_cache_count = AsyncMock(return_value=7)
         server = _make_server(broker)
         async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(under('discord_broker', '/cache/count'))
+            resp = await client.get(broker_routes.CACHE_COUNT.template)
             assert resp.status == 200
             assert (await resp.json()) == {'count': 7}
 

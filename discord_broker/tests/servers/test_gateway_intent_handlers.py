@@ -98,7 +98,7 @@ async def test_claiming_nothing_is_marked_idle_and_claiming_something_is_not(moc
     by_route = {}
     for span in exporter.get_finished_spans():
         by_route.setdefault(span.name, []).append(bool(span.attributes.get('discord.idle_poll')))
-    assert by_route['POST /v2/gateways/{gateway_id}/intents/claim'] == [True, False]
+    assert by_route[f'POST {intent_routes.CLAIM_INTENTS.template}'] == [True, False]
 
 
 @pytest.mark.asyncio

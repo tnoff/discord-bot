@@ -88,17 +88,17 @@ metrics:
     type: gauge
     unit: '1'
 spans:
-  DELETE /v2/bundles/{uuid}:
+  DELETE /v3/bundles/{uuid}:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - DELETE
       http.route:
         values:
-        - /v2/bundles/{uuid}
+        - /v3/bundles/{uuid}
       http.status_code:
         values:
         - '200'
@@ -110,17 +110,17 @@ spans:
     description: Ask the broker to delete the single-search bundle an album's banner
       bundle replaces
     kind: client
-  GET /v2/guilds/{guild_id}/queue:
+  GET /v3/guilds/{guild_id}/queue:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - GET
       http.route:
         values:
-        - /v2/guilds/{guild_id}/queue
+        - /v3/guilds/{guild_id}/queue
       http.status_code:
         values:
         - '200'
@@ -145,67 +145,6 @@ spans:
     description: A request that matched no route (a 404, or a 405 for a wrong method),
       so a caller of something that is not there is visible
     kind: server
-  POST /v2/bundles:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/bundles
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Ask the broker to create the banner bundle for a named collection
-    kind: client
-  POST /v2/bundles/{uuid}/total:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/bundles/{uuid}/total
-      http.status_code:
-        values:
-        - '200'
-      music.bundle.uuid:
-        unbounded: a bundle uuid; span attribute only, never a metric label
-      retry_count:
-        values:
-        - '0'
-    description: Tell the broker how many tracks a bundle will receive
-    kind: client
-  POST /v2/cache/check:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/cache/check
-      http.status_code:
-        values:
-        - '200'
-      music.media_request.uuid:
-        unbounded: one per request; span attribute only, never a metric label
-      retry_count:
-        values:
-        - '0'
-    description: Ask the broker whether a track is already in the cache
-    kind: client
   POST /v2/downloads:
     attributes:
       api_version:
@@ -225,17 +164,78 @@ spans:
         - '0'
     description: Hand a track to the downloader's queue
     kind: client
-  POST /v2/downloads/register:
+  POST /v3/bundles:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/downloads/register
+        - /v3/bundles
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Ask the broker to create the banner bundle for a named collection
+    kind: client
+  POST /v3/bundles/{uuid}/total:
+    attributes:
+      api_version:
+        values:
+        - v3
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v3/bundles/{uuid}/total
+      http.status_code:
+        values:
+        - '200'
+      music.bundle.uuid:
+        unbounded: a bundle uuid; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Tell the broker how many tracks a bundle will receive
+    kind: client
+  POST /v3/cache/check:
+    attributes:
+      api_version:
+        values:
+        - v3
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v3/cache/check
+      http.status_code:
+        values:
+        - '200'
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Ask the broker whether a track is already in the cache
+    kind: client
+  POST /v3/downloads/register:
+    attributes:
+      api_version:
+        values:
+        - v3
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v3/downloads/register
       http.status_code:
         values:
         - '200'
@@ -247,17 +247,17 @@ spans:
     description: Tell the broker about a cached track before it is queued for the
       guild's player
     kind: client
-  POST /v2/guilds/{guild_id}/intents:
+  POST /v3/guilds/{guild_id}/intents:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/guilds/{guild_id}/intents
+        - /v3/guilds/{guild_id}/intents
       http.status_code:
         values:
         - '200'
@@ -271,17 +271,17 @@ spans:
         - '0'
     description: Ask the gateway, through the broker, to wake a guild's player
     kind: client
-  POST /v2/guilds/{guild_id}/queue:
+  POST /v3/guilds/{guild_id}/queue:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/guilds/{guild_id}/queue
+        - /v3/guilds/{guild_id}/queue
       http.status_code:
         values:
         - '200'
@@ -294,17 +294,17 @@ spans:
         - '0'
     description: Add a track to a guild's play queue
     kind: client
-  POST /v2/requests/{uuid}:
+  POST /v3/requests/{uuid}:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/requests/{uuid}
+        - /v3/requests/{uuid}
       http.status_code:
         values:
         - '200'
@@ -367,17 +367,17 @@ spans:
         - '422'
     description: Serve a request to clear the YouTube Music search queue
     kind: server
-  PUT /v2/requests/{uuid}/status:
+  PUT /v3/requests/{uuid}/status:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - PUT
       http.route:
         values:
-        - /v2/requests/{uuid}/status
+        - /v3/requests/{uuid}/status
       http.status_code:
         values:
         - '200'
@@ -446,8 +446,7 @@ spans:
   search.expand_input:
     attributes:
       discord.guild:
-        values:
-        - '1'
+        unbounded: a Discord guild id; span attribute only, never a metric label
       queue:
         values:
         - search_input

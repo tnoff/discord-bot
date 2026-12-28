@@ -108,17 +108,17 @@ metrics:
     type: gauge
     unit: '1'
 spans:
-  DELETE /v2/sessions/{guild_id}:
+  DELETE /v3/sessions/{guild_id}:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - DELETE
       http.route:
         values:
-        - /v2/sessions/{guild_id}
+        - /v3/sessions/{guild_id}
       http.status_code:
         values:
         - '200'
@@ -129,17 +129,17 @@ spans:
         - '0'
     description: Drop a guild's stored player session from the broker
     kind: client
-  GET /v2/guilds/{guild_id}/queue:
+  GET /v3/guilds/{guild_id}/queue:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - GET
       http.route:
         values:
-        - /v2/guilds/{guild_id}/queue
+        - /v3/guilds/{guild_id}/queue
       http.status_code:
         values:
         - '200'
@@ -150,17 +150,17 @@ spans:
         - '0'
     description: Read a guild's play queue, to see who is playing and what is waiting
     kind: client
-  GET /v2/guilds/{guild_id}/queue/state:
+  GET /v3/guilds/{guild_id}/queue/state:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - GET
       http.route:
         values:
-        - /v2/guilds/{guild_id}/queue/state
+        - /v3/guilds/{guild_id}/queue/state
       http.status_code:
         values:
         - '200'
@@ -169,20 +169,20 @@ spans:
       retry_count:
         values:
         - '0'
-    description: 'Poll the broker''s cheap change check for a guild''s queue: its version and any
-      pending skip'
+    description: 'Poll the broker''s cheap change check for a guild''s queue: its
+      version and any pending skip'
     kind: client
-  GET /v2/sessions:
+  GET /v3/sessions:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - GET
       http.route:
         values:
-        - /v2/sessions
+        - /v3/sessions
       http.status_code:
         values:
         - '200'
@@ -229,17 +229,17 @@ spans:
         - '503'
     description: Serve or call POST /v1/guilds/{guild_id}/teardown
     kind: client
-  POST /v2/gateways/{gateway_id}/intents/claim:
+  POST /v3/gateways/{gateway_id}/intents/claim:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/gateways/{gateway_id}/intents/claim
+        - /v3/gateways/{gateway_id}/intents/claim
       http.status_code:
         values:
         - '200'
@@ -250,17 +250,17 @@ spans:
         - '0'
     description: Claim the intents other pods have submitted for this gateway
     kind: client
-  POST /v2/guilds/{guild_id}/claim:
+  POST /v3/guilds/{guild_id}/claim:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/guilds/{guild_id}/claim
+        - /v3/guilds/{guild_id}/claim
       http.status_code:
         values:
         - '200'
@@ -271,17 +271,17 @@ spans:
         - '0'
     description: Claim a guild's next track from the broker's queue and mark it playing
     kind: client
-  POST /v2/guilds/{guild_id}/close:
+  POST /v3/guilds/{guild_id}/close:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/guilds/{guild_id}/close
+        - /v3/guilds/{guild_id}/close
       http.status_code:
         values:
         - '200'
@@ -292,17 +292,17 @@ spans:
         - '0'
     description: Shut down a guild's player state in the broker and release its entries
     kind: client
-  POST /v2/guilds/{guild_id}/finish:
+  POST /v3/guilds/{guild_id}/finish:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/guilds/{guild_id}/finish
+        - /v3/guilds/{guild_id}/finish
       http.status_code:
         values:
         - '200'
@@ -315,17 +315,17 @@ spans:
         - '0'
     description: Tell the broker a track is done and whether it was skipped
     kind: client
-  POST /v2/guilds/{guild_id}/open:
+  POST /v3/guilds/{guild_id}/open:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/guilds/{guild_id}/open
+        - /v3/guilds/{guild_id}/open
       http.status_code:
         values:
         - '200'
@@ -338,11 +338,11 @@ spans:
         - '0'
     description: Take ownership of a guild's play queue in the broker
     kind: client
-  POST /v2/guilds/{guild_id}/playing/heartbeat:
+  POST /v3/guilds/{guild_id}/playing/heartbeat:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       discord.idle_poll:
         values:
         - 'True'
@@ -351,7 +351,7 @@ spans:
         - POST
       http.route:
         values:
-        - /v2/guilds/{guild_id}/playing/heartbeat
+        - /v3/guilds/{guild_id}/playing/heartbeat
       http.status_code:
         values:
         - '200'
@@ -364,17 +364,17 @@ spans:
         - '0'
     description: Keep the broker's now-playing record for a track alive
     kind: client
-  POST /v2/intents/{intent_id}/result:
+  POST /v3/intents/{intent_id}/result:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/intents/{intent_id}/result
+        - /v3/intents/{intent_id}/result
       http.status_code:
         values:
         - '200'
@@ -385,17 +385,17 @@ spans:
         - '0'
     description: Report to the broker how a claimed intent went
     kind: client
-  PUT /v2/sessions/{guild_id}:
+  PUT /v3/sessions/{guild_id}:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - PUT
       http.route:
         values:
-        - /v2/sessions/{guild_id}
+        - /v3/sessions/{guild_id}
       http.status_code:
         values:
         - '200'
