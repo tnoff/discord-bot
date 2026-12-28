@@ -149,103 +149,6 @@ spans:
     description: Ask the dispatcher to fetch a channel's message history; it answers
       202 with a request id
     kind: client
-  POST /v2/database/video_cache/get_cache_count:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/get_cache_count
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request for how many rows the video cache holds
-    kind: server
-  POST /v2/database/video_cache/get_deletable_entries:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/get_deletable_entries
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request for the video cache rows flagged for deletion
-    kind: server
-  POST /v2/database/video_cache/get_webpage_url_item:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/get_webpage_url_item
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request to look up a cached download by its page URL
-    kind: server
-  POST /v2/database/video_cache/iterate_file:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/iterate_file
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request to catalog a finished download
-    kind: server
-  POST /v2/database/video_cache/ready_remove:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/ready_remove
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request to apply the eviction policy, or flag every row for
-      removal
-    kind: server
-  POST /v2/database/video_cache/remove_video_cache:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/remove_video_cache
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request to drop video cache rows by id and object key
-    kind: server
   POST /v3/database/guild_analytics/get_analytics:
     attributes:
       api_version:
@@ -817,59 +720,9 @@ spans:
     description: One sweep that drops each guild's oldest cache links while it is
       over its limits
     kind: internal
-  db.video_cache.get_webpage_url:
-    attributes:
-      music.media_request.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-      music.media_request.requester:
-        unbounded: a Discord user id; span attribute only, never a metric label
-      music.media_request.search_string:
-        unbounded: what the user typed after !play; span attribute only, never a metric
-          label
-      music.media_request.search_type:
-        values:
-        - direct
-      music.media_request.uuid: &id003
-        unbounded: one per request; span attribute only, never a metric label
-      retry_count:
-        values:
-        - '0'
-    description: Look up the page URL a cached download came from
-    kind: internal
-  db.video_cache.iterate_file:
-    attributes:
-      music.media_download.video_url:
-        unbounded: the media URL being fetched; span attribute only, never a metric
-          label
-      music.media_request.uuid: *id003
-    description: Look up the cache rows for one file
-    kind: internal
-  db.video_cache.ready_remove:
-    attributes:
-      db.video_cache.evict_all:
-        values:
-        - 'False'
-        - 'True'
-      db.video_cache.guilds:
-        unbounded: a count per sweep; span attribute only, never a metric label
-      db.video_cache.guilds_over_limit:
-        unbounded: a count per sweep; span attribute only, never a metric label
-      db.video_cache.legacy_rows_flagged:
-        unbounded: a count per sweep; span attribute only, never a metric label
-      db.video_cache.links_dropped:
-        unbounded: a count per sweep; span attribute only, never a metric label
-      db.video_cache.rows_flagged:
-        unbounded: a count per sweep; span attribute only, never a metric label
-    description: One sweep that flags video cache rows for removal when a guild is
-      over its limit
-    kind: internal
   db.video_cache.remove_links:
     attributes: {}
     description: Drop every guild's link to the given cached objects
-    kind: internal
-  db.video_cache.remove_video:
-    attributes: {}
-    description: 'Database call: video cache, remove video'
     kind: internal
   db.video_cache.touch_link:
     attributes: {}

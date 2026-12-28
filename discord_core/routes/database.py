@@ -99,15 +99,6 @@ VIDEO_CACHE = _group(
     'touch_link', 'evict_links', 'links_exist', 'remove_links',
 )
 
-#: The catalog routes /v3 dropped (#1571): the broker finds a cached song by its manifest now, and nothing calls
-#: them. Still answered at /v2, as their own routes (a route with no v3 twin is not aliased), until /v2 is
-#: retired; then this goes, with the handlers, the request models and the `video_cache` tables. Not in GROUPS,
-#: which is the current major's routes.
-VIDEO_CACHE_V2 = DatabaseGroup('video_cache', {
-    name: Route('POST', f'/v2/database/video_cache/{name}')
-    for name in ('iterate_file', 'get_webpage_url_item', 'remove_video_cache', 'ready_remove',
-                 'get_deletable_entries', 'get_cache_count')})
-
 #: Every group the tier can serve. A pod serves a subset — see the docstring.
 GROUPS = (GUILD_ANALYTICS, MARKOV, PLAYLIST, VIDEO_CACHE)
 

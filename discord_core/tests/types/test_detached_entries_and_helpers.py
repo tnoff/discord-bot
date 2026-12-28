@@ -1,6 +1,5 @@
 '''Tests for from_row conversions, download serialisation and request helpers.'''
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 
 from discord_core.types.dispatch_result import decode_emojis_result, decode_history_result
@@ -15,7 +14,6 @@ from discord_core.types.media_download import (
 from discord_core.types.media_request import MediaRequestLifecycleStage, media_request_attributes
 from discord_core.types.playlist import PlaylistEntry, PlaylistItemEntry
 from discord_core.types.search import SearchResult, SearchType
-from discord_core.types.video_cache import VideoCacheEntry
 from discord_core.utils.otel import MediaRequestNaming, MusicMediaDownloadNaming
 
 from testing.helpers import fake_source_dict, generate_fake_context
@@ -46,16 +44,6 @@ def test_playlist_entries_from_row_copy_columns():
     item = PlaylistItemEntry.from_row(SimpleNamespace(id=4, title='t', video_url='https://v.example/1',
                                                       uploader='u', playlist_id=1, created_at=WHEN))
     assert (item.id, item.video_url, item.playlist_id) == (4, 'https://v.example/1', 1)
-
-
-def test_video_cache_entry_stringifies_a_path_base_and_allows_none():
-    '''base_path becomes a str when set and stays None otherwise'''
-    fields = {'id': 1, 'video_id': 'v', 'video_url': 'u', 'title': 't', 'uploader': 'up', 'duration': 10,
-              'extractor': 'youtube', 'last_iterated_at': WHEN, 'created_at': WHEN, 'count': 2,
-              'ready_for_deletion': False, 'file_size_bytes': 100, 'storage_type': 'local'}
-    with_path = VideoCacheEntry.from_row(SimpleNamespace(base_path=Path('/cache/a'), **fields))
-    assert with_path.base_path == '/cache/a'
-    assert VideoCacheEntry.from_row(SimpleNamespace(base_path=None, **fields)).base_path is None
 
 
 def test_decode_history_result_builds_messages_and_cursor():

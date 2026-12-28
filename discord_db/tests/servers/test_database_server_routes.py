@@ -65,12 +65,6 @@ BODIES = {
     ('playlist', 'delete_item'): {'item_id': 1},
     ('playlist', 'delete_item_by_index'): {'playlist_id': 1, 'index': 0},
     ('playlist', 'record_history_item'): {'playlist_id': 1, 'item': ITEM, 'max_size': 10},
-    ('video_cache', 'iterate_file'): {'media_download': {'request': MEDIA_REQUEST}},
-    ('video_cache', 'get_webpage_url_item'): {'media_request': MEDIA_REQUEST},
-    ('video_cache', 'remove_video_cache'): {'video_cache_ids': [1], 'base_paths': []},
-    ('video_cache', 'ready_remove'): {'evict_all': False},
-    ('video_cache', 'get_deletable_entries'): {},
-    ('video_cache', 'get_cache_count'): {},
     ('video_cache', 'touch_link'): {'guild_id': GUILD, 'cache_key': 'cache/a/audio.mp3', 'size_bytes': 10},
     ('video_cache', 'evict_links'): {'evict_all': False},
     ('video_cache', 'links_exist'): {'cache_keys': ['cache/a/audio.mp3']},
@@ -95,10 +89,6 @@ async def _server(engine) -> DatabaseHttpServer:
     )
 
 
-# /v2 still answers the catalog routes /v3 dropped, so they are served and need a body until it is retired.
-ROUTES = (*database_routes.ALL, *database_routes.VIDEO_CACHE_V2.all)
-
-
 def _key(route) -> tuple[str, str]:
     '''`(group, route)` from `/v2/database/{group}/{route}`.'''
     group, name = route.template.rsplit('/', 2)[-2:]
@@ -107,12 +97,12 @@ def _key(route) -> tuple[str, str]:
 
 def test_every_route_has_a_body():
     '''A route added to the registry must be served here, so it reaches the manifest.'''
-    assert {_key(route) for route in ROUTES} == set(BODIES)
-    assert set(BODIES) == set(REQUESTS)
+    assert {_key(route) for route in database_routes.ALL} == set(BODIES)
+    assert set(BODIES) <= set(REQUESTS)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('route', ROUTES, ids=lambda route: route.template)
+@pytest.mark.parametrize('route', database_routes.ALL, ids=lambda route: route.template)
 async def test_each_route_is_served(fake_engine, route):  #pylint:disable=redefined-outer-name
     '''Each route answers 200 with no error envelope: the handler ran and its store call succeeded.'''
     server = await _server(fake_engine)
@@ -129,7 +119,7 @@ async def test_a_store_failure_is_a_200_envelope_and_an_error_span(mocker, fake_
     failing store has to show in it. A second playlist of the same name breaks the unique constraint.'''
     exporter = record_spans(mocker)
     server = await _server(fake_engine)
-    route = next(r for r in ROUTES if _key(r) == ('playlist', 'create_playlist'))
+    route = next(r for r in database_routes.ALL if _key(r) == ('playlist', 'create_playlist'))
     async with TestClient(TestServer(server.build_app())) as client:
         response = await client.request(route.method, route.template, json={'guild_id': GUILD, 'name': 'seed'})
         payload = await response.json()

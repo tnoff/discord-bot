@@ -147,8 +147,6 @@ class AsyncioBroker(BundleAttachMixin, MediaBrokerBase):
             else:
                 entry.download = media_download
                 entry.zone = Zone.AVAILABLE
-            if self.video_cache:
-                await self.video_cache.iterate_file(media_download)
             await self._maybe_render_bundle(media_download.media_request)
 
     # ------------------------------------------------------------------

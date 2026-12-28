@@ -14,11 +14,8 @@ sends it (`GuildRequest` is six routes). Every field is required unless it says 
 null one is a 422 rather than an error envelope: the request never reached the database, and sending the same
 bytes again cannot fix it.
 '''
-from typing import Any
+from pydantic import BaseModel
 
-from pydantic import BaseModel, Field
-
-from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist import PlaylistItemWrite
 
 
@@ -91,37 +88,6 @@ class RecordHistoryItemRequest(BaseModel):
     max_size: int
 
 
-class MediaDownloadPayload(BaseModel):
-    '''A finished download, as `media_download_to_dict` writes it and `media_download_from_dict` reads it.'''
-    request: MediaRequest
-    file_path: str | None = None
-    file_size_bytes: int | None = None
-    cache_hit: bool = False
-    ytdl_data: dict[str, Any] = Field(default_factory=dict)
-
-
-class IterateFileRequest(BaseModel):
-    '''video_cache/iterate_file. The download's own request rides inside it: the row is written from that
-    download, so the far side has no other copy.'''
-    media_download: MediaDownloadPayload
-
-
-class GetWebpageUrlItemRequest(BaseModel):
-    '''video_cache/get_webpage_url_item. The caller supplies the request it is asking about.'''
-    media_request: MediaRequest
-
-
-class RemoveVideoCacheRequest(BaseModel):
-    '''video_cache/remove_video_cache: rows by id, and by object key.'''
-    video_cache_ids: list[int]
-    base_paths: list[str] = Field(default_factory=list)
-
-
-class ReadyRemoveRequest(BaseModel):
-    '''video_cache/ready_remove: apply the eviction policy, or flag every row.'''
-    evict_all: bool = False
-
-
 class TouchLinkRequest(BaseModel):
     '''video_cache/touch_link: a guild used a cached object. The far side creates the guild's link to it or bumps the
     one it has. The object is named by its key (the audio's, under the entry's own prefix), not by a catalog row.'''
@@ -168,12 +134,6 @@ REQUESTS: dict[tuple[str, str], type[BaseModel] | None] = {
     ('playlist', 'delete_item'): DeleteItemRequest,
     ('playlist', 'delete_item_by_index'): DeleteItemByIndexRequest,
     ('playlist', 'record_history_item'): RecordHistoryItemRequest,
-    ('video_cache', 'iterate_file'): IterateFileRequest,
-    ('video_cache', 'get_webpage_url_item'): GetWebpageUrlItemRequest,
-    ('video_cache', 'remove_video_cache'): RemoveVideoCacheRequest,
-    ('video_cache', 'ready_remove'): ReadyRemoveRequest,
-    ('video_cache', 'get_deletable_entries'): None,
-    ('video_cache', 'get_cache_count'): None,
     ('video_cache', 'touch_link'): TouchLinkRequest,
     ('video_cache', 'evict_links'): EvictLinksRequest,
     ('video_cache', 'links_exist'): CacheKeysRequest,
