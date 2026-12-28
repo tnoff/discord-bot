@@ -29,6 +29,7 @@ import asyncio
 import json
 from asyncio import CancelledError, Task, create_task
 from contextvars import Context
+from enum import Enum
 from logging import Logger, getLogger
 from typing import Awaitable, Callable
 
@@ -38,14 +39,25 @@ from pydantic import BaseModel
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import parse_args
 from discord_core.utils.loop_health import LoopHealth
-from discord_core.utils.otel import consumer_span
+from discord_core.utils.otel import async_otel_span_wrapper, consumer_span
 from discord_core.workers.drain import drain_tasks
 
 from discord_commands.workers.command_claims import CommandClaims
-from discord_commands.workers.command_metrics import CommandOutcome, record_discarded, record_reaped, record_redelivered
 from discord_commands.workers.redelivery import INTERRUPTED_MESSAGE, reruns
 
 OTEL_SPAN_PREFIX = 'commands'
+
+
+class CommandOutcome(Enum):
+    '''Why a stored command was not run, the value of `command.outcome` on its `commands.drop` span.'''
+    UNREADABLE = 'unreadable'      # written by a build this one cannot read
+    NO_HANDLER = 'no_handler'      # a command this build has no handler for
+    INTERRUPTED = 'interrupted'    # claimed again after it started, and not safe to repeat; the user was told
+    GIVEN_UP = 'given_up'          # claimed too often; the user was told
+
+
+# The deliberate ones leave the span OK; the rest are a fault of the build or of the command.
+_FAULTS = frozenset({CommandOutcome.UNREADABLE, CommandOutcome.NO_HANDLER, CommandOutcome.GIVEN_UP})
 # The queue this executor consumes, as `queue_depth` names it.
 COMMANDS_QUEUE = 'commands'
 # The budget a job gets to finish what it holds once SIGTERM lands, when it names none. The whole shutdown
@@ -167,7 +179,9 @@ class CommandExecutor:
         if reap:
             revived = await self._claims.reap()
             if revived:
-                record_reaped(sum(revived.values()))
+                async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.reap',
+                                                   attributes={'commands.reaped': sum(revived.values())}):
+                    pass
                 self.logger.warning(f'CommandExecutor :: put back commands held by a dead worker, guilds {sorted(revived)}')
         for guild_id in await self._claims.guilds():
             self._ensure_worker(guild_id)
@@ -199,12 +213,13 @@ class CommandExecutor:
         except Exception:
             # Written by a build this one does not understand; running it would be a guess.
             self.logger.exception(f'CommandExecutor :: dropping a stored command it cannot read in guild {guild_id}')
-            record_discarded(CommandOutcome.UNREADABLE)
+            await self._drop(CommandOutcome.UNREADABLE, {'music.guild_id': guild_id})
             await self._claims.ack(guild_id, raw)
             return
         if command not in self.handlers:
             self.logger.error(f'CommandExecutor :: dropping "{command}" in guild {guild_id}: no handler in this build')
-            record_discarded(CommandOutcome.NO_HANDLER)
+            await self._drop(CommandOutcome.NO_HANDLER,
+                             {'music.guild_id': guild_id, 'command.name': command, 'command.request_id': request_id})
             await self._claims.ack(guild_id, raw)
             return
         claims = await self._claims.record_claim(request_id)
@@ -212,17 +227,24 @@ class CommandExecutor:
         if claims > MAX_CLAIMS or (not first_run and not reruns(command)):
             self.logger.warning(f'CommandExecutor :: not running "{command}" ({request_id}) again in guild {guild_id}, '
                                 f'claimed {claims} time(s)')
-            record_redelivered(CommandOutcome.GIVEN_UP if claims > MAX_CLAIMS else CommandOutcome.INTERRUPTED)
+            await self._drop(CommandOutcome.GIVEN_UP if claims > MAX_CLAIMS else CommandOutcome.INTERRUPTED,
+                             {'music.guild_id': guild_id, 'command.name': command, 'command.request_id': request_id,
+                              'command.claims': claims})
             await self._tell(envelope)
         else:
-            if not first_run:
-                record_redelivered(CommandOutcome.RERUN)
             try:
-                await self._run(command, envelope, args, request_id, item.get('span_context'))
+                await self._run(command, envelope, args, request_id, item.get('span_context'), first_run)
             except CancelledError:
                 await self._claims.release(guild_id)
                 raise
         await self._claims.ack(guild_id, raw)
+
+    async def _drop(self, outcome: CommandOutcome, attributes: dict) -> None:
+        '''Record that a stored command was not run, as a span: its rate by `command.outcome` is the count.'''
+        async with consumer_span(f'{OTEL_SPAN_PREFIX}.drop', COMMANDS_QUEUE,
+                                 attributes={'command.outcome': outcome.value, **attributes}) as span:
+            if outcome in _FAULTS:
+                span.set_status(StatusCode.ERROR)
 
     async def _tell(self, envelope: CommandEnvelope):
         '''Say the command was interrupted. A reply that fails is logged, and the command is still dropped.'''
@@ -232,10 +254,12 @@ class CommandExecutor:
             self.logger.exception(f'CommandExecutor :: could not tell guild {envelope.guild_id} a command was interrupted')
 
     async def _run(self, command: str, envelope: CommandEnvelope, args: BaseModel, request_id: str,
-                   span_context: dict | None):
-        '''Run one command's handler inside a span linked to the gateway span that sent it.'''
+                   span_context: dict | None, first_run: bool = True):
+        '''Run one command's handler inside a span linked to the gateway span that sent it.
+
+        `command.delivery` is `rerun` for a command claimed again after it started and safe to repeat.'''
         attributes = {'music.guild_id': envelope.guild_id, 'command.name': command,
-                      'command.request_id': request_id}
+                      'command.request_id': request_id, 'command.delivery': 'first' if first_run else 'rerun'}
         async with consumer_span(f'{OTEL_SPAN_PREFIX}.run', COMMANDS_QUEUE, attributes=attributes,
                                  span_contexts=[span_context]) as span:
             try:
