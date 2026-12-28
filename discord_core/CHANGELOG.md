@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.96.0] - 2026-12-28
+
+### Changed
+
+- The db API's `/v2` is retired: the six `video_cache` catalog routes (`iterate_file`, `get_webpage_url_item`, `remove_video_cache`, `ready_remove`, `get_deletable_entries`, `get_cache_count`) and their request models, the `VideoCacheEntry` view and the matching `VideoCacheStore` Protocol methods are gone; `VideoCacheStore` is the four link calls (#1571).
+
 ## [3.95.0] - 2026-12-27
 
 ### Changed
