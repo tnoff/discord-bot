@@ -30,7 +30,7 @@ dependencies = [
     # No import site. The migration CLI; this is the only image that COPYs
     # alembic/ and alembic.ini and can run `alembic upgrade head`.
     "alembic==1.20.1",
-    "dappertable @ https://github.com/tnoff/dappertable/archive/refs/tags/v1.1.16.tar.gz",
+    "dappertable @ https://github.com/tnoff/dappertable/archive/refs/tags/v1.1.18.tar.gz",
     # s3-client, pinned to a released tag the same way as dappertable: the SQLite backup worker (#1321)
     # uploads through it, signing with the pod's OCI resource principal (the oci extra). It pins urllib3
     # and aiohttp exactly, so a bump of either is an s3-client release rather than a Renovate PR here.
