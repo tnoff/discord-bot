@@ -3,28 +3,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from discord_core.utils.otel import AttributeNaming
 from discord_core.utils.queue_depth import HeadAges
 
-from discord_commands.workers import command_metrics
-from discord_commands.workers.command_metrics import CommandMetrics, CommandOutcome
+from discord_commands.workers.command_metrics import CommandMetrics
 from testing.command_queue import fake_manager, make_claims
 from testing.pod_state_support import clean_pod_state, oldest_wait_of, queue_depth_of  # pylint: disable=unused-import
-
-
-@pytest.fixture(name='counters')
-def fixture_counters(mocker):
-    '''The three counters, replaced so a test can read what was added.'''
-    return {name: mocker.patch.object(command_metrics, name) for name in ('_REDELIVERED', '_DISCARDED', '_REAPED')}
-
-
-def test_each_counter_carries_its_outcome(counters):
-    command_metrics.record_redelivered(CommandOutcome.RERUN)
-    command_metrics.record_discarded(CommandOutcome.UNREADABLE)
-    command_metrics.record_reaped(3)
-    counters['_REDELIVERED'].add.assert_called_once_with(1, {AttributeNaming.OUTCOME.value: 'rerun'})
-    counters['_DISCARDED'].add.assert_called_once_with(1, {AttributeNaming.OUTCOME.value: 'unreadable'})
-    counters['_REAPED'].add.assert_called_once_with(3)
 
 
 @pytest.mark.asyncio

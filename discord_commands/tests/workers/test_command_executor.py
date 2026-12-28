@@ -4,15 +4,14 @@ from logging import getLogger
 from unittest.mock import AsyncMock
 
 import pytest
-from opentelemetry.trace import SpanKind
+from opentelemetry.trace import SpanKind, StatusCode
 
 from discord_core.types.command_args import NoArgs
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.utils.loop_health import LoopHealth
 
-from discord_commands.workers import command_claims, command_executor
-from discord_commands.workers.command_executor import MAX_CLAIMS, encode
-from discord_commands.workers.command_metrics import CommandOutcome
+from discord_commands.workers import command_claims
+from discord_commands.workers.command_executor import MAX_CLAIMS, CommandOutcome, encode
 from discord_commands.workers.redelivery import INTERRUPTED_MESSAGE
 from testing.command_queue import Notices, fake_manager, make_claims, make_executor
 from testing.tracing_support import recording_tracer
@@ -441,48 +440,58 @@ async def test_a_command_that_arrives_as_a_worker_finishes_is_still_run():
     assert [name for name, _, _ in recorder.ran] == ['hello']
 
 
-@pytest.fixture(name='recorded')
-def fixture_recorded(mocker):
-    '''What the executor counted: (counter, outcome or count) in order.'''
-    seen = []
-    mocker.patch.object(command_executor, 'record_redelivered', side_effect=lambda o: seen.append(('redelivered', o)))
-    mocker.patch.object(command_executor, 'record_discarded', side_effect=lambda o: seen.append(('discarded', o)))
-    mocker.patch.object(command_executor, 'record_reaped', side_effect=lambda n: seen.append(('reaped', n)))
-    return seen
+@pytest.fixture(name='spans')
+def fixture_spans(mocker):
+    '''The spans the executor emitted, from a recording tracer.'''
+    tracer, exporter = recording_tracer()
+    mocker.patch('discord_core.utils.otel.TRACER', tracer)
+    return exporter
+
+
+def _named(exporter, name):
+    return [span for span in exporter.get_finished_spans() if span.name == name]
 
 
 @pytest.mark.asyncio
-async def test_a_first_run_counts_nothing(recorded):
+async def test_a_first_run_is_a_first_delivery_with_no_outcome(spans):
     executor = make_executor({'hello': Recorder().handler('hello')})
     await executor.submit('hello', envelope(), NoArgs(), 'r-1')
     await settle(executor)
-    assert not recorded
+    (run,) = _named(spans, 'commands.run')
+    assert run.attributes['command.delivery'] == 'first'
+    assert 'command.outcome' not in run.attributes
 
 
 @pytest.mark.asyncio
-async def test_a_repeat_that_runs_again_is_counted_as_a_rerun(recorded):
+async def test_a_repeat_that_runs_again_is_a_rerun_delivery(spans):
     claims = make_claims()
     await claims.mark_started('r-1')
     executor = make_executor({'hello': Recorder().handler('hello')}, claims)
     await claims.accept(1, 'r-1', encode('hello', envelope(), NoArgs(), 'r-1', None), 600)
     executor._ensure_worker(1)  # pylint: disable=protected-access
     await settle(executor)
-    assert recorded == [('redelivered', CommandOutcome.RERUN)]
+    (run,) = _named(spans, 'commands.run')
+    assert run.attributes['command.delivery'] == 'rerun'
+    assert 'command.outcome' not in run.attributes
 
 
 @pytest.mark.asyncio
-async def test_a_repeat_that_is_not_run_is_counted_as_interrupted(recorded):
+async def test_a_repeat_that_is_not_run_is_an_interrupted_run_span_without_an_error(spans):
     claims = make_claims()
     await claims.mark_started('r-1')
     executor = make_executor({'skip': Recorder().handler('skip')}, claims)
     await claims.accept(1, 'r-1', encode('skip', envelope(), NoArgs(), 'r-1', None), 600)
     executor._ensure_worker(1)  # pylint: disable=protected-access
     await settle(executor)
-    assert recorded == [('redelivered', CommandOutcome.INTERRUPTED)]
+    (drop,) = _named(spans, 'commands.run')
+    assert drop.attributes['command.outcome'] == 'interrupted'
+    assert drop.attributes['command.name'] == 'skip'
+    assert drop.kind == SpanKind.CONSUMER
+    assert drop.status.status_code == StatusCode.OK
 
 
 @pytest.mark.asyncio
-async def test_a_command_claimed_too_often_is_counted_as_given_up(recorded):
+async def test_a_command_claimed_too_often_is_a_given_up_run_span_with_an_error(spans):
     claims = make_claims()
     for _ in range(MAX_CLAIMS):
         await claims.record_claim('r-1')
@@ -490,32 +499,23 @@ async def test_a_command_claimed_too_often_is_counted_as_given_up(recorded):
     await claims.accept(1, 'r-1', encode('hello', envelope(), NoArgs(), 'r-1', None), 600)
     executor._ensure_worker(1)  # pylint: disable=protected-access
     await settle(executor)
-    assert recorded == [('redelivered', CommandOutcome.GIVEN_UP)]
+    (drop,) = _named(spans, 'commands.run')
+    assert drop.attributes['command.outcome'] == CommandOutcome.GIVEN_UP.value
+    assert drop.attributes['command.claims'] == MAX_CLAIMS + 1
+    assert drop.status.status_code == StatusCode.ERROR
 
 
 @pytest.mark.asyncio
-async def test_commands_dropped_unrun_are_counted_by_reason(recorded):
+async def test_commands_not_run_are_run_spans_by_reason_and_errors(spans):
     claims = make_claims()
     executor = make_executor({'hello': Recorder().handler('hello')}, claims)
     await claims.accept(1, 'r-1', 'not json', 600)
     await claims.accept(1, 'r-2', encode('skip', envelope(), NoArgs(), 'r-2', None), 600)
     executor._ensure_worker(1)  # pylint: disable=protected-access
     await settle(executor)
-    assert recorded == [('discarded', CommandOutcome.UNREADABLE), ('discarded', CommandOutcome.NO_HANDLER)]
-
-
-@pytest.mark.asyncio
-async def test_commands_put_back_from_a_dead_worker_are_counted(recorded):
-    manager = fake_manager()
-    dead = make_claims(manager, 'dead')
-    await dead.accept(1, 'r-1', encode('hello', envelope(), NoArgs(), 'r-1', None), 600)
-    await dead.accept(1, 'r-2', encode('hello', envelope(), NoArgs(), 'r-2', None), 600)
-    await dead.claim(1)
-    executor = make_executor({'hello': Recorder().handler('hello')}, make_claims(manager, 'new'))
-    await executor.start()
-    await settle(executor)
-    await executor.close()
-    assert ('reaped', 1) in recorded
+    drops = _named(spans, 'commands.run')
+    assert [d.attributes['command.outcome'] for d in drops] == ['unreadable', 'no_handler']
+    assert all(d.status.status_code == StatusCode.ERROR for d in drops)
 
 
 @pytest.mark.asyncio
