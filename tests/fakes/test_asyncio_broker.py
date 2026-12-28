@@ -96,7 +96,7 @@ async def test_update_request_status_clears_bundle_when_registry_alias_broke(fak
     '''A terminal lifecycle push clears the bundle even when the registry entry
     is no longer the same Python object the bundle attached.
 
-    Regression: a single-track "Downloading and processing…" message stayed on
+    Regression: a single-track "Downloading…" message stayed on
     screen forever after the track finished and played.  The bundle's stored
     request normally shares a reference with the registry entry, but that alias
     is lost when the registry entry is rebuilt from a deserialised request (e.g.
@@ -121,7 +121,7 @@ async def test_update_request_status_clears_bundle_when_registry_alias_broke(fak
     await broker.update_request_status(
         str(media_request.uuid), LifecycleStatusUpdate(event=LifecycleEvent.IN_PROGRESS))
     bundle_key = f'request_bundle-{bundle_uuid}'
-    assert any('Downloading and processing' in str(c.args[2])
+    assert any('Downloading: ' in str(c.args[2])
                for c in dispatcher.update_mutable.call_args_list)
 
     # Break the alias the way a rebuilt registry entry does: the registry now
