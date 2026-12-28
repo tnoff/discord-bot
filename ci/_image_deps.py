@@ -380,6 +380,10 @@ def _is_scaffolding(module: str) -> bool:
 #: was the last pod on its own start/drain/close code, so every image now runs on the shared runner. The three change
 #: when the lifecycle does, which is the point: one place for what DRAINING means. redis is a hard dependency of the
 #: core wheel, so the gateway image loses nothing it had.
+#:
+#: types.media_request, types.search and utils.discord_utils left it with #1571: the db pod reached them only through
+#: the video-cache catalog (a MediaDownload in, a MediaDownload out), which is gone, so it is the one image that no
+#: longer imports them. Leaving is the good direction.
 ALL_IMAGES = frozenset({
     'discord_core.cli._lib.common',
     'discord_core.cli._lib.pod_runner',
@@ -391,11 +395,8 @@ ALL_IMAGES = frozenset({
     'discord_core.routes.route',
     'discord_core.routes.versions',
     'discord_core.servers.health_server_base',
-    'discord_core.types.media_request',
-    'discord_core.types.search',
     'discord_core.utils.circuit_breaker',
     'discord_core.utils.common',
-    'discord_core.utils.discord_utils',
     'discord_core.utils.gc_census',
     'discord_core.utils.loop_health',
     'discord_core.utils.loop_lag',

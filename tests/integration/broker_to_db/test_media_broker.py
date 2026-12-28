@@ -4,8 +4,6 @@ from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.sql.functions import count as sql_count
 
 from discord_core.types.download import LifecycleEvent, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload
@@ -13,7 +11,6 @@ from discord_core.types.media_request import MediaRequestLifecycleStage
 
 from discord_broker.interfaces.broker_protocols import Zone
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
-from discord_db.database import VideoCache
 
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.helpers import fake_media_download, generate_fake_context, fake_source_dict
@@ -215,24 +212,19 @@ async def test_discard_s3_mode_no_cache_deletes_s3_object(mocker):
 
 @pytest.mark.asyncio
 async def test_cache_cleanup_s3_mode(mocker, fake_engine):  #pylint:disable=redefined-outer-name
-    '''cache_cleanup in S3 mode deletes S3 objects and removes DB records'''
-    delete_mock = mocker.patch('discord_broker.interfaces.broker_protocols.delete_file_async', return_value=True)
-    fake_context = generate_fake_context()
+    '''cache_cleanup drops a guild's oldest link over its limit, then deletes the objects nothing links any more'''
+    deleted = mocker.patch('discord_broker.workers.cache_eviction.delete_entry_objects')
+    mocker.patch('discord_broker.workers.cache_eviction.read_manifest_at', return_value=None)
     vc = VideoCacheClient(1, partial(async_mock_session, fake_engine))
-    broker = AsyncioBroker(video_cache=vc, bucket_name='my-bucket')
-    md1 = _make_s3_media_download(fake_context)
-    # The limit is per guild, so the two have to be in the same one to push each other out
-    md2 = _make_s3_media_download(fake_context)
-    # Simulate post-upload state: both already in S3, iterate_file creates DB records
-    await vc.iterate_file(md1)
-    await vc.iterate_file(md2)
-    # Neither is in broker registry → both evictable
-    result = await broker.cache_cleanup()
-    assert result is True
-    delete_mock.assert_called_once()
-    assert delete_mock.call_args[0][0] == 'my-bucket'
-    async with async_mock_session(fake_engine) as session:
-        assert (await session.execute(select(sql_count()).select_from(VideoCache))).scalar() == 1
+    broker = AsyncioBroker(video_cache=vc, bucket_name='queue-bucket', cache_bucket_name='my-bucket')
+    # The limit is per guild, so both links are the same guild's and push each other out
+    await vc.touch_link(1, 'cache/aaaaaaaaaaaaaaaa/one.mp3', 10)
+    await vc.touch_link(1, 'cache/bbbbbbbbbbbbbbbb/two.mp3', 10)
+    # Neither is in broker registry → the dropped one is evictable
+    assert await broker.evict_cache() == 1
+    deleted.assert_awaited_once_with('my-bucket', 'cache/aaaaaaaaaaaaaaaa/one.mp3')
+    assert await vc.links_exist(['cache/aaaaaaaaaaaaaaaa/one.mp3', 'cache/bbbbbbbbbbbbbbbb/two.mp3']) == [
+        'cache/bbbbbbbbbbbbbbbb/two.mp3']
 
 
 # ---------------------------------------------------------------------------

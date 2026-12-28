@@ -20,18 +20,19 @@ async def queued_urls(pod, fake_context):  # pylint: disable=redefined-outer-nam
 
 
 @pytest.mark.asyncio
-async def test_add_cached_caches_video(fake_engine, mocker, fake_context, fake_stores):  # pylint: disable=redefined-outer-name
-    """Queueing a track with S3 caching enabled records it in the video cache"""
+async def test_add_cached_queues_without_touching_the_cache(fake_engine, mocker, fake_context, fake_stores):  # pylint: disable=redefined-outer-name
+    """Queueing a track joins no cache: it is promoted once it has played, so nothing is linked yet."""
     mocker.patch('testing.fakes.asyncio_broker.get_file_async', return_value=True)
     pod = await pod_with_player(
         fake_context, fake_stores,
-        {'download': {'cache': {'enable_cache_files': True}, 'storage': {'bucket_name': 'test-bucket'}}},
+        {'download': {'cache': {'enable_cache_files': True},
+                      'storage': {'bucket_name': 'test-bucket', 'cache_bucket_name': 'cache-bucket'}}},
         db_engine=fake_engine)
     with TemporaryDirectory() as tmp_dir:
         with fake_media_download(tmp_dir, fake_context=fake_context, is_direct_search=True) as media_download:
             assert await pod.player_gateway.add_cached(fake_context['guild'].id, media_download) is True
             assert (await pod.broker_client.get_guild_queue(fake_context['guild'].id)).items
-            assert await pod.broker_client.local_broker.video_cache.get_webpage_url_item(media_download.media_request)
+            assert not await pod.broker_client.local_broker.video_cache.links_exist(['cache/anything'])
 
 
 @pytest.mark.asyncio

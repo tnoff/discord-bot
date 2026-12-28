@@ -111,7 +111,8 @@ Configure with:
                                     cache_bucket_name is set
     music.storage.cache_bucket_name — optional S3 bucket for songs that have played. Set, the queue and
                                     cache are split (discord-bot#1188): a song is cached only after it
-                                    has played. Unset, one bucket holds both, as before.
+                                    has played. The video cache needs it: unset,
+                                    the broker runs with the cache off.
     music.download.cache          — optional video-cache config. Only
                                     enable_cache_files is read here; the eviction
                                     policy belongs to the db pod that owns the rows.
@@ -207,7 +208,7 @@ Configure with:
     backup.*                         — enabled, bucket, interval_seconds, retry_seconds,
                                        staging_dir, key: back the SQLite file up to object
                                        storage on a timer (see docs/db_backup.md)
-    music.download.cache             — VideoCache catalog config. Disabled or
+    music.download.cache             — cache link config. Disabled or
                                        absent means the video_cache routes are
                                        not registered at all and answer 404,
                                        which is the server's designed behaviour

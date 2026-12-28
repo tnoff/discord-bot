@@ -13,13 +13,11 @@ stub that serves it, so neither needs the other pod.
 from pydantic import BaseModel, create_model
 
 from discord_core.routes import database as database_routes
-from discord_core.types.broker_responses import CachedDownload
 from discord_core.types.database_requests import REQUESTS
 from discord_core.types.database_wire import DatabaseResponse
 from discord_core.types.guild_analytics import GuildAnalyticsEntry
 from discord_core.types.markov import MarkovChannelEntry
 from discord_core.types.playlist import PlaylistEntry, PlaylistItemAddOutcome, PlaylistItemEntry
-from discord_core.types.video_cache import VideoCacheEntry
 
 from testing.contracts.model import Contract, reply
 
@@ -69,20 +67,8 @@ CONTRACTS = dict([
          'Drop the item at a zero-based position and return it, or null if out of range.'),
     _row(PL, 'record_history_item', bool,
          'Write one played track to the history playlist, evicting the oldest to make room.'),
-    _row(VC, 'iterate_file', bool, 'Catalog a finished download.'),
-    _row(VC, 'get_webpage_url_item', CachedDownload, 'Look up a cache hit for a request. A miss is a null result.'),
-    _row(VC, 'remove_video_cache', bool, 'Drop cache rows by id.'),
-    _row(VC, 'ready_remove', bool, 'Apply the eviction policy, or flag every row when `evict_all` is set.'),
-    _row(VC, 'get_deletable_entries', list[VideoCacheEntry], 'The rows flagged for deletion.'),
-    _row(VC, 'get_cache_count', int, 'How many rows the catalog holds.'),
+    _row(VC, 'touch_link', bool, 'Record that a guild used a cached object: create its link or bump it.'),
+    _row(VC, 'evict_links', list[str], "Drop the links over each guild's limits, or all of them, and return the keys dropped."),
+    _row(VC, 'links_exist', list[str], 'Which of the given object keys this store still holds a link to.'),
+    _row(VC, 'remove_links', int, 'Drop every link to the given objects and return how many were dropped.'),
 ])
-
-#: The cache link routes (core 3.94.0, #1571). Before the pin reaches that release the group does not have them,
-#: so a row is made only for a route the installed core declares; the pin-bump PR folds these into CONTRACTS.
-LINK_ROWS = (
-    ('touch_link', bool, "Record that a guild used a cached object: create its link or bump it."),
-    ('evict_links', list[str], 'Drop the links over each guild\'s limits, or all of them, and return the keys dropped.'),
-    ('links_exist', list[str], 'Which of the given object keys this store still holds a link to.'),
-    ('remove_links', int, 'Drop every link to the given objects and return how many were dropped.'),
-)
-CONTRACTS.update(_row(VC, name, result, summary) for name, result, summary in LINK_ROWS if name in VC.routes)

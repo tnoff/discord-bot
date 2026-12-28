@@ -7,7 +7,7 @@ bundle-attach path, get_cache_count with a cache, and the bundle-storage hooks.
 '''
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -185,11 +185,11 @@ async def test_register_request_ignores_unknown_bundle(fake_context):  # pylint:
 
 @pytest.mark.asyncio
 async def test_get_cache_count_with_cache(fake_context):  # pylint: disable=redefined-outer-name,unused-argument
-    '''get_cache_count delegates to the video cache when one is configured.'''
-    cache = AsyncMock()
-    cache.get_cache_count.return_value = 7
-    broker = AsyncioBroker(video_cache=cache)
-    assert await broker.get_cache_count() == 7
+    '''get_cache_count counts the manifests in the cache bucket when a cache is configured.'''
+    broker = AsyncioBroker(video_cache=AsyncMock(), bucket_name='queue', cache_bucket_name='cache')
+    listing = [{'key': f'cache/{n:016x}/manifest.json'} for n in range(7)]
+    with patch('discord_broker.workers.cache_eviction.list_objects_async', return_value=listing):
+        assert await broker.get_cache_count() == 7
 
 
 @pytest.mark.asyncio

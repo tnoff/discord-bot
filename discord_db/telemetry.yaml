@@ -149,471 +149,439 @@ spans:
     description: Ask the dispatcher to fetch a channel's message history; it answers
       202 with a request id
     kind: client
-  POST /v2/database/guild_analytics/get_analytics:
+  POST /v3/database/guild_analytics/get_analytics:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/guild_analytics/get_analytics
+        - /v3/database/guild_analytics/get_analytics
       http.status_code:
         values:
         - '200'
     description: Serve a request for a guild's play totals
     kind: server
-  POST /v2/database/guild_analytics/record_play:
+  POST /v3/database/guild_analytics/record_play:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/guild_analytics/record_play
+        - /v3/database/guild_analytics/record_play
       http.status_code:
         values:
         - '200'
     description: Serve a request to add one play to a guild's totals
     kind: server
-  POST /v2/database/markov/add_channel:
+  POST /v3/database/markov/add_channel:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/markov/add_channel
+        - /v3/database/markov/add_channel
       http.status_code:
         values:
         - '200'
     description: Serve a request to start tracking a markov channel
     kind: server
-  POST /v2/database/markov/generate_words:
+  POST /v3/database/markov/generate_words:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/markov/generate_words
+        - /v3/database/markov/generate_words
       http.status_code:
         values:
         - '200'
     description: Serve a request to generate a sentence from the markov chain
     kind: server
-  POST /v2/database/markov/get_channel:
+  POST /v3/database/markov/get_channel:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/markov/get_channel
+        - /v3/database/markov/get_channel
       http.status_code:
         values:
         - '200'
     description: Serve a request for one tracked markov channel
     kind: server
-  POST /v2/database/markov/list_guild_channel_ids:
+  POST /v3/database/markov/list_guild_channel_ids:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/markov/list_guild_channel_ids
+        - /v3/database/markov/list_guild_channel_ids
       http.status_code:
         values:
         - '200'
     description: Serve a request to list a guild's markov channel ids
     kind: server
-  POST /v2/database/markov/remove_channel:
+  POST /v3/database/markov/remove_channel:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/markov/remove_channel
+        - /v3/database/markov/remove_channel
       http.status_code:
         values:
         - '200'
     description: Serve a request to stop tracking a markov channel
     kind: server
-  POST /v2/database/playlist/add_items:
+  POST /v3/database/playlist/add_items:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/add_items
+        - /v3/database/playlist/add_items
       http.status_code:
         values:
         - '200'
     description: Serve a request to add a batch of items to a playlist
     kind: server
-  POST /v2/database/playlist/count_playlists:
+  POST /v3/database/playlist/count_playlists:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/count_playlists
+        - /v3/database/playlist/count_playlists
       http.status_code:
         values:
         - '200'
     description: Serve a request to count a guild's playlists
     kind: server
-  POST /v2/database/playlist/create_playlist:
+  POST /v3/database/playlist/create_playlist:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/create_playlist
+        - /v3/database/playlist/create_playlist
       http.status_code:
         values:
         - '200'
     description: Serve a request to create a playlist
     kind: server
-  POST /v2/database/playlist/delete_item:
+  POST /v3/database/playlist/delete_item:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/delete_item
+        - /v3/database/playlist/delete_item
       http.status_code:
         values:
         - '200'
     description: Serve a request to delete one playlist item by row id
     kind: server
-  POST /v2/database/playlist/delete_item_by_index:
+  POST /v3/database/playlist/delete_item_by_index:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/delete_item_by_index
+        - /v3/database/playlist/delete_item_by_index
       http.status_code:
         values:
         - '200'
     description: Serve a request to delete the playlist item at a position
     kind: server
-  POST /v2/database/playlist/delete_playlist:
+  POST /v3/database/playlist/delete_playlist:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/delete_playlist
+        - /v3/database/playlist/delete_playlist
       http.status_code:
         values:
         - '200'
     description: Serve a request to delete a playlist and its items
     kind: server
-  POST /v2/database/playlist/ensure_history_playlist:
+  POST /v3/database/playlist/ensure_history_playlist:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/ensure_history_playlist
+        - /v3/database/playlist/ensure_history_playlist
       http.status_code:
         values:
         - '200'
     description: Serve a request for a guild's history playlist id, creating it if
       absent
     kind: server
-  POST /v2/database/playlist/get_history_playlist:
+  POST /v3/database/playlist/get_history_playlist:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/get_history_playlist
+        - /v3/database/playlist/get_history_playlist
       http.status_code:
         values:
         - '200'
     description: Serve a request for a guild's history playlist
     kind: server
-  POST /v2/database/playlist/get_playlist:
+  POST /v3/database/playlist/get_playlist:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/get_playlist
+        - /v3/database/playlist/get_playlist
       http.status_code:
         values:
         - '200'
     description: Serve a request for one playlist by id
     kind: server
-  POST /v2/database/playlist/get_playlist_by_name:
+  POST /v3/database/playlist/get_playlist_by_name:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/get_playlist_by_name
+        - /v3/database/playlist/get_playlist_by_name
       http.status_code:
         values:
         - '200'
     description: Serve a request for one playlist by name
     kind: server
-  POST /v2/database/playlist/get_playlist_size:
+  POST /v3/database/playlist/get_playlist_size:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/get_playlist_size
+        - /v3/database/playlist/get_playlist_size
       http.status_code:
         values:
         - '200'
     description: Serve a request for how many items a playlist holds
     kind: server
-  POST /v2/database/playlist/list_items:
+  POST /v3/database/playlist/list_items:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/list_items
+        - /v3/database/playlist/list_items
       http.status_code:
         values:
         - '200'
     description: Serve a request to list a playlist's items
     kind: server
-  POST /v2/database/playlist/list_playlists:
+  POST /v3/database/playlist/list_playlists:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/list_playlists
+        - /v3/database/playlist/list_playlists
       http.status_code:
         values:
         - '200'
     description: Serve a request to list a guild's playlists
     kind: server
-  POST /v2/database/playlist/mark_queued:
+  POST /v3/database/playlist/mark_queued:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/mark_queued
+        - /v3/database/playlist/mark_queued
       http.status_code:
         values:
         - '200'
     description: Serve a request to stamp a playlist's last-queued time
     kind: server
-  POST /v2/database/playlist/record_history_item:
+  POST /v3/database/playlist/record_history_item:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/record_history_item
+        - /v3/database/playlist/record_history_item
       http.status_code:
         values:
         - '200'
     description: Serve a request to record one played track in the history playlist
     kind: server
-  POST /v2/database/playlist/rename_playlist:
+  POST /v3/database/playlist/rename_playlist:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/playlist/rename_playlist
+        - /v3/database/playlist/rename_playlist
       http.status_code:
         values:
         - '200'
     description: Serve a request to rename a playlist
     kind: server
-  POST /v2/database/video_cache/get_cache_count:
+  POST /v3/database/video_cache/evict_links:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/video_cache/get_cache_count
+        - /v3/database/video_cache/evict_links
       http.status_code:
         values:
         - '200'
-    description: Serve a request for how many rows the video cache holds
+    description: Serve a request to drop the links over each guild's limits, or all
+      of them
     kind: server
-  POST /v2/database/video_cache/get_deletable_entries:
+  POST /v3/database/video_cache/links_exist:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/video_cache/get_deletable_entries
+        - /v3/database/video_cache/links_exist
       http.status_code:
         values:
         - '200'
-    description: Serve a request for the video cache rows flagged for deletion
+    description: Serve a request for which of the given objects still have a link
     kind: server
-  POST /v2/database/video_cache/get_webpage_url_item:
+  POST /v3/database/video_cache/remove_links:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/video_cache/get_webpage_url_item
+        - /v3/database/video_cache/remove_links
       http.status_code:
         values:
         - '200'
-    description: Serve a request to look up a cached download by its page URL
+    description: Serve a request to drop every link to the given objects
     kind: server
-  POST /v2/database/video_cache/iterate_file:
+  POST /v3/database/video_cache/touch_link:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/database/video_cache/iterate_file
+        - /v3/database/video_cache/touch_link
       http.status_code:
         values:
         - '200'
-    description: Serve a request to catalog a finished download
-    kind: server
-  POST /v2/database/video_cache/ready_remove:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/ready_remove
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request to apply the eviction policy, or flag every row for
-      removal
-    kind: server
-  POST /v2/database/video_cache/remove_video_cache:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/database/video_cache/remove_video_cache
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request to drop video cache rows by id and object key
+    description: Serve a request to record that a guild used a cached object
     kind: server
   POST unmatched:
     attributes:
@@ -737,34 +705,7 @@ spans:
     attributes: {}
     description: 'Database call: playlist store, record history item'
     kind: internal
-  db.video_cache.get_webpage_url:
-    attributes:
-      music.media_request.guild:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-      music.media_request.requester:
-        unbounded: a Discord user id; span attribute only, never a metric label
-      music.media_request.search_string:
-        unbounded: what the user typed after !play; span attribute only, never a metric
-          label
-      music.media_request.search_type:
-        values:
-        - direct
-      music.media_request.uuid: &id003
-        unbounded: one per request; span attribute only, never a metric label
-      retry_count:
-        values:
-        - '0'
-    description: Look up the page URL a cached download came from
-    kind: internal
-  db.video_cache.iterate_file:
-    attributes:
-      music.media_download.video_url:
-        unbounded: the media URL being fetched; span attribute only, never a metric
-          label
-      music.media_request.uuid: *id003
-    description: Look up the cache rows for one file
-    kind: internal
-  db.video_cache.ready_remove:
+  db.video_cache.evict_links:
     attributes:
       db.video_cache.evict_all:
         values:
@@ -774,18 +715,18 @@ spans:
         unbounded: a count per sweep; span attribute only, never a metric label
       db.video_cache.guilds_over_limit:
         unbounded: a count per sweep; span attribute only, never a metric label
-      db.video_cache.legacy_rows_flagged:
-        unbounded: a count per sweep; span attribute only, never a metric label
       db.video_cache.links_dropped:
         unbounded: a count per sweep; span attribute only, never a metric label
-      db.video_cache.rows_flagged:
-        unbounded: a count per sweep; span attribute only, never a metric label
-    description: One sweep that flags video cache rows for removal when a guild is
-      over its limit
+    description: One sweep that drops each guild's oldest cache links while it is
+      over its limits
     kind: internal
-  db.video_cache.remove_video:
+  db.video_cache.remove_links:
     attributes: {}
-    description: 'Database call: video cache, remove video'
+    description: Drop every guild's link to the given cached objects
+    kind: internal
+  db.video_cache.touch_link:
+    attributes: {}
+    description: Create a guild's link to a cached object, or bump the one it has
     kind: internal
   dispatch_client.fetch_emojis:
     attributes:

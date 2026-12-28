@@ -94,9 +94,8 @@ PLAYLIST = _group(
 
 VIDEO_CACHE = _group(
     'video_cache',
-    'iterate_file', 'get_webpage_url_item', 'remove_video_cache', 'ready_remove',
-    'get_deletable_entries', 'get_cache_count',
-    # The per-guild links of the shared cache (#1571), beside the catalog routes until the broker has moved to them.
+    # A cached song is found by its manifest in the cache bucket, so the db keeps only each guild's links to
+    # the objects (#1571): who used what, how big, how stale.
     'touch_link', 'evict_links', 'links_exist', 'remove_links',
 )
 

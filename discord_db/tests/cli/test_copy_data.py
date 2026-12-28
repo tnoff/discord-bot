@@ -21,7 +21,7 @@ from discord_core.utils.common import GeneralConfig
 
 from discord_db.cli._lib import copy_data
 from discord_db.database import (BASE, Guild, GuildVideoAnalytics, MarkovChannel, MarkovRelation,
-                                 Playlist, PlaylistItem, VideoCache)
+                                 Playlist, PlaylistItem)
 
 REVISION = 'abc123def456'
 NOW = datetime(2026, 10, 2, 12, 30, 45, 123456, tzinfo=timezone.utc)
@@ -64,12 +64,6 @@ def _source_template() -> Path:
         conn.execute(PlaylistItem.__table__.insert(), [
             {'id': 1, 'title': 't', 'video_url': 'https://x/1', 'uploader': 'u',
              'playlist_id': 1, 'created_at': NOW},
-        ])
-        conn.execute(VideoCache.__table__.insert(), [
-            {'id': 1, 'video_id': 'v', 'video_url': 'https://x/1', 'title': 't', 'uploader': 'u',
-             'duration': 61, 'extractor': 'youtube', 'last_iterated_at': NOW, 'created_at': NOW,
-             'count': 3, 'ready_for_deletion': False, 'file_size_bytes': None,
-             'base_path': '/c/v', 'storage_type': 's3'},
         ])
         conn.execute(Guild.__table__.insert(), [{'id': 1, 'server_id': 2 ** 40}])
         conn.execute(GuildVideoAnalytics.__table__.insert(), [
@@ -131,8 +125,7 @@ async def test_copies_every_table_and_verifies_it(tmp_path):
     report = await _copy(source, dest)
     assert {name: rows for name, (rows, _) in report.items()} == {
         'markov_channel': 2, 'markov_relation': 12000, 'playlist': 2, 'playlist_item': 1,
-        'video_cache': 1, 'guild': 1, 'server_video_analytics': 1, 'loop_lease': 0,
-            'video_cache_guild': 0,
+        'guild': 1, 'server_video_analytics': 1, 'loop_lease': 0, 'video_cache_link': 0,
     }
     copied = _dump(dest)
     assert copied == _dump(source)

@@ -22,7 +22,7 @@ from discord_core.utils.common import GeneralConfig
 from discord_db.cli._lib.db import setup_db
 from discord_db.clients.markov_client import MarkovClient
 from discord_db.clients.playlist_client import PlaylistClient
-from discord_db.database import BASE, MarkovChannel, MarkovRelation, Playlist, PlaylistItem, VideoCache
+from discord_db.database import BASE, MarkovChannel, MarkovRelation, Playlist, PlaylistItem
 
 
 _SQLITE_PREFIX = 'sqlite:///'
@@ -107,5 +107,5 @@ async def async_mock_session(engine: AsyncEngine) -> AsyncGenerator[AsyncSession
 
 # The row models are re-exported so a pod's tests can read rows back through the shared test
 # infrastructure instead of importing `discord_db` themselves (tests/checks/test_package_test_imports.py).
-__all__ = ['FakeStores', 'MarkovChannel', 'MarkovRelation', 'Playlist', 'PlaylistItem', 'VideoCache',
+__all__ = ['FakeStores', 'MarkovChannel', 'MarkovRelation', 'Playlist', 'PlaylistItem',
            'async_mock_session', 'fake_engine', 'fake_markov_store', 'fake_stores']

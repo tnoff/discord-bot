@@ -16,11 +16,10 @@ from discord_core.interfaces import database_protocols as protocols
 from discord_core.routes import database as database_routes
 from discord_core.types.database_requests import REQUESTS
 
-from tests.routes.specs.database import DOWNLOAD, MEDIA_REQUEST, OPERATIONS, environment
+from tests.routes.specs.database import OPERATIONS, environment
 
-REBUILT = {('video_cache', 'iterate_file'), ('video_cache', 'get_webpage_url_item')}
 ROUTES = [(group.name, name) for group in database_routes.GROUPS for name in group.routes
-          if REQUESTS[(group.name, name)] is not None and (group.name, name) not in REBUILT]
+          if REQUESTS[(group.name, name)] is not None]
 
 
 def _signature(group: str, name: str) -> list:
@@ -51,43 +50,3 @@ async def test_the_store_receives_the_fields_of_the_request(group, name):
     method.assert_awaited_once()
     received = list(method.await_args.args) + list(method.await_args.kwargs.values())
     assert received == [getattr(request, field) for field in parameters]
-
-
-@pytest.mark.asyncio
-async def test_a_finished_download_reaches_the_store_with_its_request_and_file():
-    '''iterate_file gets a MediaDownload carrying the request, the file and the yt-dlp fields that crossed.'''
-    async with environment() as env:
-        await _post(env, 'video_cache', 'iterate_file')
-        (sent,) = env.parts.video_cache.iterate_file.await_args.args
-    assert sent.media_request.uuid == DOWNLOAD['request']['uuid']
-    assert (str(sent.file_path), sent.file_size_bytes, sent.cache_hit) == ('a.mp3', 10, True)
-    assert (sent.id, sent.webpage_url) == ('a', 'https://example.com/a')
-
-
-@pytest.mark.asyncio
-async def test_a_cache_lookup_reaches_the_store_with_the_request_asked_about():
-    '''get_webpage_url_item gets the caller's own request, not one rebuilt from a download.'''
-    async with environment() as env:
-        await _post(env, 'video_cache', 'get_webpage_url_item')
-        (sent,) = env.parts.video_cache.get_webpage_url_item.await_args.args
-    assert sent.uuid == MEDIA_REQUEST['uuid']
-
-
-@pytest.mark.asyncio
-async def test_a_removal_forwards_the_object_keys_it_was_given():
-    '''base_paths is the optional half of remove_video_cache, absent from the spec's body, and dropping it would
-    leave the object-store keys behind.'''
-    async with environment() as env:
-        await env.client.post(database_routes.VIDEO_CACHE.routes['remove_video_cache'].template,
-                              json={'video_cache_ids': [8, 9], 'base_paths': ['cache/a', 'cache/b']})
-        env.parts.video_cache.remove_video_cache.assert_awaited_once_with(
-            [8, 9], base_paths=['cache/a', 'cache/b'])
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('body, expected', [({}, False), ({'evict_all': True}, True)])
-async def test_a_ready_remove_forwards_whether_to_evict_everything(body, expected):
-    '''evict_all flags every row rather than applying the policy, and defaults to the policy.'''
-    async with environment() as env:
-        await env.client.post(database_routes.VIDEO_CACHE.routes['ready_remove'].template, json=body)
-        env.parts.video_cache.ready_remove.assert_awaited_once_with(evict_all=expected)

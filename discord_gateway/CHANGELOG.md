@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.17.105] - 2026-12-27
+
+### Changed
+
+- Moves to core 3.95.0 (db API `/v3`) (#1571).
+
+## [3.17.104] - 2026-12-27
+
+### Changed
+
+- Pinned s3-client 0.6.2, which ends the span of a read of a missing object OK with `found` false instead of ERROR, so a cache miss no longer counts as a failed S3 call.
+
+## [3.17.103] - 2026-12-27
+
+### Changed
+
+- Pinned `discord_core` 3.94.0, which adds the database API's cache link routes (#1571).
+
 ## [3.17.102] - 2026-12-27
 
 ### Changed

@@ -1,5 +1,41 @@
 # Changelog
 
+## [3.6.20] - 2026-12-28
+
+### Changed
+
+- Drop the `video_cache` and `video_cache_guild` tables, their ORM models and the helpers behind them (migration `d4a8c1e6b937`, a contract step): the broker finds a cached song by its manifest and the db keeps only `video_cache_link` (#1571). Roll the release that retired `/v2` first, and run this one under the Recreate strategy.
+
+## [3.6.19] - 2026-12-28
+
+### Changed
+
+- Stop serving the six `video_cache` catalog routes at `/v2`, and drop the catalog methods of `VideoCacheClient`: nothing calls them since the broker moved to manifests (#1571). The tables and their ORM models go in a later release.
+
+## [3.6.18] - 2026-12-27
+
+### Changed
+
+- Moves to core 3.95.0: serves the link routes at `/v3` and the six `video_cache` catalog routes at `/v2` only, until `/v2` is retired (#1571).
+
+## [3.6.17] - 2026-12-27
+
+### Changed
+
+- Pinned s3-client 0.6.2, which ends the span of a read of a missing object OK with `found` false instead of ERROR, so a cache miss no longer counts as a failed S3 call.
+
+## [3.6.16] - 2026-12-27
+
+### Changed
+
+- Serve the `video_cache` catalog routes at `/v2` beside the link routes at `/v3`, as core now defines them (#1571). No change against the core this pod is pinned to.
+
+## [3.6.15] - 2026-12-27
+
+### Changed
+
+- Pinned `discord_core` 3.94.0, which adds the database API's cache link routes (#1571).
+
 ## [3.6.14] - 2026-12-27
 
 ### Changed

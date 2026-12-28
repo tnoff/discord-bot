@@ -12,15 +12,11 @@ from unittest.mock import AsyncMock
 from discord_core.routes import database as database_routes
 from discord_core.types.guild_analytics import GuildAnalyticsEntry
 from discord_core.types.markov import MarkovChannelEntry
-from discord_core.types.media_download import media_download_from_dict
-from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist import (PlaylistEntry, PlaylistItemAddOutcome, PlaylistItemAddStatus,
                                          PlaylistItemEntry)
-from discord_core.types.video_cache import VideoCacheEntry
 
 from discord_db.servers.database_server import DatabaseHttpServer
 
-from testing.fakes.worker_requests import direct_request
 from testing.contracts.database import CONTRACTS, GA, MK, PL, VC
 from tests.routes.specs._model import Call, operation, serving
 
@@ -38,16 +34,6 @@ PLAYLIST = PlaylistEntry(id=3, name='mix', server_id=GUILD, last_queued=NOW, cre
 ITEM = PlaylistItemEntry(id=4, title='a', video_url='https://example.com/a', uploader='u',
                          playlist_id=3, created_at=NOW)
 ITEM_WRITE = {'video_url': 'https://example.com/a', 'title': 'a', 'uploader': 'u'}
-CACHE_ENTRY = VideoCacheEntry(id=8, video_id='a', video_url='https://example.com/a', title='a',
-                              uploader='u', duration=90, extractor='youtube', last_iterated_at=NOW,
-                              created_at=NOW, count=1, ready_for_deletion=False, file_size_bytes=10,
-                              base_path='cache/a', storage_type='s3')
-DOWNLOAD = {'request': direct_request(GUILD, CHANNEL).model_dump(mode='json'), 'file_path': 'a.mp3',
-            'file_size_bytes': 10, 'cache_hit': True,
-            'ytdl_data': {'id': 'a', 'title': 'a', 'webpage_url': 'https://example.com/a',
-                          'uploader': 'u', 'duration': 90, 'extractor': 'youtube'}}
-MEDIA_REQUEST = direct_request(GUILD, CHANNEL).model_dump(mode='json')
-CACHED = media_download_from_dict(DOWNLOAD, MediaRequest.model_validate(MEDIA_REQUEST))
 
 
 def environment():
@@ -125,20 +111,8 @@ OPERATIONS = dict([
     row(PL, 'delete_item_by_index', {**PLAYLIST_BODY, 'index': 0}, ITEM),
     row(PL, 'record_history_item',
         {**PLAYLIST_BODY, 'item': ITEM_WRITE, 'max_size': 100}, True),
-    row(VC, 'iterate_file', {'media_download': DOWNLOAD}, True),
-    row(VC, 'get_webpage_url_item', {'media_request': MEDIA_REQUEST}, CACHED),
-    row(VC, 'remove_video_cache', {'video_cache_ids': [8]}, True),
-    row(VC, 'ready_remove', {}, True),
-    row(VC, 'get_deletable_entries', {}, [CACHE_ENTRY]),
-    row(VC, 'get_cache_count', {}, 7),
+    row(VC, 'touch_link', {'guild_id': GUILD, 'cache_key': 'cache/a/audio.mp3', 'size_bytes': 10}, True),
+    row(VC, 'evict_links', {}, ['cache/a/audio.mp3']),
+    row(VC, 'links_exist', {'cache_keys': ['cache/a/audio.mp3']}, ['cache/a/audio.mp3']),
+    row(VC, 'remove_links', {'cache_keys': ['cache/a/audio.mp3']}, 1),
 ])
-
-#: The cache link routes (core 3.94.0, #1571): a row only for a route the installed core declares, as in
-#: testing/contracts/database.py. The pin-bump PR folds these into OPERATIONS.
-LINK_OPERATIONS = (
-    ('touch_link', {'guild_id': GUILD, 'cache_key': 'cache/a/audio.mp3', 'size_bytes': 10}, True),
-    ('evict_links', {}, ['cache/a/audio.mp3']),
-    ('links_exist', {'cache_keys': ['cache/a/audio.mp3']}, ['cache/a/audio.mp3']),
-    ('remove_links', {'cache_keys': ['cache/a/audio.mp3']}, 1),
-)
-OPERATIONS.update(row(VC, name, body, sample) for name, body, sample in LINK_OPERATIONS if name in VC.routes)

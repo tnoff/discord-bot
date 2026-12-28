@@ -41,13 +41,10 @@ this yet. The entrypoint that does is MR 3.
     POST /database/playlist/delete_item_by_index  {playlist_id, index}
                                                   -> PlaylistItemEntry | null
     POST /database/playlist/record_history_item   {playlist_id, item, max_size} -> bool
-    POST /database/video_cache/iterate_file        {media_download} -> bool
-    POST /database/video_cache/get_webpage_url_item {media_request}
-                                                  -> MediaDownload | null
-    POST /database/video_cache/remove_video_cache  {video_cache_ids} -> bool
-    POST /database/video_cache/ready_remove        {evict_all?} -> bool
-    POST /database/video_cache/get_deletable_entries {} -> [VideoCacheEntry]
-    POST /database/video_cache/get_cache_count     {} -> int
+    POST /database/video_cache/touch_link          {guild_id, cache_key, size_bytes?} -> bool
+    POST /database/video_cache/evict_links         {evict_all?} -> [str]
+    POST /database/video_cache/links_exist         {cache_keys} -> [str]
+    POST /database/video_cache/remove_links        {cache_keys} -> int
 
 **Stores are optional and routes are registered per store given.** The groups
 cross the seam one at a time, and a constructor that grew one required
@@ -83,8 +80,6 @@ from opentelemetry import trace
 from pydantic import ValidationError
 
 from discord_core.servers.base import AiohttpServerBase
-from discord_core.types.media_download import (media_download_from_dict,
-                                              media_download_to_dict)
 
 from discord_core.interfaces.database_protocols import (
     DbGuildAnalyticsStore,
@@ -97,9 +92,8 @@ from discord_core.types import database_requests
 from discord_core.types.database_wire import DatabaseErrorBody, DatabaseResponse
 from discord_core.types.database_requests import (
     AddItemsRequest, DeleteItemByIndexRequest, DeleteItemRequest, GenerateWordsRequest,
-    GetWebpageUrlItemRequest, GuildChannelRequest, GuildNameRequest, GuildRequest, IterateFileRequest,
-    PlaylistRequest, ReadyRemoveRequest, RecordHistoryItemRequest, RecordPlayRequest,
-    RemoveVideoCacheRequest, RenamePlaylistRequest)
+    GuildChannelRequest, GuildNameRequest, GuildRequest, PlaylistRequest, RecordHistoryItemRequest,
+    RecordPlayRequest, RenamePlaylistRequest)
 
 # 'main', not __name__: the OTLP log handler hangs off 'main' (see discord_db/cli/database.py), so a logger named
 # after this module never reached Loki, including the 'database tier failed serving ...' exception line below.
@@ -182,23 +176,12 @@ class DatabaseHttpServer(AiohttpServerBase):
             served.append(database_routes.PLAYLIST.name)
         if self._video_cache_store is not None:
             video_cache_handlers = {
-                'iterate_file': self._handle_iterate_file,
-                'get_webpage_url_item': self._handle_get_webpage_url_item,
-                'remove_video_cache': self._handle_remove_video_cache,
-                'ready_remove': self._handle_ready_remove,
-                'get_deletable_entries': self._handle_get_deletable_entries,
-                'get_cache_count': self._handle_get_cache_count,
                 'touch_link': self._handle_touch_link,
                 'evict_links': self._handle_evict_links,
                 'links_exist': self._handle_links_exist,
                 'remove_links': self._handle_remove_links,
             }
-            # The four link routes arrive with core 3.94.0 (#1571). Written to hold on either side of the pin that
-            # brings them, so this PR stays green against the previous core: before it the group lacks them and they
-            # are left out, after it the group has them and `bind` wants every one. The pin-bump PR drops the filter.
-            handlers.update(database_routes.VIDEO_CACHE.bind(
-                {name: handler for name, handler in video_cache_handlers.items()
-                 if name in database_routes.VIDEO_CACHE.routes}))
+            handlers.update(database_routes.VIDEO_CACHE.bind(video_cache_handlers))
             served.append(database_routes.VIDEO_CACHE.name)
         self.register_seam_routes(app, handlers)
         logger.info('database server serving route groups: %s',
@@ -506,73 +489,6 @@ class DatabaseHttpServer(AiohttpServerBase):
                 request_body.playlist_id, request_body.item, request_body.max_size)
 
         return await self._respond('playlist.record_history_item', call)
-
-    async def _handle_iterate_file(self, request: web.Request) -> web.Response:
-        '''POST /database/video_cache/iterate_file — catalog a finished download.'''
-        _, body = await self._read_body(request)
-        payload = self._parse(IterateFileRequest, body).media_download
-        # The download's own request rides inside the payload here, unlike
-        # get_webpage_url_item where the caller supplies it: this row is being
-        # written *from* that download, so the far side has no other copy.
-        media_download = media_download_from_dict(payload.model_dump(exclude={'request'}), payload.request)
-
-        async def call():
-            return await self._video_cache_store.iterate_file(media_download)
-
-        return await self._respond('video_cache.iterate_file', call)
-
-    async def _handle_get_webpage_url_item(self, request: web.Request) -> web.Response:
-        '''POST /database/video_cache/get_webpage_url_item — look up a cache hit.'''
-        _, body = await self._read_body(request)
-        media_request = self._parse(GetWebpageUrlItemRequest, body).media_request
-
-        async def call():
-            media_download = await self._video_cache_store.get_webpage_url_item(media_request)
-            # A miss is null in the result, not an error body: the caller's next
-            # move is to download the track, not to retry the lookup.
-            return media_download_to_dict(media_download) if media_download else None
-
-        return await self._respond('video_cache.get_webpage_url_item', call)
-
-    async def _handle_remove_video_cache(self, request: web.Request) -> web.Response:
-        '''POST /database/video_cache/remove_video_cache — drop rows by id and by object key.'''
-        _, body = await self._read_body(request)
-        request_body = self._parse(RemoveVideoCacheRequest, body)
-
-        async def call():
-            return await self._video_cache_store.remove_video_cache(
-                request_body.video_cache_ids, base_paths=request_body.base_paths)
-
-        return await self._respond('video_cache.remove_video_cache', call)
-
-    async def _handle_ready_remove(self, request: web.Request) -> web.Response:
-        '''POST /database/video_cache/ready_remove — apply the eviction policy, or flag every row.'''
-        _, body = await self._read_body(request)
-        evict_all = self._parse(ReadyRemoveRequest, body).evict_all
-
-        async def call():
-            return await self._video_cache_store.ready_remove(evict_all=evict_all)
-
-        return await self._respond('video_cache.ready_remove', call)
-
-    async def _handle_get_deletable_entries(self, request: web.Request) -> web.Response:
-        '''POST /database/video_cache/get_deletable_entries — rows flagged for deletion.'''
-        await self._read_body(request)
-
-        async def call():
-            entries = await self._video_cache_store.get_deletable_entries()
-            return [entry.model_dump(mode='json') for entry in entries]
-
-        return await self._respond('video_cache.get_deletable_entries', call)
-
-    async def _handle_get_cache_count(self, request: web.Request) -> web.Response:
-        '''POST /database/video_cache/get_cache_count — how many rows the catalog holds.'''
-        await self._read_body(request)
-
-        async def call():
-            return await self._video_cache_store.get_cache_count()
-
-        return await self._respond('video_cache.get_cache_count', call)
 
     async def _handle_touch_link(self, request: web.Request) -> web.Response:
         '''POST /database/video_cache/touch_link — a guild used a cached object: create its link, or bump it.'''

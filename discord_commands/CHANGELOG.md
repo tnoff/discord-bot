@@ -1,4 +1,16 @@
 # Changelog
+## [0.23.31] - 2026-12-27
+
+### Changed
+
+- Moves to core 3.95.0 (db API `/v3`) (#1571).
+
+## [0.23.30] - 2026-12-27
+
+### Changed
+
+- Pinned `discord_core` 3.94.0, which adds the database API's cache link routes (#1571).
+
 ## [0.23.29] - 2026-12-27
 
 ### Changed

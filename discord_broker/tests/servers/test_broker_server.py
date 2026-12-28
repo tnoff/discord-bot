@@ -393,8 +393,7 @@ class TestCacheEndpoints:
                                          json={'key': key, 'media_request': mr.model_dump(mode='json')})
                 assert resp.status == 200
                 assert (await resp.json()) == {'evicted': True}
-        assert evict.await_args.args[0] is broker
-        assert evict.await_args.args[2] == key
+        assert evict.await_args.args == (broker, key)
 
     async def test_report_corrupt_without_a_key_returns_422(self):
         server = _make_server(_make_broker())

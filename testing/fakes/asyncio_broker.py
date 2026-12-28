@@ -147,8 +147,6 @@ class AsyncioBroker(BundleAttachMixin, MediaBrokerBase):
             else:
                 entry.download = media_download
                 entry.zone = Zone.AVAILABLE
-            if self.video_cache:
-                await self.video_cache.iterate_file(media_download)
             await self._maybe_render_bundle(media_download.media_request)
 
     # ------------------------------------------------------------------
@@ -255,11 +253,6 @@ class AsyncioBroker(BundleAttachMixin, MediaBrokerBase):
 
     async def get_entry(self, media_request_uuid: str) -> BrokerEntry | None:
         return self._registry.get(media_request_uuid)
-
-    async def get_cache_count(self) -> int:
-        if not self.video_cache:
-            return 0
-        return await self.video_cache.get_cache_count()
 
     def __len__(self) -> int:
         return len(self._registry)

@@ -114,44 +114,20 @@ class PlaylistItem(BASE):
     created_at = Column(UTCDateTime(), default=utcnow)
 
 
-class VideoCache(BASE):
+class VideoCacheLink(BASE):
     '''
-    Cached downloaded videos
+    One guild's use of one cached object, named by the object's key (#1571).
+
+    Replaced the `video_cache` and `video_cache_guild` tables: the object is found by its own name in the bucket,
+    so there is no shared catalog row to join to, and a shard that owns a guild holds everything it needs to
+    charge that guild. The key is the audio object's; its manifest sits beside it.
     '''
-    __tablename__ = 'video_cache'
+    __tablename__ = 'video_cache_link'
+    __table_args__ = (UniqueConstraint('guild_id', 'cache_key', name='uq_video_cache_link'),)
     id = Column(Integer, primary_key=True)
-    # YTDLP Keys
-    video_id = Column(String(32))
-    video_url = Column(String(256))
-    title = Column(String(1024))
-    uploader = Column(String(1024))
-    duration = Column(Integer) # In seconds
-    extractor = Column(String(256))
-    # Other metadata
-    last_iterated_at = Column(UTCDateTime())
-    created_at = Column(UTCDateTime())
-    count = Column(Integer)
-    ready_for_deletion = Column(Boolean)
-    file_size_bytes = Column(Integer, nullable=True)
-    # File paths
-    base_path = Column(String(2048))
-    storage_type = Column(String(16), nullable=True)  # 's3' or 'local'
-
-
-class VideoCacheGuild(BASE):
-    '''
-    One guild's use of a cached video.
-
-    The object and its `video_cache` row are shared: a video is stored once, whoever asked for it.
-    This link is what each guild is charged for. Eviction runs per guild over its own links, so a
-    busy guild only pushes out its own entries; the shared row is flagged for deletion once the
-    last guild's link to it is gone.
-    '''
-    __tablename__ = 'video_cache_guild'
-    __table_args__ = (UniqueConstraint('video_cache_id', 'guild_id', name='uq_video_cache_guild'),)
-    id = Column(Integer, primary_key=True)
-    video_cache_id = Column(Integer, ForeignKey('video_cache.id', ondelete='CASCADE'), nullable=False, index=True)
     guild_id = Column(BigInteger, nullable=False, index=True)
+    cache_key = Column(String(1024), nullable=False, index=True)
+    size_bytes = Column(BigInteger, nullable=True)
     count = Column(Integer, default=0)
     created_at = Column(UTCDateTime())
     last_iterated_at = Column(UTCDateTime())

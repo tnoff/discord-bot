@@ -1,5 +1,35 @@
 # Changelog
 
+## [3.14.33] - 2026-12-27
+
+### Changed
+
+- Moves to core 3.95.0 and drops the catalog methods of `HttpVideoCacheStore` (`iterate_file`, `get_webpage_url_item`, `remove_video_cache`, `ready_remove`, `get_deletable_entries`, `get_cache_count`): only the link calls are left, and the db calls are on `/v3` (#1571).
+
+## [3.14.32] - 2026-12-27
+
+### Changed
+
+- Pinned s3-client 0.6.2, which ends the span of a read of a missing object OK with `found` false instead of ERROR, so a cache miss no longer counts as a failed S3 call.
+
+## [3.14.31] - 2026-12-27
+
+### Changed
+
+- The video cache is found by the song's URL instead of through the db (#1571). A cached song is its audio under `cache/<hash of the URL>/` plus a `manifest.json` there; a hit is one read of the manifest, and the db keeps only each guild's links to the objects it uses. A played song is promoted by copying the audio, writing the manifest last (only if the URL has none, so a second promotion of the same song loses cleanly), then linking the guild. Eviction drops links on the db and deletes the objects nothing links or holds; a sweep, at most every ten minutes, removes audio with no manifest and entries no guild links. A corrupt object is removed manifest first, then the audio, then its links. The cache now needs `cache_bucket_name` (without it the broker runs with the cache off), and cached objects from before this release are no longer found: flush the cache before deploying.
+
+## [3.14.30] - 2026-12-27
+
+### Changed
+
+- Pinned `discord_core` 3.94.0, which adds the database API's cache link routes (#1571).
+
+## [3.14.29] - 2026-12-27
+
+### Changed
+
+- Removed the `download_results_processed` counter and `download_results_processing` gauge: the `queue_*` gauges and the `broker.process_download_result` consumer span carry the same signal, and a reaped, given-up or unreadable result is logged (#1254).
+
 ## [3.14.28] - 2026-12-27
 
 ### Changed

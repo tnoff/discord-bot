@@ -159,7 +159,7 @@ def test_run_raises_when_no_dsn_is_set(mocker):
 
 
 def test_video_cache_policy_is_pod_side(mocker, fake_engine):  # pylint: disable=redefined-outer-name
-    '''max_cache_files and storage_type come from this pod's config, not the wire.
+    '''max_cache_files and the size ceiling come from this pod's config, not the wire.
 
     They describe the catalog the persistence tier owns. Sending them per request
     would let two callers disagree about one catalog's policy, which is why the
@@ -175,7 +175,6 @@ def test_video_cache_policy_is_pod_side(mocker, fake_engine):  # pylint: disable
     store = run_database.call_args.args[0]._video_cache_store  # pylint: disable=protected-access
     assert store.max_cache_files == 42
     assert store.max_cache_size_bytes == 8 * 1024 * 1024
-    assert store.storage_type == 's3'
 
 
 def test_build_video_cache_store_defaults_max_cache_files_when_absent(mocker):

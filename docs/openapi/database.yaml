@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: discord database
-  version: v2
+  version: v3
   description: The database seam, generated from the built aiohttp router and the route specs in tests/routes/specs
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.
@@ -445,106 +445,593 @@ paths:
                 $ref: '#/components/schemas/PlaylistRenamePlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v2/database/video_cache/get_cache_count:
+  /v2/database/video_cache/evict_links:
     post:
-      operationId: post-v2-database-video_cache-get_cache_count
-      summary: How many rows the catalog holds.
-      responses:
-        '200':
-          description: The `result`, or an `error` when the store failed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VideoCacheGetCacheCountResponse'
-        '422':
-          description: A required field is missing or has the wrong shape.
-  /v2/database/video_cache/get_deletable_entries:
-    post:
-      operationId: post-v2-database-video_cache-get_deletable_entries
-      summary: The rows flagged for deletion.
-      responses:
-        '200':
-          description: The `result`, or an `error` when the store failed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VideoCacheGetDeletableEntriesResponse'
-        '422':
-          description: A required field is missing or has the wrong shape.
-  /v2/database/video_cache/get_webpage_url_item:
-    post:
-      operationId: post-v2-database-video_cache-get_webpage_url_item
-      summary: Look up a cache hit for a request. A miss is a null result.
+      operationId: post-v2-database-video_cache-evict_links
+      summary: Drop the links over each guild's limits, or all of them, and return the keys dropped.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/GetWebpageUrlItemRequest'
+              $ref: '#/components/schemas/EvictLinksRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VideoCacheGetWebpageUrlItemResponse'
+                $ref: '#/components/schemas/VideoCacheEvictLinksResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v2/database/video_cache/iterate_file:
+  /v2/database/video_cache/links_exist:
     post:
-      operationId: post-v2-database-video_cache-iterate_file
-      summary: Catalog a finished download.
+      operationId: post-v2-database-video_cache-links_exist
+      summary: Which of the given object keys this store still holds a link to.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/IterateFileRequest'
+              $ref: '#/components/schemas/CacheKeysRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VideoCacheIterateFileResponse'
+                $ref: '#/components/schemas/VideoCacheLinksExistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v2/database/video_cache/ready_remove:
+  /v2/database/video_cache/remove_links:
     post:
-      operationId: post-v2-database-video_cache-ready_remove
-      summary: Apply the eviction policy, or flag every row when `evict_all` is set.
+      operationId: post-v2-database-video_cache-remove_links
+      summary: Drop every link to the given objects and return how many were dropped.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ReadyRemoveRequest'
+              $ref: '#/components/schemas/CacheKeysRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VideoCacheReadyRemoveResponse'
+                $ref: '#/components/schemas/VideoCacheRemoveLinksResponse'
         '422':
           description: A required field is missing or has the wrong shape.
-  /v2/database/video_cache/remove_video_cache:
+  /v2/database/video_cache/touch_link:
     post:
-      operationId: post-v2-database-video_cache-remove_video_cache
-      summary: Drop cache rows by id.
+      operationId: post-v2-database-video_cache-touch_link
+      summary: 'Record that a guild used a cached object: create its link or bump it.'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RemoveVideoCacheRequest'
+              $ref: '#/components/schemas/TouchLinkRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VideoCacheRemoveVideoCacheResponse'
+                $ref: '#/components/schemas/VideoCacheTouchLinkResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/guild_analytics/get_analytics:
+    post:
+      operationId: post-v3-database-guild_analytics-get_analytics
+      summary: A guild's play totals.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuildAnalyticsGetAnalyticsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/guild_analytics/record_play:
+    post:
+      operationId: post-v3-database-guild_analytics-record_play
+      summary: Add one play to the totals.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordPlayRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuildAnalyticsRecordPlayResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/add_channel:
+    post:
+      operationId: post-v3-database-markov-add_channel
+      summary: Start tracking a channel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildChannelRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovAddChannelResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/generate_words:
+    post:
+      operationId: post-v3-database-markov-generate_words
+      summary: Walk the chain for up to `count` words.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateWordsRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovGenerateWordsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/get_channel:
+    post:
+      operationId: post-v3-database-markov-get_channel
+      summary: One tracked channel, or null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildChannelRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovGetChannelResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/list_guild_channel_ids:
+    post:
+      operationId: post-v3-database-markov-list_guild_channel_ids
+      summary: A guild's tracked channel ids.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovListGuildChannelIdsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/remove_channel:
+    post:
+      operationId: post-v3-database-markov-remove_channel
+      summary: Stop tracking a channel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildChannelRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovRemoveChannelResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/add_items:
+    post:
+      operationId: post-v3-database-playlist-add_items
+      summary: Add items, stopping when the playlist is full. One outcome per item attempted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddItemsRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistAddItemsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/count_playlists:
+    post:
+      operationId: post-v3-database-playlist-count_playlists
+      summary: How many playlists a guild has.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistCountPlaylistsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/create_playlist:
+    post:
+      operationId: post-v3-database-playlist-create_playlist
+      summary: Make a playlist and return it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildNameRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistCreatePlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/delete_item:
+    post:
+      operationId: post-v3-database-playlist-delete_item
+      summary: Drop one item by id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteItemRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDeleteItemResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/delete_item_by_index:
+    post:
+      operationId: post-v3-database-playlist-delete_item_by_index
+      summary: Drop the item at a zero-based position and return it, or null if out of range.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteItemByIndexRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDeleteItemByIndexResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/delete_playlist:
+    post:
+      operationId: post-v3-database-playlist-delete_playlist
+      summary: Drop a playlist and its items.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDeletePlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/ensure_history_playlist:
+    post:
+      operationId: post-v3-database-playlist-ensure_history_playlist
+      summary: The id of a guild's history playlist, creating it if absent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistEnsureHistoryPlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/get_history_playlist:
+    post:
+      operationId: post-v3-database-playlist-get_history_playlist
+      summary: A guild's history playlist, or null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistGetHistoryPlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/get_playlist:
+    post:
+      operationId: post-v3-database-playlist-get_playlist
+      summary: One playlist by id, or null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistGetPlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/get_playlist_by_name:
+    post:
+      operationId: post-v3-database-playlist-get_playlist_by_name
+      summary: One playlist by name, or null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildNameRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistGetPlaylistByNameResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/get_playlist_size:
+    post:
+      operationId: post-v3-database-playlist-get_playlist_size
+      summary: How many items a playlist holds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistGetPlaylistSizeResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/list_items:
+    post:
+      operationId: post-v3-database-playlist-list_items
+      summary: A playlist's items, oldest first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistListItemsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/list_playlists:
+    post:
+      operationId: post-v3-database-playlist-list_playlists
+      summary: A guild's playlists, newest first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistListPlaylistsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/mark_queued:
+    post:
+      operationId: post-v3-database-playlist-mark_queued
+      summary: Stamp when a playlist was last queued.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistMarkQueuedResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/record_history_item:
+    post:
+      operationId: post-v3-database-playlist-record_history_item
+      summary: Write one played track to the history playlist, evicting the oldest to make room.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordHistoryItemRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistRecordHistoryItemResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/rename_playlist:
+    post:
+      operationId: post-v3-database-playlist-rename_playlist
+      summary: Rename a playlist.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenamePlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistRenamePlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/video_cache/evict_links:
+    post:
+      operationId: post-v3-database-video_cache-evict_links
+      summary: Drop the links over each guild's limits, or all of them, and return the keys dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvictLinksRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheEvictLinksResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/video_cache/links_exist:
+    post:
+      operationId: post-v3-database-video_cache-links_exist
+      summary: Which of the given object keys this store still holds a link to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheKeysRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheLinksExistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/video_cache/remove_links:
+    post:
+      operationId: post-v3-database-video_cache-remove_links
+      summary: Drop every link to the given objects and return how many were dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheKeysRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheRemoveLinksResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/video_cache/touch_link:
+    post:
+      operationId: post-v3-database-video_cache-touch_link
+      summary: 'Record that a guild used a cached object: create its link or bump it.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TouchLinkRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheTouchLinkResponse'
         '422':
           description: A required field is missing or has the wrong shape.
 components:
@@ -570,65 +1057,20 @@ components:
       - max_size
       title: AddItemsRequest
       type: object
-    CachedDownload:
-      description: 'The download record carried with a cache hit.
+    CacheKeysRequest:
+      description: 'video_cache/links_exist and remove_links: objects by key, whichever guild links them.
+        A shard answers for the
 
-
-        `request` stays a `dict` rather than a nested `MediaRequest`: the handler
-
-        builds it with `model_dump(mode=''json'')`, and re-parsing it into the model
-
-        only to dump it again risks the datetime class of bug that bit the dispatch
-
-        seam, where a plain `model_dump()` returns objects `json_response` cannot
-
-        serialise.'
+        links it holds, so the caller asks every shard.'
       properties:
-        request:
-          additionalProperties: true
-          title: Request
-          type: object
-        file_path:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: File Path
-        file_size_bytes:
-          default: null
-          title: File Size Bytes
-        cache_hit:
-          default: null
-          title: Cache Hit
-        ytdl_data:
-          $ref: '#/components/schemas/CachedYtdlData'
+        cache_keys:
+          items:
+            type: string
+          title: Cache Keys
+          type: array
       required:
-      - request
-      - ytdl_data
-      title: CachedDownload
-      type: object
-    CachedYtdlData:
-      description: The yt-dlp metadata carried with a cache hit.
-      properties:
-        id:
-          default: null
-          title: Id
-        title:
-          default: null
-          title: Title
-        webpage_url:
-          default: null
-          title: Webpage Url
-        uploader:
-          default: null
-          title: Uploader
-        duration:
-          default: null
-          title: Duration
-        extractor:
-          default: null
-          title: Extractor
-      title: CachedYtdlData
+      - cache_keys
+      title: CacheKeysRequest
       type: object
     DatabaseErrorBody:
       description: A persistence-tier failure, flattened for the wire.
@@ -664,6 +1106,16 @@ components:
       - item_id
       title: DeleteItemRequest
       type: object
+    EvictLinksRequest:
+      description: 'video_cache/evict_links: drop the links over the per-guild limits, or every link with
+        `evict_all`.'
+      properties:
+        evict_all:
+          default: false
+          title: Evict All
+          type: boolean
+      title: EvictLinksRequest
+      type: object
     GenerateWordsRequest:
       description: markov/generate_words
       properties:
@@ -683,15 +1135,6 @@ components:
       - guild_id
       - count
       title: GenerateWordsRequest
-      type: object
-    GetWebpageUrlItemRequest:
-      description: video_cache/get_webpage_url_item. The caller supplies the request it is asking about.
-      properties:
-        media_request:
-          $ref: '#/components/schemas/MediaRequest'
-      required:
-      - media_request
-      title: GetWebpageUrlItemRequest
       type: object
     GuildAnalyticsEntry:
       description: One guild's play totals, detached from any DB session.
@@ -788,18 +1231,6 @@ components:
       required:
       - guild_id
       title: GuildRequest
-      type: object
-    IterateFileRequest:
-      description: 'video_cache/iterate_file. The download''s own request rides inside it: the row is
-        written from that
-
-        download, so the far side has no other copy.'
-      properties:
-        media_download:
-          $ref: '#/components/schemas/MediaDownloadPayload'
-      required:
-      - media_download
-      title: IterateFileRequest
       type: object
     MarkovAddChannelResponse:
       properties:
@@ -906,151 +1337,6 @@ components:
           default: null
       title: MarkovRemoveChannelResponse
       type: object
-    MediaDownloadPayload:
-      description: A finished download, as `media_download_to_dict` writes it and `media_download_from_dict`
-        reads it.
-      properties:
-        request:
-          $ref: '#/components/schemas/MediaRequest'
-        file_path:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: File Path
-        file_size_bytes:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: File Size Bytes
-        cache_hit:
-          default: false
-          title: Cache Hit
-          type: boolean
-        ytdl_data:
-          additionalProperties: true
-          title: Ytdl Data
-          type: object
-      required:
-      - request
-      title: MediaDownloadPayload
-      type: object
-    MediaRequest:
-      description: 'Original source of play request
-
-
-        guild_id : Guild where video was requested
-
-        channel_id : Channel where video was requested
-
-        requester_name: Display name of original requester
-
-        requester_id : User id of original requester
-
-        search_result : Search result
-
-        added_from_history : Whether or not this was added from history
-
-        history_playlist_item_id : Delete playlist item from history playlist, pass in database id'
-      properties:
-        guild_id:
-          title: Guild Id
-          type: integer
-        channel_id:
-          title: Channel Id
-          type: integer
-        requester_name:
-          title: Requester Name
-          type: string
-        requester_id:
-          title: Requester Id
-          type: integer
-        search_result:
-          $ref: '#/components/schemas/SearchResult'
-        added_from_history:
-          default: false
-          title: Added From History
-          type: boolean
-        history_playlist_item_id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: History Playlist Item Id
-        download_file:
-          const: true
-          default: true
-          title: Download File
-          type: boolean
-        uuid:
-          title: Uuid
-          type: string
-        bundle_uuid:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Bundle Uuid
-        queue_order:
-          anyOf:
-          - type: number
-          - type: 'null'
-          default: null
-          title: Queue Order
-        span_context:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          default: null
-          title: Span Context
-        trace_parent:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          default: null
-          title: Trace Parent
-        lifecycle_stage:
-          $ref: '#/components/schemas/MediaRequestLifecycleStage'
-          default: searching
-        download_retry_information:
-          $ref: '#/components/schemas/RetryInformation'
-        youtube_music_retry_information:
-          $ref: '#/components/schemas/RetryInformation'
-        failure_reason:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Failure Reason
-        rejected:
-          default: false
-          title: Rejected
-          type: boolean
-      required:
-      - guild_id
-      - channel_id
-      - requester_name
-      - requester_id
-      - search_result
-      title: MediaRequest
-      type: object
-    MediaRequestLifecycleStage:
-      description: Lifecycle of a media request through the system
-      enum:
-      - searching
-      - queued
-      - in_progress
-      - failed
-      - completed
-      - discarded
-      - backoff
-      - retry_download
-      - retry_search
-      title: MediaRequestLifecycleStage
-      type: string
     PlaylistAddItemsResponse:
       properties:
         result:
@@ -1456,15 +1742,6 @@ components:
       - playlist_id
       title: PlaylistRequest
       type: object
-    ReadyRemoveRequest:
-      description: 'video_cache/ready_remove: apply the eviction policy, or flag every row.'
-      properties:
-        evict_all:
-          default: false
-          title: Evict All
-          type: boolean
-      title: ReadyRemoveRequest
-      type: object
     RecordHistoryItemRequest:
       description: playlist/record_history_item
       properties:
@@ -1500,23 +1777,6 @@ components:
       - cache_hit
       title: RecordPlayRequest
       type: object
-    RemoveVideoCacheRequest:
-      description: 'video_cache/remove_video_cache: rows by id, and by object key.'
-      properties:
-        video_cache_ids:
-          items:
-            type: integer
-          title: Video Cache Ids
-          type: array
-        base_paths:
-          items:
-            type: string
-          title: Base Paths
-          type: array
-      required:
-      - video_cache_ids
-      title: RemoveVideoCacheRequest
-      type: object
     RenamePlaylistRequest:
       description: playlist/rename_playlist
       properties:
@@ -1531,179 +1791,36 @@ components:
       - name
       title: RenamePlaylistRequest
       type: object
-    RetryInformation:
-      description: Retry information for media requests
+    TouchLinkRequest:
+      description: 'video_cache/touch_link: a guild used a cached object. The far side creates the guild''s
+        link to it or bumps the
+
+        one it has. The object is named by its key (the audio''s, under the entry''s own prefix), not
+        by a catalog row.'
       properties:
-        retry_reason:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Retry Reason
-        retry_count:
-          default: 0
-          title: Retry Count
+        guild_id:
+          title: Guild Id
           type: integer
-        retry_max:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Retry Max
-        retry_backoff_seconds:
-          default: 0
-          title: Retry Backoff Seconds
-          type: integer
-        retry_reason_sent:
-          default: false
-          title: Retry Reason Sent
-          type: boolean
-      title: RetryInformation
-      type: object
-    SearchResult:
-      description: SearchClient search results
-      properties:
-        search_type:
-          $ref: '#/components/schemas/SearchType'
-        raw_search_string:
-          title: Raw Search String
+        cache_key:
+          title: Cache Key
           type: string
-        proper_name:
+        size_bytes:
           anyOf:
-          - type: string
+          - type: integer
           - type: 'null'
           default: null
-          title: Proper Name
-        youtube_music_search_string:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Youtube Music Search String
+          title: Size Bytes
       required:
-      - search_type
-      - raw_search_string
-      title: SearchResult
+      - guild_id
+      - cache_key
+      title: TouchLinkRequest
       type: object
-    SearchType:
-      description: Search Types Supported
-      enum:
-      - youtube
-      - direct
-      - search
-      title: SearchType
-      type: string
-    VideoCacheEntry:
-      description: One cached download's catalog row, detached from any DB session.
-      properties:
-        id:
-          title: Id
-          type: integer
-        video_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Video Id
-        video_url:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Video Url
-        title:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Title
-        uploader:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Uploader
-        duration:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Duration
-        extractor:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Extractor
-        last_iterated_at:
-          anyOf:
-          - format: date-time
-            type: string
-          - type: 'null'
-          default: null
-          title: Last Iterated At
-        created_at:
-          anyOf:
-          - format: date-time
-            type: string
-          - type: 'null'
-          default: null
-          title: Created At
-        count:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Count
-        ready_for_deletion:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          default: null
-          title: Ready For Deletion
-        file_size_bytes:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: File Size Bytes
-        base_path:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Base Path
-        storage_type:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Storage Type
-      required:
-      - id
-      title: VideoCacheEntry
-      type: object
-    VideoCacheGetCacheCountResponse:
-      properties:
-        result:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Result
-        error:
-          anyOf:
-          - $ref: '#/components/schemas/DatabaseErrorBody'
-          - type: 'null'
-          default: null
-      title: VideoCacheGetCacheCountResponse
-      type: object
-    VideoCacheGetDeletableEntriesResponse:
+    VideoCacheEvictLinksResponse:
       properties:
         result:
           anyOf:
           - items:
-              $ref: '#/components/schemas/VideoCacheEntry'
+              type: string
             type: array
           - type: 'null'
           default: null
@@ -1713,23 +1830,41 @@ components:
           - $ref: '#/components/schemas/DatabaseErrorBody'
           - type: 'null'
           default: null
-      title: VideoCacheGetDeletableEntriesResponse
+      title: VideoCacheEvictLinksResponse
       type: object
-    VideoCacheGetWebpageUrlItemResponse:
+    VideoCacheLinksExistResponse:
       properties:
         result:
           anyOf:
-          - $ref: '#/components/schemas/CachedDownload'
+          - items:
+              type: string
+            type: array
           - type: 'null'
           default: null
+          title: Result
         error:
           anyOf:
           - $ref: '#/components/schemas/DatabaseErrorBody'
           - type: 'null'
           default: null
-      title: VideoCacheGetWebpageUrlItemResponse
+      title: VideoCacheLinksExistResponse
       type: object
-    VideoCacheIterateFileResponse:
+    VideoCacheRemoveLinksResponse:
+      properties:
+        result:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Result
+        error:
+          anyOf:
+          - $ref: '#/components/schemas/DatabaseErrorBody'
+          - type: 'null'
+          default: null
+      title: VideoCacheRemoveLinksResponse
+      type: object
+    VideoCacheTouchLinkResponse:
       properties:
         result:
           anyOf:
@@ -1742,35 +1877,5 @@ components:
           - $ref: '#/components/schemas/DatabaseErrorBody'
           - type: 'null'
           default: null
-      title: VideoCacheIterateFileResponse
-      type: object
-    VideoCacheReadyRemoveResponse:
-      properties:
-        result:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          default: null
-          title: Result
-        error:
-          anyOf:
-          - $ref: '#/components/schemas/DatabaseErrorBody'
-          - type: 'null'
-          default: null
-      title: VideoCacheReadyRemoveResponse
-      type: object
-    VideoCacheRemoveVideoCacheResponse:
-      properties:
-        result:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          default: null
-          title: Result
-        error:
-          anyOf:
-          - $ref: '#/components/schemas/DatabaseErrorBody'
-          - type: 'null'
-          default: null
-      title: VideoCacheRemoveVideoCacheResponse
+      title: VideoCacheTouchLinkResponse
       type: object

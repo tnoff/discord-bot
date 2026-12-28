@@ -50,10 +50,12 @@ SERVING_PODS = (
 #: broker (v2 drops the three result-poll routes), the downloader (drops GET /downloads/status) and the
 #: search pod (drops GET /search/ytmusic/status), none of which anything calls any more (#1396). The search
 #: pod is on its third: v3 drops POST /search/spotify and /search/youtube, which no client called (#1254), and /v2 is retired with them. v4 drops POST /search/ytmusic, which nothing
-#: calls either, and /v3 is retired with it. The broker is on its third: v3 drops the checkout, release and remove
-#: request routes and the cache cleanup and count routes, which nothing calls (#1254).
+#: calls either, and /v3 is retired with it. The db pod is on its third: v3 drops the six `video_cache` catalog
+#: routes, since the broker finds a cached song by its manifest now (#1571), and /v2 is retired with them. The broker
+#: is on its third: v3 drops the checkout, release and remove request routes and the cache cleanup and count routes,
+#: which nothing calls (#1254).
 API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS} | {
-    'discord_db': 2, 'discord_broker': 3, 'discord_downloader': 2, 'discord_search': 4}
+    'discord_db': 3, 'discord_broker': 3, 'discord_downloader': 2, 'discord_search': 4}
 
 #: Pods whose routes are still unversioned.
 PENDING_VERSIONING: frozenset[str] = frozenset()
@@ -70,7 +72,7 @@ OLDER_MAJORS: dict[str, tuple[int, ...]] = {'discord_broker': (2,)}
 #: still-served major fails ci/_openapi_compat.py; the way through is a new major beside the old
 #: one, and then listing the old one here when it is time to drop it.
 RETIRED_MAJORS: dict[str, frozenset[int]] = {
-    'discord_db': frozenset({1}), 'discord_broker': frozenset({1}), 'discord_downloader': frozenset({1}),
+    'discord_db': frozenset({1, 2}), 'discord_broker': frozenset({1}), 'discord_downloader': frozenset({1}),
     'discord_search': frozenset({1, 2, 3})}
 
 #: Versioned pods that still also answer the unversioned paths -> the core version
