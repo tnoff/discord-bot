@@ -1,0 +1,1 @@
+Documents two client spans the pod emits in prod and no test reached: `POST /v1/dispatch/send` (how a command replies) and `POST /v3/guilds/{guild_id}/queue/clear` (the `clear` command), through a flow test over the real broker and dispatcher clients (#1254).
