@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.36] - 2026-12-28
+
+### Changed
+
+- Pins `discord_core` 3.97.0, which moves the broker's API to `/v3` beside `/v2` (#1254).
+
 ## [3.7.35] - 2026-12-28
 
 ### Changed
