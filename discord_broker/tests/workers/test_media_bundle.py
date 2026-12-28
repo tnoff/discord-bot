@@ -219,7 +219,7 @@ def test_print_shows_queued_then_in_progress(fake_context):  # pylint: disable=r
 
     mr.state_machine.mark_in_progress()
     pages = renderer.print()
-    assert any('Downloading and processing media request' in p for p in pages)
+    assert any('Downloading: ' in p for p in pages)
 
 
 def test_search_banner_counter_advances_through_completion(fake_context):  # pylint: disable=redefined-outer-name
@@ -324,11 +324,11 @@ def test_renderer_rebuilds_from_saved_state(fake_context):  # pylint: disable=re
     pages = restored_renderer.print()
     joined = '\n'.join(pages)
     assert 'Best of Steely Dan' in joined
-    assert 'Downloading and processing media request' in joined
+    assert 'Downloading: ' in joined
 
 
 @pytest.mark.parametrize('stage,expected_fragment', [
-    (MediaRequestLifecycleStage.IN_PROGRESS, 'Downloading and processing'),
+    (MediaRequestLifecycleStage.IN_PROGRESS, 'Downloading'),
     (MediaRequestLifecycleStage.BACKOFF, 'Waiting to process'),
     (MediaRequestLifecycleStage.RETRY_DOWNLOAD, 'Failed, will retry'),
 ])

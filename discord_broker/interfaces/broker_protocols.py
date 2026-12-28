@@ -474,7 +474,7 @@ class MediaBrokerBase(BundleFlowMixin, PlayerSessionStore, ABC):
         await self._save_bundle(renderer.state)
         # Single-track bundles render to '' once their request reaches a
         # terminal stage — there's no banner to keep visible.  Without this
-        # the previous IN_PROGRESS render ("Downloading and processing…")
+        # the previous IN_PROGRESS render ("Downloading…")
         # sits forever as a stale Discord message.  Tear it down here so the
         # cog doesn't have to chase per-completion cleanup.
         # Multi-track bundles keep their final "Completed N/N" summary (content

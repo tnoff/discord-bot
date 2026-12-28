@@ -484,7 +484,7 @@ Pop next request from its per-guild Redis queue
 Wait for YouTube rate-limit backoff
 Message (via broker): "Waiting for youtube backoff..."
     ↓
-Message: "Downloading and processing: Track 1"
+Message: "Downloading: Track 1"
     ↓
 yt-dlp downloads the file
     ↓
@@ -717,7 +717,7 @@ Media request queued for download: "Track 2"
 ```
 Waiting for youtube backoff...
     ↓
-Downloading and processing: "Track 1"
+Downloading: "Track 1"
     ↓
 (row cleared when complete)
 ```
