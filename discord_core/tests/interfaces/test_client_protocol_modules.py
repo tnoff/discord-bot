@@ -29,9 +29,9 @@ def test_broker_client_declares_the_request_lifecycle_and_bundle_calls():
     '''The cog-facing broker surface names every call the cog makes'''
     expected = {
         'register_request', 'update_request_status', 'register_download',
-        'register_download_result', 'checkout', 'release', 'remove', 'discard',
-        'check_cache', 'cache_cleanup', 'report_corrupt_cache_object',
-        'get_cache_count', 'create_bundle', 'finalize_bundle', 'delete_bundle',
+        'register_download_result', 'discard',
+        'check_cache', 'report_corrupt_cache_object',
+        'create_bundle', 'finalize_bundle', 'delete_bundle',
         'list_bundles_for_guild',
     }
     assert async_methods(BrokerClient) == expected

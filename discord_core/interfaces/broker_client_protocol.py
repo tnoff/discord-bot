@@ -21,7 +21,6 @@ from discord_core.interfaces.bundle_flow_client import BundleFlowClient
 from discord_core.interfaces.gateway_intent_client import GatewayIntentClient
 from discord_core.interfaces.guild_queue_client import GuildQueueClient
 from discord_core.interfaces.player_session_store import PlayerSessionClient
-from discord_core.types.checkout_result import CheckoutResult
 
 __all__ = ['BrokerClient']
 
@@ -45,23 +44,13 @@ class BrokerClient(PlayerSessionClient, GuildQueueClient, GatewayIntentClient, B
         '''Register a completed DownloadResult.  For success the broker stores the
         entry as AVAILABLE; in either case the result is queued for the broker's
         own download-result worker.  Returns None.'''
-    async def checkout(self, uuid: str, guild_id: int) -> CheckoutResult | None:
-        '''Mark a request CHECKED_OUT; returns a CheckoutResult with s3_key set.'''
-    async def release(self, uuid: str) -> None:
-        '''Release a CHECKED_OUT entry and clean up the guild-specific file.'''
-    async def remove(self, uuid: str) -> None:
-        '''Remove an entry from the registry without touching any files.'''
     async def discard(self, uuid: str) -> None:
         '''Drop an entry that was registered but cannot be enqueued; deletes the
         underlying file unless a VideoCache is keeping it.'''
     async def check_cache(self, media_request) -> MediaDownload | None:
         '''Look up a cached MediaDownload by webpage URL; returns None on miss.'''
-    async def cache_cleanup(self) -> bool:
-        '''Evict stale cache entries.  Returns True if at least one was removed.'''
     async def report_corrupt_cache_object(self, media_request, key: str) -> bool:
         '''Tell the broker a cached object failed its digest; True if it evicted the object.'''
-    async def get_cache_count(self) -> int:
-        '''Return the current VideoCache entry count (0 if no cache configured).'''
     async def create_bundle(self, guild_id: int, channel_id: int,
                             input_string: str | None = None,
                             has_search_banner: bool = False,

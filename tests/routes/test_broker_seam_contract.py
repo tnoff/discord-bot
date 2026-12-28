@@ -36,7 +36,7 @@ from discord_broker.servers.broker_server import BrokerHttpServer
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.api_paths import under
-from tests.routes._seam_servers import served as seam_served
+from tests.routes._seam_servers import in_this_core, served as seam_served
 
 
 def _server() -> BrokerHttpServer:
@@ -58,7 +58,7 @@ def _served(app: web.Application) -> set[tuple[str, str]]:
 def _declared() -> set[tuple[str, str]]:
     '''The broker seam: routes/broker.py's registry, which includes the guild-queue and
     gateway-intent routes.'''
-    return {(route.method, route.template) for route in broker_routes.ALL}
+    return {(route.method, route.template) for route in in_this_core(broker_routes.ALL)}
 
 
 def test_router_and_registry_agree_exactly():
@@ -81,13 +81,13 @@ def test_every_registry_route_has_a_handler():
     is silently never registered — the failure this catches would otherwise
     only appear as a 404 at runtime.
     '''
-    assert set(_server().route_handlers()) == set(broker_routes.ALL)
+    assert set(_server().route_handlers()) == set(in_this_core(broker_routes.ALL))
 
 
 def test_a_route_dropped_server_side_is_caught():
     '''The incident, as a fixture: a peer that predates a route now fails a test.
 
-    Rebuilds the real app minus GET /cache/count — the same shape of loss as
+    Rebuilds the real app minus POST /cache/check — the same shape of loss as
     GET /search-results/next, which 404'd for ~20 seconds on 2026-07-31 and then
     ~9.5 hours on 2026-08-03 — and
     asserts the contract check notices. Without this, the assertions above could
@@ -96,13 +96,13 @@ def test_a_route_dropped_server_side_is_caught():
     live = _server().build_app()
     app = web.Application(middlewares=live.middlewares)
     for route in live.router.routes():
-        if route.resource.canonical == broker_routes.CACHE_COUNT.template:
+        if route.resource.canonical == broker_routes.CHECK_CACHE.template:
             continue
         app.router.add_route(route.method, route.resource.canonical, route.handler)
 
     missing = _declared() - _served(app)
-    assert missing == {(broker_routes.CACHE_COUNT.method,
-                        broker_routes.CACHE_COUNT.template)}
+    assert missing == {(broker_routes.CHECK_CACHE.method,
+                        broker_routes.CHECK_CACHE.template)}
 
 
 @pytest.mark.parametrize('module', [http_broker_client, http_bundle_flow, http_cache_corrupt, http_gateway_intents, http_guild_queue,
@@ -139,7 +139,7 @@ def test_get_routes_still_answer_head():
     '''
     served = {(route.method, route.resource.canonical)
               for route in _server().build_app().router.routes()}
-    for route in broker_routes.ALL:
+    for route in in_this_core(broker_routes.ALL):
         if route.method == 'GET':
             assert ('HEAD', route.template) in served
 
@@ -159,7 +159,7 @@ def test_collect_finds_only_route_instances():
     '''ALL is derived, so a route that exists is a route these tests see.'''
     namespace = {'A': Route('GET', '/a'), 'NOT_A_ROUTE': 'GET /b', 'Route': Route}
     assert collect(namespace) == (namespace['A'],)
-    assert len(broker_routes.ALL) == 40
+    assert len(in_this_core(broker_routes.ALL)) == 35
 
 
 def test_routes_called_matches_what_the_source_calls():
@@ -195,4 +195,4 @@ def test_routes_called_matches_what_the_source_calls():
                      if isinstance(value, Route) and value in HttpBrokerClient.ROUTES_CALLED}
     assert referenced == declared
     # The result-poll routes are v1-only, so not in the registry and not called.
-    assert set(HttpBrokerClient.ROUTES_CALLED) == set(broker_routes.ALL)
+    assert set(in_this_core(HttpBrokerClient.ROUTES_CALLED)) == set(in_this_core(broker_routes.ALL))

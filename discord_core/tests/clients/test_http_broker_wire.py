@@ -10,7 +10,6 @@ from discord_core.clients.http_client_base import SeamResponseInvalid
 from discord_core.routes import broker as broker_routes
 from discord_core.tests.clients.stub_broker import serve
 from discord_core.tests.clients.stub_http import ScriptedServer, ok, plain, recording_tracer
-from discord_core.types.checkout_result import CheckoutResult
 from discord_core.types.download import DownloadResult, DownloadStatus, LifecycleEvent, LifecycleStatusUpdate
 from discord_core.types.media_download import MediaDownload, media_download_to_dict
 from discord_core.types.media_request import MediaRequest
@@ -98,16 +97,14 @@ async def test_register_download_result_posts_and_returns_none():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('method_name', ['release', 'remove', 'discard'])
-async def test_uuid_only_calls_post_to_their_own_route(method_name):
-    '''release, remove and discard each POST an empty body to a distinct /requests/{uuid}/... path.'''
-    route = {'release': R.RELEASE, 'remove': R.REMOVE, 'discard': R.DISCARD}[method_name]
+async def test_discard_posts_an_empty_body_to_its_own_route():
+    '''discard POSTs an empty body to /requests/{uuid}/discard.'''
     server = _server()
-    server.script(route, ok({'status': 'ok'}))
+    server.script(R.DISCARD, ok({'status': 'ok'}))
     async with serve(server) as (url, session):
-        await getattr(HttpBrokerClient(url, session=session), method_name)(REQUEST_UUID)
-    call = server.calls_to(route)[0]
-    assert (call['method'], call['path']) == ('POST', route.path(uuid=REQUEST_UUID))
+        await HttpBrokerClient(url, session=session).discard(REQUEST_UUID)
+    call = server.calls_to(R.DISCARD)[0]
+    assert (call['method'], call['path']) == ('POST', R.DISCARD.path(uuid=REQUEST_UUID))
     assert call['body'] is None
     assert len(server.calls) == 1
 
@@ -130,10 +127,10 @@ async def test_register_download_sends_the_serialised_download():
 async def test_a_client_error_is_raised_without_retry():
     '''A 4xx from the broker surfaces at once as a ClientResponseError.'''
     server = _server()
-    server.script(R.RELEASE, ok({'detail': 'bad'}, status=400))
+    server.script(R.DISCARD, ok({'detail': 'bad'}, status=400))
     async with serve(server) as (url, session):
         with pytest.raises(aiohttp.ClientResponseError) as caught:
-            await HttpBrokerClient(url, session=session).release(REQUEST_UUID)
+            await HttpBrokerClient(url, session=session).discard(REQUEST_UUID)
     assert caught.value.status == 400
     assert len(server.calls) == 1
 
@@ -142,46 +139,11 @@ async def test_a_client_error_is_raised_without_retry():
 async def test_a_server_error_is_retried_until_it_clears(no_sleep):
     '''A transient 502 is retried with backoff and the call then succeeds.'''
     server = _server()
-    server.script(R.REMOVE, ok(None, status=502), ok({'status': 'ok'}))
+    server.script(R.DISCARD, ok(None, status=502), ok({'status': 'ok'}))
     async with serve(server) as (url, session):
-        await HttpBrokerClient(url, session=session).remove(REQUEST_UUID)
+        await HttpBrokerClient(url, session=session).discard(REQUEST_UUID)
     assert len(server.calls) == 2
     assert no_sleep.await_count == 1
-
-
-# ---------------------------------------------------------------------------
-# checkout
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_checkout_hit_carries_the_clients_own_bucket():
-    '''A hit becomes a CheckoutResult whose bucket comes from the client config.'''
-    server = _server()
-    server.script(R.CHECKOUT, ok({'s3_key': 'k/one.mp3'}))
-    async with serve(server) as (url, session):
-        client = HttpBrokerClient(url, bucket_name='my-bucket', session=session)
-        result = await client.checkout(REQUEST_UUID, 5)
-    assert result == CheckoutResult(s3_key='k/one.mp3', bucket_name='my-bucket')
-    assert server.calls[0]['body'] == {'guild_id': 5}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('answer', [None, {}])
-async def test_checkout_miss_is_none(answer):
-    '''An empty body and an empty object both read as nothing to check out.'''
-    server = _server()
-    server.script(R.CHECKOUT, ok(answer))
-    async with serve(server) as (url, session):
-        assert await HttpBrokerClient(url, session=session).checkout(REQUEST_UUID, 5) is None
-
-
-@pytest.mark.asyncio
-async def test_checkout_miss_with_a_stale_field_is_still_none():
-    '''A miss from an older broker carries an unused key, which is ignored.'''
-    server = _server()
-    server.script(R.CHECKOUT, ok({'guild_file_path': None}))
-    async with serve(server) as (url, session):
-        assert await HttpBrokerClient(url, session=session).checkout(REQUEST_UUID, 5) is None
 
 
 # ---------------------------------------------------------------------------
@@ -228,51 +190,6 @@ async def test_check_cache_hit_without_a_download_is_a_seam_error():
     async with serve(server) as (url, session):
         with pytest.raises(SeamResponseInvalid):
             await HttpBrokerClient(url, session=session).check_cache(request)
-
-
-@pytest.mark.asyncio
-async def test_cache_cleanup_reports_whether_anything_was_removed():
-    '''cache_cleanup returns the removed flag, and False when the body is empty.'''
-    server = _server()
-    server.script(R.CACHE_CLEANUP, ok({'removed': True}), ok(None), ok({'removed': False}))
-    async with serve(server) as (url, session):
-        client = HttpBrokerClient(url, session=session)
-        assert await client.cache_cleanup() is True
-        assert await client.cache_cleanup() is False
-        assert await client.cache_cleanup() is False
-    assert server.calls[0]['path'] == R.CACHE_CLEANUP.template
-
-
-@pytest.mark.asyncio
-async def test_cache_cleanup_rejects_a_body_without_the_flag():
-    '''A body that is not a cleanup response is a seam error.'''
-    server = _server()
-    server.script(R.CACHE_CLEANUP, ok({'removed': 'nope'}))
-    async with serve(server) as (url, session):
-        with pytest.raises(SeamResponseInvalid):
-            await HttpBrokerClient(url, session=session).cache_cleanup()
-
-
-@pytest.mark.asyncio
-async def test_get_cache_count_returns_the_count_or_zero():
-    '''get_cache_count GETs /cache/count and treats an empty answer as zero.'''
-    server = _server()
-    server.script(R.CACHE_COUNT, ok({'count': 41}), ok(None))
-    async with serve(server) as (url, session):
-        client = HttpBrokerClient(url, session=session)
-        assert await client.get_cache_count() == 41
-        assert await client.get_cache_count() == 0
-    assert server.calls[0]['method'] == 'GET'
-
-
-@pytest.mark.asyncio
-async def test_get_cache_count_rejects_a_non_numeric_count():
-    '''A count that is not an integer is a seam error.'''
-    server = _server()
-    server.script(R.CACHE_COUNT, ok({'count': 'many'}))
-    async with serve(server) as (url, session):
-        with pytest.raises(SeamResponseInvalid):
-            await HttpBrokerClient(url, session=session).get_cache_count()
 
 
 # ---------------------------------------------------------------------------
@@ -392,9 +309,9 @@ async def test_list_bundles_passes_the_guild_in_the_query():
 async def test_a_non_json_answer_reads_as_no_payload():
     '''A success whose content type is not JSON is treated as an empty answer.'''
     server = _server()
-    server.script(R.CACHE_COUNT, plain('42'))
+    server.script(R.CHECK_CACHE, plain('42'))
     async with serve(server) as (url, session):
-        assert await HttpBrokerClient(url, session=session).get_cache_count() == 0
+        assert await HttpBrokerClient(url, session=session).check_cache(_request()) is None
 
 
 @pytest.mark.asyncio
@@ -403,10 +320,10 @@ async def test_the_live_trace_context_is_sent_on(mocker):
     tracer, _ = recording_tracer()
     mocker.patch('discord_core.utils.otel.TRACER', tracer)
     server = _server()
-    server.script(R.RELEASE, ok({'status': 'ok'}))
+    server.script(R.DISCARD, ok({'status': 'ok'}))
     async with serve(server) as (url, session):
         with tracer.start_as_current_span('caller') as span:
-            await HttpBrokerClient(url, session=session).release(REQUEST_UUID)
+            await HttpBrokerClient(url, session=session).discard(REQUEST_UUID)
             trace_id = format(span.get_span_context().trace_id, '032x')
     version, sent_trace, _, flags = server.calls[0]['traceparent'].split('-')
     assert (version, sent_trace) == ('00', trace_id)
@@ -417,9 +334,9 @@ async def test_the_live_trace_context_is_sent_on(mocker):
 async def test_the_client_builds_its_own_session_when_none_is_given():
     '''Without an injected session the mixin creates one lazily and close() releases it.'''
     server = _server()
-    server.script(R.CACHE_COUNT, ok({'count': 1}))
+    server.script(R.DISCARD, ok({'status': 'ok'}))
     async with serve(server) as (url, _):
         client = HttpBrokerClient(url + '/')
-        assert await client.get_cache_count() == 1
+        await client.discard(REQUEST_UUID)
         await client.close()
-    assert server.calls[0]['path'] == R.CACHE_COUNT.template
+    assert server.calls[0]['path'] == R.DISCARD.path(uuid=REQUEST_UUID)

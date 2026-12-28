@@ -39,14 +39,9 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         PUT    /requests/{uuid}/status    update_request_status
         POST   /downloads                 register_download_result (worker)
         POST   /downloads/register        register_download (MediaDownload)
-        POST   /requests/{uuid}/checkout  checkout
-        POST   /requests/{uuid}/release   release
-        POST   /requests/{uuid}/remove    remove
         POST   /requests/{uuid}/discard   discard
         POST   /cache/check               check_cache
-        POST   /cache/cleanup             cache_cleanup
         POST   /cache/report-corrupt      evict_corrupt_object (workers/corrupt_object.py)
-        GET    /cache/count               get_cache_count
         GET    /bundles?guild_id=N        list_bundles_for_guild
         POST   /bundles                   create_bundle
         POST   /bundles/{uuid}/finalize   finalize_bundle
@@ -54,10 +49,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         POST   /bundles/{uuid}/stop       stop_bundle
         POST   /bundles/{uuid}/input-failure  fail_bundle_input
         DELETE /bundles/{uuid}            delete_bundle
-
-    checkout serialises whatever the engine returns: RedisBroker yields
-    CheckoutResult(s3_key) -> s3_key (the bot fetches it), and no result at all
-    yields an empty answer.
     '''
 
     # The server-up gauge's name, which core's AiohttpServerBase publishes: the broker pod's HTTP server was
@@ -96,15 +87,10 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         return {
             broker_routes.REGISTER_REQUEST: self._handle_register_request,
             broker_routes.UPDATE_STATUS: self._handle_update_status,
-            broker_routes.CHECKOUT: self._handle_checkout,
-            broker_routes.RELEASE: self._handle_release,
-            broker_routes.REMOVE: self._handle_remove,
             broker_routes.DISCARD: self._handle_discard,
             broker_routes.REGISTER_DOWNLOAD: self._handle_register_download,
             broker_routes.REGISTER_DOWNLOAD_DIRECT: self._handle_register_download_direct,
             broker_routes.CHECK_CACHE: self._handle_check_cache,
-            broker_routes.CACHE_CLEANUP: self._handle_cache_cleanup,
-            broker_routes.CACHE_COUNT: self._handle_get_cache_count,
             REPORT_CORRUPT_CACHE_OBJECT: self._handle_report_corrupt_cache_object,
             broker_routes.LIST_BUNDLES: self._handle_list_bundles_for_guild,
             broker_routes.CREATE_BUNDLE: self._handle_create_bundle,
@@ -179,29 +165,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
         await self._broker.register_download(media_download)
         return web.json_response(broker_responses.RegisterDownloadDirectResponse().model_dump())
 
-    async def _handle_checkout(self, request: web.Request) -> web.Response:
-        _, body = await self._read_body(request)
-        uuid = request.match_info['uuid']
-        try:
-            guild_id = int(body['guild_id'])
-        except Exception as exc:
-            raise web.HTTPUnprocessableEntity() from exc
-        # A gateway from before guild_path was dropped still sends it; ignored.
-        result = await self._broker.checkout(uuid, guild_id)
-        if result is None:
-            return web.json_response(broker_responses.CheckoutEmptyResponse().model_dump())
-        return web.json_response(broker_responses.CheckoutS3Response(s3_key=result.s3_key).model_dump())
-
-    async def _handle_release(self, request: web.Request) -> web.Response:
-        uuid = request.match_info['uuid']
-        await self._broker.release(uuid)
-        return web.json_response(broker_responses.ReleaseResponse().model_dump())
-
-    async def _handle_remove(self, request: web.Request) -> web.Response:
-        uuid = request.match_info['uuid']
-        await self._broker.remove(uuid)
-        return web.json_response(broker_responses.RemoveResponse().model_dump())
-
     async def _handle_discard(self, request: web.Request) -> web.Response:
         uuid = request.match_info['uuid']
         await self._broker.discard(uuid)
@@ -240,14 +203,6 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
             raise web.HTTPUnprocessableEntity() from exc
         evicted = await evict_corrupt_object(self._broker, key)
         return web.json_response(broker_responses.ReportCorruptCacheObjectResponse(evicted=bool(evicted)).model_dump())
-
-    async def _handle_cache_cleanup(self, _request: web.Request) -> web.Response:
-        removed = await self._broker.cache_cleanup()
-        return web.json_response(broker_responses.CacheCleanupResponse(removed=bool(removed)).model_dump())
-
-    async def _handle_get_cache_count(self, _request: web.Request) -> web.Response:
-        count = await self._broker.get_cache_count()
-        return web.json_response(broker_responses.GetCacheCountResponse(count=int(count)).model_dump())
 
     async def _handle_create_bundle(self, request: web.Request) -> web.Response:
         _, body = await self._read_body(request)

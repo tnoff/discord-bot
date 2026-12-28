@@ -13,7 +13,6 @@ from discord_core.cogs.music_helpers.common import MediaRequestLifecycleStage
 from discord_core.types.download import LifecycleEvent, DownloadResult, DownloadStatus, LifecycleStatusUpdate
 from discord_core.clients.http_broker_client import HttpBrokerClient
 
-from discord_core.types.checkout_result import CheckoutResult
 from discord_core.types.player_session import PlayerSession
 
 # The span-churn assertions patch the span wrapper where HttpBrokerClient uses
@@ -22,7 +21,6 @@ from discord_core.types.player_session import PlayerSession
 # itself is still re-exported from clients/broker_client.py, so the import
 # above and every other test here are unchanged.
 
-from discord_broker.interfaces.broker_protocols import Zone
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_queues import AsyncioDownloadResultQueue
 
@@ -87,37 +85,6 @@ class TestAsyncioBrokerClient:
         queued = result_queue.get_nowait()
         assert queued.media_request is mr
 
-    async def test_checkout_returns_s3_key(self):
-        broker, mr = broker_and_request()
-        client = AsyncioBrokerClient(broker, asyncio.Queue())
-        with downloaded_request(mr) as md:
-            await broker.register_download(md)
-            result = await client.checkout(str(mr.uuid), 123)
-        assert isinstance(result, CheckoutResult)
-        assert result.s3_key is not None
-
-    async def test_checkout_returns_none_for_unknown(self):
-        broker = _make_broker()
-        client = AsyncioBrokerClient(broker, asyncio.Queue())
-        result = await client.checkout('nonexistent', 123)
-        assert result is None
-
-    async def test_checkout_marks_the_entry_checked_out(self):
-        broker, mr = broker_and_request()
-        client = AsyncioBrokerClient(broker, asyncio.Queue())
-        with downloaded_request(mr) as md:
-            await broker.register_download(md)
-            await client.checkout(str(mr.uuid), 123)
-            entry = await broker.get_entry(str(mr.uuid))
-        assert entry.zone == Zone.CHECKED_OUT
-        assert entry.checked_out_by == 123
-
-    async def test_release_delegates(self):
-        broker, mr = broker_and_request()
-        await broker.register_request(mr)
-        client = AsyncioBrokerClient(broker, asyncio.Queue())
-        await client.release(str(mr.uuid))
-        assert await broker.get_entry(str(mr.uuid)) is None
 
 
 
@@ -160,47 +127,6 @@ class TestHttpBrokerClient:
         queued = result_queue.get_nowait()
         assert str(queued.media_request.uuid) == str(mr.uuid)
 
-    async def test_checkout_unknown_returns_none(self):
-        broker = _make_broker()
-        server = make_broker_http_server(broker)
-        async with TestClient(TestServer(server.build_app())) as tc:
-            hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-            result = await hc.checkout('nonexistent', 123)
-        assert result is None
-
-    async def test_checkout_with_valid_entry_returns_s3_key(self):
-        broker, mr = broker_and_request()
-        server = make_broker_http_server(broker)
-        with downloaded_request(mr) as md:
-            await broker.register_download(md)
-            async with TestClient(TestServer(server.build_app())) as tc:
-                hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-                result = await hc.checkout(str(mr.uuid), 123)
-        assert isinstance(result, CheckoutResult)
-        assert result.s3_key is not None
-
-    async def test_checkout_ha_broker_returns_s3_key(self):
-        '''An HA broker returns CheckoutResult(s3_key); the server serialises it as
-        s3_key and HttpBrokerClient surfaces it (with bucket_name) without downloading.'''
-        broker = _make_broker()
-        broker.checkout = AsyncMock(return_value=CheckoutResult(s3_key='guilds/1/x.mp3'))
-        server = make_broker_http_server(broker)
-        async with TestClient(TestServer(server.build_app())) as tc:
-            hc = HttpBrokerClient(str(tc.make_url('')), bucket_name='my-bucket', session=tc.session)
-            result = await hc.checkout('abc', 123)
-        assert isinstance(result, CheckoutResult)
-        assert result.s3_key == 'guilds/1/x.mp3'
-        assert result.bucket_name == 'my-bucket'
-
-    async def test_release(self):
-        broker, mr = broker_and_request()
-        await broker.register_request(mr)
-        server = make_broker_http_server(broker)
-        async with TestClient(TestServer(server.build_app())) as tc:
-            hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-            await hc.release(str(mr.uuid))
-        assert await broker.get_entry(str(mr.uuid)) is None
-
     async def test_close_session(self):
         '''close() closes the underlying aiohttp session.'''
         session = aiohttp.ClientSession()
@@ -212,23 +138,6 @@ class TestHttpBrokerClient:
         '''close() does not raise when no session has been created yet.'''
         hc = HttpBrokerClient('http://localhost:9999')
         await hc.close()  # should not raise
-
-    async def test_checkout_returns_none_when_http_returns_none(self):
-        '''checkout returns None when the HTTP layer returns None (non-JSON response).'''
-        hc = HttpBrokerClient('http://localhost:9999')
-        with patch.object(hc, '_http', new=AsyncMock(return_value=None)):
-            result = await hc.checkout('some-uuid', 123)
-        assert result is None
-
-    async def test_remove(self):
-        '''remove calls POST /requests/{uuid}/remove and the entry is deleted.'''
-        broker, mr = broker_and_request()
-        await broker.register_request(mr)
-        server = make_broker_http_server(broker)
-        async with TestClient(TestServer(server.build_app())) as tc:
-            hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-            await hc.remove(str(mr.uuid))
-        assert await broker.get_entry(str(mr.uuid)) is None
 
     async def test_discard(self):
         '''discard calls POST /requests/{uuid}/discard and drops the entry.'''
@@ -288,49 +197,11 @@ class TestHttpBrokerClientCacheAndQueue:
             with pytest.raises(RuntimeError):
                 await hc.create_bundle(guild_id=1, channel_id=2)
 
-    async def test_cache_cleanup_returns_false_when_payload_missing(self):
-        """
-        A failed call reads as "nothing removed", not as an error.
-
-        This branch used to be folded into `bool(payload and payload.get(...))`.
-        Splitting it out so the response could be validated made it a real branch
-        with its own behaviour, and the seam contract is that an absent payload
-        is a failed call the caller already treats as absent -- not something to
-        raise on, and not something to validate.
-        """
-        hc = HttpBrokerClient('http://example.invalid')
-        with patch.object(hc, '_http', new=AsyncMock(return_value=None)):
-            assert await hc.cache_cleanup() is False
-
-    async def test_get_cache_count_returns_zero_when_payload_missing(self):
-        '''get_cache_count defaults to 0 when the broker returns no payload.'''
-        hc = HttpBrokerClient('http://example.invalid')
-        with patch.object(hc, '_http', new=AsyncMock(return_value=None)):
-            assert await hc.get_cache_count() == 0
-
     async def test_list_bundles_for_guild_returns_empty_when_payload_missing(self):
         '''list_bundles_for_guild returns [] when the broker returns no payload.'''
         hc = HttpBrokerClient('http://example.invalid')
         with patch.object(hc, '_http', new=AsyncMock(return_value=None)):
             assert await hc.list_bundles_for_guild(123) == []
-
-    async def test_cache_cleanup(self):
-        '''cache_cleanup returns the removed flag from the broker.'''
-        broker = _make_broker()
-        broker.cache_cleanup = AsyncMock(return_value=True)
-        server = make_broker_http_server(broker)
-        async with TestClient(TestServer(server.build_app())) as tc:
-            hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-            assert await hc.cache_cleanup() is True
-
-    async def test_get_cache_count(self):
-        '''get_cache_count round-trips the integer count.'''
-        broker = _make_broker()
-        broker.get_cache_count = AsyncMock(return_value=42)
-        server = make_broker_http_server(broker)
-        async with TestClient(TestServer(server.build_app())) as tc:
-            hc = HttpBrokerClient(str(tc.make_url('')), session=tc.session)
-            assert await hc.get_cache_count() == 42
 
     async def test_create_finalize_delete_bundle_round_trip(self):
         '''create_bundle returns a uuid; finalize / delete reach the broker.'''
@@ -409,7 +280,7 @@ class TestAsyncioBrokerClientFullSurface:
         assert client.result_queue is q
         assert client.local_broker is broker
 
-    async def test_register_download_remove_discard_delegate(self):
+    async def test_register_download_and_discard_delegate(self):
         broker, mr = broker_and_request()
         client = AsyncioBrokerClient(broker, AsyncioDownloadResultQueue())
         with downloaded_request(mr) as md:
@@ -417,19 +288,12 @@ class TestAsyncioBrokerClientFullSurface:
             assert await broker.get_entry(str(mr.uuid)) is not None
             await client.discard(str(mr.uuid))
             assert await broker.get_entry(str(mr.uuid)) is None
-        await broker.register_request(mr)
-        await client.remove(str(mr.uuid))
-        assert await broker.get_entry(str(mr.uuid)) is None
 
     async def test_cache_methods_delegate(self):
         broker = _make_broker()
         broker.check_cache = AsyncMock(return_value='cached')
-        broker.cache_cleanup = AsyncMock(return_value=True)
-        broker.get_cache_count = AsyncMock(return_value=5)
         client = AsyncioBrokerClient(broker, AsyncioDownloadResultQueue())
         assert await client.check_cache(_make_request()) == 'cached'
-        assert await client.cache_cleanup() is True
-        assert await client.get_cache_count() == 5
 
 
 # ---------------------------------------------------------------------------

@@ -57,14 +57,6 @@ class RegisterDownloadDirectResponse(_Ok):
     '''200 from the direct register-download route.'''
 
 
-class ReleaseResponse(_Ok):
-    '''200 from the release route.'''
-
-
-class RemoveResponse(_Ok):
-    '''200 from the remove route.'''
-
-
 class DiscardResponse(_Ok):
     '''200 from the discard route.'''
 
@@ -83,27 +75,6 @@ class SavePlayerSessionResponse(_Ok):
 
 class DeletePlayerSessionResponse(_Ok):
     '''200 from the delete-player-session route.'''
-
-
-class CheckoutEmptyResponse(BaseModel):
-    '''
-    Checkout found nothing to hand out (unknown entry, or no download attached).
-
-    Two models for one route, because the two answers are different BYTES, not
-    one body with optional fields: a hit sends `{'s3_key': ...}` and a miss sends
-    `{}`. (Brokers from before local staging was removed sent
-    `{'guild_file_path': null}` for a miss; the extra key is ignored on read.)
-    '''
-
-
-class CheckoutS3Response(BaseModel):
-    '''Checkout answered by an HA broker: the file is in S3, caller fetches it.
-
-    `bucket_name` is deliberately absent. The client fills it from its own
-    config, because the bot already knows which bucket it is configured against
-    and the broker telling it would be a second source for one fact.
-    '''
-    s3_key: str
 
 
 class CheckCacheMissResponse(BaseModel):
@@ -143,19 +114,9 @@ class CheckCacheHitResponse(BaseModel):
     download: CachedDownload
 
 
-class CacheCleanupResponse(BaseModel):
-    '''Whether the cleanup pass removed anything.'''
-    removed: bool
-
-
 class ReportCorruptCacheObjectResponse(BaseModel):
     '''Whether the broker evicted the reported object after reading it again.'''
     evicted: bool
-
-
-class GetCacheCountResponse(BaseModel):
-    '''Number of entries in the video cache.'''
-    count: int
 
 
 class CreateBundleResponse(BaseModel):
@@ -270,7 +231,7 @@ class ClaimTrackHitResponse(BaseModel):
     '''
     A track claimed and marked as playing.
 
-    `bucket_name` is absent for the same reason it is from `CheckoutS3Response`: the client
+    `bucket_name` is absent because the client
     already knows which bucket it is configured against.
     '''
     claimed: Literal[True] = True

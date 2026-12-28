@@ -175,7 +175,7 @@ composite app.
 | `discord-broker` | `discord-db` | database | `/v3/database/playlist` | `HttpResultPlaylistStore` | 16 |
 | `discord-broker` | `discord-db` | database | `/v3/database/video_cache` | `HttpVideoCacheStore` | 4 |
 | `discord-broker` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
-| `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
+| `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 35 |
 | `discord-commands` | `discord-db` | database | `/v3/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
 | `discord-commands` | `discord-db` | database | `/v3/database/markov` | `HttpMarkovStore` | 5 |
 | `discord-commands` | `discord-db` | database | `/v3/database/playlist` | `HttpPlaylistStore` | 16 |
@@ -185,18 +185,18 @@ composite app.
 | `discord-commands` | `discord-downloader` | queue_worker | `/v2/downloads` | `HttpDownloadClient` | 3 |
 | `discord-commands` | `discord-search` | queue_worker | `/v4/search/ytmusic` | `HttpYoutubeMusicSearchClient` | 2 |
 | `discord-db` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
-| `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
-| `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
+| `discord-downloader` | `discord-broker` | broker | — | `HttpBrokerClient` | 35 |
+| `discord-gateway` | `discord-broker` | broker | — | `HttpBrokerClient` | 35 |
 | `discord-gateway` | `discord-commands` | commands | — | `HttpCommandsClient` | 2 |
 | `discord-gateway` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
-| `discord-search` | `discord-broker` | broker | — | `HttpBrokerClient` | 40 |
+| `discord-search` | `discord-broker` | broker | — | `HttpBrokerClient` | 35 |
 | `discord-search` | `discord-downloader` | queue_worker | `/v2/downloads` | `HttpDownloadClient` | 3 |
 
 #### Seams
 
 | seam | served by | called by | routes |
 |---|---|---|---|
-| broker | `discord-broker` | `discord-commands`, `discord-downloader`, `discord-gateway`, `discord-search` | 40 |
+| broker | `discord-broker` | `discord-commands`, `discord-downloader`, `discord-gateway`, `discord-search` | 35 |
 | commands | `discord-commands` | `discord-gateway` | 2 |
 | database | `discord-db` | `discord-broker`, `discord-commands` | 27 |
 | dispatch | `discord-dispatcher` | `discord-broker`, `discord-commands`, `discord-db`, `discord-gateway` | 12 |
@@ -213,7 +213,7 @@ are retired.
 
 | pod | API | older majors also served | unversioned paths served until core |
 |---|---|---|---|
-| `discord-broker` | v3 | v2 | — |
+| `discord-broker` | v3 | — | — |
 | `discord-commands` | v1 | — | — |
 | `discord-db` | v3 | — | — |
 | `discord-dispatcher` | v1 | — | — |

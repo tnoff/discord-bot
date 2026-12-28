@@ -167,28 +167,6 @@ paths:
                 - $ref: '#/components/schemas/CheckCacheMissResponse'
         '422':
           description: Not a media request.
-  /v2/cache/cleanup:
-    post:
-      operationId: post-v2-cache-cleanup
-      summary: Evict cache entries nothing is using.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CacheCleanupResponse'
-  /v2/cache/count:
-    get:
-      operationId: get-v2-cache-count
-      summary: Count the cache entries.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GetCacheCountResponse'
   /v2/cache/report-corrupt:
     post:
       operationId: post-v2-cache-report-corrupt
@@ -679,33 +657,6 @@ paths:
                 $ref: '#/components/schemas/RegisterRequestResponse'
         '422':
           description: Not a media request.
-  /v2/requests/{uuid}/checkout:
-    post:
-      operationId: post-v2-requests-by-uuid-checkout
-      summary: Hand a downloaded track to a guild, or answer empty when there is none.
-      parameters:
-      - name: uuid
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CheckoutBody'
-      responses:
-        '200':
-          description: The S3 key to fetch, or an empty body when nothing can be handed out.
-          content:
-            application/json:
-              schema:
-                oneOf:
-                - $ref: '#/components/schemas/CheckoutS3Response'
-                - $ref: '#/components/schemas/CheckoutEmptyResponse'
-        '422':
-          description: guild_id missing or not an integer.
   /v2/requests/{uuid}/discard:
     post:
       operationId: post-v2-requests-by-uuid-discard
@@ -723,40 +674,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DiscardResponse'
-  /v2/requests/{uuid}/release:
-    post:
-      operationId: post-v2-requests-by-uuid-release
-      summary: Release a checked-out track.
-      parameters:
-      - name: uuid
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReleaseResponse'
-  /v2/requests/{uuid}/remove:
-    post:
-      operationId: post-v2-requests-by-uuid-remove
-      summary: Remove a request and its download.
-      parameters:
-      - name: uuid
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RemoveResponse'
   /v2/requests/{uuid}/status:
     put:
       operationId: put-v2-requests-by-uuid-status
@@ -1609,16 +1526,6 @@ components:
       - message
       title: BundleInputFailureRequest
       type: object
-    CacheCleanupResponse:
-      description: Whether the cleanup pass removed anything.
-      properties:
-        removed:
-          title: Removed
-          type: boolean
-      required:
-      - removed
-      title: CacheCleanupResponse
-      type: object
     CachedDownload:
       description: 'The download record carried with a cache hit.
 
@@ -1702,47 +1609,6 @@ components:
           title: Hit
           type: boolean
       title: CheckCacheMissResponse
-      type: object
-    CheckoutBody:
-      description: POST /requests/{uuid}/checkout
-      properties:
-        guild_id:
-          title: Guild Id
-          type: integer
-      required:
-      - guild_id
-      title: CheckoutBody
-      type: object
-    CheckoutEmptyResponse:
-      description: 'Checkout found nothing to hand out (unknown entry, or no download attached).
-
-
-        Two models for one route, because the two answers are different BYTES, not
-
-        one body with optional fields: a hit sends `{''s3_key'': ...}` and a miss sends
-
-        `{}`. (Brokers from before local staging was removed sent
-
-        `{''guild_file_path'': null}` for a miss; the extra key is ignored on read.)'
-      properties: {}
-      title: CheckoutEmptyResponse
-      type: object
-    CheckoutS3Response:
-      description: 'Checkout answered by an HA broker: the file is in S3, caller fetches it.
-
-
-        `bucket_name` is deliberately absent. The client fills it from its own
-
-        config, because the bot already knows which bucket it is configured against
-
-        and the broker telling it would be a second source for one fact.'
-      properties:
-        s3_key:
-          title: S3 Key
-          type: string
-      required:
-      - s3_key
-      title: CheckoutS3Response
       type: object
     ClaimBody:
       description: POST /guilds/{guild_id}/claim
@@ -2106,16 +1972,6 @@ components:
           title: Status
           type: string
       title: FinishTrackResponse
-      type: object
-    GetCacheCountResponse:
-      description: Number of entries in the video cache.
-      properties:
-        count:
-          title: Count
-          type: integer
-      required:
-      - count
-      title: GetCacheCountResponse
       type: object
     GuildHistoryResponse:
       description: Tracks that played to the end, oldest first. Each item is the history record as stored.
@@ -2761,16 +2617,6 @@ components:
           type: string
       title: RegisterRequestResponse
       type: object
-    ReleaseResponse:
-      description: 200 from the release route.
-      properties:
-        status:
-          const: ok
-          default: ok
-          title: Status
-          type: string
-      title: ReleaseResponse
-      type: object
     RemoveQueuedTrackResponse:
       description: '`removed` is False when the track was not queued; `download` is what was removed.'
       properties:
@@ -2785,16 +2631,6 @@ components:
       required:
       - removed
       title: RemoveQueuedTrackResponse
-      type: object
-    RemoveResponse:
-      description: 200 from the remove route.
-      properties:
-        status:
-          const: ok
-          default: ok
-          title: Status
-          type: string
-      title: RemoveResponse
       type: object
     ReportCorruptBody:
       description: POST /cache/report-corrupt

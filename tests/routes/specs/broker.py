@@ -45,11 +45,6 @@ class ReportCorruptBody(BaseModel):
     media_request: AnyMediaRequest
 
 
-class CheckoutBody(BaseModel):
-    '''POST /requests/{uuid}/checkout'''
-    guild_id: int
-
-
 class RegisterDownloadDirectBody(BaseModel):
     '''POST /downloads/register: a download the gateway built itself.'''
     request: AnyMediaRequest
@@ -244,23 +239,6 @@ OPERATIONS = {
         replies=(reply(200, out.UpdateStatusResponse), reply(422, doc='Not a status update.')),
         calls=(Call(200, body={'event': 'in_progress'}, path=UUID, arrange=registered),
                Call(422, body=EMPTY_BODY, path=UUID, arrange=registered))),
-    broker_routes.CHECKOUT: Operation(
-        'Hand a downloaded track to a guild, or answer empty when there is none.', request=CheckoutBody,
-        replies=(reply(200, out.CheckoutS3Response, out.CheckoutEmptyResponse,
-                       doc='The S3 key to fetch, or an empty body when nothing can be handed out.'),
-                 reply(422, doc='guild_id missing or not an integer.')),
-        calls=(Call(200, body={'guild_id': GUILD}, path=UUID, arrange=downloaded, variant=out.CheckoutS3Response),
-               Call(200, body={'guild_id': GUILD}, path={'uuid': 'request.unknown'},
-                    variant=out.CheckoutEmptyResponse),
-               Call(422, body=EMPTY_BODY, path={'uuid': 'request.unknown'}))),
-    broker_routes.RELEASE: Operation(
-        'Release a checked-out track.',
-        replies=(reply(200, out.ReleaseResponse),),
-        calls=(Call(200, path=UUID, arrange=downloaded),)),
-    broker_routes.REMOVE: Operation(
-        'Remove a request and its download.',
-        replies=(reply(200, out.RemoveResponse),),
-        calls=(Call(200, path=UUID, arrange=downloaded),)),
     broker_routes.DISCARD: Operation(
         'Discard a request that will not be downloaded.',
         replies=(reply(200, out.DiscardResponse),),
@@ -285,10 +263,6 @@ OPERATIONS = {
                     variant=out.CheckCacheHitResponse),
                Call(200, body=media_json(), variant=out.CheckCacheMissResponse),
                Call(422, body=EMPTY_BODY))),
-    broker_routes.CACHE_CLEANUP: Operation(
-        'Evict cache entries nothing is using.',
-        replies=(reply(200, out.CacheCleanupResponse),),
-        calls=(Call(200),)),
     corrupt_routes.REPORT_CORRUPT_CACHE_OBJECT: Operation(
         'Report a cached object whose bytes failed their digest; the broker re-reads it before evicting.',
         request=ReportCorruptBody,
@@ -297,10 +271,6 @@ OPERATIONS = {
         calls=(Call(200, body={'key': 'cache/a.sha256-0123456789abcdef0123456789abcdef.pcm',
                                'media_request': media_json()}),
                Call(422, body=EMPTY_BODY))),
-    broker_routes.CACHE_COUNT: Operation(
-        'Count the cache entries.',
-        replies=(reply(200, out.GetCacheCountResponse),),
-        calls=(Call(200),)),
     # --- bundles -----------------------------------------------------------
     broker_routes.LIST_BUNDLES: Operation(
         "List the bundles a guild has.", query=(Query('guild_id', int, required=True),),

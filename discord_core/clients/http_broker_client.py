@@ -29,11 +29,7 @@ from discord_core.clients.http_guild_queue import HttpGuildQueueMixin
 from discord_core.clients.http_player_session import HttpPlayerSessionMixin
 
 from discord_core.routes import broker as broker_routes
-from discord_core.types.checkout_result import CheckoutResult
-from discord_core.types.broker_responses import (
-    CacheCleanupResponse, CheckCacheHitResponse, CheckoutS3Response,
-    CheckoutEmptyResponse, CreateBundleResponse, GetCacheCountResponse,
-)
+from discord_core.types.broker_responses import CheckCacheHitResponse, CreateBundleResponse
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +45,7 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
     BrokerClient that forwards calls to a remote BrokerHttpServer over HTTP.
     Used when the broker runs in a separate process.
 
-    Checkout returns a CheckoutResult with s3_key set; the caller
+    A claimed track comes with a CheckoutResult with s3_key set; the caller
     (MusicPlayer) downloads the file from S3 before playback.
 
     A finished download is the broker's to hand on (#1396), so this client has no call that reads
@@ -109,47 +105,6 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
         if status == _PEER_ROUTE_MISSING_STATUS:
             logger.warning('Broker has no %s route yet (peer not upgraded); treating as empty', route)
 
-    async def checkout(self, uuid: str, guild_id: int) -> CheckoutResult | None:
-        '''
-        POST /requests/{uuid}/checkout — returns a CheckoutResult or None.
-
-        The broker responds with an s3_key (-> CheckoutResult(s3_key=...)) and
-        leaves the S3 download to the caller.
-        '''
-        body: dict = {'guild_id': guild_id}
-        async with self.op_span(
-            'broker.checkout',
-            attributes={'music.media_request.uuid': uuid, 'music.guild_id': guild_id},
-        ):
-            data = await self._call_route(broker_routes.CHECKOUT, body, uuid=uuid)
-            if not data:
-                return None
-            # Two models for one route, matching the two shapes the broker
-            # sends: a hit answers {'s3_key': ...} and a miss answers {}. Validating the branch we took gives
-            # seam_response_invalid the peer's name when a shape drifts, instead
-            # of a silent None that reads as "nothing to check out".
-            if data.get('s3_key'):
-                checked = self._validate(CheckoutS3Response, data)
-                return CheckoutResult(s3_key=checked.s3_key, bucket_name=self._bucket_name)
-            self._validate(CheckoutEmptyResponse, data)
-            return None
-
-    async def release(self, uuid: str) -> None:
-        '''POST /requests/{uuid}/release.'''
-        async with self.op_span(
-            'broker.release',
-            attributes={'music.media_request.uuid': uuid},
-        ):
-            await self._call_route(broker_routes.RELEASE, uuid=uuid)
-
-    async def remove(self, uuid: str) -> None:
-        '''POST /requests/{uuid}/remove.'''
-        async with self.op_span(
-            'broker.remove',
-            attributes={'music.media_request.uuid': uuid},
-        ):
-            await self._call_route(broker_routes.REMOVE, uuid=uuid)
-
     async def discard(self, uuid: str) -> None:
         '''POST /requests/{uuid}/discard — drops entry and underlying file.'''
         async with self.op_span(
@@ -185,22 +140,6 @@ class HttpBrokerClient(HttpClientMixin, HttpPlayerSessionMixin, HttpGuildQueueMi
             return None
         checked = self._validate(CheckCacheHitResponse, payload)
         return media_download_from_dict(checked.download.model_dump(), media_request)
-
-    async def cache_cleanup(self) -> bool:
-        '''POST /cache/cleanup — broker evicts stale cache entries.'''
-        async with self.op_span('broker.cache_cleanup'):
-            payload = await self._call_route(broker_routes.CACHE_CLEANUP)
-        if not payload:
-            return False
-        return bool(self._validate(CacheCleanupResponse, payload).removed)
-
-    async def get_cache_count(self) -> int:
-        '''GET /cache/count — current entry count in the broker's VideoCache.'''
-        async with self.op_span('broker.get_cache_count'):
-            payload = await self._call_route(broker_routes.CACHE_COUNT)
-        if not payload:
-            return 0
-        return int(self._validate(GetCacheCountResponse, payload).count)
 
     async def create_bundle(self, guild_id: int, channel_id: int,
                             input_string: str | None = None,
