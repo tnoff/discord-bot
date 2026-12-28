@@ -7,7 +7,6 @@ rather than drifting back into metric names, and that the collapsed pairs really
 do share one name. A rename that undoes this would otherwise fail nothing, since
 every consumer of these strings lives in another repository.
 '''
-import pytest
 
 from discord_core.utils.otel import AttributeNaming, MetricNaming
 
@@ -47,13 +46,6 @@ def test_no_gauge_is_named_count():
     assert not counted, f'gauges named like counters: {counted}'
 
 
-@pytest.mark.parametrize('name', ['cache_filesystem_max_bytes',
-                                  'cache_filesystem_used_bytes'])
-def test_units_are_in_the_name_where_they_are_not_obvious(name):
-    '''A bare `cache_filesystem_max` does not say what it counts.'''
-    assert name in ALL_NAMES
-
-
 def test_the_queue_worker_gauges_are_gone():
     '''
     The downloader and the search pod report their queues on `queue_depth` and `queue_oldest_wait_seconds`; the
@@ -63,7 +55,9 @@ def test_the_queue_worker_gauges_are_gone():
     '''
     for gone in ('download_queue_depth', 'search_queue_depth',
                  'download_youtube_backoff_seconds', 'search_youtube_backoff_seconds',
-                 'download_failure_count', 'search_failure_count'):
+                 'download_failure_count', 'search_failure_count',
+                 # Local-mode gauges of the download dir's mount, never registered under object storage (#1254).
+                 'cache_filesystem_max_bytes', 'cache_filesystem_used_bytes'):
         assert gone not in ALL_NAMES, f'{gone} came back'
 
 
