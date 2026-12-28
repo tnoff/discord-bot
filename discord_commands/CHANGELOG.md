@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.35] - 2026-12-28
+
+### Changed
+
+- Drops the `commands_redelivered`, `commands_discarded` and `commands_reaped` counters (#1254). Every command taken off the queue already had a `commands.run` span, and a command that is not run now gets one too, with `command.outcome` (`unreadable`, `no_handler`, `interrupted`, `given_up`) saying why; those are ERROR except `interrupted`, a restart that the user was told about, so the consumer error rate sees them. `commands.run` also carries `command.delivery` (`first`, or `rerun` for a repeat that was safe to run again). A reap of a dead worker's commands is the warning log alone.
+
 ## [0.23.34] - 2026-12-28
 
 ### Changed
