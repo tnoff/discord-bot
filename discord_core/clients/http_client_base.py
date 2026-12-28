@@ -10,23 +10,10 @@ from pydantic import ValidationError
 
 from discord_core.exceptions import SeamResponseInvalid
 from discord_core.routes.route import Route, template_version
-from discord_core.utils.otel import (AttributeNaming, CLIENT_OPERATION_ATTRIBUTES, METER_PROVIDER, MetricNaming,
-                                    async_otel_span_wrapper, mark_idle_poll)
+from discord_core.utils.otel import AttributeNaming, CLIENT_OPERATION_ATTRIBUTES, async_otel_span_wrapper, mark_idle_poll
 from discord_core.utils.retry import async_retry_broker_command
 
 logger = logging.getLogger(__name__)
-
-#: Module level, and therefore created exactly once per process. A meter keeps
-#: only the FIRST instrument registered under a given name and silently discards
-#: the rest, which is how eight of twelve seam checks shipped dark in #951 --
-#: every client built its own instrument and only the first pod-wide one
-#: survived. One counter here, labelled per call, cannot repeat that.
-_RESPONSE_INVALID_COUNTER = METER_PROVIDER.create_counter(
-    name=MetricNaming.SEAM_RESPONSE_INVALID.value,
-    description='Responses from a peer that this build could not parse',
-    unit='1',
-)
-
 
 class HttpClientMixin:
     '''Mixin providing lazy aiohttp session management and trace header injection.'''
@@ -85,11 +72,6 @@ class HttpClientMixin:
         except ValidationError as error:
             prefix = getattr(self, 'ROUTE_PREFIX', '') or ''
             seam = self.SEAM or ''
-            _RESPONSE_INVALID_COUNTER.add(1, {
-                AttributeNaming.SEAM.value: seam,
-                AttributeNaming.SEAM_PREFIX.value: prefix,
-                AttributeNaming.SEAM_RESPONSE_MODEL.value: model.__name__,
-            })
             logger.error('seam %s%s: peer sent a body this build cannot parse as %s. '
                          'The route is being served, so the route check cannot see '
                          'this -- suspect a model change that shipped on one side '

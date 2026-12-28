@@ -148,19 +148,6 @@ def test_a_seam_with_no_prefix_reads_cleanly():
     assert str(caught.value).startswith('peer on seam broker ')
 
 
-def test_the_counter_is_labelled_per_seam(monkeypatch):
-    '''Attribution has to reach Mimir, not only the log line.'''
-    recorded = []
-    monkeypatch.setattr(
-        'discord_core.clients.http_client_base._RESPONSE_INVALID_COUNTER',
-        type('_C', (), {'add': lambda _self, amount, attrs: recorded.append((amount, attrs))})())
-    with pytest.raises(SeamResponseInvalid):
-        _Double().parse(_Body, {})
-    assert recorded == [(1, {'seam': 'database',
-                             'seam_prefix': '/database/markov',
-                             'seam_response_model': '_Body'})]
-
-
 @pytest.mark.asyncio(loop_scope='session')
 async def test_a_drifted_row_is_blamed_on_the_db_peer(monkeypatch):
     '''End to end on the path that matters: the db pod answers, the ENVELOPE is
