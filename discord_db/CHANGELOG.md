@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.21] - 2026-12-28
+
+### Changed
+
+- Moves to core 3.96.0, which retires the db API's `/v2` and the `video_cache` catalog routes (#1571).
+
 ## [3.6.20] - 2026-12-28
 
 ### Changed
