@@ -13,18 +13,23 @@ Keys, for shard ``s`` and lane ``g`` (the guild id, or ``0`` for an item that na
 - ``ready:{s}``: the lanes with work and no worker, a sorted set scored by the lane's most urgent item, so
   the guild with the most urgent work is served next. A lane is in it only while nobody is serving it:
   popping a lane from here *is* the claim, and nothing else will serve that lane until it is put back.
-- ``serving:{s}:{g}``: set while a worker holds the lane. It expires, so a worker that dies does not hold
-  the lane forever, and a live one keeps it alive (``serving()``).
-- ``payload:{member}``, ``result:{request_id}``, ``executing:{bundle_key}``: as before.
+- ``serving:{s}:{g}``: set while a worker holds the lane, to the *hold token* the take returned. It expires,
+  so a worker that dies does not hold the lane forever, and a live one keeps it alive (``serving()``).
+  Refreshing and releasing compare the token first, so a worker whose hold lapsed (a long stall, a Redis
+  blip) cannot extend or delete the hold of whoever took the lane after it.
+- ``executing:{bundle_key}``: the per-bundle execution lock, set to a token of its own and released the same way.
+- ``tombstone:{bundle_key}`` and ``bundle_guild:{bundle_key}``: notes any pod can read (below).
+- ``payload:{member}``, ``result:{request_id}``: as before.
 - ``queue:{s}``: the one queue every guild used to share. Nothing is added to it any more; ``recover()``
   moves what a pod from before the change left in it.
 '''
 import asyncio
 import contextlib
-from contextvars import Context
+from contextvars import Context, ContextVar
 import hashlib
 import json
 import time
+import uuid
 
 import redis.asyncio as aioredis
 
@@ -56,6 +61,8 @@ _RESULT_TTL = 86400   # 1 day — fallback expiry for orphaned fetch results
 _LOCK_TTL = 30        # seconds — execution lock for mutable bundle updates
 _SERVING_TTL = 60     # seconds — how long a lane stays held after its worker stops refreshing it
 _SERVING_REFRESH = 15  # seconds between refreshes while a worker holds a lane
+_TOMBSTONE_TTL = 300  # seconds — how long a removed bundle's key refuses a trailing update
+_BUNDLE_GUILD_TTL = 3600  # seconds — how long the guild a bundle was last updated for is remembered
 _MIGRATE_BATCH = 100
 _SCAN_COUNT = 500
 # Items of one guild's queue read to find the oldest wait: a guild with more than this waiting is far past
@@ -84,7 +91,7 @@ return 1
 '''
 
 # Take the lane's most urgent item and mark the lane as served, in one step.
-# KEYS: lane, serving.  ARGV: serving ttl, pod id, payload key prefix.
+# KEYS: lane, serving.  ARGV: serving ttl, hold token, payload key prefix.
 _TAKE = '''
 local popped = redis.call('ZPOPMIN', KEYS[1])
 if #popped == 0 then
@@ -100,9 +107,14 @@ end
 return {popped[1]}
 '''
 
-# Stop serving a lane, and put it back in ``ready`` if it has work.
-# KEYS: lane, ready, serving.  ARGV: lane.
+# Stop serving a lane, and put it back in ``ready`` if it has work. A lane another worker holds now (this
+# worker's hold lapsed and the lane was taken) is left to that worker, which puts it back itself.
+# KEYS: lane, ready, serving.  ARGV: lane, hold token.
 _RELEASE = '''
+local holder = redis.call('GET', KEYS[3])
+if holder and holder ~= ARGV[2] then
+    return 0
+end
 redis.call('DEL', KEYS[3])
 local head = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
 if #head > 0 then
@@ -126,14 +138,44 @@ redis.call('ZADD', KEYS[2], head[2], ARGV[1])
 return 1
 '''
 
-# Keep a lane held while its worker is alive, without bringing back one it has already let go.
+# Keep a lane held while its worker is alive, without bringing back one it has already let go, and without
+# extending the hold of the worker that took the lane after this one's lapsed.
+# KEYS: serving.  ARGV: serving ttl, hold token.
 _REFRESH = '''
-if redis.call('EXISTS', KEYS[1]) == 1 then
+if redis.call('GET', KEYS[1]) == ARGV[2] then
     redis.call('EXPIRE', KEYS[1], ARGV[1])
     return 1
 end
 return 0
 '''
+
+# Delete a key only if it still holds this token.
+# KEYS: key.  ARGV: token.
+_DELETE_IF_HELD = '''
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+'''
+
+# The tokens the current task holds, so ``serving`` and ``release_lock`` can present the one their take returned.
+# A context variable rather than an attribute: workers share one queue object, and a worker whose hold lapsed
+# must not pick up the token of whoever took the lane after it. The table is replaced, never changed in place,
+# so a task started from a task that holds a token sees the table as it was and cannot change the parent's.
+_HELD: ContextVar[dict[str, str]] = ContextVar('dispatch_queue_held_tokens', default={})
+
+
+def _hold(key: str, token: str) -> None:
+    '''Record, for the current task, the token that holds *key*.'''
+    _HELD.set({**_HELD.get(), key: token})
+
+
+def _drop(key: str) -> str | None:
+    '''Forget the current task's token for *key* and return it.'''
+    held = dict(_HELD.get())
+    token = held.pop(key, None)
+    _HELD.set(held)
+    return token
 
 
 class RedisDispatchQueue:
@@ -158,6 +200,10 @@ class RedisDispatchQueue:
         self._queue_key = f'{_PREFIX}:queue:{shard_id}'
         self._ready_key = f'{_PREFIX}:ready:{shard_id}'
         self._pod_id = pod_id
+
+    def _new_token(self) -> str:
+        '''A hold token no other take, in this pod or another, will repeat. The pod id is only there to read.'''
+        return f'{self._pod_id}:{uuid.uuid4().hex}'
 
     # ------------------------------------------------------------------
     # Key helpers
@@ -242,26 +288,33 @@ class RedisDispatchQueue:
             return None
         # popped: (ready_key, lane, score)
         lane = popped[1]
+        token = self._new_token()
         taken = await self._redis.eval(
             _TAKE, 2, self.lane_key(lane), self.serving_key(lane),
-            _SERVING_TTL, self._pod_id, f'{_PREFIX}:payload:')
+            _SERVING_TTL, token, f'{_PREFIX}:payload:')
         if not taken:
             # Nothing left in the lane (another pod emptied it): it is in neither set, as it should be.
             return None
+        _hold(self.serving_key(lane), token)
         member = taken[0]
         if len(taken) < 2:
             # Payload expired or consumed by a concurrent pod (unlikely but safe)
-            await self._release_lane(lane)
+            await self._release_lane(lane, token)
             return None
         return member, json.loads(taken[1])
 
-    async def _release_lane(self, lane: str) -> None:
+    async def _release_lane(self, lane: str, token: str | None) -> None:
+        '''Hand a lane back with the token its take returned. No token means this task holds nothing to hand back.'''
+        _drop(self.serving_key(lane))
+        if token is None:
+            return
         await self._redis.eval(
-            _RELEASE, 3, self.lane_key(lane), self._ready_key, self.serving_key(lane), lane)
+            _RELEASE, 3, self.lane_key(lane), self._ready_key, self.serving_key(lane), lane, token)
 
     async def release(self, payload: dict) -> None:
         '''Let go of the guild an item was taken from, so its next item can be served.'''
-        await self._release_lane(lane_for(payload))
+        lane = lane_for(payload)
+        await self._release_lane(lane, _HELD.get().get(self.serving_key(lane)))
 
     @contextlib.asynccontextmanager
     async def serving(self, payload: dict):
@@ -272,20 +325,24 @@ class RedisDispatchQueue:
         item (a fetch with retries) keeps its guild, and a pod that dies loses it within the minute.
         '''
         lane = lane_for(payload)
-        keepalive = asyncio.create_task(self._keep_serving(lane), context=Context())
+        token = _HELD.get().get(self.serving_key(lane))
+        keepalive = asyncio.create_task(self._keep_serving(lane, token), context=Context()) if token else None
         try:
             yield
         finally:
-            keepalive.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await keepalive
+            if keepalive:
+                keepalive.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await keepalive
             # Shielded: a cancelled worker must still hand its guild back.
-            await asyncio.shield(self._release_lane(lane))
+            await asyncio.shield(self._release_lane(lane, token))
 
-    async def _keep_serving(self, lane: str) -> None:
+    async def _keep_serving(self, lane: str, token: str) -> None:
+        '''Refresh the hold while it is this worker's. Once it is not (it lapsed), there is nothing left to keep.'''
         while True:
             await asyncio.sleep(_SERVING_REFRESH)
-            await self._redis.eval(_REFRESH, 1, self.serving_key(lane), _SERVING_TTL)
+            if not await self._redis.eval(_REFRESH, 1, self.serving_key(lane), _SERVING_TTL, token):
+                return
 
     # ------------------------------------------------------------------
     # Recovery
@@ -356,14 +413,43 @@ class RedisDispatchQueue:
         Try to acquire the per-bundle execution lock.
         Returns True if acquired; False if another pod holds it.
         '''
-        result = await self._redis.set(
-            self.lock_key(bundle_key), self._pod_id, nx=True, ex=_LOCK_TTL
-        )
-        return bool(result)
+        token = self._new_token()
+        acquired = bool(await self._redis.set(self.lock_key(bundle_key), token, nx=True, ex=_LOCK_TTL))
+        if acquired:
+            _hold(self.lock_key(bundle_key), token)
+        return acquired
 
     async def release_lock(self, bundle_key: str) -> None:
-        '''Release the per-bundle execution lock.'''
-        await self._redis.delete(self.lock_key(bundle_key))
+        '''
+        Release the per-bundle execution lock, if it is still this caller's.
+
+        The lock expires after ``_LOCK_TTL``; a caller that ran longer finds it gone or someone else's, and
+        must not delete the new holder's.
+        '''
+        token = _drop(self.lock_key(bundle_key))
+        if token is not None:
+            await self._redis.eval(_DELETE_IF_HELD, 1, self.lock_key(bundle_key), token)
+
+    # ------------------------------------------------------------------
+    # Notes any pod can read
+    # ------------------------------------------------------------------
+
+    async def tombstone(self, bundle_key: str) -> None:
+        '''Record *bundle_key* as just removed, so a trailing update served by any pod cannot re-create it.'''
+        await self._redis.set(f'{_PREFIX}:tombstone:{bundle_key}', '1', ex=_TOMBSTONE_TTL)
+
+    async def is_tombstoned(self, bundle_key: str) -> bool:
+        '''True if *bundle_key* was removed within the tombstone's lifetime, by any pod.'''
+        return bool(await self._redis.exists(f'{_PREFIX}:tombstone:{bundle_key}'))
+
+    async def note_bundle_guild(self, bundle_key: str, guild_id: int) -> None:
+        '''Remember the guild *bundle_key* was last updated for, so any pod can route its removal.'''
+        await self._redis.set(f'{_PREFIX}:bundle_guild:{bundle_key}', str(guild_id), ex=_BUNDLE_GUILD_TTL)
+
+    async def take_bundle_guild(self, bundle_key: str) -> int | None:
+        '''The guild noted for *bundle_key*, forgotten as it is read; None if nothing is noted.'''
+        raw = await self._redis.getdel(f'{_PREFIX}:bundle_guild:{bundle_key}')
+        return None if raw is None else int(raw)
 
     # ------------------------------------------------------------------
     # Fetch results

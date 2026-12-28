@@ -1,6 +1,7 @@
 '''Tests for RedisDispatchQueue — the Redis sorted-set work queue.'''
 import asyncio
 import json
+from contextvars import Context
 import time
 from unittest.mock import AsyncMock
 
@@ -559,3 +560,188 @@ async def test_stats_take_the_oldest_across_guilds_and_the_old_shared_queue(disp
     stats = await dispatch_queue.stats()
     assert stats.waiting == 3
     assert 119 <= stats.oldest_wait_seconds <= 125
+
+
+# ---------------------------------------------------------------------------
+# Fencing: a worker whose hold lapsed cannot touch the hold of whoever took the lane after it
+# ---------------------------------------------------------------------------
+
+async def _take_in_a_task(queue, lane_item):
+    '''Dequeue in a task of its own, as a second worker would, and return the item with the task kept alive to release.'''
+    box = {}
+    taken = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def worker():
+        box['item'] = await queue.dequeue(timeout=1.0)
+        taken.set()
+        await finish.wait()
+        await queue.release(box['item'][1])
+
+    task = asyncio.create_task(worker())
+    await taken.wait()
+    assert box['item'][0] == lane_item
+    return task, finish
+
+
+@pytest.mark.asyncio
+async def test_a_lapsed_workers_release_leaves_the_new_holders_hold_alone(dispatch_queue, redis_client):
+    '''Worker A's hold expires and B takes the guild; A finishing must not delete B's hold, or a third worker runs the guild.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a3', {'guild_id': 1}, priority=1)
+    _, payload_a = await dispatch_queue.dequeue(timeout=1.0)
+    await redis_client.delete(_serving(1))  # A stalled past the hold; it expired
+    await dispatch_queue.recover()
+    task_b, finish_b = await _take_in_a_task(dispatch_queue, 'send:a2')
+    held_by_b = await redis_client.get(_serving(1))
+
+    await dispatch_queue.release(payload_a)
+
+    assert await redis_client.get(_serving(1)) == held_by_b
+    assert await dispatch_queue.dequeue(timeout=0.05) is None  # nobody else is handed the guild
+    finish_b.set()
+    await task_b
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a3'
+
+
+@pytest.mark.asyncio
+async def test_a_lapsed_workers_serving_block_does_not_release_or_refresh_the_new_holders_hold(
+        dispatch_queue, redis_client, mocker):
+    '''The same through ``serving``: its keep-alive does not extend B's hold and its exit does not delete it.'''
+    mocker.patch('discord_core.utils.dispatch_queue._SERVING_REFRESH', 0.01)
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    _, payload_a = await dispatch_queue.dequeue(timeout=1.0)
+    async with dispatch_queue.serving(payload_a):
+        await redis_client.delete(_serving(1))
+        await dispatch_queue.recover()
+        task_b, finish_b = await _take_in_a_task(dispatch_queue, 'send:a2')
+        await redis_client.expire(_serving(1), 2)
+        await asyncio.sleep(0.1)
+        assert await redis_client.ttl(_serving(1)) <= 2  # A's keep-alive did not extend it
+    assert await redis_client.exists(_serving(1)) == 1  # nor did A leaving delete it
+    finish_b.set()
+    await task_b
+    assert await redis_client.exists(_serving(1)) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_release_after_the_hold_lapsed_with_no_new_holder_puts_the_guild_back(dispatch_queue, redis_client):
+    '''Nobody took the guild after the lapse: the late release still hands it back, so it is not left for recover.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    await redis_client.delete(_serving(1))
+    await dispatch_queue.release(payload)
+    assert await redis_client.zscore(_READY_KEY, '1') is not None
+
+
+@pytest.mark.asyncio
+async def test_a_release_without_a_take_in_this_task_releases_nothing(dispatch_queue, redis_client):
+    '''A task that never took the guild has no token to present, so it cannot release one.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+
+    await asyncio.create_task(dispatch_queue.release(payload), context=Context())
+
+    assert await redis_client.exists(_serving(1)) == 1
+
+
+@pytest.mark.asyncio
+async def test_serving_without_a_take_in_this_task_holds_nothing_to_keep_alive_or_release(dispatch_queue, redis_client):
+    '''``serving`` entered by a task that took nothing leaves another's hold alone.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+
+    async def foreign():
+        async with dispatch_queue.serving(payload):
+            pass
+
+    await asyncio.create_task(foreign(), context=Context())
+    assert await redis_client.exists(_serving(1)) == 1
+
+
+@pytest.mark.asyncio
+async def test_each_take_gets_a_token_of_its_own(dispatch_queue, redis_client):
+    '''Two takes by the same pod hold different tokens, which carry the pod id to read in a debugger.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    first = await dispatch_queue.dequeue(timeout=1.0)
+    token_one = await redis_client.get(_serving(1))
+    await dispatch_queue.release(first[1])
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await dispatch_queue.dequeue(timeout=1.0)
+    token_two = await redis_client.get(_serving(1))
+    assert token_one != token_two
+    assert token_one.startswith('test-pod:') and token_two.startswith('test-pod:')
+
+
+@pytest.mark.asyncio
+async def test_a_payload_that_expired_releases_with_its_own_token(dispatch_queue, redis_client):
+    '''The empty-payload path hands the lane back with the token its take made, so the hold is gone and the next item runs.'''
+    await dispatch_queue.enqueue('orphan:1', {'guild_id': 1}, priority=0)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await redis_client.delete(RedisDispatchQueue.payload_key('orphan:1'))
+    assert await dispatch_queue.dequeue(timeout=1.0) is None
+    assert await redis_client.exists(_serving(1)) == 0
+    assert await redis_client.zscore(_READY_KEY, '1') is not None
+
+
+@pytest.mark.asyncio
+async def test_a_lapsed_lock_holders_release_leaves_the_new_holders_lock(dispatch_queue, redis_client):
+    '''The bundle lock expires after 30 s; a caller that ran longer must not delete the lock of whoever took it next.'''
+    assert await dispatch_queue.acquire_lock('bundle-k') is True
+    await redis_client.delete(RedisDispatchQueue.lock_key('bundle-k'))  # expired
+    other = RedisDispatchQueue(redis_client, shard_id=0, pod_id='other-pod')
+
+    async def second_holder():
+        assert await other.acquire_lock('bundle-k') is True
+
+    await asyncio.create_task(second_holder(), context=Context())
+    await dispatch_queue.release_lock('bundle-k')
+
+    assert (await redis_client.get(RedisDispatchQueue.lock_key('bundle-k'))).startswith('other-pod:')
+
+
+@pytest.mark.asyncio
+async def test_a_lock_that_was_never_acquired_here_is_not_released(dispatch_queue, redis_client):
+    '''release_lock without a successful acquire in this task deletes nothing.'''
+    other = RedisDispatchQueue(redis_client, shard_id=0, pod_id='other-pod')
+    await asyncio.create_task(other.acquire_lock('bundle-k'), context=Context())
+    await dispatch_queue.release_lock('bundle-k')
+    assert await redis_client.exists(RedisDispatchQueue.lock_key('bundle-k')) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_acquire_leaves_no_token_to_release_with(dispatch_queue, redis_client):
+    '''The caller that lost the race has nothing to release, and the winner's lock stays.'''
+    other = RedisDispatchQueue(redis_client, shard_id=0, pod_id='other-pod')
+    await asyncio.create_task(other.acquire_lock('bundle-k'), context=Context())
+    assert await dispatch_queue.acquire_lock('bundle-k') is False
+    await dispatch_queue.release_lock('bundle-k')
+    assert await redis_client.exists(RedisDispatchQueue.lock_key('bundle-k')) == 1
+
+
+# ---------------------------------------------------------------------------
+# Notes any pod can read: tombstones and the guild a bundle belongs to
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_a_tombstone_is_seen_by_every_pod_and_expires(dispatch_queue, redis_client):
+    '''A removal on one pod is known to another pod's queue object, for five minutes.'''
+    other = RedisDispatchQueue(redis_client, shard_id=0, pod_id='other-pod')
+    assert await other.is_tombstoned('request_bundle-1') is False
+    await dispatch_queue.tombstone('request_bundle-1')
+    assert await other.is_tombstoned('request_bundle-1') is True
+    assert 0 < await redis_client.ttl('discord_bot:dispatch:tombstone:request_bundle-1') <= 300
+
+
+@pytest.mark.asyncio
+async def test_a_bundles_guild_is_read_once_by_any_pod(dispatch_queue, redis_client):
+    '''The pod that serves the removal reads the guild the update's pod noted, and the note goes with the read.'''
+    other = RedisDispatchQueue(redis_client, shard_id=0, pod_id='other-pod')
+    assert await other.take_bundle_guild('request_bundle-1') is None
+    await dispatch_queue.note_bundle_guild('request_bundle-1', 1234567890123)
+    assert 0 < await redis_client.ttl('discord_bot:dispatch:bundle_guild:request_bundle-1') <= 3600
+    assert await other.take_bundle_guild('request_bundle-1') == 1234567890123
+    assert await other.take_bundle_guild('request_bundle-1') is None
