@@ -370,7 +370,8 @@ class MessageDispatcher:
         self._guild_roles = GuildRolesCalls(bot)
 
         # The guild each mutable bundle was last updated for, so a removal can join that guild's queue before the
-        # bundle is in the store (an update may still be waiting in the queue). One replica, so in-process is enough.
+        # bundle is in the store (an update may still be waiting in the queue). This pod's own notes, read first so
+        # a removal right behind an update sees it; the work queue holds them for the other pods.
         self._bundle_guilds: dict[str, int] = {}
         self._next_recover = 0.0
 
@@ -397,7 +398,8 @@ class MessageDispatcher:
         # Set in start(); shared by every worker in the pool.
         self._worker_health = None
 
-        # key -> monotonic expiry time (loop.time()); see _TOMBSTONE_KEY_PREFIX.
+        # key -> monotonic expiry time (loop.time()); see _TOMBSTONE_KEY_PREFIX. This pod's own tombstones, read
+        # first; the work queue holds them for the other pods.
         self._tombstones: dict[str, float] = {}
 
         # Heartbeat so the dispatcher process shows up in the App ControlPanel
@@ -540,13 +542,26 @@ class MessageDispatcher:
         trace.get_current_span().set_attribute(DispatchNaming.REQUEST_ID.value, str(request_uuid))
         self.logger.debug('update_mutable: key=%s dispatch.request_id=%s delete_after=%s', key, request_uuid, delete_after)
         self._remember_bundle_guild(key, guild_id)
-        self._spawn_enqueue(self._work_queue.enqueue_unique(
-            f'{_MEMBER_MUTABLE}{key}',
+        self._spawn_enqueue(self._enqueue_update(
+            key, guild_id,
             {'key': key, 'guild_id': guild_id, 'content': content,
              'channel_id': channel_id, 'sticky': sticky, 'delete_after': delete_after},
-            DispatchPriority.HIGH,
         ))
         return request_uuid
+
+    async def _enqueue_update(self, key: str, guild_id: int, payload: dict) -> None:
+        '''
+        Queue a mutable bundle update, after noting its guild where every pod can read it.
+
+        The note comes first, so a removal served by another pod finds it once the update is queued. A note
+        that cannot be written is logged and the update is queued anyway: the removal then falls back to the
+        stored bundle, as it did before the note was shared.
+        '''
+        try:
+            await self._work_queue.note_bundle_guild(key, guild_id)
+        except Exception as exc:
+            self.logger.warning('MessageDispatcher :: could not note the guild of bundle %s: %s', key, exc)
+        await self._work_queue.enqueue_unique(f'{_MEMBER_MUTABLE}{key}', payload, DispatchPriority.HIGH)
 
     def remove_mutable(self, key: str):
         '''Enqueue a mutable bundle removal at HIGH priority.'''
@@ -569,6 +584,11 @@ class MessageDispatcher:
         bundle's. A bundle that is neither has no messages to delete, and the removal tombstones the key.
         '''
         guild_id = self._bundle_guilds.pop(key, None)
+        if guild_id is None:
+            try:
+                guild_id = await self._work_queue.take_bundle_guild(key)
+            except Exception as exc:
+                self.logger.warning('MessageDispatcher :: could not read the noted guild of bundle %s: %s', key, exc)
         if guild_id is None:
             try:
                 stored = await self._bundle_store.load(key)
@@ -771,7 +791,7 @@ class MessageDispatcher:
             # Ordered vs _remove_mutable under the same per-key lock: if a remove
             # tombstoned this key, a trailing (stale) mutable must NOT re-create the
             # just-removed bundle and re-send an orphaned status message. Drop it.
-            if self._is_tombstoned(key):
+            if await self._is_tombstoned(key):
                 self.logger.info(
                     'MessageDispatcher :: dropping mutable for tombstoned (already-removed) '
                     'key=%s — prevented orphan re-create', key,
@@ -881,11 +901,11 @@ class MessageDispatcher:
                 # Tombstone UNCONDITIONALLY (even when the store held nothing): the
                 # orphan case is remove-finds-nothing then a trailing mutable creates,
                 # so the tombstone must be set regardless of whether a bundle existed.
-                self._tombstone(key)
+                await self._tombstone(key)
                 self.logger.debug(
                     'MessageDispatcher :: remove_mutable outcome key=%s found_bundle=%s '
                     'had_message_id=%s deleted=%d tombstoned=%s',
-                    key, found_bundle, had_message_id, deleted_count, self._is_tombstoned(key),
+                    key, found_bundle, had_message_id, deleted_count, await self._is_tombstoned(key),
                 )
         finally:
             await self._work_queue.release_lock(key)
@@ -1081,7 +1101,7 @@ class MessageDispatcher:
         for func in funcs:
             await async_retry_discord_message_command(func)
 
-    def _tombstone(self, key: str) -> None:
+    async def _tombstone(self, key: str) -> None:
         '''Record *key* as recently-removed so a trailing mutable can't re-create it.
 
         Only request_bundle- keys are tombstoned (one-shot; never legitimately
@@ -1097,16 +1117,27 @@ class MessageDispatcher:
             self._tombstones = {
                 k: expiry for k, expiry in self._tombstones.items() if expiry > loop_time
             }
+        # For the other pods: a trailing update may be served by any of them. A tombstone that cannot be written is
+        # logged, and this pod's own still holds.
+        try:
+            await self._work_queue.tombstone(key)
+        except Exception as exc:
+            self.logger.warning('MessageDispatcher :: could not share the tombstone of bundle %s: %s', key, exc)
 
-    def _is_tombstoned(self, key: str) -> bool:
-        '''Return True if *key* was recently removed and its tombstone has not expired.'''
+    async def _is_tombstoned(self, key: str) -> bool:
+        '''Return True if *key* was recently removed, here or on another pod, and its tombstone has not expired.'''
         expiry = self._tombstones.get(key)
-        if expiry is None:
-            return False
-        if asyncio.get_running_loop().time() >= expiry:
+        if expiry is not None:
+            if asyncio.get_running_loop().time() < expiry:
+                return True
             del self._tombstones[key]
+        if not key.startswith(_TOMBSTONE_KEY_PREFIX):
             return False
-        return True
+        try:
+            return await self._work_queue.is_tombstoned(key)
+        except Exception as exc:
+            self.logger.warning('MessageDispatcher :: could not read the tombstone of bundle %s: %s', key, exc)
+            return False
 
     # ------------------------------------------------------------------
     # Delayed deletes (delete_after)

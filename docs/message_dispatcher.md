@@ -293,8 +293,8 @@ architecture](./architecture.md#bot--cog-pod) for the complete example and
 | `discord_bot:dispatch:payload:{member}` | String (JSON) | 1 day | Work item payload |
 | `discord_bot:dispatch:result:{request_id}` | String (JSON) | 1 day | Completed fetch result |
 | `discord_bot:dispatch:executing:{bundle_key}` | String (hold token) | 30 s | Per-bundle execution lock, released only by its holder |
-| `discord_bot:dispatch:tombstone:{bundle_key}` | String | 300 s | A removed bundle's key, so a trailing update served by any pod does not re-create it (written by `RedisDispatchQueue.tombstone`; the dispatcher adopts it with the next core pin) |
-| `discord_bot:dispatch:bundle_guild:{bundle_key}` | String (guild id) | 1 h | The guild a bundle was last updated for, so any pod can route its removal (same note) |
+| `discord_bot:dispatch:tombstone:{bundle_key}` | String | 300 s | A removed bundle's key, so a trailing update served by any pod does not re-create it (written by the pod that served the removal; each pod reads its own tombstones first) |
+| `discord_bot:dispatch:bundle_guild:{bundle_key}` | String (guild id) | 1 h | The guild a bundle was last updated for, so any pod can route its removal (written when an update is queued; a removal reads this pod's own note first) |
 | `discord_bot:bundle:{bundle_key}` | String (JSON) | 1 day | Persisted mutable bundle state |
 
 ### HttpDispatchClient
