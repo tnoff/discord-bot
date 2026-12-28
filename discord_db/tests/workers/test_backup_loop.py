@@ -1,6 +1,5 @@
 import asyncio
 from logging import getLogger
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -12,7 +11,7 @@ from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from testing.pod_state_support import worker_healthy_of
 
-from discord_db.loop_logic.backup import SqliteBackupLoop
+from discord_db.loop_logic.backup import BackupError, SqliteBackupLoop
 from discord_db.types.loop_config import BackupConfig
 from discord_db.workers import backup_loop
 from discord_db.workers.backup_loop import (
@@ -97,12 +96,28 @@ async def test_build_wires_the_lease_for_one_interval():
 
 
 @pytest.mark.asyncio
-async def test_upload_reads_the_environment_each_time(mocker):
+async def test_upload_reads_the_environment_each_time_and_reads_the_object_back(mocker, tmp_path):
+    packed = tmp_path / 'k.gz'
+    packed.write_bytes(b'12345')
     config = mocker.patch.object(backup_loop, 'config_from_env', return_value='cfg')
     upload = mocker.patch.object(backup_loop, 'upload_file_async', new=AsyncMock(return_value=True))
-    assert await upload_to_store('b', Path('/x/k.gz'), 'k.gz') is True
-    upload.assert_awaited_once_with('b', Path('/x/k.gz'), 'k.gz', config='cfg')
+    head = mocker.patch.object(backup_loop, 'head_object_async', new=AsyncMock(return_value=MagicMock(size=5)))
+    assert await upload_to_store('b', packed, 'k.gz') is True
+    upload.assert_awaited_once_with('b', packed, 'k.gz', config='cfg')
+    head.assert_awaited_once_with('b', 'k.gz', config='cfg')
     config.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('found,message', [(None, 'no object'), (MagicMock(size=3), '3 bytes')], ids=['missing', 'short'])
+async def test_an_upload_that_did_not_land_fails_the_run(mocker, tmp_path, found, message):
+    packed = tmp_path / 'k.gz'
+    packed.write_bytes(b'12345')
+    mocker.patch.object(backup_loop, 'config_from_env', return_value='cfg')
+    mocker.patch.object(backup_loop, 'upload_file_async', new=AsyncMock(return_value=True))
+    mocker.patch.object(backup_loop, 'head_object_async', new=AsyncMock(return_value=found))
+    with pytest.raises(BackupError, match=message):
+        await upload_to_store('b', packed, 'k.gz')
 
 
 def make_worker(run):
