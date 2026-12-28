@@ -28,9 +28,12 @@ _API = versions.prefix('discord_broker')
 # Request lifecycle.
 REGISTER_REQUEST = Route('POST', _API + '/requests/{uuid}')
 UPDATE_STATUS = Route('PUT', _API + '/requests/{uuid}/status')
-CHECKOUT = Route('POST', _API + '/requests/{uuid}/checkout')
-RELEASE = Route('POST', _API + '/requests/{uuid}/release')
-REMOVE = Route('POST', _API + '/requests/{uuid}/remove')
+# CHECKOUT, RELEASE and REMOVE are the three routes v3 dropped (#1254): the broker's workers check requests out and
+# put them back in process, and nothing calls them over HTTP. They stay answered at /v2, as their own routes (a route
+# with no v3 twin is not aliased), until /v2 is retired; then they go, with the handlers and the client methods.
+CHECKOUT = Route('POST', '/v2/requests/{uuid}/checkout')
+RELEASE = Route('POST', '/v2/requests/{uuid}/release')
+REMOVE = Route('POST', '/v2/requests/{uuid}/remove')
 DISCARD = Route('POST', _API + '/requests/{uuid}/discard')
 
 # Download results.
@@ -39,8 +42,10 @@ REGISTER_DOWNLOAD_DIRECT = Route('POST', _API + '/downloads/register')
 
 # The video cache.
 CHECK_CACHE = Route('POST', _API + '/cache/check')
-CACHE_CLEANUP = Route('POST', _API + '/cache/cleanup')
-CACHE_COUNT = Route('GET', _API + '/cache/count')
+# CACHE_CLEANUP and CACHE_COUNT are the other two v3 dropped, held at /v2 the same way (#1254): the broker cleans and
+# counts its cache in process.
+CACHE_CLEANUP = Route('POST', '/v2/cache/cleanup')
+CACHE_COUNT = Route('GET', '/v2/cache/count')
 
 # Bundles. LIST_BUNDLES is called with a `?guild_id=` query string the server
 # reads from the query, not the path — the template stays bare, and the client

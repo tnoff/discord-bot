@@ -3,12 +3,10 @@ import asyncio
 import logging
 
 import aiohttp
-from opentelemetry import trace
 
 from discord_core.clients.http_client_base import HttpClientMixin
 from discord_core.routes.route import Route
 from discord_core.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
-from discord_core.utils.otel import DispatchNaming
 
 from discord_core.clients.dispatch_client_base import DispatchClientBase, DispatchRemoteError
 from discord_core.routes import dispatch as dispatch_routes
@@ -119,7 +117,6 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
             logger.debug('update_mutable: empty content for key=%s, routing to remove_mutable', key)
             return self.remove_mutable(key)
         req_id = dispatch_request_id({'key': key, 'guild_id': guild_id, 't': str(asyncio.get_running_loop().time())})
-        trace.get_current_span().set_attribute(DispatchNaming.REQUEST_ID.value, req_id)
         logger.debug('update_mutable: key=%s dispatch.request_id=%s', key, req_id)
         self._spawn(self._post(dispatch_routes.UPDATE_MUTABLE, UpdateMutableRequestBody(
             key=key, guild_id=guild_id, content=content,

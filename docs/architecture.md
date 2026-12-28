@@ -213,7 +213,7 @@ are retired.
 
 | pod | API | older majors also served | unversioned paths served until core |
 |---|---|---|---|
-| `discord-broker` | v2 | — | — |
+| `discord-broker` | v3 | v2 | — |
 | `discord-commands` | v1 | — | — |
 | `discord-db` | v3 | — | — |
 | `discord-dispatcher` | v1 | — | — |
