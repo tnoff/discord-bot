@@ -30,7 +30,7 @@ requires-python = ">=3.13"
 [project.optional-dependencies]
 test = [
     "bandit==1.9.4",
-    "fakeredis[lua]==2.41.0",
+    "fakeredis[lua]==2.42.0",
     "freezegun==1.5.5",
     # Validates the generated docs/openapi/*.yaml are real OpenAPI rather than
     # plausible-looking YAML. The generator is deterministic, so the risk is an

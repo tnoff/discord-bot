@@ -44,7 +44,7 @@ jobs:
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.event != 'pull_request' &&
       github.event.workflow_run.name != 'Notify on failure'
-    uses: tnoff/github-workflows/.github/workflows/discord-notify.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # discord-notify-v1.0.0
+    uses: tnoff/github-workflows/.github/workflows/discord-notify.yml@7b7ef2b1483b83795dd17a267d544a754fc0110e  # discord-notify-v1.1.0
     with:
       # Without these every field would describe THIS run rather than the one
       # that failed -- a reusable workflow shares the caller's run context.
@@ -70,7 +70,7 @@ jobs:
     permissions:
       actions: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/ci-failure-record.yml@ffcb505c9981cd3ba7e43693af2ea5c12c5b6996  # ci-failure-record-v1.0.0
+    uses: tnoff/github-workflows/.github/workflows/ci-failure-record.yml@ac710a1d4dd7ff0bb4446ededb4990bb2618a040  # ci-failure-record-v1.1.1
     with:
       source_run_id: ${{ github.event.workflow_run.id }}
       source_run_attempt: ${{ github.event.workflow_run.run_attempt }}
