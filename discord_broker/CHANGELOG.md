@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.39] - 2026-12-28
+
+### Changed
+
+- Stops serving the broker's `/v2` and the five routes that `/v3` dropped (#1254): request checkout, release and remove, and the cache cleanup and count routes. Nothing called them; the workers do the same work in process.
+
 ## [3.14.38] - 2026-12-28
 
 ### Changed

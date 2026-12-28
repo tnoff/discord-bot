@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.98.0] - 2026-12-28
+
+### Changed
+
+- Retires the broker's `/v2`, and with it the five routes `/v3` dropped (#1254): `POST /requests/{uuid}/checkout`, `/release` and `/remove`, `POST /cache/cleanup` and `GET /cache/count`. The broker's workers check requests out and clean and count the cache in process, and nothing called them over HTTP. `HttpBrokerClient` and the `BrokerClient` protocol lose `checkout`, `release`, `remove`, `cache_cleanup` and `get_cache_count`, and the response models for the five routes go.
+
 ## [3.97.0] - 2026-12-28
 
 ### Changed
