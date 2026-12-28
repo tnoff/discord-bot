@@ -161,25 +161,6 @@ spans:
         - '422'
     description: Serve a DELETE request on /v2/sessions/{guild_id}
     kind: server
-  GET /v2/cache/count:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - GET
-      http.route:
-        values:
-        - /v2/cache/count
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Serve a GET request on /v2/cache/count
-    kind: server
   GET /v3/bundles:
     attributes:
       api_version:
@@ -356,89 +337,6 @@ spans:
     description: Ask the dispatcher to create or edit a bundle's or a guild queue's
       progress message
     kind: client
-  POST /v2/cache/cleanup:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/cache/cleanup
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Serve a POST request on /v2/cache/cleanup
-    kind: server
-  POST /v2/requests/{uuid}/checkout:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/requests/{uuid}/checkout
-      http.status_code:
-        values:
-        - '200'
-        - '422'
-      music.guild_id: &id002
-        unbounded: a Discord guild id; span attribute only, never a metric label
-      music.media_request.uuid: &id001
-        unbounded: one per request; span attribute only, never a metric label
-      retry_count:
-        values:
-        - '0'
-    description: Serve a POST request on /v2/requests/{uuid}/checkout
-    kind: server
-  POST /v2/requests/{uuid}/release:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/requests/{uuid}/release
-      http.status_code:
-        values:
-        - '200'
-      music.media_request.uuid: *id001
-      retry_count:
-        values:
-        - '0'
-    description: Serve a POST request on /v2/requests/{uuid}/release
-    kind: server
-  POST /v2/requests/{uuid}/remove:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/requests/{uuid}/remove
-      http.status_code:
-        values:
-        - '200'
-      music.media_request.uuid: *id001
-      retry_count:
-        values:
-        - '0'
-    description: Serve a POST request on /v2/requests/{uuid}/remove
-    kind: server
   POST /v3/bundles:
     attributes:
       api_version:
@@ -1158,7 +1056,8 @@ spans:
       music.media_request.search_type:
         values:
         - direct
-      music.media_request.uuid: *id001
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
       queue:
         values:
         - download_result
@@ -1220,16 +1119,19 @@ spans:
       music.broker.s3_mode:
         values:
         - 'False'
-      music.guild_id: *id002
-      music.media_download.video_url: &id003
+      music.guild_id:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.media_download.video_url: &id001
         unbounded: the media URL being fetched; span attribute only, never a metric
           label
-      music.media_request.uuid: *id001
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
     description: Check one downloaded file out of the cache inside the broker
     kind: internal
   music.broker.register_download:
     attributes:
-      music.media_download.video_url: *id003
-      music.media_request.uuid: *id001
+      music.media_download.video_url: *id001
+      music.media_request.uuid:
+        unbounded: one per request; span attribute only, never a metric label
     description: Record a finished download in the broker cache
     kind: internal

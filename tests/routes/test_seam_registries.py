@@ -33,7 +33,7 @@ from discord_search.servers.youtube_music_search_server import YoutubeMusicSearc
 
 from discord_db.servers.database_server import DatabaseHttpServer
 
-from tests.routes._seam_servers import SEAMS, served as _served
+from tests.routes._seam_servers import SEAMS, in_this_core, served as _served
 from testing.api_paths import under
 
 
@@ -161,10 +161,9 @@ def test_database_bind_rejects_a_handler_mismatch():
 EXPECTED_WIRE_PATHS = {
     'broker': {
         'POST /requests/{uuid}', 'PUT /requests/{uuid}/status',
-        'POST /requests/{uuid}/checkout', 'POST /requests/{uuid}/release',
-        'POST /requests/{uuid}/remove', 'POST /requests/{uuid}/discard',
+        'POST /requests/{uuid}/discard',
         'POST /downloads', 'POST /downloads/register',
-        'POST /cache/check', 'POST /cache/cleanup', 'GET /cache/count', 'POST /cache/report-corrupt',
+        'POST /cache/check', 'POST /cache/report-corrupt',
         'GET /bundles', 'POST /bundles', 'POST /bundles/{uuid}/finalize',
         'POST /bundles/{uuid}/total', 'POST /bundles/{uuid}/stop', 'POST /bundles/{uuid}/input-failure',
         'DELETE /bundles/{uuid}', 'GET /sessions', 'PUT /sessions/{guild_id}',
@@ -229,7 +228,7 @@ def test_wire_paths_are_unchanged(seam, registry):
     '''A rename here is a cross-pod protocol change, not a refactor.'''
     # Without the API major: a route held at an older major beside its pod's current one (ytmusic submit, #1254)
     # keeps its path in the pinned core and moves in this checkout's, and what is checked here is the protocol.
-    actual = {_no_major(f'{r.method} {r.template}') for r in registry.ALL} - _DROPPED_STILL_IN_THE_PIN
+    actual = {_no_major(f'{r.method} {r.template}') for r in in_this_core(registry.ALL)} - _DROPPED_STILL_IN_THE_PIN
     assert actual == {_no_major(_on_the_wire(seam, entry)) for entry in EXPECTED_WIRE_PATHS[seam]}
 
 

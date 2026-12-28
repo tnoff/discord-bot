@@ -3,7 +3,6 @@ Tests for BrokerHttpServer — the aiohttp HTTP server wrapping MediaBroker.
 '''
 import asyncio
 import json
-from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, PropertyMock, patch
 
 import aiohttp
@@ -67,7 +66,7 @@ class TestServe:
         try:
             async with aiohttp.ClientSession() as session:
                 resp = await session.post(
-                    'http://127.0.0.1:19200' + broker_routes.RELEASE.path(uuid='unknown')
+                    'http://127.0.0.1:19200' + broker_routes.DISCARD.path(uuid='unknown')
                 )
                 assert resp.status == 200
         finally:
@@ -219,86 +218,6 @@ class TestRegisterDownload:
 
 
 @pytest.mark.asyncio
-class TestCheckout:
-    async def test_checkout_returns_none_for_unknown_uuid(self):
-        broker = _make_broker()
-        server = _make_server(broker)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(
-                broker_routes.CHECKOUT.path(uuid='unknown-uuid'),
-                json={'guild_id': 123},
-            )
-            assert resp.status == 200
-            data = await resp.json()
-            assert data == {}
-
-    async def test_checkout_with_valid_entry(self):
-        broker, mr = broker_and_request()
-        server = _make_server(broker)
-        with downloaded_request(mr) as md:
-            await broker.register_download(md)
-            with TemporaryDirectory() as guild_dir:
-                async with TestClient(TestServer(server.build_app())) as client:
-                    resp = await client.post(
-                        broker_routes.CHECKOUT.path(uuid=mr.uuid),
-                        json={'guild_id': 123, 'guild_path': guild_dir},
-                    )
-                    assert resp.status == 200
-                    data = await resp.json()
-                    assert data['s3_key'] is not None
-
-    async def test_invalid_body_returns_422(self):
-        broker = _make_broker()
-        server = _make_server(broker)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(broker_routes.CHECKOUT.path(uuid='some-uuid'), json={})
-            assert resp.status == 422
-
-
-@pytest.mark.asyncio
-class TestRelease:
-    async def test_release_known_entry(self):
-        broker, mr = broker_and_request()
-        await broker.register_request(mr)
-        server = _make_server(broker)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(broker_routes.RELEASE.path(uuid=mr.uuid))
-            assert resp.status == 200
-            data = await resp.json()
-            assert data['status'] == 'ok'
-        # Entry should be gone after release
-        assert await broker.get_entry(str(mr.uuid)) is None
-
-    async def test_release_unknown_uuid_is_no_op(self):
-        broker = _make_broker()
-        server = _make_server(broker)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(broker_routes.RELEASE.path(uuid='nonexistent'))
-            assert resp.status == 200
-
-
-@pytest.mark.asyncio
-class TestRemove:
-    async def test_remove_known_entry(self):
-        broker, mr = broker_and_request()
-        await broker.register_request(mr)
-        server = _make_server(broker)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(broker_routes.REMOVE.path(uuid=mr.uuid))
-            assert resp.status == 200
-            data = await resp.json()
-            assert data['status'] == 'ok'
-        assert await broker.get_entry(str(mr.uuid)) is None
-
-    async def test_remove_unknown_uuid_is_no_op(self):
-        broker = _make_broker()
-        server = _make_server(broker)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(broker_routes.REMOVE.path(uuid='nonexistent'))
-            assert resp.status == 200
-
-
-@pytest.mark.asyncio
 class TestDiscard:
     async def test_discard_drops_entry(self):
         broker, mr = broker_and_request()
@@ -374,15 +293,6 @@ class TestCacheEndpoints:
             resp = await client.post(under('discord_broker', '/cache/check'), json={'not': 'a media request'})
             assert resp.status == 422
 
-    async def test_cache_cleanup_returns_removed_flag(self):
-        broker = _make_broker()
-        broker.cache_cleanup = AsyncMock(return_value=True)
-        server = _make_server(broker)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.post(broker_routes.CACHE_CLEANUP.template)
-            assert resp.status == 200
-            assert (await resp.json()) == {'removed': True}
-
     async def test_report_corrupt_returns_the_evicted_flag(self):
         broker = _make_broker()
         server = _make_server(broker)
@@ -402,14 +312,6 @@ class TestCacheEndpoints:
             resp = await client.post(under('discord_broker', '/cache/report-corrupt'), json={'media_request': {}})
             assert resp.status == 422
 
-    async def test_get_cache_count_returns_int(self):
-        broker = _make_broker()
-        broker.get_cache_count = AsyncMock(return_value=7)
-        server = _make_server(broker)
-        async with TestClient(TestServer(server.build_app())) as client:
-            resp = await client.get(broker_routes.CACHE_COUNT.template)
-            assert resp.status == 200
-            assert (await resp.json()) == {'count': 7}
 
 
 async def _health_request(port: int) -> dict:

@@ -30,7 +30,6 @@ from discord_core.types.player_session import PlayerSession
 
 from discord_broker.workers.corrupt_object import evict_corrupt_object
 from discord_broker.interfaces.broker_protocols import (
-    CheckoutResult,
     DownloadResultQueue,
     MediaBrokerBase,
 )
@@ -100,18 +99,6 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
             await self._broker.register_download_result(result)
         await self._result_queue.put(result)
 
-    async def checkout(self, uuid: str, guild_id: int) -> CheckoutResult | None:
-        '''Delegate to broker.checkout, which already returns a CheckoutResult.'''
-        return await self._broker.checkout(uuid, guild_id)
-
-    async def release(self, uuid: str) -> None:
-        '''Delegate to broker.release.'''
-        await self._broker.release(uuid)
-
-    async def remove(self, uuid: str) -> None:
-        '''Delegate to broker.remove.'''
-        await self._broker.remove(uuid)
-
     async def discard(self, uuid: str) -> None:
         '''Delegate to broker.discard.'''
         await self._broker.discard(uuid)
@@ -124,18 +111,10 @@ class AsyncioBrokerClient: #pylint:disable=too-many-public-methods
         '''Delegate to broker.check_cache.'''
         return await self._broker.check_cache(media_request)
 
-    async def cache_cleanup(self) -> bool:
-        '''Delegate to broker.cache_cleanup.'''
-        return await self._broker.cache_cleanup()
-
     async def report_corrupt_cache_object(self, media_request, key: str) -> bool:
         '''Evict through the broker engine, as the broker's handler does.'''
         del media_request  # on the wire, but the entry is found by the key alone
         return await evict_corrupt_object(self._broker, key)
-
-    async def get_cache_count(self) -> int:
-        '''Delegate to broker.get_cache_count.'''
-        return await self._broker.get_cache_count()
 
     async def create_bundle(self, guild_id: int, channel_id: int,
                             input_string: str | None = None,

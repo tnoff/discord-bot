@@ -55,6 +55,10 @@ SERVED = _served_by_pod()
 #: The ytmusic submit route, which no pod serves any more but the pinned core's registry still lists; the pin bump
 #: that follows the release takes this away (#1254).
 SERVED['search'] -= {'POST /v*/search/ytmusic'}
+#: The broker's five unused routes, the same way: /v3 dropped them and /v2 is retired, and the pinned core still lists
+#: them (#1254).
+SERVED['broker'] -= {'POST /v*/requests/{uuid}/checkout', 'POST /v*/requests/{uuid}/release',
+                     'POST /v*/requests/{uuid}/remove', 'POST /v*/cache/cleanup', 'GET /v*/cache/count'}
 
 
 @pytest.mark.parametrize('pod', sorted(SERVED))

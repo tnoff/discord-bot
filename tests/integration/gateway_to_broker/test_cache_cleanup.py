@@ -42,7 +42,7 @@ async def test_registering_a_download_links_nothing_and_cleanup_is_a_noop(fake_e
         upload_mock.assert_called_once()
         async with async_mock_session(fake_engine) as session:
             assert (await session.execute(select(sql_count()).select_from(VideoCacheLink))).scalar() == 0
-        assert await cog.broker_client.cache_cleanup() is False
+        assert await broker.cache_cleanup() is False
 
 
 @pytest.mark.asyncio
@@ -59,5 +59,5 @@ async def test_cache_cleanup_removes(fake_engine, mocker, fake_context):  #pylin
     # Two links for one guild against a limit of one: the older goes, and nothing holds it
     await broker.video_cache.touch_link(guild_id, 'cache/aaaaaaaaaaaaaaaa/one.mp3', 5)
     await broker.video_cache.touch_link(guild_id, 'cache/bbbbbbbbbbbbbbbb/two.mp3', 5)
-    assert await cog.broker_client.cache_cleanup() is True
+    assert await broker.cache_cleanup() is True
     deleted.assert_awaited_once_with('cache-bucket', 'cache/aaaaaaaaaaaaaaaa/one.mp3')

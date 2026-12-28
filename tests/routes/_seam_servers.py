@@ -51,10 +51,22 @@ def fully_configured_database():
                               playlist_store=object(), video_cache_store=object())
 
 
+#: Routes this checkout's core no longer lists but the pinned one still does: the broker's five unused routes, which
+#: /v3 dropped and /v2 is retired with (#1254). The pin bump that follows the release takes this away.
+DROPPED_STILL_IN_THE_PIN = frozenset({
+    ('POST', '/v2/requests/{uuid}/checkout'), ('POST', '/v2/requests/{uuid}/release'),
+    ('POST', '/v2/requests/{uuid}/remove'), ('POST', '/v2/cache/cleanup'), ('GET', '/v2/cache/count')})
+
+
+def in_this_core(routes) -> tuple:
+    '''`routes` without the ones this checkout's core dropped and the pinned one still lists.'''
+    return tuple(route for route in routes if (route.method, route.template) not in DROPPED_STILL_IN_THE_PIN)
+
+
 # (surface name, server factory, the routes that server should serve, serving image)
 SEAMS = [
     ('broker', lambda: make_broker_http_server(AsyncioBroker()),
-     broker_routes.ALL, 'discord-broker'),
+     in_this_core(broker_routes.ALL), 'discord-broker'),
     ('commands', lambda: CommandsHttpServer(object(), object()),
      command_routes.ALL, 'discord-commands'),
     ('database', fully_configured_database, database_routes.ALL, 'discord-db'),

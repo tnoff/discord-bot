@@ -1,0 +1,1 @@
+Stops serving the broker's `/v2` and the five routes that `/v3` dropped (#1254): request checkout, release and remove, and the cache cleanup and count routes. Nothing called them; the workers do the same work in process.
