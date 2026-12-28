@@ -22,7 +22,8 @@ from s3_client.aio import delete_file_async, get_bytes_async, put_bytes_async
 from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
 
-logger = logging.getLogger(__name__)
+# 'main' is the one logger with an OTLP handler at INFO; __name__ loggers only reach root, which ships WARNING and up.
+logger = logging.getLogger('main')
 
 CACHE_KEY_PREFIX = 'cache/'
 MANIFEST_NAME = 'manifest.json'

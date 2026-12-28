@@ -127,7 +127,7 @@ def _request_row_text(req_state: BundledRequestState) -> str:
     stage = media_request.lifecycle_stage
     name = media_request.display_name
     if stage == MediaRequestLifecycleStage.IN_PROGRESS:
-        return f'Downloading and processing media request: "{name}"'
+        return f'Downloading: "{name}"'
     if stage == MediaRequestLifecycleStage.BACKOFF:
         return f'Waiting to process: "{name}"'
     if stage in (MediaRequestLifecycleStage.RETRY_DOWNLOAD, MediaRequestLifecycleStage.RETRY_SEARCH):

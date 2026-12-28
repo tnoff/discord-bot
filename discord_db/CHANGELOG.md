@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.6.23] - 2026-12-28
+
+### Changed
+
+- Bumped tnoff/dappertable to v1.1.18
+
+## [3.6.22] - 2026-12-28
+
+### Changed
+
+- Every SQLite backup is now read back after the upload: a HEAD of the key must find an object of the size uploaded, otherwise the run fails with an ERROR `db.backup.run` span. An upload the store accepted but did not keep is no longer reported as a good backup, which is what the external freshness CronJob was there to catch.
+
+## [3.6.21] - 2026-12-28
+
+### Changed
+
+- Moves to core 3.96.0, which retires the db API's `/v2` and the `video_cache` catalog routes (#1571).
+
 ## [3.6.20] - 2026-12-28
 
 ### Changed

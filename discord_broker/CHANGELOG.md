@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.14.37] - 2026-12-28
+
+### Changed
+
+- The cache's logs now go through the `main` logger, so they reach Loki at INFO: a song cached, an eviction that dropped links, and a sweep that removed orphans each log one line (#1571).
+
+## [3.14.36] - 2026-12-28
+
+### Changed
+
+- Bumped tnoff/dappertable to v1.1.18
+
+## [3.14.35] - 2026-12-28
+
+### Changed
+
+- Shortens the in-progress bundle row to `Downloading: "name"` so a near-full bundle no longer spills its last row onto a second message that lands below later bot output.
+
+## [3.14.34] - 2026-12-28
+
+### Changed
+
+- Moves to core 3.96.0, which retires the db API's `/v2` and the `video_cache` catalog routes (#1571).
+
 ## [3.14.33] - 2026-12-27
 
 ### Changed

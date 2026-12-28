@@ -33,7 +33,8 @@ from discord_broker.workers.cache_eviction import count_entries, evict_unlinked,
 from discord_broker.workers.cache_manifest import CACHE_KEY_PREFIX, read_manifest
 from discord_broker.workers.media_bundle import BundleRenderer, BundleState
 
-logger = logging.getLogger(__name__)
+# 'main' is the one logger with an OTLP handler at INFO; __name__ loggers only reach root, which ships WARNING and up.
+logger = logging.getLogger('main')
 
 #: The least time between two sweeps of the cache bucket for orphans, which list it whole.
 SWEEP_INTERVAL_SECONDS = 600
@@ -249,6 +250,8 @@ class MediaBrokerBase(BundleFlowMixin, PlayerSessionStore, ABC):
             async with async_otel_span_wrapper('music.broker.cache_sweep', kind=SpanKind.INTERNAL) as span:
                 swept = await sweep_cache(self)
                 span.set_attribute('music.broker.swept_count', swept)
+            if swept:
+                logger.info('Broker :: Cache sweep removed %s orphaned entries', swept)
             removed += swept
         return removed > 0
 
@@ -266,6 +269,8 @@ class MediaBrokerBase(BundleFlowMixin, PlayerSessionStore, ABC):
             dropped = await self.video_cache.evict_links(evict_all=evict_all)
             removed = await evict_unlinked(self, dropped)
             span.set_attributes({'music.broker.links_dropped': len(dropped), 'music.broker.evicted_count': removed})
+            if dropped:
+                logger.info('Broker :: Cache eviction dropped %s links and removed %s cached songs', len(dropped), removed)
             return removed
 
     # ------------------------------------------------------------------
@@ -474,7 +479,7 @@ class MediaBrokerBase(BundleFlowMixin, PlayerSessionStore, ABC):
         await self._save_bundle(renderer.state)
         # Single-track bundles render to '' once their request reaches a
         # terminal stage — there's no banner to keep visible.  Without this
-        # the previous IN_PROGRESS render ("Downloading and processing…")
+        # the previous IN_PROGRESS render ("Downloading…")
         # sits forever as a stale Discord message.  Tear it down here so the
         # cog doesn't have to chase per-completion cleanup.
         # Multi-track bundles keep their final "Completed N/N" summary (content

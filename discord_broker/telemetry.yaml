@@ -11,19 +11,7 @@ logs:
     fields: {}
     levels:
     - WARNING
-  discord_broker.interfaces.broker_protocols:
-    fields: {}
-    levels:
-    - WARNING
   discord_broker.workers.broker_registry:
-    fields: {}
-    levels:
-    - WARNING
-  discord_broker.workers.cache_eviction:
-    fields: {}
-    levels:
-    - WARNING
-  discord_broker.workers.cache_manifest:
     fields: {}
     levels:
     - WARNING
@@ -46,10 +34,6 @@ logs:
     levels:
     - ERROR
     - WARNING
-  discord_broker.workers.redis_broker:
-    fields: {}
-    levels:
-    - WARNING
   discord_core.cli._lib.pod_runner:
     fields: {}
     levels:
@@ -65,6 +49,11 @@ logs:
   discord_core.workers.wake_signal:
     fields: {}
     levels:
+    - WARNING
+  main:
+    fields: {}
+    levels:
+    - INFO
     - WARNING
 metrics:
   broker_bundles:

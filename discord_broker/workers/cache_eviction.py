@@ -21,7 +21,8 @@ from s3_client.aio import delete_file_async, list_objects_async
 from discord_broker.workers.cache_manifest import (CACHE_KEY_PREFIX, MANIFEST_NAME, delete_entry_objects,
                                                    manifest_key_for_audio, read_manifest_at)
 
-logger = logging.getLogger(__name__)
+# 'main' is the one logger with an OTLP handler at INFO; __name__ loggers only reach root, which ships WARNING and up.
+logger = logging.getLogger('main')
 
 #: How old an object must be before the sweep may delete it for having no manifest or no link.
 SWEEP_GRACE = timedelta(hours=1)

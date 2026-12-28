@@ -98,7 +98,7 @@ def _key(route) -> tuple[str, str]:
 def test_every_route_has_a_body():
     '''A route added to the registry must be served here, so it reaches the manifest.'''
     assert {_key(route) for route in database_routes.ALL} == set(BODIES)
-    assert set(BODIES) <= set(REQUESTS)
+    assert set(BODIES) == set(REQUESTS)
 
 
 @pytest.mark.asyncio

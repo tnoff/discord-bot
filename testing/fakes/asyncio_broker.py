@@ -101,7 +101,7 @@ class AsyncioBroker(BundleAttachMixin, MediaBrokerBase):
         # registry entry was rebuilt from a deserialised request — e.g. the
         # register_download entry-absent branch fed a DownloadResult's
         # media_request.  When it breaks, the bundle keeps rendering the stale
-        # snapshot (stuck "Downloading and processing…") and never reaches
+        # snapshot (stuck "Downloading…") and never reaches
         # finished, so the message is never cleared.  Syncing here makes the
         # render reflect the lifecycle stage we just applied, alias or not.
         bundle_uuid = entry.request.bundle_uuid

@@ -226,7 +226,7 @@ Media request queued for download: "Track 1"  ← EDITED
 
 For each track:
 1. **Backoff**: Wait for YouTube rate limiting → "Waiting for youtube backoff..."
-2. **Download**: Run yt-dlp → "Downloading and processing: Track 1"
+2. **Download**: Run yt-dlp → "Downloading: Track 1"
 3. **Completion**: Add to play queue → Row cleared (empty message)
 
 **Messages Updated** (for Track 1):
@@ -234,7 +234,7 @@ For each track:
 Processing "spotify:album:abc123"
 1/10 media_requests processed, 0 failed  ← HEADER EDITED
                                           ← Track 1 row CLEARED
-Downloading and processing: "Track 2"    ← Track 2 row EDITED
+Downloading: "Track 2"    ← Track 2 row EDITED
 Media request queued for download: "Track 3"
 ...
 ```

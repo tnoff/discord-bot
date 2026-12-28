@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.7.35] - 2026-12-28
+
+### Changed
+
+- Bumped spotipy to v2.26.1
+
+## [3.7.34] - 2026-12-28
+
+### Changed
+
+- Bumped ytmusicapi to v1.12.5
+
+## [3.7.33] - 2026-12-28
+
+### Changed
+
+- Moves to core 3.96.0, which retires the db API's `/v2` and the `video_cache` catalog routes (#1571).
+
 ## [3.7.32] - 2026-12-27
 
 ### Changed
