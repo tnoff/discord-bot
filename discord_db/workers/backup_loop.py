@@ -11,7 +11,9 @@ objection to a sidecar, and it does not apply to a task.
 
 The heartbeat only says the loop is completing iterations. It is the uploader's own report: an upload
 that fails after the request returns, or a bucket that silently drops it, still looks healthy from
-here, so freshness is also checked from outside, by reading the newest object's age.
+here, so every upload is read back (``upload_to_store``): a HEAD of the key, whose size must be the file's.
+A backup that did not land is then an ERROR ``db.backup.run`` span, and one that never ran is the missing
+OK span the DB Backup Missing alert watches, so no second pod is needed to check.
 
 Off unless ``backup.enabled``; needs a SQLite DSN, since the copy is SQLite's online-backup API.
 '''
@@ -20,7 +22,7 @@ from logging import Logger
 from pathlib import Path
 
 from s3_client import config_from_env
-from s3_client.aio import upload_file_async
+from s3_client.aio import head_object_async, upload_file_async
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -30,7 +32,7 @@ from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import publish_worker_health
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
-from discord_db.loop_logic.backup import SqliteBackupLoop
+from discord_db.loop_logic.backup import BackupError, SqliteBackupLoop
 from discord_db.types.loop_config import BackupConfig
 
 # LoopHealth registry key and heartbeat background_job value.
@@ -42,12 +44,21 @@ LEASE_BACKUP = 'sqlite_backup'
 
 async def upload_to_store(bucket: str, file_path: Path, key: str) -> bool:
     '''
-    Upload through the s3-client package, which the environment configures.
+    Upload through the s3-client package, which the environment configures, then read it back: a HEAD of
+    the key must find an object of the size uploaded (the current version, on a versioned bucket). Raises
+    ``BackupError`` when it does not, so an accepted upload that did not land fails the run.
 
     The config is read per upload, not once at start: the OCI resource principal's token is rewritten
     by the rpst sidecar every few minutes and the client should see the current one.
     '''
-    return await upload_file_async(bucket, file_path, key, config=config_from_env())
+    config = config_from_env()
+    await upload_file_async(bucket, file_path, key, config=config)
+    info = await head_object_async(bucket, key, config=config)
+    expected = file_path.stat().st_size
+    if info is None or info.size != expected:
+        found = 'no object' if info is None else f'{info.size} bytes'
+        raise BackupError(f'read-back of {key} in {bucket} found {found}, uploaded {expected} bytes')
+    return True
 
 
 class BackupWorker:
