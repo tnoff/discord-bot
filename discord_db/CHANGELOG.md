@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.19] - 2026-12-28
+
+### Changed
+
+- Stop serving the six `video_cache` catalog routes at `/v2`, and drop the catalog methods of `VideoCacheClient`: nothing calls them since the broker moved to manifests (#1571). The tables and their ORM models go in a later release.
+
 ## [3.6.18] - 2026-12-27
 
 ### Changed
