@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.20] - 2026-12-28
+
+### Changed
+
+- Drop the `video_cache` and `video_cache_guild` tables, their ORM models and the helpers behind them (migration `d4a8c1e6b937`, a contract step): the broker finds a cached song by its manifest and the db keeps only `video_cache_link` (#1571). Roll the release that retired `/v2` first, and run this one under the Recreate strategy.
+
 ## [3.6.19] - 2026-12-28
 
 ### Changed
