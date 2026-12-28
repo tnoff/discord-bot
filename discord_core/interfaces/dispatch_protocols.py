@@ -90,6 +90,28 @@ class WorkQueue(ABC):
     async def release_lock(self, bundle_key: str) -> None:
         '''Release the per-bundle execution lock.'''
 
+    # The next four are notes a pod leaves for the others: a removal served by one pod has to be known to a
+    # trailing update served by another. Not abstract, for the reason ``stats`` is not: a queue written before
+    # they existed (the test fake the pods' tests share, which runs against the released core) is still a
+    # WorkQueue, and one that knows nothing of other pods answers as a lone pod would, with no notes.
+
+    async def tombstone(self, bundle_key: str) -> None:
+        '''Record *bundle_key* as just removed, for every pod, for a few minutes.'''
+        del bundle_key
+
+    async def is_tombstoned(self, bundle_key: str) -> bool:
+        '''True if any pod removed *bundle_key* within the tombstone's lifetime.'''
+        del bundle_key
+        return False
+
+    async def note_bundle_guild(self, bundle_key: str, guild_id: int) -> None:
+        '''Remember the guild *bundle_key* was last updated for, so any pod can route its removal.'''
+        del bundle_key, guild_id
+
+    async def take_bundle_guild(self, bundle_key: str) -> int | None:
+        '''The guild noted for *bundle_key*, forgotten as it is read; None if nothing is noted.'''
+        del bundle_key
+
     @abstractmethod
     async def store_result(self, request_id: str, result: dict) -> None:
         '''Persist a fetch result so it can be retrieved by request_id.'''

@@ -233,6 +233,29 @@ async def test_a_work_queue_that_does_not_override_stats_reports_empty():
 
 
 @pytest.mark.asyncio
+async def test_redis_work_queue_shares_tombstones_and_bundle_guilds_between_instances():
+    '''A note one pod's queue leaves is read by another's: both sit on the same Redis.'''
+    manager = _manager()
+    one = RedisWorkQueue(manager, shard_id=0, process_id='pod-one')
+    two = RedisWorkQueue(manager, shard_id=0, process_id='pod-two')
+    assert await two.is_tombstoned('request_bundle-1') is False
+    await one.tombstone('request_bundle-1')
+    assert await two.is_tombstoned('request_bundle-1') is True
+    await one.note_bundle_guild('request_bundle-1', 7)
+    assert await two.take_bundle_guild('request_bundle-1') == 7
+    assert await two.take_bundle_guild('request_bundle-1') is None
+
+
+@pytest.mark.asyncio
+async def test_a_work_queue_that_does_not_override_the_notes_knows_none():
+    '''The base notes are not abstract, so older queues stay WorkQueues; they behave as a lone pod would.'''
+    await WorkQueue.tombstone(object(), 'k')
+    await WorkQueue.note_bundle_guild(object(), 'k', 1)
+    assert await WorkQueue.is_tombstoned(object(), 'k') is False
+    assert await WorkQueue.take_bundle_guild(object(), 'k') is None
+
+
+@pytest.mark.asyncio
 async def test_the_result_queue_head_is_the_result_that_has_waited_longest():
     '''Pushes go on the left and the claims take from the right, so the oldest is the right end.'''
     queue = RedisDownloadResultQueue(_manager())

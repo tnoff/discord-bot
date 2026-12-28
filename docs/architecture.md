@@ -456,11 +456,11 @@ Mutable bundles (e.g. the music queue display) must not be updated concurrently
 by two workers on different pods. The dispatcher uses a per-bundle Redis lock:
 
 ```
-acquire SET NX discord_bot:dispatch:executing:{bundle_key}  (TTL 30 s)
+acquire SET NX discord_bot:dispatch:executing:{bundle_key} = token  (TTL 30 s)
     ↓ acquired
 execute bundle flush
     ↓
-release DEL discord_bot:dispatch:executing:{bundle_key}
+release DEL discord_bot:dispatch:executing:{bundle_key}  only if it still holds token
 ```
 
 If the lock is already held, the worker re-enqueues the sentinel at HIGH
