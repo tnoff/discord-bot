@@ -36,7 +36,7 @@ from discord_broker.servers.broker_server import BrokerHttpServer
 from testing.fakes.broker_servers import make_broker_http_server
 from testing.fakes.asyncio_broker import AsyncioBroker
 from testing.api_paths import under
-from tests.routes._seam_servers import in_this_core, served as seam_served
+from tests.routes._seam_servers import served as seam_served
 
 
 def _server() -> BrokerHttpServer:
@@ -58,7 +58,7 @@ def _served(app: web.Application) -> set[tuple[str, str]]:
 def _declared() -> set[tuple[str, str]]:
     '''The broker seam: routes/broker.py's registry, which includes the guild-queue and
     gateway-intent routes.'''
-    return {(route.method, route.template) for route in in_this_core(broker_routes.ALL)}
+    return {(route.method, route.template) for route in broker_routes.ALL}
 
 
 def test_router_and_registry_agree_exactly():
@@ -81,7 +81,7 @@ def test_every_registry_route_has_a_handler():
     is silently never registered — the failure this catches would otherwise
     only appear as a 404 at runtime.
     '''
-    assert set(_server().route_handlers()) == set(in_this_core(broker_routes.ALL))
+    assert set(_server().route_handlers()) == set(broker_routes.ALL)
 
 
 def test_a_route_dropped_server_side_is_caught():
@@ -139,7 +139,7 @@ def test_get_routes_still_answer_head():
     '''
     served = {(route.method, route.resource.canonical)
               for route in _server().build_app().router.routes()}
-    for route in in_this_core(broker_routes.ALL):
+    for route in broker_routes.ALL:
         if route.method == 'GET':
             assert ('HEAD', route.template) in served
 
@@ -159,7 +159,7 @@ def test_collect_finds_only_route_instances():
     '''ALL is derived, so a route that exists is a route these tests see.'''
     namespace = {'A': Route('GET', '/a'), 'NOT_A_ROUTE': 'GET /b', 'Route': Route}
     assert collect(namespace) == (namespace['A'],)
-    assert len(in_this_core(broker_routes.ALL)) == 35
+    assert len(broker_routes.ALL) == 35
 
 
 def test_routes_called_matches_what_the_source_calls():
@@ -195,4 +195,4 @@ def test_routes_called_matches_what_the_source_calls():
                      if isinstance(value, Route) and value in HttpBrokerClient.ROUTES_CALLED}
     assert referenced == declared
     # The result-poll routes are v1-only, so not in the registry and not called.
-    assert set(in_this_core(HttpBrokerClient.ROUTES_CALLED)) == set(in_this_core(broker_routes.ALL))
+    assert set(HttpBrokerClient.ROUTES_CALLED) == set(broker_routes.ALL)

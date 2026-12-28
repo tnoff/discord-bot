@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.16] - 2026-12-28
+
+### Changed
+
+- Moves to core 3.99.0 and shares bundle tombstones and the guild a bundle was last updated for through the work queue, so a removal or trailing update served by another pod sees them. Each pod still reads its own first (#1431).
+
 ## [3.5.15] - 2026-12-28
 
 ### Changed
