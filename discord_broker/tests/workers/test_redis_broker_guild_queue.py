@@ -652,7 +652,7 @@ async def test_split_claim_names_the_bucket_of_the_key():
 
 
 @pytest.mark.asyncio
-async def test_finish_played_track_is_promoted_to_the_cache_then_deleted_from_the_queue():
+async def test_finish_played_track_is_promoted_to_the_cache_then_deleted_from_the_queue(caplog):
     """A played track is copied under its URL's prefix, committed by its manifest, linked, and removed from the queue bucket."""
     video_cache = _catalog()
     broker, queues = _make_split(video_cache)
@@ -673,10 +673,12 @@ async def test_finish_played_track_is_promoted_to_the_cache_then_deleted_from_th
     with patch(f'{S3}.get_file_async', side_effect=fake_get), patch(f'{S3}.upload_file_async', side_effect=fake_upload), \
             patch(f'{S3}.write_manifest', side_effect=fake_write), \
             patch(f'{S3}.delete_file_async', side_effect=lambda bucket, key: calls.append(('delete', bucket, key))):
-        await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
-        await queues.wait_for_retired()
+        with caplog.at_level(logging.INFO, logger='main'):
+            await queues.finish(GUILD, uuid, skipped=False, history_cap=5)
+            await queues.wait_for_retired()
 
     key = _cache_key('song')
+    assert f'Cached https://example.com/song as {key} for guild {GUILD}' in caplog.text
     assert calls == [('get', BUCKET, 'queue/song.pcm'),
                      ('upload', CACHE_BUCKET, key, b'pcm'),
                      ('manifest', CACHE_BUCKET, key, 'https://example.com/song', 'song'),
