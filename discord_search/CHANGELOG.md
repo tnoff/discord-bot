@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.35] - 2026-12-28
+
+### Changed
+
+- Bumped spotipy to v2.26.1
+
 ## [3.7.34] - 2026-12-28
 
 ### Changed
