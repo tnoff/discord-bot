@@ -179,7 +179,7 @@ jobs:
   bump-gateway:
     name: Trigger docker-apps bump (gateway)
     needs: push-gateway
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7b7ef2b1483b83795dd17a267d544a754fc0110e  # trigger-bump-dispatch-v1.1.0
     with:
       bump_source: discord-gateway
       image: ${{ needs.push-gateway.outputs.image }}
@@ -210,7 +210,7 @@ jobs:
   bump-dispatcher:
     name: Trigger docker-apps bump (dispatcher)
     needs: push-dispatcher
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7b7ef2b1483b83795dd17a267d544a754fc0110e  # trigger-bump-dispatch-v1.1.0
     with:
       bump_source: discord-dispatcher
       image: ${{ needs.push-dispatcher.outputs.image }}
@@ -241,7 +241,7 @@ jobs:
   bump-commands:
     name: Trigger docker-apps bump (commands)
     needs: push-commands
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7b7ef2b1483b83795dd17a267d544a754fc0110e  # trigger-bump-dispatch-v1.1.0
     with:
       bump_source: discord-commands
       image: ${{ needs.push-commands.outputs.image }}
@@ -272,7 +272,7 @@ jobs:
   bump-broker:
     name: Trigger docker-apps bump (broker)
     needs: push-broker
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7b7ef2b1483b83795dd17a267d544a754fc0110e  # trigger-bump-dispatch-v1.1.0
     with:
       bump_source: discord-broker
       image: ${{ needs.push-broker.outputs.image }}
@@ -303,7 +303,7 @@ jobs:
   bump-downloader:
     name: Trigger docker-apps bump (downloader)
     needs: push-downloader
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7b7ef2b1483b83795dd17a267d544a754fc0110e  # trigger-bump-dispatch-v1.1.0
     with:
       bump_source: discord-downloader
       image: ${{ needs.push-downloader.outputs.image }}
@@ -334,7 +334,7 @@ jobs:
   bump-search:
     name: Trigger docker-apps bump (search)
     needs: push-search
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7b7ef2b1483b83795dd17a267d544a754fc0110e  # trigger-bump-dispatch-v1.1.0
     with:
       bump_source: discord-search
       image: ${{ needs.push-search.outputs.image }}
@@ -365,7 +365,7 @@ jobs:
   bump-db:
     name: Trigger docker-apps bump (db)
     needs: push-db
-    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@51df9b52fd0599b867223e1c3a43c19ae4ee2391  # trigger-bump-dispatch-v1.0.3
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7b7ef2b1483b83795dd17a267d544a754fc0110e  # trigger-bump-dispatch-v1.1.0
     with:
       bump_source: discord-db
       image: ${{ needs.push-db.outputs.image }}
@@ -397,7 +397,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: tnoff/github-workflows/.github/workflows/techdocs-publish-oidc.yml@057fc60270d3857b4b14de0361b7e9b6ee2889a1  # techdocs-publish-oidc-v1.1.4
+    uses: tnoff/github-workflows/.github/workflows/techdocs-publish-oidc.yml@ac710a1d4dd7ff0bb4446ededb4990bb2618a040  # techdocs-publish-oidc-v1.1.5
     with:
       entity_ref: default/Component/discord-gateway
       techdocs_bucket_name: backstage_techdocs
