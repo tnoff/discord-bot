@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.99.0] - 2026-12-28
+
+### Changed
+
+- The dispatch queue fences its holds: each take of a guild's lane returns a token, refresh and release compare it, and the per-bundle execution lock is released only by its holder, so a worker whose hold lapsed cannot extend or delete the next holder's. Adds `tombstone`, `is_tombstoned`, `note_bundle_guild` and `take_bundle_guild` to `WorkQueue` (not abstract) so pods can share a removal and a bundle's guild through Redis (#1431).
+
 ## [3.98.0] - 2026-12-28
 
 ### Changed
