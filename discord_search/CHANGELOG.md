@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.34] - 2026-12-28
+
+### Changed
+
+- Bumped ytmusicapi to v1.12.5
+
 ## [3.7.33] - 2026-12-28
 
 ### Changed
