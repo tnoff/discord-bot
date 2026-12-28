@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.35] - 2026-12-28
+
+### Changed
+
+- Shortens the in-progress bundle row to `Downloading: "name"` so a near-full bundle no longer spills its last row onto a second message that lands below later bot output.
+
 ## [3.14.34] - 2026-12-28
 
 ### Changed
