@@ -40,7 +40,12 @@ priority order.
   releases the guild: back into `ready` if its lane still has work. Taking one item per
   turn means a guild with a long backlog does not starve the others.
 - `serving:{shard}:{guild}` marks a held guild. It lasts a minute and is refreshed while
-  the item runs, so a worker that dies does not hold its guild for long.
+  the item runs, so a worker that dies does not hold its guild for long. Its value is a
+  *hold token* (`{pod_id}:{random}`), new on every take. Refresh and release compare it
+  first, so a worker whose hold lapsed (a long stall, a Redis blip) cannot extend or delete
+  the hold of the worker that took the guild after it. The same holds for the per-bundle
+  execution lock. In the worst case an item that outlives its hold still runs twice; the
+  token only stops that from spreading to the next holder.
 - `RedisDispatchQueue.recover()` (run at start, then periodically) puts back a guild a dead
   worker left out of `ready`, and moves into lanes anything a pod from before the
   per-guild queues left in `queue:{shard}`.
@@ -283,11 +288,13 @@ architecture](./architecture.md#bot--cog-pod) for the complete example and
 |-------------|-----------|-----|-------------|
 | `discord_bot:dispatch:lane:{shard_id}:{guild_id}` | Sorted Set | None | One guild's work queue (`0` for items naming no guild); score = `priority×10¹²+timestamp_ms` |
 | `discord_bot:dispatch:ready:{shard_id}` | Sorted Set | None | Guilds with work and no worker; score = that guild's most urgent item |
-| `discord_bot:dispatch:serving:{shard_id}:{guild_id}` | String (pod_id) | 60 s, refreshed | A worker is serving this guild |
+| `discord_bot:dispatch:serving:{shard_id}:{guild_id}` | String (hold token) | 60 s, refreshed by the holder | A worker is serving this guild |
 | `discord_bot:dispatch:queue:{shard_id}` | Sorted Set | None | The one queue every guild used to share; only drained now (`recover()`) |
 | `discord_bot:dispatch:payload:{member}` | String (JSON) | 1 day | Work item payload |
 | `discord_bot:dispatch:result:{request_id}` | String (JSON) | 1 day | Completed fetch result |
-| `discord_bot:dispatch:executing:{bundle_key}` | String (pod_id) | 30 s | Per-bundle execution lock |
+| `discord_bot:dispatch:executing:{bundle_key}` | String (hold token) | 30 s | Per-bundle execution lock, released only by its holder |
+| `discord_bot:dispatch:tombstone:{bundle_key}` | String | 300 s | A removed bundle's key, so a trailing update served by any pod does not re-create it (written by `RedisDispatchQueue.tombstone`; the dispatcher adopts it with the next core pin) |
+| `discord_bot:dispatch:bundle_guild:{bundle_key}` | String (guild id) | 1 h | The guild a bundle was last updated for, so any pod can route its removal (same note) |
 | `discord_bot:bundle:{bundle_key}` | String (JSON) | 1 day | Persisted mutable bundle state |
 
 ### HttpDispatchClient

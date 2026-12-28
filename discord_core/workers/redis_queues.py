@@ -107,6 +107,18 @@ class RedisWorkQueue(WorkQueue):
     async def release_lock(self, bundle_key: str) -> None:
         await self._get_queue().release_lock(bundle_key)
 
+    async def tombstone(self, bundle_key: str) -> None:
+        await self._get_queue().tombstone(bundle_key)
+
+    async def is_tombstoned(self, bundle_key: str) -> bool:
+        return await self._get_queue().is_tombstoned(bundle_key)
+
+    async def note_bundle_guild(self, bundle_key: str, guild_id: int) -> None:
+        await self._get_queue().note_bundle_guild(bundle_key, guild_id)
+
+    async def take_bundle_guild(self, bundle_key: str) -> int | None:
+        return await self._get_queue().take_bundle_guild(bundle_key)
+
     async def store_result(self, request_id: str, result: dict) -> None:
         await self._get_queue().store_result(request_id, result)
 
