@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.97.0] - 2026-12-28
+
+### Changed
+
+- The broker's API moves to `/v3`, which drops the checkout, release and remove request routes and the cache cleanup and count routes (nothing called them) and answers `/v2` beside it for one release. `HttpDispatchClient.update_mutable` no longer sets `dispatch.request_id` on the caller's current span: the id matched nothing on the dispatcher's side and was an undeclared per-request attribute on the broker's server spans (#1254).
+
 ## [3.96.0] - 2026-12-28
 
 ### Changed
