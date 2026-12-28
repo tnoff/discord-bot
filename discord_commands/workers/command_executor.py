@@ -39,7 +39,7 @@ from pydantic import BaseModel
 from discord_core.types.command_envelope import CommandEnvelope
 from discord_core.types.command_wire import parse_args
 from discord_core.utils.loop_health import LoopHealth
-from discord_core.utils.otel import async_otel_span_wrapper, consumer_span
+from discord_core.utils.otel import consumer_span
 from discord_core.workers.drain import drain_tasks
 
 from discord_commands.workers.command_claims import CommandClaims
@@ -49,14 +49,15 @@ OTEL_SPAN_PREFIX = 'commands'
 
 
 class CommandOutcome(Enum):
-    '''Why a stored command was not run, the value of `command.outcome` on its `commands.drop` span.'''
+    '''Why a stored command was not run, the value of `command.outcome` on its `commands.run` span.'''
     UNREADABLE = 'unreadable'      # written by a build this one cannot read
     NO_HANDLER = 'no_handler'      # a command this build has no handler for
     INTERRUPTED = 'interrupted'    # claimed again after it started, and not safe to repeat; the user was told
     GIVEN_UP = 'given_up'          # claimed too often; the user was told
 
 
-# The deliberate ones leave the span OK; the rest are a fault of the build or of the command.
+# The deliberate one leaves the span OK; the rest are a fault of the build or of the command, and the consumer
+# error rate sees them.
 _FAULTS = frozenset({CommandOutcome.UNREADABLE, CommandOutcome.NO_HANDLER, CommandOutcome.GIVEN_UP})
 # The queue this executor consumes, as `queue_depth` names it.
 COMMANDS_QUEUE = 'commands'
@@ -179,9 +180,6 @@ class CommandExecutor:
         if reap:
             revived = await self._claims.reap()
             if revived:
-                async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.reap',
-                                                   attributes={'commands.reaped': sum(revived.values())}):
-                    pass
                 self.logger.warning(f'CommandExecutor :: put back commands held by a dead worker, guilds {sorted(revived)}')
         for guild_id in await self._claims.guilds():
             self._ensure_worker(guild_id)
@@ -240,8 +238,8 @@ class CommandExecutor:
         await self._claims.ack(guild_id, raw)
 
     async def _drop(self, outcome: CommandOutcome, attributes: dict) -> None:
-        '''Record that a stored command was not run, as a span: its rate by `command.outcome` is the count.'''
-        async with consumer_span(f'{OTEL_SPAN_PREFIX}.drop', COMMANDS_QUEUE,
+        '''A stored command that was not run still gets its `commands.run` span, saying why in `command.outcome`.'''
+        async with consumer_span(f'{OTEL_SPAN_PREFIX}.run', COMMANDS_QUEUE,
                                  attributes={'command.outcome': outcome.value, **attributes}) as span:
             if outcome in _FAULTS:
                 span.set_status(StatusCode.ERROR)

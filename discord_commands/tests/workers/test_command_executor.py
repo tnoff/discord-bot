@@ -453,13 +453,13 @@ def _named(exporter, name):
 
 
 @pytest.mark.asyncio
-async def test_a_first_run_is_a_first_delivery_and_drops_nothing(spans):
+async def test_a_first_run_is_a_first_delivery_with_no_outcome(spans):
     executor = make_executor({'hello': Recorder().handler('hello')})
     await executor.submit('hello', envelope(), NoArgs(), 'r-1')
     await settle(executor)
     (run,) = _named(spans, 'commands.run')
     assert run.attributes['command.delivery'] == 'first'
-    assert not _named(spans, 'commands.drop')
+    assert 'command.outcome' not in run.attributes
 
 
 @pytest.mark.asyncio
@@ -472,27 +472,26 @@ async def test_a_repeat_that_runs_again_is_a_rerun_delivery(spans):
     await settle(executor)
     (run,) = _named(spans, 'commands.run')
     assert run.attributes['command.delivery'] == 'rerun'
-    assert not _named(spans, 'commands.drop')
+    assert 'command.outcome' not in run.attributes
 
 
 @pytest.mark.asyncio
-async def test_a_repeat_that_is_not_run_is_dropped_as_interrupted_without_an_error(spans):
+async def test_a_repeat_that_is_not_run_is_an_interrupted_run_span_without_an_error(spans):
     claims = make_claims()
     await claims.mark_started('r-1')
     executor = make_executor({'skip': Recorder().handler('skip')}, claims)
     await claims.accept(1, 'r-1', encode('skip', envelope(), NoArgs(), 'r-1', None), 600)
     executor._ensure_worker(1)  # pylint: disable=protected-access
     await settle(executor)
-    (drop,) = _named(spans, 'commands.drop')
+    (drop,) = _named(spans, 'commands.run')
     assert drop.attributes['command.outcome'] == 'interrupted'
     assert drop.attributes['command.name'] == 'skip'
     assert drop.kind == SpanKind.CONSUMER
     assert drop.status.status_code == StatusCode.OK
-    assert not _named(spans, 'commands.run')
 
 
 @pytest.mark.asyncio
-async def test_a_command_claimed_too_often_is_dropped_as_given_up_with_an_error(spans):
+async def test_a_command_claimed_too_often_is_a_given_up_run_span_with_an_error(spans):
     claims = make_claims()
     for _ in range(MAX_CLAIMS):
         await claims.record_claim('r-1')
@@ -500,38 +499,23 @@ async def test_a_command_claimed_too_often_is_dropped_as_given_up_with_an_error(
     await claims.accept(1, 'r-1', encode('hello', envelope(), NoArgs(), 'r-1', None), 600)
     executor._ensure_worker(1)  # pylint: disable=protected-access
     await settle(executor)
-    (drop,) = _named(spans, 'commands.drop')
+    (drop,) = _named(spans, 'commands.run')
     assert drop.attributes['command.outcome'] == CommandOutcome.GIVEN_UP.value
     assert drop.attributes['command.claims'] == MAX_CLAIMS + 1
     assert drop.status.status_code == StatusCode.ERROR
 
 
 @pytest.mark.asyncio
-async def test_commands_dropped_unrun_are_spans_by_reason_and_errors(spans):
+async def test_commands_not_run_are_run_spans_by_reason_and_errors(spans):
     claims = make_claims()
     executor = make_executor({'hello': Recorder().handler('hello')}, claims)
     await claims.accept(1, 'r-1', 'not json', 600)
     await claims.accept(1, 'r-2', encode('skip', envelope(), NoArgs(), 'r-2', None), 600)
     executor._ensure_worker(1)  # pylint: disable=protected-access
     await settle(executor)
-    drops = _named(spans, 'commands.drop')
+    drops = _named(spans, 'commands.run')
     assert [d.attributes['command.outcome'] for d in drops] == ['unreadable', 'no_handler']
     assert all(d.status.status_code == StatusCode.ERROR for d in drops)
-
-
-@pytest.mark.asyncio
-async def test_commands_put_back_from_a_dead_worker_are_one_reap_span_with_their_count(spans):
-    manager = fake_manager()
-    dead = make_claims(manager, 'dead')
-    await dead.accept(1, 'r-1', encode('hello', envelope(), NoArgs(), 'r-1', None), 600)
-    await dead.accept(1, 'r-2', encode('hello', envelope(), NoArgs(), 'r-2', None), 600)
-    await dead.claim(1)
-    executor = make_executor({'hello': Recorder().handler('hello')}, make_claims(manager, 'new'))
-    await executor.start()
-    await settle(executor)
-    await executor.close()
-    (reap,) = _named(spans, 'commands.reap')
-    assert reap.attributes['commands.reaped'] == 1
 
 
 @pytest.mark.asyncio

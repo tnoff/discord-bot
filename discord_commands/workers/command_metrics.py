@@ -6,12 +6,11 @@ the export path:
     queue_depth {queue="commands", state="waiting"} - commands accepted and not yet claimed, over every guild
     queue_depth {queue="commands", state="held"}    - commands this pod has claimed and not yet acked
 
-What the executor decides is a span, not a counter: `commands.run` carries `command.delivery` (first, or
-rerun for a repeat that was safe to run again), `commands.drop` a command not run (`command.outcome`:
-unreadable, no_handler, interrupted, given_up) and `commands.reap` commands put back from a dead worker.
+What the executor decides is on its spans, not a counter: every command taken off the queue gets a `commands.run`
+span, with `command.delivery` (first, or rerun for a repeat that was safe to run again) and, for one not run,
+`command.outcome` (unreadable, no_handler, interrupted, given_up; ERROR unless it was interrupted by a restart).
 
-A depth that stays up means the workers have stopped draining. A `commands.drop` of `interrupted` or a
-`commands.reap` is a pod that died with commands in hand.
+A depth that stays up means the workers have stopped draining.
 '''
 import asyncio
 import logging

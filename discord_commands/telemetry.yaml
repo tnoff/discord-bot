@@ -855,10 +855,25 @@ spans:
         - '0'
     description: Ask the search pod to clear the YouTube Music search queue
     kind: client
-  commands.drop:
+  commands.guild_teardown:
+    attributes:
+      discord.guild:
+        unbounded: a Discord id; span attribute only, never a metric label
+      queue:
+        values:
+        - guild_teardown
+    description: Tear one guild down (clear its queues, block them, delete its bundles),
+      a job recorded in the claims and resumed by the next pod if cancelled; ERROR
+      if it failed
+    kind: consumer
+  commands.run:
     attributes:
       command.claims:
         unbounded: how many times the command was claimed; span attribute only, never a metric label
+      command.delivery:
+        values:
+        - first
+        - rerun
       command.name:
         bounded_by: the commands the commands pod registers handlers for
         max_values: 100
@@ -875,42 +890,7 @@ spans:
       queue:
         values:
         - commands
-    description: A stored command taken off the queue and not run; command.outcome says why. ERROR
-      unless it was interrupted by a restart and the user was told
-    kind: consumer
-  commands.guild_teardown:
-    attributes:
-      discord.guild:
-        unbounded: a Discord id; span attribute only, never a metric label
-      queue:
-        values:
-        - guild_teardown
-    description: Tear one guild down (clear its queues, block them, delete its bundles),
-      a job recorded in the claims and resumed by the next pod if cancelled; ERROR
-      if it failed
-    kind: consumer
-  commands.reap:
-    attributes:
-      commands.reaped:
-        unbounded: how many commands were put back; span attribute only, never a metric label
-    description: Commands put back on their guilds' lists from a worker whose lease had lapsed
-    kind: internal
-  commands.run:
-    attributes:
-      command.delivery:
-        values:
-        - first
-        - rerun
-      command.name:
-        bounded_by: the commands the commands pod registers handlers for
-        max_values: 100
-      command.request_id:
-        unbounded: one per command request; span attribute only, never a metric label
-      music.guild_id:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-      queue:
-        values:
-        - commands
-    description: Run one command taken off the command queue for a guild; command.name
-      says which
+    description: Take one command off the command queue for a guild and run it; command.name
+      says which. A command it did not run says why in command.outcome, ERROR unless
+      a restart interrupted it and the user was told
     kind: consumer
