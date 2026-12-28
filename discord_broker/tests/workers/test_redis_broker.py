@@ -1,4 +1,5 @@
 '''Tests for RedisBroker — Redis-backed media broker implementation.'''
+import logging
 import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -772,13 +773,25 @@ async def test_evict_cache_without_video_cache_removes_nothing():
 
 
 @pytest.mark.asyncio
-async def test_the_sweep_runs_with_the_cleanup_but_not_every_time():
-    '''Listing the cache is not cheap, so cleanup sweeps once per interval.'''
+async def test_the_sweep_runs_with_the_cleanup_but_not_every_time(caplog):
+    '''Listing the cache is not cheap, so cleanup sweeps once per interval. A sweep that removed something says so.'''
     broker = _split_broker(_store(evict_links=[]))
-    with patch('discord_broker.interfaces.broker_protocols.sweep_cache', return_value=3) as sweep:
+    with caplog.at_level(logging.INFO, logger='main'), \
+            patch('discord_broker.interfaces.broker_protocols.sweep_cache', return_value=3) as sweep:
         assert await broker.cache_cleanup() is True
         assert await broker.cache_cleanup() is False
     sweep.assert_awaited_once_with(broker)
+    assert 'Cache sweep removed 3 orphaned entries' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_an_eviction_that_dropped_links_says_so(caplog):
+    '''The line reaches Loki through the main logger; a quiet pass logs nothing.'''
+    broker = _split_broker(_store(evict_links=[AUDIO], links_exist=[]))
+    with caplog.at_level(logging.INFO, logger='main'), patch(f'{EVICTION}.read_manifest_at', return_value=None), \
+            patch(f'{EVICTION}.delete_entry_objects'):
+        assert await broker.evict_cache() == 1
+    assert 'Cache eviction dropped 1 links and removed 1 cached songs' in caplog.text
 
 
 # ---------------------------------------------------------------------------

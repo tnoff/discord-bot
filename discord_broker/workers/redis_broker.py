@@ -29,7 +29,8 @@ from discord_broker.workers.broker_registry import RedisBrokerRegistry
 from discord_broker.workers.cache_manifest import CacheManifest, audio_key_for, read_manifest, write_manifest
 from discord_broker.workers.media_bundle import BundleRenderer, BundleState
 
-logger = logging.getLogger(__name__)
+# 'main' is the one logger with an OTLP handler at INFO; __name__ loggers only reach root, which ships WARNING and up.
+logger = logging.getLogger('main')
 
 
 def _download_to_dict(media_download: MediaDownload) -> dict:
@@ -321,6 +322,7 @@ class RedisBroker(MediaBrokerBase):
                 linked_key = winner.audio_key
         # A failure here leaves a committed entry with no link; the sweep removes it once it is old and unused.
         await self.video_cache.touch_link(download.media_request.guild_id, linked_key, download.file_size_bytes)
+        logger.info('Broker :: Cached %s as %s for guild %s', url, linked_key, download.media_request.guild_id)
 
     async def _key_in_use(self, key: str) -> bool:
         '''True if a registry entry still points at this object key.'''
