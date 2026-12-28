@@ -272,6 +272,25 @@ spans:
         - '0'
     description: Serve or call POST /v1/dispatch/fetch_roles
     kind: client
+  POST /v1/dispatch/send:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/send
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Send a message to a channel through the dispatcher pod, which is how a command replies
+    kind: client
   POST /v1/guilds/{guild_id}/teardown:
     attributes:
       api_version:
@@ -796,6 +815,27 @@ spans:
         - '0'
     description: Ask the gateway, through the broker, to act on a guild's player (join,
       stop, move)
+    kind: client
+  POST /v3/guilds/{guild_id}/queue/clear:
+    attributes:
+      api_version:
+        values:
+        - v3
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v3/guilds/{guild_id}/queue/clear
+      http.status_code:
+        values:
+        - '200'
+      music.guild_id:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      retry_count:
+        values:
+        - '0'
+    description: Ask the broker to clear a guild's play queue, for the clear command
     kind: client
   POST /v4/search/input:
     attributes:
