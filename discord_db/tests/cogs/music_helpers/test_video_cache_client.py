@@ -3,6 +3,8 @@ from functools import partial
 import pytest
 from sqlalchemy import asc, select
 
+from discord_core.interfaces.database_protocols import VideoCacheStore
+
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 from discord_db.database import VideoCacheLink
 
@@ -12,13 +14,9 @@ from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 
 
 def test_video_cache_client_satisfies_the_store_protocol():
-    '''VideoCacheClient is the in-process VideoCacheStore: it has every link method the broker calls.
-
-    Checked by name rather than by isinstance against the Protocol, which the core this pod is pinned to may still
-    spell with the catalog methods this client no longer has.
-    '''
+    '''VideoCacheClient is the in-process VideoCacheStore: it has every link method the broker calls.'''
     store = VideoCacheClient(10, partial(async_mock_session, None))
-    assert all(callable(getattr(store, name)) for name in ('touch_link', 'evict_links', 'links_exist', 'remove_links'))
+    assert isinstance(store, VideoCacheStore)
 
 
 async def _links(fake_engine, guild_id=None):  #pylint:disable=redefined-outer-name
