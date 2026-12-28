@@ -128,7 +128,6 @@ spans:
         - /v2/downloads
       http.status_code:
         values:
-        - '200'
         - '202'
         - '409'
         - '422'
@@ -138,13 +137,8 @@ spans:
         values:
         - PutsBlocked
         - QueueFull
-      retry_count:
-        values:
-        - '0'
-    description: Serve a POST request on /v2/downloads; as a client, register a download result with the broker
-    kind:
-    - client
-    - server
+    description: Serve a POST request on /v2/downloads
+    kind: server
   POST /v2/downloads/block:
     attributes:
       api_version:
@@ -179,17 +173,36 @@ spans:
         - '422'
     description: Serve a request to drop the queued downloads
     kind: server
-  PUT /v2/requests/{uuid}/status:
+  POST /v3/downloads:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v3/downloads
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Register a download result with the broker
+    kind: client
+  PUT /v3/requests/{uuid}/status:
+    attributes:
+      api_version:
+        values:
+        - v3
       http.request.method:
         values:
         - PUT
       http.route:
         values:
-        - /v2/requests/{uuid}/status
+        - /v3/requests/{uuid}/status
       http.status_code:
         values:
         - '200'

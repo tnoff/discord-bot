@@ -98,9 +98,10 @@ def test_seams_are_separate_url_spaces_not_one():
 
     Pinned as a test so the property is recorded rather than rediscovered.
     '''
-    broker_paths = {(r.method, r.template) for r in broker_routes.ALL}
-    downloads_paths = {(r.method, r.template) for r in queue_worker_routes.DOWNLOADS.all}
-    assert broker_paths & downloads_paths == {('POST', under('discord_broker', '/downloads'))}
+    # Without the API major: the two pods are on different ones, and the property is about the path.
+    broker_paths = {(r.method, _no_major(r.template)) for r in broker_routes.ALL}
+    downloads_paths = {(r.method, _no_major(r.template)) for r in queue_worker_routes.DOWNLOADS.all}
+    assert broker_paths & downloads_paths == {('POST', '/v*/downloads')}
 
 
 def test_co_hosted_seams_do_not_collide():

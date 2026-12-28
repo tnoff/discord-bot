@@ -97,17 +97,17 @@ metrics:
     type: gauge
     unit: '1'
 spans:
-  DELETE /v2/bundles/{uuid}:
+  DELETE /v3/bundles/{uuid}:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - DELETE
       http.route:
         values:
-        - /v2/bundles/{uuid}
+        - /v3/bundles/{uuid}
       http.status_code:
         values:
         - '200'
@@ -141,17 +141,17 @@ spans:
         - '0'
     description: Serve or call GET /v1/dispatch/results/{request_id}
     kind: client
-  GET /v2/bundles:
+  GET /v3/bundles:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - GET
       http.route:
         values:
-        - /v2/bundles
+        - /v3/bundles
       http.status_code:
         values:
         - '200'
@@ -163,17 +163,17 @@ spans:
     description: List the bundles a guild has, for its pending-download count and
       for its teardown
     kind: client
-  GET /v2/guilds/{guild_id}/queue:
+  GET /v3/guilds/{guild_id}/queue:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - GET
       http.route:
         values:
-        - /v2/guilds/{guild_id}/queue
+        - /v3/guilds/{guild_id}/queue
       http.status_code:
         values:
         - '200'
@@ -184,17 +184,17 @@ spans:
         - '0'
     description: Read a guild's play queue, to see whether it has a live player
     kind: client
-  GET /v2/intents/{intent_id}/result:
+  GET /v3/intents/{intent_id}/result:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - GET
       http.route:
         values:
-        - /v2/intents/{intent_id}/result
+        - /v3/intents/{intent_id}/result
       http.status_code:
         values:
         - '200'
@@ -313,26 +313,6 @@ spans:
         - '422'
     description: Serve a POST request on /v1/guilds/{guild_id}/teardown
     kind: server
-  POST /v2/bundles:
-    attributes:
-      api_version:
-        values:
-        - v2
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v2/bundles
-      http.status_code:
-        values:
-        - '200'
-      retry_count:
-        values:
-        - '0'
-    description: Ask the broker to create the bundle that holds a command's tracks
-      and their progress row
-    kind: client
   POST /v2/downloads/block:
     attributes:
       api_version:
@@ -373,30 +353,25 @@ spans:
     description: Drop a guild's queued requests from the downloader, as its teardown's
       first step
     kind: client
-  POST /v2/guilds/{guild_id}/intents:
+  POST /v3/bundles:
     attributes:
       api_version:
         values:
-        - v2
+        - v3
       http.request.method:
         values:
         - POST
       http.route:
         values:
-        - /v2/guilds/{guild_id}/intents
+        - /v3/bundles
       http.status_code:
         values:
         - '200'
-      music.guild_id:
-        unbounded: a Discord guild id; span attribute only, never a metric label
-      music.intent.kind:
-        values:
-        - join
       retry_count:
         values:
         - '0'
-    description: Ask the gateway, through the broker, to act on a guild's player (join,
-      stop, move)
+    description: Ask the broker to create the bundle that holds a command's tracks
+      and their progress row
     kind: client
   POST /v3/database/guild_analytics/get_analytics:
     attributes:
@@ -821,6 +796,31 @@ spans:
         values:
         - '0'
     description: Call the db pod's playlist store to rename playlist
+    kind: client
+  POST /v3/guilds/{guild_id}/intents:
+    attributes:
+      api_version:
+        values:
+        - v3
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v3/guilds/{guild_id}/intents
+      http.status_code:
+        values:
+        - '200'
+      music.guild_id:
+        unbounded: a Discord guild id; span attribute only, never a metric label
+      music.intent.kind:
+        values:
+        - join
+      retry_count:
+        values:
+        - '0'
+    description: Ask the gateway, through the broker, to act on a guild's player (join,
+      stop, move)
     kind: client
   POST /v4/search/input:
     attributes:
