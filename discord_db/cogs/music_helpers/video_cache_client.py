@@ -26,13 +26,12 @@ class VideoCacheClient():
     InMemoryVideoCacheStore now would touch three repos and change nothing.
     '''
     def __init__(self, max_cache_files: int, session_generator: Callable,
-                 max_cache_size_bytes: int | None = None, storage_type: str = 'local',
+                 max_cache_size_bytes: int | None = None,
                  write_gate: WriteGate | None = None):
         self.write_gate: WriteGate = write_gate or WriteGate()
         self.max_cache_files: int = max_cache_files
         self.session_generator: Callable = session_generator
         self.max_cache_size_bytes: int | None = max_cache_size_bytes
-        self.storage_type: str = storage_type
 
     @serialized
     async def touch_link(self, guild_id: int, cache_key: str, size_bytes: int | None = None) -> bool:

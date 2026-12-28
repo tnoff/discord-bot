@@ -48,7 +48,7 @@ Configure with:
     backup.*                         — enabled, bucket, interval_seconds, retry_seconds,
                                        staging_dir, key: back the SQLite file up to object
                                        storage on a timer (see docs/db_backup.md)
-    music.download.cache             — VideoCache catalog config. Disabled or
+    music.download.cache             — cache link config. Disabled or
                                        absent means the video_cache routes are
                                        not registered at all and answer 404,
                                        which is the server's designed behaviour
@@ -163,14 +163,14 @@ def build_markov_loop(settings: dict, markov_store, session_generator):
 
 def build_video_cache_store(cache_cfg: dict, session_generator, write_gate=None):
     '''
-    Construct a VideoCacheClient if the catalog is enabled, else None.
+    Construct a VideoCacheClient if the cache is enabled, else None.
 
     Validated through MusicCacheConfig for the same reason the broker does it: a
-    bare .get('max_cache_files') yields None and crashes ready_remove's
+    bare .get('max_cache_files') yields None and crashes the eviction's
     subtraction.
 
-    **max_cache_files and storage_type are the pod's, not the caller's.** They
-    describe the catalog this tier owns, so they are read here rather than sent
+    **max_cache_files and the size ceiling are the pod's, not the caller's.** They
+    describe the links this tier owns, so they are read here rather than sent
     over the wire on every request -- sending them would let two callers disagree
     about one catalog's policy. That asymmetry with the playlist group's
     max_size, which genuinely belongs to the guild making the request, is
@@ -184,7 +184,6 @@ def build_video_cache_store(cache_cfg: dict, session_generator, write_gate=None)
         cache.max_cache_files,
         session_generator,
         max_cache_size_bytes=(max_mb * 1024 * 1024 if max_mb else None),
-        storage_type='s3',
         write_gate=write_gate,
     )
 

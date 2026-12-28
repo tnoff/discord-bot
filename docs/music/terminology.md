@@ -90,11 +90,9 @@ This document defines all key components, types, and concepts used throughout th
 - Creates `MediaDownload` objects from successful downloads
 
 ### **`VideoCacheClient`**
-- DB catalog for the video cache; manages `VideoCache` records (metadata, play counts, eviction policy)
-- Implements LRU (Least Recently Used) eviction by count and optional size limit, **per guild** (#1470): a `VideoCacheGuild` link records each guild's use of a shared `VideoCache` row, each guild's limits apply to its own links, and a row is flagged for deletion only once no guild links to it
-- Tracks `storage_type` (`'s3'` or `'local'`) per cache entry so stale entries are detected if the storage backend changes
-- On cache lookup: returns `None` and marks the entry for eviction if its `storage_type` doesn't match the current config
-- On cache write: updates `base_path` and `storage_type` in-place if an existing entry was from a different storage backend
+- The db pod's per-guild links to cached objects (#1571): each link names the object's key, its size, its use count and when it was last used; the object itself and its manifest live in the cache bucket
+- Implements LRU (Least Recently Used) eviction by count and optional size limit, **per guild** (#1470): each guild's limits apply to its own links, and the broker deletes an object only once no guild links it and nothing queued or playing holds it
+- Methods: `touch_link`, `evict_links`, `links_exist`, `remove_links`
 - All actual file operations (S3 download, local copy, delete) are handled by the broker (`RedisBroker`, `discord_broker/workers/redis_broker.py`), reached over HTTP via `HttpBrokerClient`
 - Located in `discord_db/cogs/music_helpers/video_cache_client.py`
 
