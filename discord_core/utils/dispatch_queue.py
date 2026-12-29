@@ -129,9 +129,14 @@ end
 # Take the lane's most urgent item and mark the lane as served, in one step. The item is also recorded as in
 # flight, so a worker that dies with it does not lose it. An item a previous holder left in flight (its hold
 # lapsed and recover() has not run yet) goes back in the lane first, so this take does not overwrite it.
+# A lane that is already served is not taken: the pop from ``ready`` and this take are two steps, and recover()
+# can put the lane back in ``ready`` between them. The first take to run holds the lane, the other finds it held.
 # KEYS: lane, serving, inflight, poison.
 # ARGV: serving ttl, hold token, payload key prefix, in-flight ttl, deliveries key prefix, max deliveries, poison keep.
 _TAKE = _STRANDED + '''
+if redis.call('EXISTS', KEYS[2]) == 1 then
+    return false
+end
 requeue_stranded(KEYS[3], KEYS[1], ARGV[3], ARGV[4], ARGV[5], ARGV[6], KEYS[4], ARGV[7])
 local popped = redis.call('ZPOPMIN', KEYS[1])
 if #popped == 0 then
@@ -364,7 +369,8 @@ class RedisDispatchQueue:
             _SERVING_TTL, token, f'{_PREFIX}:payload:', _PAYLOAD_TTL, f'{_PREFIX}:deliveries:', _MAX_DELIVERIES,
             _POISON_KEEP)
         if not taken:
-            # Nothing left in the lane (another pod emptied it): it is in neither set, as it should be.
+            # Nothing left in the lane (another pod emptied it), or another worker holds it already (recover() put it
+            # back in ``ready`` while this worker was between its pop and its take): the holder puts it back itself.
             return None
         _hold(self.serving_key(lane), token)
         member = taken[0]
