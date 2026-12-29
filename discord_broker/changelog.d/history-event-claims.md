@@ -1,1 +1,0 @@
-History worker: a play record is claimed (`LMOVE` onto a processing list of the process's own, kept alive by a lease) instead of popped, and put back by another broker pod if its worker is killed, so a hard kill no longer loses the play (#1609).
