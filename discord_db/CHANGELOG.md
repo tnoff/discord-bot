@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.26] - 2026-12-29
+
+### Changed
+
+- Pins `discord_core` 3.100.0, which retires the broker's `/v2` and drops the `seam_response_invalid` counter (#1254).
+
 ## [3.6.25] - 2026-12-28
 
 ### Changed
