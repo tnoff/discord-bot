@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.39] - 2026-12-29
+
+### Changed
+
+- Pins discord_core 3.101.0, which keeps the dispatch worker's taken item in flight so a hard kill repeats it instead of losing it (#1609).
+
 ## [0.23.38] - 2026-12-29
 
 ### Changed
