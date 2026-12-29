@@ -38,6 +38,7 @@ jobs:
       tests_skippable: ${{ steps.meta.outputs.tests_skippable }}
       workflows: ${{ steps.flags.outputs.workflows }}
       youtube_revision: ${{ steps.flags.outputs.youtube_revision }}
+      observability: ${{ steps.flags.outputs.observability }}
       matrix: ${{ steps.images.outputs.matrix }}
       any: ${{ steps.images.outputs.any }}
     steps:
@@ -72,6 +73,13 @@ jobs:
             echo "workflows=true" >> "$GITHUB_OUTPUT"
           else
             echo "workflows=false" >> "$GITHUB_OUTPUT"
+          fi
+          # The dashboards and alert rules Flux applies (tnoff/docker-apps#2341), and the telemetry manifests the lint
+          # checks their queries against. An empty diff runs it.
+          if [ -z "${files}" ] || printf '%s\n' "${files}" | grep -qE '^(observability/|.*telemetry\.yaml$|\.github/)'; then
+            echo "observability=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "observability=false" >> "$GITHUB_OUTPUT"
           fi
           if printf '%s\n' "${files}" | grep -qx '\.github/youtube-api-revision\.txt'; then
             echo "youtube_revision=true" >> "$GITHUB_OUTPUT"
@@ -206,6 +214,33 @@ jobs:
           set -euo pipefail
           python3 -m ci._youtube_api_contract | tee -a "${GITHUB_STEP_SUMMARY}"
 
+  # The dashboards and alert rules in observability/ (applied by Flux through tnoff/docker-apps, see #2341): every query
+  # is checked against the telemetry.yaml of the pods that emit it, the layout and uids against what the Grafana
+  # Operator needs, and the kustomization has to render.
+  observability:
+    name: Observability
+    needs: changes
+    if: needs.changes.outputs.only != 'true' && needs.changes.outputs.observability == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.15'
+
+      # 0.16.1 reads the seven pods' manifests as one: a metric several of them declare keeps every pod's label values.
+      - name: Install observability-lint
+        run: pip install "git+https://github.com/tnoff/observability-lint@v0.16.1"
+
+      - name: Lint
+        run: observability-lint check .
+
+      - name: Render what Flux applies
+        run: kubectl kustomize observability > /dev/null
+
   result:
     name: CI result
     # The stable name for the branch ruleset to require. Requiring individual jobs by name does not gate anything:
@@ -214,7 +249,7 @@ jobs:
     # one context and the jobs underneath stay free to change. `skipped` passes: the build is skipped on a PR that
     # touches no image input, and a fork PR skips the shared workflows.
     if: always()
-    needs: [changes, checks, tox, build, youtube-contract]
+    needs: [changes, checks, tox, build, youtube-contract, observability]
     # 1 vCPU runner, listed at about a third of the per-minute rate: this job only reads a git diff or aggregates results (docker-apps#1872).
     runs-on: ubuntu-slim
     steps:
@@ -225,6 +260,7 @@ jobs:
           echo "tox:          ${{ needs.tox.result }}"
           echo "build:        ${{ needs.build.result }}"
           echo "youtube:      ${{ needs.youtube-contract.result }}"
+          echo "observability: ${{ needs.observability.result }}"
 
       - name: Fail if any job failed
         if: >-
@@ -232,7 +268,8 @@ jobs:
           needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||
           needs.tox.result == 'failure' || needs.tox.result == 'cancelled' ||
           needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
-          needs.youtube-contract.result == 'failure' || needs.youtube-contract.result == 'cancelled'
+          needs.youtube-contract.result == 'failure' || needs.youtube-contract.result == 'cancelled' ||
+          needs.observability.result == 'failure' || needs.observability.result == 'cancelled'
         run: |
           echo "::error::One or more CI jobs did not pass."
           exit 1

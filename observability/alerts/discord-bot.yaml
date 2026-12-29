@@ -1,0 +1,532 @@
+# The alert rules for what the Discord pods emit themselves (tnoff/docker-apps#2341), in the Discord system folder (uid
+# system-discord, owned by tnoff/docker-apps). They read the metrics every pod declares in its telemetry.yaml
+# (worker_healthy, server_up, queue_depth, queue_oldest_wait_seconds, pod_lifecycle_phase) and the collector's span metrics.
+# Pod, sidecar, Redis, volume and smoke-test alerts read what the platform reports and stay in tnoff/docker-apps with that
+# folder.
+#
+# Ported from the Default Alerts group in docker-apps monitoring/grafana/rules.yaml, with their thresholds, windows and
+# no-data states unchanged. The uids are new on purpose (discord-bot-<name>): the old ones are tombstoned there, and a
+# tombstone naming a uid an operator rule also uses is refused by Grafana and crash-loops it.
+#
+# Not ported, because the metric they read is no longer emitted (the pods stopped exporting it; see the commits named):
+#   Discord DB Unreachable        pod_ready_check, retired in discord-bot#1552. A database that cannot answer shows as
+#                                 Discord Worker Down on db_server, as errors on the db SERVER spans (the platform's
+#                                 trace-error-rate-server rule reads them) and as the pod leaving the Service.
+#   Discord Pod Drain Near Grace  pod_lifecycle_drain_seconds, retired in discord-bot#1513: the phase gauge says it.
+#                                 Discord Pod Ended Without Draining is the alert for a drain that ran out of time.
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaAlertRuleGroup
+metadata:
+  name: discord-bot
+spec:
+  name: discord-bot
+  folderRef: system-discord
+  interval: 1m
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  rules:
+  - uid: discord-bot-worker-down
+    title: Discord Worker Down
+    condition: C
+    for: 10m
+    noDataState: NoData
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+    annotations:
+      summary: Discord {{ $labels.worker }} ({{ $labels.job }}) is down
+      description: Background loop or HTTP server {{ $labels.worker }} on {{ $labels.job }} has been reporting 0 (worker_healthy or server_up) for 10m -- the loop is wedged or dead, or the server is not accepting requests, not merely slow. The pod's own /health and livenessProbe restart a wedged loop, so this is the alerting half; if it does NOT clear on its own, the restart is failing too. Each loop and listener has a tile in the Health row of its component's dashboard (Discord Gateway, Commands, Broker, Dispatcher, Downloader, Search, DB). A loop that legitimately went away (retired or renamed at a cutover) stops producing a series rather than reporting 0, so it resolves rather than firing.
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 21600
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: max by (worker, job) (worker_healthy{job=~"discord-(gateway|commands|broker|dispatcher|downloader|search|db)"}) or label_replace(max by (server, job) (server_up{job=~"discord-(gateway|commands|broker|dispatcher|downloader|search|db)"}), "worker", "$1", "server", "(.*)")
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 1
+            type: lt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold
+  - uid: discord-bot-dispatch-result-backlog
+    title: Discord Dispatch Result Queue Backlog
+    condition: C
+    for: 15m
+    noDataState: OK
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+      component: db
+    annotations:
+      __dashboardUid__: discord-db
+      __panelId__: '31'
+      summary: Discord {{ $labels.queue }} queue backing up
+      description: "queue_depth (waiting) for {{ $labels.queue }} has exceeded 100 for 15m \u2014 the cog's result-consumer loop is not draining (stalled or wedged). This is the OOM-leak precursor (docs findings/2026-07-19): a full queue eventually drops results and unbounded retention climbs toward the pod limit. The heartbeat alert catches an outright-dead loop; this catches an alive-but-stalled one. Check the discord-commands pod (the markov result loop runs there) and the discord-gateway pod for a blocked consumer."
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: max by (queue) (queue_depth{job="discord-db",state="waiting",queue=~".+_result"})
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 100
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold
+  - uid: discord-bot-history-event-backlog
+    title: Discord History Event Queue Backlog
+    condition: C
+    for: 15m
+    noDataState: OK
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+      component: broker
+    annotations:
+      __dashboardUid__: discord-broker
+      __panelId__: '31'
+      summary: Discord history event queue backing up
+      description: queue_depth{queue=history_event} on the broker has exceeded 100 for 15m -- the HistoryWorker is not draining play-history events into the db pod (stalled, or the db pod / playlist store is failing). Events are durable in the broker, so nothing is lost yet, but play history and analytics lag. The history_worker loop is covered by Discord Worker Down; this catches an alive-but-stalled worker. Check the discord-broker pod logs for history_worker errors and the db pod health.
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: max by (queue) (queue_depth{job="discord-broker",queue="history_event",state="waiting"})
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 100
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold
+  - uid: discord-bot-search-expansion-backlog
+    title: Discord Search Expansion Backlog
+    condition: C
+    for: 3m
+    noDataState: OK
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+      component: search
+    annotations:
+      __dashboardUid__: discord-search
+      __panelId__: '21'
+      summary: Discord search {{ $labels.queue }} queue not draining
+      description: 'The oldest !play {{ $labels.queue }} waiting in the search pod has waited over 300s for 3m (queue_oldest_wait_seconds). !play hands its input to the search pod and returns, so nothing consumes it here means the bundle stays a placeholder row. Usual causes: the search pod has no music.download_client.url (it then runs no workers and logs ''not consuming !play inputs''), a crash loop, or a worker wedged on the downloader or broker. Inputs and tracks are durable in Redis and leases expire, so nothing is lost; check the discord-search pod logs, then the downloader and broker.'
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: max by (queue) (queue_oldest_wait_seconds{job="discord-search"})
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 300
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold
+  - uid: discord-bot-download-client-errors
+    title: Download Client Errors
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+      component: downloader
+    annotations:
+      __dashboardUid__: discord-downloader
+      __panelId__: '17'
+      summary: Discord download client error rate above 15%
+      description: "Terminal download failures on the downloader have exceeded 15% of downloader.create_source spans over the last hour. Only retry_limit_exceeded stamps the span ERROR \u2014 per-attempt retryable failures end OK, so this is a give-up rate, not the per-exit churn on the \"Download Failures by Egress Exit\" panel. Usual cause is one or more flagged Mullvad exits; identify them from the downloader logs (`Download failure ... attributed to egress exit <hostname>`) and drop them from egress_exits in apps/discord/config.yaml. The sibling Discord Download Failure Backlog rule only catches a SUSTAINED cluster-wide backlog; this one catches a high give-up ratio that never accumulates in the failure ZSET. The ratio is gated on at least 3 terminal give-ups in the hour: below that the sample is too small to mean anything, and a single ERROR span in an idle window reads as 100%."
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 43200
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: (sum(rate(traces_span_metrics_calls{service_name="discord-downloader", span_name="downloader.create_source", status_code="STATUS_CODE_ERROR"}[1h])) / sum(rate(traces_span_metrics_calls{service_name="discord-downloader", span_name="downloader.create_source"}[1h])) * 100) and (sum(increase(traces_span_metrics_calls{service_name="discord-downloader", span_name="downloader.create_source", status_code="STATUS_CODE_ERROR"}[1h])) >= 3)
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 15
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold
+  - uid: discord-bot-cache-upload-failing
+    title: Discord Cache Upload Failing
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+      component: downloader
+    annotations:
+      __dashboardUid__: discord-downloader
+      __panelId__: '20'
+      summary: Discord cache uploads to Object Storage are failing
+      description: '{{ humanize $value }} cache uploads failed in the last 30m (span downloader.upload_s3 on discord-downloader). This is Object Storage, not YouTube: read the downloader logs (service.name=discord-downloader in Loki) for the botocore error, check the pod''s rpst sidecar log (`kubectl logs -c rpst`; a failed token exchange shows there) and the discord-downloader OCI policy on the cache bucket, and look at the Telemetry/Persistence alerts for a wider Object Storage problem. Downloads fail behind this, so Download Client Errors may fire too.'
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: sum(increase(traces_span_metrics_calls{service_name="discord-downloader", span_name="downloader.upload_s3", status_code="STATUS_CODE_ERROR"}[30m]))
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 0
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold
+  - uid: discord-bot-db-backup-missing
+    title: DB Backup Missing
+    condition: C
+    for: 10m
+    noDataState: Alerting
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+      component: db
+    annotations:
+      __dashboardUid__: discord-db
+      __panelId__: '19'
+      summary: No successful discord DB backup in the last 13h
+      description: The discord-db pod has not finished a backup (db.backup.run span with OK status) in 13h; one runs every 6h. Look at the failing spans in Tempo ({name="db.backup.run" && status=error}, the s3_client.upload_file_async span under it, and a read-back error naming the key and sizes), then 'Backup ::' and 'Exception in loop runner' in the discord-db logs and the db_backup heartbeat. The object's modification time in discord_database_backups is the real proof.
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: sum(increase(traces_span_metrics_calls{service_name="discord-db", span_name="db.backup.run", status_code="STATUS_CODE_OK"}[13h]))
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 0.5
+            type: lt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold
+  - uid: discord-bot-pod-ended-undrained
+    title: Discord Pod Ended Without Draining
+    condition: C
+    for: 1m
+    noDataState: OK
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+    annotations:
+      summary: Discord {{ $labels.pod }} pod ({{ $labels.job }}) ended without finishing its drain
+      description: 'A {{ $labels.pod }} process stopped exporting pod_lifecycle_phase while its last value was below 4 (STOPPED): 1 = it was RUNNING, 2 = DRAINING, 3 = CLOSING. A pod that shuts down cleanly walks to 4 and exports it, so this is a kill, an OOM or a crash, or a drain that outlasted terminationGracePeriodSeconds (75s for most pods, 90s dispatcher, 270s downloader) and was SIGKILLed. Last value 1 means it died while serving: read `kubectl -n discord describe pod` and the previous container''s termination reason. Last value 2 or 3 means it was draining and ran out of time: read the pod''s ''Main :: ...'' lines in Loki (service.name={{ $labels.job }}) to see which drain step was still running, and compare against the grace period. Pods that rolled normally end at 4 and never match. See discord-bot docs/monitoring/loop_health.md. The alert stays for up to an hour after the pod, then resolves on its own.'
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: max by (job, pod, instance) (last_over_time(pod_lifecycle_phase{job=~"discord-.*"}[1h])) < 4 unless on(instance) pod_lifecycle_phase{job=~"discord-.*"}
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 0
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold
+  - uid: discord-bot-pod-stuck-starting
+    title: Discord Pod Stuck Starting
+    condition: C
+    for: 10m
+    noDataState: OK
+    execErrState: KeepLast
+    notificationSettings:
+      receiver: Discord
+    labels:
+      system: discord
+    annotations:
+      summary: '{{ $labels.pod }} ({{ $labels.job }}) has been STARTING for 10m and has not reached RUNNING'
+      description: 'A {{ $labels.pod }} process has exported pod_lifecycle_phase 0 (STARTING) for 10m: it is up but has not started serving. It is never Ready while it is, so a rolling update stalls on it, and the gateway is Recreate with a single replica, so a gateway stuck here means the bot is OFFLINE (the old pod is already gone). What each pod is waiting for: the gateway for Discord''s on_ready (a bad or rotated token, a gateway outage or rate limit; read service.name={{ $labels.job }} in Loki and `kubectl -n discord describe pod`); the dispatcher for bot.login; worker pods, the broker, commands and db for Redis, the startup sweeps or the database migration. The ''Main :: ...'' lines say which. A series killed mid-start lingers a few minutes, which is why this waits 10m. See discord-bot docs/monitoring/loop_health.md.'
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: mimir
+      model:
+        datasource:
+          type: prometheus
+          uid: mimir
+        editorMode: code
+        expr: count by (job, pod, instance) (pod_lifecycle_phase{job=~"discord-.*"} == 0)
+        instant: true
+        range: false
+        refId: A
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 0
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        refId: C
+        type: threshold

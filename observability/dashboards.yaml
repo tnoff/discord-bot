@@ -1,0 +1,97 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: discord-gateway
+spec:
+  uid: discord-gateway
+  folderRef: system-discord
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: discord-gateway-dashboard
+    key: discord-gateway.json
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: discord-commands
+spec:
+  uid: discord-commands
+  folderRef: system-discord
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: discord-commands-dashboard
+    key: discord-commands.json
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: discord-broker
+spec:
+  uid: discord-broker
+  folderRef: system-discord
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: discord-broker-dashboard
+    key: discord-broker.json
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: discord-dispatcher
+spec:
+  uid: discord-dispatcher
+  folderRef: system-discord
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: discord-dispatcher-dashboard
+    key: discord-dispatcher.json
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: discord-downloader
+spec:
+  uid: discord-downloader
+  folderRef: system-discord
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: discord-downloader-dashboard
+    key: discord-downloader.json
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: discord-search
+spec:
+  uid: discord-search
+  folderRef: system-discord
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: discord-search-dashboard
+    key: discord-search.json
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: discord-db
+spec:
+  uid: discord-db
+  folderRef: system-discord
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: discord-db-dashboard
+    key: discord-db.json

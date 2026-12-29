@@ -1,0 +1,7 @@
+# Read by observability-lint (tnoff/observability-lint). The collector in tnoff/docker-apps turns spans into
+# traces_span_metrics_* series; this repo declares that so the lint checks the panels here against it.
+# These are the span-metrics dimensions the collector is configured with (monitoring/collector/config.yaml):
+# a dimension named discord.guild becomes the label discord_guild.
+span_metrics:
+  enabled: true
+  extra_labels: [discord_guild, http_status_code, cache_hit, api_version, http_route, queue, origin]
