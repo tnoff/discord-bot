@@ -28,7 +28,7 @@ from discord_core.types.playlist import (
     PlaylistItemWrite,
 )
 
-from discord_commands.clients.http_playlist_store import HttpPlaylistStore
+from discord_commands.clients.http_playlist_store import HttpPlaylistStore, PlaylistNameTaken
 from discord_broker.clients.http_history_stores import HttpHistoryPlaylistStore
 from discord_db.clients.playlist_client import PlaylistClient
 from discord_db.servers.database_server import DatabaseHttpServer
@@ -116,6 +116,19 @@ def _live_store(fake_engine) -> PlaylistClient:  #pylint:disable=redefined-outer
 def _writes(*urls):
     '''Build item writes for a list of urls.'''
     return [PlaylistItemWrite(video_url=url, title=url.upper(), uploader='up') for url in urls]
+
+
+@pytest.mark.asyncio
+async def test_a_taken_name_is_a_typed_conflict_over_the_wire(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Two creates of one name: the unique constraint answers the second with a 409 from the real server, and the
+    client raises PlaylistNameTaken rather than the raw ClientResponseError or the SQL text of the old 200.'''
+    server = DatabaseHttpServer(playlist_store=_live_store(fake_engine))
+    async with TestClient(TestServer(server.build_app())) as tc:
+        client = HttpPlaylistStore(str(tc.make_url('')), session=tc.session)
+        await client.create_playlist(GUILD_ID, 'road trip')
+        with pytest.raises(PlaylistNameTaken):
+            await client.create_playlist(GUILD_ID, 'road trip')
+        assert await client.count_playlists(GUILD_ID) == 1
 
 
 def test_http_playlist_satisfies_the_protocol():
