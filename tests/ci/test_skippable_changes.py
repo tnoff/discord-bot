@@ -19,9 +19,9 @@ import ci._span_census as span_census
 from ci._config_reference import render_configuration_doc
 from ci._scratch_repo import commit, git, head_sha, init_scratch_repo
 from ci._seam_topology import render_architecture_doc
-from ci._skippable_changes import (DOC_DIRS_READ_BY_TESTS, DOCS_READ_BY_TESTS, METADATA_ONLY,
+from ci._skippable_changes import (DOC_DIRS_READ_BY_TESTS, DOCS_READ_BY_TESTS, METADATA_ONLY, OBSERVABILITY_DIR,
                                           ROOT_DOCS, Skippable, classify, edits_outside_generated_blocks,
-                                          is_documentation, main)
+                                          is_documentation, is_observability, main)
 
 
 @pytest.mark.parametrize('paths, expected', [
@@ -41,6 +41,13 @@ from ci._skippable_changes import (DOC_DIRS_READ_BY_TESTS, DOCS_READ_BY_TESTS, M
     # No generated block any more, so it is prose like the rest.
     (['docs/monitoring/metrics_reference.md'], Skippable(everything=False, tests=True)),
     (['docs/guide.md', 'catalog-info.yaml'], Skippable(everything=False, tests=False)),
+    # Dashboards and alert rules are checked by the observability job, not by a test.
+    (['observability/dashboards/discord-db.json'], Skippable(everything=False, tests=True)),
+    (['observability/alerts/discord-bot.yaml', 'observability/lint.yaml'], Skippable(everything=False, tests=True)),
+    # The manifests that lint reads are pod inputs, so a change to one runs everything.
+    (['observability/dashboards/discord-db.json', 'discord_db/telemetry.yaml'], Skippable(everything=False, tests=False)),
+    (['observability/dashboards/discord-db.json', 'discord_db/VERSION'], Skippable(everything=False, tests=False)),
+    (['observability.md'], Skippable(everything=False, tests=False)),
     # Docs a test compares against the code are inputs, not prose.
     (['docs/architecture.md'], Skippable(everything=False, tests=False)),
     (['docs/configuration.md'], Skippable(everything=False, tests=False)),
@@ -67,7 +74,7 @@ def test_every_listed_path_exists():
     root = git_diff.REPO_ROOT
     for path in DOCS_READ_BY_TESTS | ROOT_DOCS | METADATA_ONLY:
         assert (root / path).is_file(), path
-    for directory in DOC_DIRS_READ_BY_TESTS:
+    for directory in (*DOC_DIRS_READ_BY_TESTS, OBSERVABILITY_DIR):
         assert (root / directory).is_dir(), directory
 
 
@@ -140,6 +147,17 @@ def test_main_skips_tests_for_a_docs_only_change(repo, capsys):
     tmp_path, base = repo
     (tmp_path / 'docs' / 'guide.md').write_text('guide, edited\n', encoding='utf-8')
     commit(tmp_path, 'docs only')
+
+    assert main(['--base', base]) == 0
+    assert _outputs(capsys) == ['only=false', 'tests_skippable=true']
+
+
+def test_main_skips_tests_for_a_dashboard_only_change(repo, capsys):
+    '''A dashboard edit is checked by the observability job, so tox is skipped and the cheap checks are not.'''
+    tmp_path, base = repo
+    (tmp_path / 'observability' / 'dashboards').mkdir(parents=True)
+    (tmp_path / 'observability' / 'dashboards' / 'discord-db.json').write_text('{}\n', encoding='utf-8')
+    commit(tmp_path, 'dashboard only')
 
     assert main(['--base', base]) == 0
     assert _outputs(capsys) == ['only=false', 'tests_skippable=true']
@@ -331,9 +349,11 @@ def test_no_test_reads_a_file_that_skips_tox():
     '''Add a doc a test reads to DOCS_READ_BY_TESTS (or its directory to
     DOC_DIRS_READ_BY_TESTS) in ci/_skippable_changes.py, or CI will skip the
     test that checks it whenever only that file changes. A file in METADATA_ONLY skips
-    everything, so no test may read one of those either.'''
+    everything, so no test may read one of those either, and nor may a test read anything
+    under observability/: if one must, that read is what the observability job has to
+    cover, or the directory has to come off the skip list.'''
     unprotected = sorted(path for path in _paths_built_from_repo_root()
-                         if is_documentation(_probe(path)) or path in METADATA_ONLY)
+                         if is_documentation(_probe(path)) or is_observability(_probe(path)) or path in METADATA_ONLY)
     assert not unprotected, f'tests read files that skip tox: {unprotected}'
 
 
