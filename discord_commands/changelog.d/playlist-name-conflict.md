@@ -1,1 +1,0 @@
-Creating a playlist whose name two commands raced to take now says the name already exists, as the up-front check does, instead of surfacing the db pod's raw SQLAlchemy error (the db pod answers 409, read as `PlaylistNameTaken`) (#1254).
