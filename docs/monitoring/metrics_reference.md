@@ -95,6 +95,19 @@ probes, so this metric and the pod's readiness can never disagree. Every worker 
 | `history_worker` | broker pod | Records played tracks to the db pod (history playlist and analytics); replaced the bot's `post_play_processing` loop |
 | `downloader_worker` | downloader pod | Download consumer driver |
 | `command_executor` | commands pod | The executor's maintenance pass: lease refresh, guild sweep, reaping |
+| `bot` | gateway | The Discord connection: healthy while the bot is connected and ready, and a reconnect that drags on goes stale instead of reading as healthy |
+| `search_input_worker` | search pod | The `!play` input worker: expands a search input (a link, a playlist, a search string) into the tracks to queue. Its own entry, so a long expansion does not hide a dead track worker |
+| `search_track_worker` | search pod | The `!play` track worker: routes the tracks the input worker has stored. Its own entry, so one dead worker does not read healthy beside a working one |
+| `broker_metrics` | broker pod | Poller behind the broker's `queue_depth` (`download_result`, `history_event`) and its entry and bundle gauges |
+| `command_metrics` | commands pod | Poller behind `queue_depth{queue="commands"}` |
+| `dispatch_metrics` | dispatcher pod | Poller behind `queue_depth` and `queue_oldest_wait_seconds` for `dispatch` and `delete_schedule` |
+| `download_metrics` | downloader pod | Poller behind `queue_depth{queue="download"}` |
+| `search_metrics` | search pod | Poller behind `queue_depth{queue="search"}` |
+| `expansion_metrics` | search pod | Poller behind `queue_depth` for `search_input` and `search_track` |
+
+The `*_metrics` workers are the pollers that refresh the cached gauge values from Redis. They are watched because a
+poller that stops refreshing leaves its `queue_depth` frozen at the last value it read, which reads as a healthy,
+steady queue.
 
 **Usage**: alert on `worker_healthy{worker="..."} == 0`, with a `for:` window.
 
