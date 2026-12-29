@@ -70,7 +70,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "One band per background loop (worker_healthy) and HTTP listener (server_up): green while it reports 1, red at 0. The pod's own /health restarts a wedged loop; Discord Worker Down (below 1 for 10 minutes) is the alerting half. A loop that legitimately went away stops producing a series, so its band ends.",
+      "description": "One band per background loop (worker_healthy) and HTTP listener (server_up): green while it reports 1, red at 0. The pod's own /health restarts a wedged loop and nothing alerts on a band that is down yet, so look here when a pod misbehaves. A loop that legitimately went away stops producing a series, so its band ends.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -169,7 +169,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "Each process of this component through its lifecycle (0 Starting, 1 Running, 2 Draining, 3 Closing, 4 Stopped). A roll is a pod walking 1, 2, 3, 4 and a new one starting at 0 then 1; a pod that vanishes below 4 was killed. Alerts: Discord Pod Ended Without Draining, Discord Pod Stuck Starting.",
+      "description": "Each process of this component through its lifecycle (0 Starting, 1 Running, 2 Draining, 3 Closing, 4 Stopped). A roll is a pod walking 1, 2, 3, 4 and a new one starting at 0 then 1; a pod that vanishes below 4 was killed.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -365,7 +365,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "Share of spans that did not end in an error, 30 minute window (span metrics). Requests served = SERVER spans; Background work = CONSUMER spans; Outbound calls = CLIENT spans. A kind with no traffic in the window has no line.",
+      "description": "Share of spans that did not end in an error, 30 minute window (span metrics). Requests served = SERVER spans; Background work = CONSUMER spans; Outbound calls = CLIENT spans. A kind with no traffic in the window has no line. Alert: Discord DB Success Rate Low, under 95% of the SERVER and CONSUMER spans over 30 minutes (quiet under 10 spans). Discord DB Spans Missing fires when no span arrives for an hour.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -682,7 +682,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "`db.backup.run` spans per day by outcome. About four a day (every six hours) is normal; none succeeding in 13 hours is the alert DB Backup Missing, and an error is a backup that did not reach Object Storage.",
+      "description": "`db.backup.run` spans per day by outcome. About four a day (every six hours) is normal; none succeeding for many hours means the backup loop is not running, and an error is a backup that did not reach Object Storage.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -929,7 +929,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "95th percentile of span duration by http_route, the 10 busiest (span metrics).",
+      "description": "95th percentile of span duration by http_route, the 10 busiest (span metrics). Alert: Discord DB Latency High, p95 of the SERVER spans over 2s for 30 minutes.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1423,7 +1423,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "Items per queue (queue_depth): waiting = stored and unclaimed, held = taken by a worker. markov_result holds the history and emoji results the Markov loop is to consume. Alert: Discord Dispatch Result Queue Backlog (over 100 for 15 minutes). Waiting that only climbs means nothing is consuming.",
+      "description": "Items per queue (queue_depth): waiting = stored and unclaimed, held = taken by a worker. markov_result holds the history and emoji results the Markov loop is to consume. Waiting that only climbs means nothing is consuming.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1501,7 +1501,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "Age of the longest-waiting item per queue (queue_oldest_wait_seconds). Normally near zero.",
+      "description": "Age of the longest-waiting item per queue (queue_oldest_wait_seconds). Normally near zero. Alert: Discord DB Queue Stalled, oldest item over 5 minutes for 5 minutes.",
       "fieldConfig": {
         "defaults": {
           "color": {
