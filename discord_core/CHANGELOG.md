@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.102.0] - 2026-12-29
+
+### Changed
+
+- Adds `ClaimedPops` (`discord_core.utils.claimed_pops`): a claim, heartbeat, ack and reaper over a Redis queue whose pop deletes the request, so a worker killed mid-item costs a repeat rather than the item, with a delivery cap. `YoutubeMusicSearchWorkerBase` gains `holding` and `reap_claims` (no-op by default) for the search pod to use (#1609).
+
 ## [3.101.0] - 2026-12-29
 
 ### Changed
