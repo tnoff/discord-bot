@@ -1,0 +1,1 @@
+The dispatch queue records the item a worker has taken (`inflight:{shard}:{guild}`) until it is released, and `recover()` puts it back once the hold has lapsed, so a worker killed mid-item costs a repeat rather than the item. An item taken three times without finishing is dropped and logged. Delivery is now at-least-once across a hard kill (#1609, #1431).
