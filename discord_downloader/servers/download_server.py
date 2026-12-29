@@ -41,7 +41,7 @@ class DownloadHttpServer(QueueWorkerHttpServer):
     # restarted it.  The pod now publishes its consumer loop's LoopHealth under
     # the loop's own name (cli/_lib/worker_pod.py), so the two would otherwise
     # collide on this label.  Matches the search pod's existing
-    # 'youtube_music_search_server' convention.
+    # '<pod>_server' convention.
     SERVER_NAME: ClassVar[str | None] = 'downloader_server'
 
     # One SERVER span per request, opened by the base (core 3.67.0): named by route, so handlers open none.

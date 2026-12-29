@@ -71,7 +71,7 @@ metrics:
     labels:
       server:
         values:
-        - youtube_music_search_server
+        - search_server
     type: gauge
     unit: '1'
   worker_healthy:

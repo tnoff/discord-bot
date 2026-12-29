@@ -12,7 +12,7 @@ is what broke this seam twice.
 server's _serving flag, and a child whose routes are merged here never runs its
 own serve(). Left alone, every child reports is_serving False forever -- and
 QueueWorkerHttpServer builds its heartbeat gauge on exactly that, so
-`youtube_music_search_server` would read a flat 0 while the listener was up and
+`search_server` would read a flat 0 while the listener was up and
 healthy. That series is on the Discord Health dashboard and in the
 DiscordHeartbeat alert, so it would not have been a cosmetic regression. The
 composite owns the site, so it tells each child when the site is up or down; the

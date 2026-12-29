@@ -96,7 +96,7 @@ logger = logging.getLogger(__name__)
 # like it vanished exactly when the cutover happens.
 #
 # It is NOT the server's heartbeat name — QueueWorkerHttpServer publishes
-# `youtube_music_search_server` for its listener, so the pod's two liveness
+# `search_server` for its listener, so the pod's two liveness
 # signals (the consumer loop and the HTTP listener) stay distinct series.
 LOOP_SEARCH_WORKER = 'youtube_music_search'
 # The `!play` workers are different jobs, not a pool of one: each is its own entry, so the pod does not read
