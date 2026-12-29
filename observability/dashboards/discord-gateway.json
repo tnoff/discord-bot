@@ -579,7 +579,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "Voice sessions the gateway holds (voice_sessions): `player` counts music players, `voice_client` counts Discord voice connections. The two should track each other; a gap is a player without a connection or the reverse.",
+      "description": "Voice sessions the gateway holds (voice_sessions): `player` counts music players, `voice_client` counts Discord voice connections. The two should track each other, and the two gap series are the disagreement: a voice connection with no player behind it (a stranded bot, which the orphan reap should clear) and a player with no connection. Both read 0 when the stack agrees.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -647,6 +647,30 @@
           "range": true,
           "instant": false,
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "clamp_min(max(voice_sessions{job=\"discord-gateway\", tracked_by=\"voice_client\"}) - max(voice_sessions{job=\"discord-gateway\", tracked_by=\"player\"}), 0)",
+          "legendFormat": "stranded: voice_client without a player",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "clamp_min(max(voice_sessions{job=\"discord-gateway\", tracked_by=\"player\"}) - max(voice_sessions{job=\"discord-gateway\", tracked_by=\"voice_client\"}), 0)",
+          "legendFormat": "player without a voice_client",
+          "range": true,
+          "instant": false,
+          "refId": "C"
         }
       ],
       "title": "Voice sessions",
