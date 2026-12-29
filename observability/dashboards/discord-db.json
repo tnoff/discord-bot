@@ -1915,7 +1915,7 @@
     {
       "datasource": {
         "type": "loki",
-        "uid": "P8E80F9AEF21F6940"
+        "uid": "loki"
       },
       "description": "Lines discord-db logs over OTLP, by level (Loki).",
       "fieldConfig": {
@@ -1977,7 +1977,7 @@
         {
           "datasource": {
             "type": "loki",
-            "uid": "P8E80F9AEF21F6940"
+            "uid": "loki"
           },
           "editorMode": "code",
           "expr": "sum by (detected_level) (count_over_time({service_name=\"discord-db\"}[$__interval]))",
@@ -1992,7 +1992,7 @@
     {
       "datasource": {
         "type": "loki",
-        "uid": "P8E80F9AEF21F6940"
+        "uid": "loki"
       },
       "description": "WARN and above from discord-db. A line carries the trace_id of the request it was logged in: open its details to jump to the trace.",
       "gridPos": {
@@ -2017,7 +2017,7 @@
         {
           "datasource": {
             "type": "loki",
-            "uid": "P8E80F9AEF21F6940"
+            "uid": "loki"
           },
           "editorMode": "code",
           "expr": "{service_name=\"discord-db\"} | detected_level=~\"warn|error\"",
