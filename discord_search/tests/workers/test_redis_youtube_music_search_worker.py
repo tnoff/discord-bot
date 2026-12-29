@@ -70,6 +70,9 @@ class TestSearchGuildQueue(GuildQueueWorkerSuite):
     def make_request(self, guild_id=7):
         return queue_request(guild_id=guild_id)
 
+    async def pop(self, worker):
+        return await worker.get_input_nowait()
+
 
 # --------------------------------------------------------------------------- #
 # submit / pop / queue_size

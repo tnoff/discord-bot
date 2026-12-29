@@ -8,6 +8,7 @@ and the pod-side wiring by tests/cli/test_search.py.
 '''
 import asyncio
 from asyncio import QueueEmpty
+from contextlib import asynccontextmanager
 
 import pytest
 
@@ -50,6 +51,21 @@ class FakeSearchClient:
         self.backoff_waits = []
         self.submitted = []
         self.resolved = []
+        self.events = []  # what happened, in order: reap, hold, resolve, release
+
+    async def reap_claims(self):
+        '''Record that the loop looked for requests whose pod is gone.'''
+        self.events.append('reap')
+        return 0
+
+    @asynccontextmanager
+    async def holding(self, media_request):
+        '''Record the request as held for the length of the body.'''
+        self.events.append(('hold', media_request))
+        try:
+            yield
+        finally:
+            self.events.append('release')
 
     async def backoff_wait(self, shutdown_event, max_wait_seconds=None):
         '''Record the slice cap the driver asked for.'''
@@ -64,6 +80,7 @@ class FakeSearchClient:
     async def resolve(self, media_request):
         '''Return the scripted videoId, or raise the scripted 429.'''
         self.resolved.append(media_request)
+        self.events.append('resolve')
         if self.resolve_error:
             self.backoff_seconds_remaining = self.backoff_after_error
             raise self.resolve_error
@@ -318,3 +335,25 @@ async def test_run_once_drops_a_cancelled_search_whose_guild_was_torn_down(mocke
     await _cancel_mid_resolve(client, FakeBroker(), mocker)
 
     assert not client.submitted
+
+
+@pytest.mark.asyncio
+async def test_run_once_holds_the_request_for_the_whole_search_and_reaps_before_the_pop(mocker):
+    '''The claim covers resolve and the hand-on, and the reaper looks before anything is popped.'''
+    request = _media_request()
+    client = FakeSearchClient(queued=[request])
+    broker = FakeBroker()
+    await _driver(client, broker, mocker).run_once(asyncio.Event())
+    assert client.events == ['reap', ('hold', request), 'resolve', 'release']
+    assert broker.track_queue.resolved == [request]
+
+
+@pytest.mark.asyncio
+async def test_run_once_releases_the_hold_when_the_search_is_retried(mocker):
+    '''A 429 puts the request back itself, so the claim ends with it.'''
+    request = _media_request()
+    client = FakeSearchClient(queued=[request], resolve_error=YoutubeMusicRetryException('429'),
+                              backoff_after_error=30)
+    assert await _driver(client, FakeBroker(), mocker).run_once(asyncio.Event()) is False
+    assert client.events[-1] == 'release'
+    assert client.submitted

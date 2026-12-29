@@ -40,11 +40,12 @@ from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import YoutubeMusicRetryException
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import parse_media_request
+from discord_core.utils.claimed_pops import ClaimedPops
 
 from discord_core.interfaces.youtube_music_search_protocols import YoutubeMusicSearchWorkerBase
 from discord_core.workers.wake_signal import WakeSignal
 from discord_core.workers.redis_guild_queue import (
-    RedisGuildBlockMixin,
+    RedisClaimMixin, RedisGuildBlockMixin,
     build_status_snapshot, collect_queue_sizes, drain_guild_zset, oldest_queued_age, redis_pop_lock,
 )
 
@@ -61,13 +62,16 @@ WAKE_KEY = 'discord_bot:ytmusic_search:wake'
 # has to cover work that did not (a token that could not be written).
 IDLE_WAIT_SECONDS = 5.0
 REQUEST_TTL_SECONDS = 86400  # 24h fallback so abandoned items eventually expire
+# A popped request is kept under a claim until its search ends (ClaimedPops), so a pod killed mid-search costs
+# a repeat rather than the request.
+CLAIMS_PREFIX = 'discord_bot:ytmusic_search'
 WAIT_TTL_SECONDS_MULTIPLIER = 4  # wait_until expires after wait_period * 4 * multiplier
 FAILURE_TTL_SECONDS = 600  # 10 min — matches FailureQueue.max_age_seconds default
 
 _DEFAULT_FAILURE_SUMMARY = '0 failures in queue'
 
 
-class RedisYoutubeMusicSearchWorker(RedisGuildBlockMixin, YoutubeMusicSearchWorkerBase):
+class RedisYoutubeMusicSearchWorker(RedisClaimMixin, RedisGuildBlockMixin, YoutubeMusicSearchWorkerBase):
     '''
     Multi-pod YouTube-Music search engine backed by Redis ZSET queues.
 
@@ -89,6 +93,7 @@ class RedisYoutubeMusicSearchWorker(RedisGuildBlockMixin, YoutubeMusicSearchWork
         '''
         super().__init__(*args, **kwargs)
         self._manager = redis_manager
+        self._claims = ClaimedPops(redis_manager, CLAIMS_PREFIX)
         self._wake = WakeSignal(redis_manager, WAKE_KEY)
         # Per-pod caches for the sync properties, refreshed by the async hooks.
         self._failure_summary_cache = _DEFAULT_FAILURE_SUMMARY
@@ -121,8 +126,9 @@ class RedisYoutubeMusicSearchWorker(RedisGuildBlockMixin, YoutubeMusicSearchWork
 
     async def _round_robin_pop(self) -> tuple[int, str, str | None] | None:
         '''
-        Pick the guild with the oldest last_popped_ts, ZPOPMIN one request, rotate
-        that guild to the back (or drop it when emptied), and GET+DEL the payload.
+        Pick the guild with the oldest last_popped_ts, ZPOPMIN one request, claim its payload (see
+        ``ClaimedPops``) and delete it from the queue, then rotate that guild to the back (or drop it when
+        emptied).
         Returns (guild_id, request_uuid, raw) or None.  Caller holds _pop_lock.
         '''
         client = self._manager.client
@@ -137,13 +143,13 @@ class RedisYoutubeMusicSearchWorker(RedisGuildBlockMixin, YoutubeMusicSearchWork
                 await client.zrem(GUILDS_KEY, guild_id)
                 continue
             request_uuid = popped[0][0]
+            # Claimed straight after the pop, before the rotation below: a kill between the two is the
+            # only window in which the request is in neither place.
+            raw = await self.take_payload(self._request_key(request_uuid), request_uuid)
             if await client.zcard(guild_queue) == 0:
                 await client.zrem(GUILDS_KEY, guild_id)
             else:
                 await client.zadd(GUILDS_KEY, {guild_id: self._now_seconds()})
-            request_key = self._request_key(request_uuid)
-            raw = await client.get(request_key)
-            await client.delete(request_key)
             return int(guild_id), request_uuid, raw
 
     # ------------------------------------------------------------------

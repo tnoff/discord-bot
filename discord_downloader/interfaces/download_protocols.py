@@ -20,7 +20,7 @@ seam.
 import asyncio
 from abc import ABC, abstractmethod
 from asyncio import QueueEmpty, sleep
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -602,6 +602,22 @@ class DownloadWorkerBase(ABC):
             media_request.span_context = capture_span_context()
         await self._enqueue_request(guild_id, media_request, priority=priority)
 
+    @asynccontextmanager
+    async def holding(self, media_request: MediaRequest):
+        '''
+        Run the body with ``media_request`` held as in progress, so a pod killed in it loses nothing.
+
+        A queue whose pop deletes the request (the Redis worker) overrides this to keep a claim on it,
+        refreshed while the body runs and removed when it ends. A queue in a process's own memory dies
+        with it, so it has nothing to hold.
+        '''
+        del media_request
+        yield
+
+    async def reap_claims(self) -> int:
+        '''Queue again the requests whose pod is gone, and return how many. Nothing to do by default.'''
+        return 0
+
     async def _wait_for_work(self, shutdown_event: asyncio.Event) -> None:
         '''
         Wait out an empty queue before the loop runner calls run() again.
@@ -660,6 +676,7 @@ class DownloadWorkerBase(ABC):
         # something has to look. This is the only place that runs regardless of
         # which dequeue branch is taken below.
         await self._promote_ready_retries()
+        await self.reap_claims()
         if self.backoff_seconds_remaining:
             try:
                 media_request = await self._dequeue_direct()
@@ -691,7 +708,8 @@ class DownloadWorkerBase(ABC):
                                  attributes=media_request_attributes(media_request),
                                  span_contexts=[media_request.span_context],
                                  parent=media_request.trace_parent) as span:
-            await self._process(media_request, span)
+            async with self.holding(media_request):
+                await self._process(media_request, span)
 
     async def _process(self, media_request: MediaRequest, span) -> None:
         '''
