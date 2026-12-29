@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.6.32] - 2026-12-29
+
+### Changed
+
+- The pod disposes its database engine in CLOSING, on the event loop that owns its pooled connections, instead of after the loop has returned, so a pod roll closes them cleanly rather than relying on the post-exit release (#1254).
+
+## [3.6.31] - 2026-12-29
+
+### Changed
+
+- Creating a playlist whose name is taken answers 409 with a plain sentence instead of a 200 envelope carrying the raw SQLAlchemy error. A 409 is the caller's answer, so it is not an error span and not retried; any other store failure is unchanged (#1254).
+
 ## [3.6.30] - 2026-12-29
 
 ### Changed

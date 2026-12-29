@@ -29,8 +29,10 @@ be one transaction. Over HTTP the check-then-act version is not merely racy, it
 is racy across processes with a network hop in the gap.
 '''
 import logging
+from http import HTTPStatus
 from typing import List
 
+from aiohttp import ClientResponseError
 from pydantic import BaseModel
 
 from discord_core.utils.discord_context import DiscordContextNaming
@@ -48,6 +50,11 @@ from discord_core.types.playlist import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class PlaylistNameTaken(Exception):
+    '''The db pod answered 409: the guild already has a playlist with that name. Two creates racing get here; the
+    command checks first, so a person never does. Not a store failure, and never retried.'''
 
 
 class HttpPlaylistStore(HttpStoreBase):
@@ -148,10 +155,17 @@ class HttpPlaylistStore(HttpStoreBase):
 
         guild_id : Discord guild id
         name : Playlist name
+
+        Raises PlaylistNameTaken when the guild already has a playlist of that name.
         '''
         async with self._span('create_playlist', {DiscordContextNaming.GUILD.value: guild_id}):
-            result = await self._call('create_playlist', GuildNameRequest(
-                guild_id=guild_id, name=name).model_dump(mode='json'))
+            try:
+                result = await self._call('create_playlist', GuildNameRequest(
+                    guild_id=guild_id, name=name).model_dump(mode='json'))
+            except ClientResponseError as exc:
+                if exc.status == HTTPStatus.CONFLICT:
+                    raise PlaylistNameTaken(name) from exc
+                raise
         return self._validate(PlaylistEntry, result)
 
     async def delete_playlist(self, playlist_id: int) -> bool:

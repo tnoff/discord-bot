@@ -3,7 +3,8 @@ The database seam's contract: the persistence tier's stores, one POST route per 
 
 Every route answers 200, failures included: the body is a ``DatabaseResponse`` with a ``result`` or an ``error``.
 ``result`` is ``Any`` on the wire model, so each route here gets a response model of its own with ``result`` typed to
-what the store method returns. Only a request that cannot be read is a 422, and it is never retried.
+what the store method returns. A request that cannot be read is a 422, and it is never retried. The one other status
+is create_playlist's 409, a name already taken: the caller's answer, not a store failure, so it carries no envelope.
 
 The request bodies are `discord_core` types (`types/database_requests.py`, keyed by `REQUESTS`), so this table only
 adds the summaries and the type of each ``result``. Both ends read it: the db pod's server is proved against it
@@ -29,15 +30,18 @@ def _title(name: str) -> str:
     return ''.join(part.capitalize() for part in name.split('_'))
 
 
-def _row(group, name: str, result, summary: str):
-    '''One route: its request model from core, the type of its ``result``, and what it does.'''
+def _row(group, name: str, result, summary: str, *extra_replies):
+    '''One route: its request model from core, the type of its ``result``, and what it does.
+
+    extra_replies : replies beyond the 200 and 422 every route has.
+    '''
     response: type[BaseModel] = create_model(
         f'{_title(group.name)}{_title(name)}Response', __base__=DatabaseResponse, result=(result | None, None))
     route = group.routes[name]
     return route, Contract(
         summary, request=REQUESTS.get((group.name, name)),
         replies=(reply(200, response, doc='The `result`, or an `error` when the store failed.'),
-                 reply(422, doc='A required field is missing or has the wrong shape.')))
+                 reply(422, doc='A required field is missing or has the wrong shape.'), *extra_replies))
 
 
 CONTRACTS = dict([
@@ -54,7 +58,8 @@ CONTRACTS = dict([
     _row(PL, 'get_playlist_by_name', PlaylistEntry, 'One playlist by name, or null.'),
     _row(PL, 'get_history_playlist', PlaylistEntry, "A guild's history playlist, or null."),
     _row(PL, 'ensure_history_playlist', int, "The id of a guild's history playlist, creating it if absent."),
-    _row(PL, 'create_playlist', PlaylistEntry, 'Make a playlist and return it.'),
+    _row(PL, 'create_playlist', PlaylistEntry, 'Make a playlist and return it.',
+         reply(409, doc='A playlist with that name already exists in the guild. Not retried, and not an error span.')),
     _row(PL, 'delete_playlist', bool, 'Drop a playlist and its items.'),
     _row(PL, 'rename_playlist', bool, 'Rename a playlist.'),
     _row(PL, 'mark_queued', bool, 'Stamp when a playlist was last queued.'),

@@ -318,7 +318,7 @@ def test_run_database_schedules_the_loop(mocker):
 
     database_cli.run_database('server', 'health')
 
-    main_loop.assert_called_once_with('server', 'health', None, None, None)
+    main_loop.assert_called_once_with('server', 'health', None, None, None, None)
     run_loop.assert_called_once_with(main_loop.return_value)
 
 
@@ -353,7 +353,7 @@ def test_migrations_run_before_anything_is_built(mocker, fake_engine):  # pylint
         lambda: order.append('engine') or fake_engine
     )
     mocker.patch.object(database_cli, 'run_database',
-                        side_effect=lambda *_args: order.append('serve'))
+                        side_effect=lambda *_args, **_kwargs: order.append('serve'))
 
     database_cli.run(_settings(), _GeneralConfig(run_migrations=True))
 
@@ -439,6 +439,13 @@ def test_the_markov_loop_needs_the_dispatcher_url(mocker, fake_engine):  # pylin
     run_database.assert_not_called()
 
 
+def test_the_engine_is_handed_to_the_runner_to_dispose(mocker, fake_engine):  # pylint: disable=redefined-outer-name
+    '''The pod disposes its engine in CLOSING, so the runner is given the engine run() built.'''
+    run_database = _patch_process_collaborators(mocker, fake_engine)
+    database_cli.run(_settings(), _GeneralConfig())
+    assert run_database.call_args.kwargs['db_engine'] is fake_engine
+
+
 def test_the_markov_loop_is_built_on_the_local_store(mocker, fake_engine):  # pylint: disable=redefined-outer-name
     run_database = _patch_process_collaborators(mocker, fake_engine)
     settings = _markov_settings(dispatch_http_url='http://dispatcher:8084')
@@ -467,12 +474,18 @@ async def test_main_loop_walks_the_pod_lifecycle_and_stops_the_loops_with_the_se
     worker.stop = mocker.AsyncMock(side_effect=lambda: seen.setdefault('backup stop', POD_LIFECYCLE.phase))
     dispatcher = mocker.Mock()
     dispatcher.close = mocker.AsyncMock(side_effect=lambda: seen.setdefault('dispatcher close', POD_LIFECYCLE.phase))
+    engine = mocker.Mock()
+    engine.dispose = mocker.AsyncMock(side_effect=lambda: seen.setdefault('engine dispose', POD_LIFECYCLE.phase))
     captured = capture_signals(mocker)
 
-    await asyncio.gather(database_cli.main_loop(server, None, [loop], dispatcher, worker), fire_sigterm(captured))
+    await asyncio.gather(database_cli.main_loop(server, None, [loop], dispatcher, worker, engine),
+                         fire_sigterm(captured))
 
+    # The engine goes in CLOSING, after the loops and the server have drained, on the loop that owns its connections.
     assert seen == {'loop start': Phase.STARTING, 'loop stop': Phase.DRAINING, 'backup stop': Phase.DRAINING,
-                    'server drain': Phase.DRAINING, 'dispatcher close': Phase.CLOSING}
+                    'server drain': Phase.DRAINING, 'dispatcher close': Phase.CLOSING,
+                    'engine dispose': Phase.CLOSING}
+    engine.dispose.assert_awaited_once_with()
     assert POD_LIFECYCLE.phase == Phase.STOPPED
     # Filed under the name its health server files the pod under, which is the pod's service name
     # without the discord- prefix: it was 'database' until the pod label was made to match the job label.
