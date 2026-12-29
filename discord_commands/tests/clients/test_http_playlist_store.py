@@ -10,13 +10,14 @@ over a real store is tests/integration/commands_to_db/.
 from datetime import datetime, timezone
 
 import pytest
+from aiohttp import ClientResponseError
 
 from discord_core.exceptions import DatabaseUnavailable
 from discord_core.routes import database as database_routes
 from discord_core.types.playlist import (PlaylistEntry, PlaylistItemAddOutcome, PlaylistItemAddStatus,
                                          PlaylistItemEntry, PlaylistItemWrite)
 
-from discord_commands.clients.http_playlist_store import HttpPlaylistStore
+from discord_commands.clients.http_playlist_store import HttpPlaylistStore, PlaylistNameTaken
 
 from testing.contracts.stub import serving
 from testing.db_client_support import answer, answering, failing
@@ -79,6 +80,23 @@ async def test_a_playlist_is_found_and_made_by_guild_and_name():
         assert await _client(tc).get_playlist_by_name(GUILD, 'mix') is None
         assert await _client(tc).create_playlist(GUILD, 'mix') == PLAYLIST
     assert stub.calls_to(by_name) == stub.calls_to(create) == [{'guild_id': GUILD, 'name': 'mix'}]
+
+
+@pytest.mark.asyncio
+async def test_a_409_on_create_is_a_taken_name_and_other_failures_pass_through():
+    '''The contract's 409 becomes PlaylistNameTaken. Any other status the contract declares for the route (a 422) is
+    still the aiohttp error, so only a conflict is read as "the name is taken".'''
+    create = ROUTES['create_playlist']
+    stub = answering(create, PLAYLIST)
+    stub.script(create, status=409)
+    async with serving(stub) as tc:
+        with pytest.raises(PlaylistNameTaken):
+            await _client(tc).create_playlist(GUILD, 'mix')
+    stub.script(create, status=422)
+    async with serving(stub) as tc:
+        with pytest.raises(ClientResponseError) as caught:
+            await _client(tc).create_playlist(GUILD, 'mix')
+    assert caught.value.status == 422
 
 
 @pytest.mark.asyncio

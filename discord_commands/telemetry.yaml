@@ -556,6 +556,8 @@ spans:
       http.status_code:
         values:
         - '200'
+        - '409'
+        - '422'
       retry_count:
         values:
         - '0'
