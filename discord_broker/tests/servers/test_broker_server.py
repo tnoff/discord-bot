@@ -42,7 +42,7 @@ class TestServerUpObservations:
         server = _make_server(_make_broker())
         (observation,) = server.server_up_observations()
         assert observation.value == 0
-        assert observation.attributes == {'server': 'broker'}
+        assert observation.attributes == {'server': 'broker_server'}
 
     def test_reports_one_while_serving(self, mocker):
         '''While the server reports serving, server_up is 1 under server="broker".'''
@@ -51,7 +51,7 @@ class TestServerUpObservations:
                             new_callable=PropertyMock, return_value=True)
         (observation,) = server.server_up_observations()
         assert observation.value == 1
-        assert observation.attributes == {'server': 'broker'}
+        assert observation.attributes == {'server': 'broker_server'}
 
 
 @pytest.mark.asyncio

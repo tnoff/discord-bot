@@ -284,7 +284,7 @@ async def test_main_loop_publishes_the_loop_heartbeat_gauge(mocker):
     The pod publishes its consumer loop's heartbeat, under the loop's own name.
 
     Without this the only heartbeat series the pod emitted was the HTTP server's
-    (`youtube_music_search_server`), which reports is_serving — the TCP site is up,
+    (`search_server`), which reports is_serving — the TCP site is up,
     not that the loop is turning — so a wedged loop read green in Mimir until the
     liveness probe restarted the pod. It also means the cog's
     `youtube_music_search` series MOVES job labels at the MR 6 cutover instead of

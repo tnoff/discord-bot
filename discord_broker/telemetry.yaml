@@ -113,7 +113,7 @@ metrics:
     labels:
       server:
         values:
-        - broker
+        - broker_server
     type: gauge
     unit: '1'
   worker_healthy:

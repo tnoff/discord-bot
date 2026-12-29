@@ -45,7 +45,7 @@ class YoutubeMusicSearchHttpServer(QueueWorkerHttpServer):
     and keeps a later split to a new Deployment plus one config URL — renaming a
     live cross-pod route would itself be a skew-sensitive change.
 
-    The heartbeat is labelled `youtube_music_search_server`, not
+    The heartbeat is labelled `search_server`, not
     `youtube_music_search`: the latter is already the bot cog's search-loop
     heartbeat (cogs/music.py LOOP_YOUTUBE_MUSIC_SEARCH), and reusing it would put
     two different things — a cog loop and a pod's HTTP listener — on one series.
@@ -53,7 +53,7 @@ class YoutubeMusicSearchHttpServer(QueueWorkerHttpServer):
 
     ROUTES: ClassVar[QueueWorkerRoutes] = queue_worker_routes.YTMUSIC
     SPAN_PREFIX: ClassVar[str] = 'youtube_music_search'
-    SERVER_NAME: ClassVar[str | None] = 'youtube_music_search_server'
+    SERVER_NAME: ClassVar[str | None] = 'search_server'
 
     # One SERVER span per request, opened by the base (core 3.67.0): named by route, so handlers open none.
     TRACE_REQUESTS = True

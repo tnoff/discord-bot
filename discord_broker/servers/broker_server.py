@@ -53,7 +53,7 @@ class BrokerHttpServer(GuildQueueHandlersMixin, GatewayIntentHandlersMixin, Aioh
 
     # The server-up gauge's name, which core's AiohttpServerBase publishes: the broker pod's HTTP server was
     # invisible on the dashboard until it had one, and its outage only surfaced as the loops that call it dying.
-    SERVER_NAME = 'broker'
+    SERVER_NAME = 'broker_server'
 
     # One SERVER span per request, opened by the base (core 3.67.0): named by route, so handlers open none.
     TRACE_REQUESTS = True

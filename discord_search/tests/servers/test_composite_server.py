@@ -4,7 +4,7 @@ CompositeHttpServer — one listener, several route families.
 The heartbeat propagation tests are the reason this class exists, so they assert
 the gauge the pod actually publishes rather than the flag behind it: a child
 merged into a composite used to report is_serving False forever, which would have
-made `youtube_music_search_server` read a flat 0 on the Discord Health dashboard
+made `search_server` read a flat 0 on the Discord Health dashboard
 and in the DiscordHeartbeat alert while the listener was up and healthy.
 '''
 import asyncio

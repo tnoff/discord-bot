@@ -232,7 +232,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "server_up for youtube_music_search_server: 1 while its HTTP listener accepts requests. Alert: Discord Worker Down (below 1 for 10 minutes).",
+      "description": "server_up for search_server: 1 while its HTTP listener accepts requests. Alert: Discord Worker Down (below 1 for 10 minutes).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -299,14 +299,14 @@
             "uid": "mimir"
           },
           "editorMode": "code",
-          "expr": "max(server_up{job=\"discord-search\", server=\"youtube_music_search_server\"})",
+          "expr": "max(server_up{job=\"discord-search\", server=\"search_server\"})",
           "instant": true,
           "legendFormat": "__auto",
           "range": false,
           "refId": "A"
         }
       ],
-      "title": "youtube_music_search_server listener",
+      "title": "search_server listener",
       "type": "stat"
     },
     {

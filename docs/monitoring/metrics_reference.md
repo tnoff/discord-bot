@@ -115,12 +115,12 @@ gates a probe. A draining server reads `0` by design; it is not an unhealthy wor
 
 | `server` label | Emitted by |
 |----------------|------------|
-| `broker` | broker pod |
+| `broker_server` | broker pod |
 | `commands_server` | commands pod |
 | `db_server` | db pod |
 | `dispatcher_server` | dispatcher pod |
 | `downloader_server` | downloader pod |
-| `youtube_music_search_server` | search pod |
+| `search_server` | search pod |
 
 ## Traces
 

@@ -299,7 +299,7 @@
             "uid": "mimir"
           },
           "editorMode": "code",
-          "expr": "max(server_up{job=\"discord-broker\", server=\"broker\"})",
+          "expr": "max(server_up{job=\"discord-broker\", server=\"broker_server\"})",
           "instant": true,
           "legendFormat": "__auto",
           "range": false,

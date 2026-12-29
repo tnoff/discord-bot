@@ -25,7 +25,7 @@ class TestYoutubeMusicSearchHttpServer(QueueServerBase):
     submit_path = '/v3/search/ytmusic'
     request_search_type = SearchType.SEARCH
     request_search_string = 'some song name'
-    heartbeat_job = 'youtube_music_search_server'
+    heartbeat_job = 'search_server'
 
 
 def test_routes_sit_under_a_per_provider_segment():
