@@ -25,7 +25,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from random import randint, seed
 from time import time
-from typing import Callable, Protocol, runtime_checkable
+from typing import Awaitable, Callable, Protocol, runtime_checkable
 
 from discord_core.exceptions import ExitEarlyException, YoutubeMusicRetryException
 from discord_core.types.media_request import MediaRequest
@@ -210,8 +210,13 @@ class YoutubeMusicSearchWorkerBase(ABC):
         del media_request
         yield
 
-    async def reap_claims(self) -> int:
-        '''Queue again the requests whose worker is gone, and return how many. Nothing to do by default.'''
+    async def reap_claims(self, on_drop: Callable[[MediaRequest], Awaitable[None]] | None = None) -> int:
+        '''
+        Queue again the requests whose worker is gone, and return how many. Nothing to do by default.
+
+        ``on_drop`` is called with each request given up on after too many takes (see ``ClaimedPops.reap``).
+        '''
+        del on_drop
         return 0
 
     @abstractmethod
