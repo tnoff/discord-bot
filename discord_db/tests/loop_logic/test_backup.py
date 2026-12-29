@@ -13,7 +13,7 @@ from opentelemetry.trace import SpanKind, StatusCode
 from testing.tracing_support import record_spans
 
 from discord_db.loop_logic import backup as backup_module
-from discord_db.loop_logic.backup import BackupError, SqliteBackupLoop, backup_key, snapshot, snapshot_gzipped
+from discord_db.loop_logic.backup import LOOP_BACKUP, BackupError, SqliteBackupLoop, backup_key, snapshot, snapshot_gzipped
 
 LOGGER = getLogger('test')
 NOW = datetime(2026, 12, 16, 11, 30, 5, tzinfo=timezone.utc)
@@ -211,5 +211,7 @@ async def test_a_backup_is_one_span_with_the_snapshot_and_upload_under_it_and_er
     (span,) = exporter.get_finished_spans()
     assert span.name == 'db.backup.run'
     assert span.kind is SpanKind.INTERNAL
+    # The marker of a pass of a loop: the loop's own name, as `worker_healthy` reports it
+    assert span.attributes['worker'] == LOOP_BACKUP
     assert seen['span_id'] == span.context.span_id
     assert (span.status.status_code is StatusCode.ERROR) is upload_fails

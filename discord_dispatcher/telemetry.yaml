@@ -311,7 +311,10 @@ spans:
       from
     kind: internal
   delete_messages.check:
-    attributes: {}
+    attributes:
+      worker:
+        values:
+        - delete_message_check
     description: Decide whether one message is old enough, and the bot's own, to delete
     kind: internal
   dispatch_client.fetch_emojis:

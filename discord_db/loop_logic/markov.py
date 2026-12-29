@@ -7,7 +7,7 @@ from typing import Awaitable, Callable, List
 from opentelemetry.trace import SpanKind
 
 from discord_core.utils.discord_context import DiscordContextNaming
-from discord_core.utils.otel import async_otel_span_wrapper, consumer_span
+from discord_core.utils.otel import AttributeNaming, async_otel_span_wrapper, consumer_span
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult, is_not_found_error
 
 from discord_core.interfaces.database_protocols import MarkovStore
@@ -24,6 +24,10 @@ TakeLease = Callable[[], Awaitable[bool]]
 
 # The queue the result handlers consume, as `queue_depth` names it.
 RESULT_QUEUE = 'markov_result'
+
+# LoopHealth registry key and heartbeat background_job value of the scan; also the `worker` of each pass's span, so a
+# dashboard can put the loop's health beside the passes that failed.
+LOOP_MARKOV_CHECK = 'markov_check'
 
 
 def clean_message(content: str, emojis: List[dict]):
@@ -137,7 +141,8 @@ class MarkovLoop:
             return
         # The pass this replica holds the lease for: every channel's checks and the prune are under it, so the
         # periodic job is one trace rather than a span per channel with nothing joining them.
-        async with async_otel_span_wrapper('markov.scan', kind=SpanKind.INTERNAL):
+        async with async_otel_span_wrapper('markov.scan', kind=SpanKind.INTERNAL,
+                                           attributes={AttributeNaming.WORKER.value: LOOP_MARKOV_CHECK}):
             retention_cutoff = datetime.now(timezone.utc) - timedelta(days=self.history_retention_days)
             self.logger.debug(f'Entering message gather loop, using cutoff {retention_cutoff}')
 

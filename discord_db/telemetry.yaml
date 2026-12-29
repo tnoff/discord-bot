@@ -597,7 +597,10 @@ spans:
       so a caller of something that is not there is visible
     kind: server
   db.backup.run:
-    attributes: {}
+    attributes:
+      worker:
+        values:
+        - db_backup
     description: 'One SQLite backup run: copy the database and upload it to the object
       store'
     kind: internal
@@ -773,7 +776,10 @@ spans:
     description: Handle a message the markov loop must forget
     kind: internal
   markov.scan:
-    attributes: {}
+    attributes:
+      worker:
+        values:
+        - markov_check
     description: 'One markov scan pass this replica holds the lease for: every channel
       check and the prune run under it'
     kind: internal
