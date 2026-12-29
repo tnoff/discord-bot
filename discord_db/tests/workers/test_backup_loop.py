@@ -9,6 +9,7 @@ from discord_core.exceptions import DiscordBotException
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
+from testing.fakes.object_store import StubObjectStore
 from testing.pod_state_support import worker_healthy_of
 
 from discord_db.loop_logic.backup import BackupError, SqliteBackupLoop
@@ -106,6 +107,19 @@ async def test_upload_reads_the_environment_each_time_and_reads_the_object_back(
     upload.assert_awaited_once_with('b', packed, 'k.gz', config='cfg')
     head.assert_awaited_once_with('b', 'k.gz', config='cfg')
     config.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_a_snapshot_is_uploaded_and_read_back_over_the_real_client(monkeypatch, tmp_path):
+    '''The upload and the read-back go through the real s3_client against a stub store, so the spans the library opens
+    around them (`s3_client.upload_file_async`, `s3_client.head_object_async`) are ones the pod's manifest declares.'''
+    packed = tmp_path / 'k.gz'
+    packed.write_bytes(b'12345')
+    async with StubObjectStore() as store:
+        store.configure(monkeypatch)
+        assert await upload_to_store('discord_database_backups', packed, 'k.gz') is True
+    assert store.objects == {('discord_database_backups', 'k.gz'): b'12345'}
+    assert store.calls == [('PUT', 'discord_database_backups', 'k.gz'), ('HEAD', 'discord_database_backups', 'k.gz')]
 
 
 @pytest.mark.asyncio

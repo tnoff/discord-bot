@@ -6,8 +6,6 @@ from unittest.mock import Mock, patch, AsyncMock
 
 import pytest
 
-from aiohttp import web
-from aiohttp.test_utils import TestServer
 from discord.errors import ClientException
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
@@ -25,6 +23,7 @@ from testing.music_player_support import (  #pylint:disable=unused-import
     GATEWAY_ID, HoldingVoiceClient, fake_s3_download, fast_voice_client_wait, patched_audio_source,
     skip_the_playing_track, until,
 )
+from testing.fakes.object_store import StubObjectStore
 from testing.helpers import FakeChannel, fake_context, fake_media_download, FakeVoiceClient #pylint:disable=unused-import
 from testing.tracing_support import record_spans, recording_tracer
 
@@ -981,18 +980,10 @@ def test_a_track_that_is_ending_or_a_player_shutting_down_is_not_stalled(fake_co
 async def test_staging_a_track_reads_it_from_the_object_store(fake_context, monkeypatch): #pylint:disable=redefined-outer-name
     '''Staging goes through the real s3_client call, not a stand-in, so the span the library opens around the read
     (`s3_client.get_file_async`) is one the pod's manifest declares.'''
-    async def serve(request):
-        assert request.path.endswith('/track.mp3')
-        return web.Response(body=b'audio')
-
-    app = web.Application()
-    app.router.add_get('/{tail:.*}', serve)
-    async with TestServer(app) as store:
-        monkeypatch.setenv('AWS_ENDPOINT_URL_S3', str(store.make_url('')))
-        monkeypatch.setenv('AWS_ACCESS_KEY_ID', 'test-key')
-        monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'test-secret')
-        monkeypatch.setenv('S3_BACKEND', 's3')
+    async with StubObjectStore({('discord_data_queue', 'track.mp3'): b'audio'}) as store:
+        store.configure(monkeypatch)
         with with_mock_broker_player(fake_context) as player:
             staged = await player._ensure_staged(  #pylint:disable=protected-access
                 'media-uuid', 'discord_data_queue', 'track.mp3')
             assert staged.read_bytes() == b'audio'
+    assert store.calls == [('GET', 'discord_data_queue', 'track.mp3')]

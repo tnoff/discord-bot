@@ -4,7 +4,6 @@ ignore:
   - test
   scopes:
   - opentelemetry.instrumentation.
-  - s3_client
   - test
 logs:
   aiohttp.server:
@@ -301,4 +300,13 @@ spans:
   downloader.upload_s3:
     attributes: {}
     description: Upload one finished download to the object store cache
+    kind: client
+  s3_client.upload_file_async:
+    attributes:
+      bucket:
+        values:
+        - discord_data_queue
+      bytes:
+        unbounded: the size of one object; span attribute only, never a metric label
+    description: Upload a finished download to the queue bucket under a key that names its bytes (the s3_client library's own span)
     kind: client
