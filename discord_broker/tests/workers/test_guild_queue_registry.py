@@ -9,7 +9,7 @@ import pytest
 
 from discord_core.clients.redis_client import RedisManager
 
-from discord_broker.workers import guild_queue_registry
+from discord_broker.workers import guild_queue_registry, history_event_claims
 from discord_broker.workers.guild_queue_registry import (
     ENQUEUE_CLOSED,
     ENQUEUE_DUPLICATE,
@@ -742,7 +742,7 @@ async def test_records_come_out_oldest_first_and_a_retry_goes_to_the_front():
     assert (await reg.history_event_backlog())[0] == 3
     first = await reg.pop_history_event()
     assert first == {'n': 1}
-    await reg.requeue_history_event({'n': 1, 'attempts': 1})
+    await reg.retry_history_event({'n': 1, 'attempts': 1})
     assert await reg.pop_history_event() == {'n': 1, 'attempts': 1}
     assert await reg.pop_history_event() == {'n': 2}
     assert await reg.pop_history_event() == {'n': 3}
@@ -774,5 +774,68 @@ async def test_the_history_head_is_the_record_pop_takes_next_and_a_retry_goes_ba
     assert json.loads((await reg.history_event_backlog())[1]) == {'n': 1}
     first = await reg.pop_history_event()
     assert json.loads((await reg.history_event_backlog())[1]) == {'n': 2}
-    await reg.requeue_history_event(first)
+    await reg.retry_history_event(first)
     assert json.loads((await reg.history_event_backlog())[1]) == {'n': 1}
+
+
+async def _processing(client, worker_id):
+    key = f'{history_event_claims.HISTORY_PROCESSING_PREFIX}{worker_id}'
+    return [json.loads(raw) for raw in await client.lrange(key, 0, -1)]
+
+
+def _worker(client, worker_id):
+    return GuildQueueRegistry(RedisManager.from_client(client), history_worker_id=worker_id)
+
+
+@pytest.mark.asyncio
+async def test_a_record_stays_on_the_processing_list_until_it_is_acked():
+    '''A pop is a claim: the record is off the shared list but not gone, until the worker is done with it.'''
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    reg = _worker(client, 'w1')
+    await reg.finish_track(GUILD, 'u1', skipped=False, history_item={'n': 1}, history_cap=5, emit_event=True)
+    assert await reg.pop_history_event() == {'n': 1}
+    assert await _events(client) == []
+    assert await _processing(client, 'w1') == [{'n': 1}]
+    await reg.ack_history_event()
+    assert await _processing(client, 'w1') == []
+
+
+@pytest.mark.asyncio
+async def test_a_retry_swaps_the_held_record_for_its_updated_copy_in_one_step():
+    '''Neither a lost record nor a repeat of the old copy: the processing list is emptied as the new copy is queued.'''
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    reg = _worker(client, 'w1')
+    await reg.finish_track(GUILD, 'u1', skipped=False, history_item={'n': 1}, history_cap=5, emit_event=True)
+    await reg.pop_history_event()
+    await reg.retry_history_event({'n': 1, 'analytics_done': True})
+    assert await _events(client) == [{'n': 1, 'analytics_done': True}]
+    assert await _processing(client, 'w1') == []
+
+
+@pytest.mark.asyncio
+async def test_a_dead_workers_record_is_put_back_by_another_worker():
+    '''The lease of the worker that took it lapsed (its pod was killed): the next reap puts the record back first.'''
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    dead = _worker(client, 'dead')
+    live = _worker(client, 'live')
+    await dead.finish_track(GUILD, 'u1', skipped=False, history_item={'n': 1}, history_cap=5, emit_event=True)
+    await dead.finish_track(GUILD, 'u2', skipped=False, history_item={'n': 2}, history_cap=5, emit_event=True)
+    await dead.refresh_history_lease()
+    assert await dead.pop_history_event() == {'n': 1}
+    assert await live.reap_history_events() == 0  # its lease is alive
+    await client.delete(f'{history_event_claims.HISTORY_LEASE_PREFIX}dead')
+    assert await live.reap_history_events() == 1
+    assert await _processing(client, 'dead') == []
+    assert await live.pop_history_event() == {'n': 1}  # back at the end a pop takes from
+    assert await live.pop_history_event() == {'n': 2}
+
+
+@pytest.mark.asyncio
+async def test_a_worker_does_not_reap_its_own_processing_list():
+    '''Its lease may be a beat late; the record it holds is not taken from under it.'''
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    reg = _worker(client, 'w1')
+    await reg.finish_track(GUILD, 'u1', skipped=False, history_item={'n': 1}, history_cap=5, emit_event=True)
+    await reg.pop_history_event()
+    assert await reg.reap_history_events() == 0
+    assert await _processing(client, 'w1') == [{'n': 1}]

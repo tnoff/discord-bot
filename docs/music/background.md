@@ -299,15 +299,18 @@ that a track finished) moved into the broker, so recording moved with it.
 **Processing Flow**:
 1. `finish_track` (not skipped) pushes a play record onto the `history_events`
    list in Redis as the track ends
-2. The worker takes the next record and validates it (a record with no URL can
-   never be stored, so it is dropped rather than retried)
+2. The worker claims the next record (`LMOVE` onto a processing list of its own, so
+   a record it holds is not lost if it is killed) and validates it (a record with no
+   URL can never be stored, so it is dropped rather than retried)
 3. `record_play`, `ensure_history_playlist` and `record_history_item` go to the
    db pod over HTTP
 
 **Failure Handling**: Playback never waits on this. A db that is slow or down delays
 the history, not the music: records wait in Redis and are retried (up to 5 attempts
 for errors that say the db could not answer; anything else is logged and dropped).
-Delivery is at-most-once across a crash between taking a record and finishing it.
+Delivery is at-least-once across a crash between taking a record and finishing it: a pod
+that stops refreshing its lease has its record put back by another broker pod within about
+a minute (a play can be counted twice if the first pod had written it but not yet finished).
 A rollout is not a crash: on SIGTERM the broker lets the worker finish the record it
 holds (up to `TASK_DRAIN_SECONDS`, 20s) before it closes Redis and the db clients, and a
 record still unfinished after that is put back on the list.
