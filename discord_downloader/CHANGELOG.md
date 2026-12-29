@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.41] - 2026-12-29
+
+### Changed
+
+- A video that still reports "Requested format is not available" after the last retry is now a failed download (`retry_limit_exceeded`) instead of a rejection. Every exit being flagged by YouTube is not a verdict on the video, so it no longer lands under "Rejected Requests" with "Video is not available in requested format"; it gets the same retry-limit message as the bot-flag and unrecognised-error cases.
+
 ## [3.20.40] - 2026-12-29
 
 ### Changed
