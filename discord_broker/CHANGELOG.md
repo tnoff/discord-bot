@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.44] - 2026-12-29
+
+### Changed
+
+- The manifest declares the `s3_client` spans the pod makes (`s3_client.get_file_async`, `put_bytes_async`, `upload_file_async`, `delete_file_async`, `get_bytes_async`, `list_objects_async`), each observed by a test that runs the real client against a stub object store, and no longer ignores the `s3_client` scope (#1254).
+
 ## [3.14.43] - 2026-12-29
 
 ### Changed

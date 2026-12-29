@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.19] - 2026-12-29
+
+### Changed
+
+- The manifest no longer ignores the `s3_client` scope: this pod makes no object-store calls, so there is nothing of the library's to hide (#1254).
+
 ## [3.5.18] - 2026-12-29
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.38] - 2026-12-29
+
+### Changed
+
+- The manifest declares `s3_client.upload_file_async` (a finished download going to the queue bucket), observed by a test over the real client, and no longer ignores the `s3_client` scope (#1254).
+
 ## [3.20.37] - 2026-12-29
 
 ### Changed

@@ -1,1 +1,0 @@
-The manifest declares `s3_client.upload_file_async` and `s3_client.head_object_async` (the SQLite backup and its read-back), observed by a test over the real client, and no longer ignores the `s3_client` scope (#1254).
