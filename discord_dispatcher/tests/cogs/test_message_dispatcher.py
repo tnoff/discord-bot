@@ -1648,7 +1648,7 @@ async def test_remove_then_mutable_on_request_bundle_key_is_dropped(fake_context
     assert len(channel.messages) == 1
     await dispatcher._remove_mutable(key)  # pylint: disable=protected-access
     assert len(channel.messages) == 0
-    assert dispatcher._is_tombstoned(key)  # pylint: disable=protected-access
+    assert await dispatcher._is_tombstoned(key)  # pylint: disable=protected-access
 
     # A stale mutable trailing the remove must be dropped: no message, no bundle.
     await dispatcher._process_mutable(key, {  # pylint: disable=protected-access
@@ -1673,7 +1673,7 @@ async def test_remove_tombstones_even_when_store_empty(fake_context):
 
     # Remove a key that was never in the store.
     await dispatcher._remove_mutable(key)  # pylint: disable=protected-access
-    assert dispatcher._is_tombstoned(key)  # pylint: disable=protected-access
+    assert await dispatcher._is_tombstoned(key)  # pylint: disable=protected-access
 
     # A trailing mutable is still dropped.
     await dispatcher._process_mutable(key, {  # pylint: disable=protected-access
@@ -1700,7 +1700,7 @@ async def test_tombstone_does_not_apply_to_play_order_key(fake_context):
     assert len(channel.messages) == 1
     await dispatcher._remove_mutable(key)  # pylint: disable=protected-access
     assert len(channel.messages) == 0
-    assert not dispatcher._is_tombstoned(key)  # pylint: disable=protected-access
+    assert not await dispatcher._is_tombstoned(key)  # pylint: disable=protected-access
 
     # Next song re-creates and re-sends — must NOT be dropped.
     await dispatcher._process_mutable(key, {  # pylint: disable=protected-access
@@ -1723,7 +1723,7 @@ async def test_expired_tombstone_no_longer_blocks(fake_context, mocker):
 
     await dispatcher._remove_mutable(key)  # pylint: disable=protected-access
     # TTL of 0 → already expired: _is_tombstoned returns False and drops the entry.
-    assert not dispatcher._is_tombstoned(key)  # pylint: disable=protected-access
+    assert not await dispatcher._is_tombstoned(key)  # pylint: disable=protected-access
     assert key not in dispatcher._tombstones  # pylint: disable=protected-access
 
     # A later mutable is allowed to create/send again.
@@ -1746,7 +1746,7 @@ async def test_tombstone_prunes_expired_entries_when_over_threshold(mocker):
     dispatcher._tombstones['request_bundle-old2'] = loop_time - 10  # pylint: disable=protected-access
 
     # Adding a live entry pushes past the threshold and triggers the prune.
-    dispatcher._tombstone('request_bundle-new')  # pylint: disable=protected-access
+    await dispatcher._tombstone('request_bundle-new')  # pylint: disable=protected-access
 
     assert 'request_bundle-old1' not in dispatcher._tombstones  # pylint: disable=protected-access
     assert 'request_bundle-old2' not in dispatcher._tombstones  # pylint: disable=protected-access
@@ -2669,3 +2669,127 @@ def test_the_notes_of_which_guild_a_bundle_belongs_to_stay_bounded(mocker):
     for number in range(5):
         dispatcher._remember_bundle_guild(f'k{number}', number)  # pylint: disable=protected-access
     assert list(dispatcher._bundle_guilds) == ['k2', 'k3', 'k4']  # pylint: disable=protected-access
+
+
+# ---------------------------------------------------------------------------
+# Notes shared through the work queue (#1431): another pod's removal and update
+# ---------------------------------------------------------------------------
+
+async def drain_enqueues(dispatcher):
+    '''Wait for the fire-and-forget enqueues an update scheduled to reach the work queue.'''
+    await dispatcher._flush_enqueue_tasks()  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_an_update_notes_its_guild_for_the_other_pods_before_it_is_queued():
+    '''The guild is noted where every pod reads it, then the update is queued, so a removal elsewhere finds the note.'''
+    dispatcher = make_dispatcher()
+    calls = []
+    dispatcher._work_queue.note_bundle_guild = AsyncMock(side_effect=lambda *a: calls.append(('note', a)))  # pylint: disable=protected-access
+    real_enqueue = dispatcher._work_queue.enqueue_unique  # pylint: disable=protected-access
+
+    async def enqueue(member, payload, priority, overwrite=True):
+        calls.append(('enqueue', member))
+        await real_enqueue(member, payload, priority, overwrite=overwrite)
+
+    dispatcher._work_queue.enqueue_unique = enqueue  # pylint: disable=protected-access
+
+    dispatcher.update_mutable('request_bundle-1', 77, ['hello'], 5)
+    await drain_enqueues(dispatcher)
+
+    assert calls == [('note', ('request_bundle-1', 77)), ('enqueue', 'mutable:request_bundle-1')]
+
+
+@pytest.mark.asyncio
+async def test_an_update_is_queued_even_when_its_guild_cannot_be_noted(caplog):
+    '''A note that fails is logged, and the update still reaches the queue.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.note_bundle_guild = AsyncMock(side_effect=redis.exceptions.ConnectionError('gone'))  # pylint: disable=protected-access
+    with caplog.at_level('WARNING'):
+        dispatcher.update_mutable('request_bundle-1', 77, ['hello'], 5)
+        await drain_enqueues(dispatcher)
+    assert 'could not note the guild of bundle request_bundle-1' in caplog.text
+    assert (await dispatcher._work_queue.dequeue(timeout=0.1))[0] == 'mutable:request_bundle-1'  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_a_removal_uses_the_guild_another_pod_noted():
+    '''This pod never saw the update, but the pod that did left the guild in the work queue: the removal joins its lane.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.take_bundle_guild = AsyncMock(return_value=77)  # pylint: disable=protected-access
+    await dispatcher._enqueue_remove('request_bundle-1')  # pylint: disable=protected-access
+    assert await dispatcher._work_queue.dequeue(timeout=0.1) == (  # pylint: disable=protected-access
+        'remove:request_bundle-1', {'key': 'request_bundle-1', 'guild_id': 77})
+
+
+@pytest.mark.asyncio
+async def test_a_removal_falls_back_to_the_store_when_the_noted_guild_cannot_be_read(caplog, fake_context):
+    '''The shared note failing is logged and the stored bundle's guild is still tried.'''
+    guild_id = fake_context['guild'].id
+    dispatcher = make_dispatcher()
+    bundle = MessageMutableBundle(guild_id=guild_id, channel_id=fake_context['channel'].id, sticky_messages=True)
+    await dispatcher._bundle_store.save('request_bundle-1', bundle.to_dict())  # pylint: disable=protected-access
+    dispatcher._work_queue.take_bundle_guild = AsyncMock(side_effect=redis.exceptions.ConnectionError('gone'))  # pylint: disable=protected-access
+    with caplog.at_level('WARNING'):
+        await dispatcher._enqueue_remove('request_bundle-1')  # pylint: disable=protected-access
+    assert 'could not read the noted guild of bundle request_bundle-1' in caplog.text
+    assert (await dispatcher._work_queue.dequeue(timeout=0.1))[1]['guild_id'] == guild_id  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_a_removal_on_this_pod_does_not_ask_the_work_queue_for_a_guild_it_already_knows():
+    '''This pod's own note is read first, so a removal right behind an update costs no Redis read.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.take_bundle_guild = AsyncMock(return_value=99)  # pylint: disable=protected-access
+    dispatcher._remember_bundle_guild('request_bundle-1', 77)  # pylint: disable=protected-access
+    await dispatcher._enqueue_remove('request_bundle-1')  # pylint: disable=protected-access
+    dispatcher._work_queue.take_bundle_guild.assert_not_awaited()  # pylint: disable=protected-access
+    assert (await dispatcher._work_queue.dequeue(timeout=0.1))[1]['guild_id'] == 77  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_a_removal_shares_its_tombstone_with_the_other_pods():
+    '''Removing a request bundle leaves the tombstone in the work queue too, for a trailing update served elsewhere.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.tombstone = AsyncMock()  # pylint: disable=protected-access
+    await dispatcher._tombstone('request_bundle-1')  # pylint: disable=protected-access
+    dispatcher._work_queue.tombstone.assert_awaited_once_with('request_bundle-1')  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_a_tombstone_that_cannot_be_shared_still_holds_on_this_pod(caplog):
+    '''A work queue that fails the write is logged; this pod's own tombstone still blocks a trailing update.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.tombstone = AsyncMock(side_effect=redis.exceptions.ConnectionError('gone'))  # pylint: disable=protected-access
+    with caplog.at_level('WARNING'):
+        await dispatcher._tombstone('request_bundle-1')  # pylint: disable=protected-access
+    assert 'could not share the tombstone of bundle request_bundle-1' in caplog.text
+    assert await dispatcher._is_tombstoned('request_bundle-1')  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_a_trailing_update_is_dropped_when_another_pod_removed_the_bundle():
+    '''This pod has no tombstone, but the work queue says another pod removed the bundle.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.is_tombstoned = AsyncMock(return_value=True)  # pylint: disable=protected-access
+    assert await dispatcher._is_tombstoned('request_bundle-1')  # pylint: disable=protected-access
+    dispatcher._work_queue.is_tombstoned.assert_awaited_once_with('request_bundle-1')  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_only_request_bundles_ask_the_work_queue_for_a_tombstone():
+    '''Other keys (play_order-) are never tombstoned, so reading one costs no Redis call.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.is_tombstoned = AsyncMock(return_value=True)  # pylint: disable=protected-access
+    assert not await dispatcher._is_tombstoned('play_order-1')  # pylint: disable=protected-access
+    dispatcher._work_queue.is_tombstoned.assert_not_awaited()  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_tombstone_is_treated_as_none_and_logged(caplog):
+    '''A work queue that cannot answer must not stop a bundle from updating: it reads as not tombstoned.'''
+    dispatcher = make_dispatcher()
+    dispatcher._work_queue.is_tombstoned = AsyncMock(side_effect=redis.exceptions.ConnectionError('gone'))  # pylint: disable=protected-access
+    with caplog.at_level('WARNING'):
+        assert not await dispatcher._is_tombstoned('request_bundle-1')  # pylint: disable=protected-access
+    assert 'could not read the tombstone of bundle request_bundle-1' in caplog.text

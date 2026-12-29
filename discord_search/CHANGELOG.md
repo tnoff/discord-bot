@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.37] - 2026-12-28
+
+### Changed
+
+- Moves to core 3.99.0, which fences the dispatch queue's lane holds and bundle locks (#1431).
+
 ## [3.7.36] - 2026-12-28
 
 ### Changed

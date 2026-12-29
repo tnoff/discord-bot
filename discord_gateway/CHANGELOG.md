@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.17.109] - 2026-12-29
+
+### Changed
+
+- Drops the `cache_filesystem_max_bytes` and `cache_filesystem_used_bytes` gauges (#1254). They were only registered when the gateway had no storage bucket and a dedicated mount, which is the old local mode; under object storage they never existed, and the cache is S3 objects now, so a mount's disk usage says nothing about it.
+
+## [3.17.108] - 2026-12-28
+
+### Changed
+
+- Moves to core 3.99.0, which fences the dispatch queue's lane holds and bundle locks (#1431).
+
 ## [3.17.107] - 2026-12-28
 
 ### Changed

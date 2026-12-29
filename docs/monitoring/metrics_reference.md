@@ -33,6 +33,21 @@ absence means "not held here". The per-queue gauges that predate them (`result_q
 `history_event_queue_depth`, `command_queue_depth`, `command_queue_held`, `search_expansion_queue_depth`) are emitted
 beside them until their consumers have moved.
 
+### More than one replica
+
+The dispatcher's `dispatch` and `delete_schedule` queues live in Redis and are read whole by every dispatcher pod: each
+replica polls the same keys and reports the same numbers. Any queue gauge polled from shared Redis behaves the same. At N replicas a `sum` over `job` reads N times the depth, and `held` and `queue_oldest_wait_seconds` are
+repeated the same way. Aggregate these with `max`, never `sum`:
+
+```promql
+max by (queue, state) (queue_depth{job="discord-dispatcher", queue="dispatch"})
+max by (queue)        (queue_oldest_wait_seconds{job="discord-dispatcher"})
+```
+
+One replica makes `max` and `sum` agree, so a panel or alert written with `max` keeps working when a pod is scaled up
+(#1431). Nothing queries the dispatcher's depth yet. Some panels on the downloader, broker and search queues use `sum`
+(the search alerts already use `max`); check each before scaling its pod.
+
 ## Broker result queue
 
 `result_queue_depth{result_type="download"}` is the number of completed download results sitting on the broker's
