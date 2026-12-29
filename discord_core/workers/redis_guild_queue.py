@@ -121,7 +121,7 @@ class RedisClaimMixin:
 
     Mix in BEFORE the worker base so ``holding`` and ``reap_claims`` replace the base's no-ops. The host
     class sets ``self._claims`` (a ``ClaimedPops``) and has ``submit`` and ``logger``. Its pop calls
-    ``take_payload`` where it used to GET and DELETE the request, and its consumer runs each request
+    ``pop_claimed`` (or, until it switches, ``take_payload`` after its own pop) and its consumer runs each request
     under ``holding`` and calls ``reap_claims`` once per loop.
     '''
 
@@ -131,9 +131,17 @@ class RedisClaimMixin:
         async with self._claims.holding(str(media_request.uuid)):
             yield
 
-    async def reap_claims(self) -> int:
-        '''Queue again every request whose pod stopped refreshing its claim (rate-limited inside).'''
-        return await self._claims.reap(self._requeue_stranded)
+    async def reap_claims(self, on_drop: Callable[[MediaRequest], Awaitable[None]] | None = None) -> int:
+        '''
+        Queue again every request whose pod stopped refreshing its claim (rate-limited inside).
+
+        A request taken too many times without finishing is dropped instead, and ``on_drop`` (if given) is called
+        with it, so its owner can tell whoever is still waiting on it.
+        '''
+        async def dropped(raw: str) -> None:
+            if on_drop is not None:
+                await on_drop(parse_media_request(json.loads(raw)))
+        return await self._claims.reap(self._requeue_stranded, dropped)
 
     async def _requeue_stranded(self, raw: str) -> None:
         '''Put back a request a dead pod was working, unless its guild was torn down meanwhile.'''
@@ -147,7 +155,9 @@ class RedisClaimMixin:
         '''
         Read a popped request's payload, claim it, and delete it from the queue; None if it expired.
 
-        Claimed before it is deleted, so a kill in between leaves it in both places and not in neither.
+        Claimed before it is deleted, so a kill in between leaves it in both places and not in neither. The
+        pods still call this after their own ZPOPMIN; ``pop_claimed`` replaces both steps, and this goes once the
+        pods pin a core that has it.
         '''
         client = self._manager.client
         raw = await client.get(request_key)
@@ -155,6 +165,28 @@ class RedisClaimMixin:
             await self._claims.claim(request_uuid, raw)
         await client.delete(request_key)
         return raw
+
+    async def pop_claimed(self, guild_queue: str, request_key: Callable[[str], str]) -> tuple[str, str | None] | None:
+        '''
+        Take the head of a guild's queue and keep it under a claim; ``(request_uuid, raw)``, or None when empty.
+
+        ``raw`` is None for a request whose payload expired. The claim is written while the request is still in
+        the queue, and the queue entry is removed after, so a kill at any point leaves the request in the queue,
+        in the claim, or both (the reaper queues a request of the last kind again, in the same place, so it is
+        not run twice for it). The caller holds the pop lock: an entry already taken by another pod is skipped.
+        '''
+        client = self._manager.client
+        while True:
+            head = await client.zrange(guild_queue, 0, 0)
+            if not head:
+                return None
+            request_uuid = head[0]
+            raw = await client.get(request_key(request_uuid))
+            if raw is not None:
+                await self._claims.claim(request_uuid, raw)
+            if await client.zrem(guild_queue, request_uuid):
+                await client.delete(request_key(request_uuid))
+                return request_uuid, raw
 
 
 POP_LOCK_TTL_SECONDS = 10

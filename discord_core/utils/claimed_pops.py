@@ -10,8 +10,9 @@ request ``in_flight`` until its 24 h expiry. A claim keeps the item in Redis for
 - ``holding`` keeps the expiry ahead of now while the worker runs the item, and removes the claim when it ends
   cleanly (or is cancelled, which puts the request back itself). It leaves the claim alone when the worker raises,
   so the reaper tries the request again.
-- ``reap`` hands every request whose expiry passed to a callback to queue again. One taken ``max_deliveries``
-  times without finishing is dropped and logged, so a request that kills its worker does not loop.
+- ``reap`` hands every request whose expiry passed to a callback to queue again, and only then forgets the claim, so
+  a reaper killed halfway leaves the claim for the next reap. One taken ``max_deliveries`` times without finishing
+  is dropped and logged, and handed to a second callback so its owner can be told.
 
 Delivery is at-least-once: a worker that stalls past the lease without dying can have its request run twice.
 '''
@@ -31,6 +32,9 @@ DEFAULT_REAP_INTERVAL_SECONDS = 30.0
 _REAP_BATCH = 50
 # The payload outlives any lease; this only bounds one the reaper never reached.
 _CLAIM_TTL_SECONDS = 86400
+# One reaper at a time per claim: the first to set ``{prefix}:reaping:{id}`` queues the request again, and the key
+# lapses on its own, so a reaper killed halfway is not waited on for long.
+_REAP_LOCK_SECONDS = 30
 
 
 class ClaimedPops:
@@ -43,6 +47,7 @@ class ClaimedPops:
         self._claims_key = f'{prefix}:claims'
         self._claim_prefix = f'{prefix}:claim:'
         self._deliveries_key = f'{prefix}:deliveries'
+        self._reaping_prefix = f'{prefix}:reaping:'
         self._lease = lease_seconds
         self._max_deliveries = max_deliveries
         self._reap_interval = reap_interval_seconds
@@ -93,12 +98,18 @@ class ClaimedPops:
             with suppress(asyncio.CancelledError):
                 await beat
 
-    async def reap(self, requeue: Callable[[str], Awaitable[None]], force: bool = False) -> int:
+    async def reap(self, requeue: Callable[[str], Awaitable[None]],
+                   drop: Callable[[str], Awaitable[None]] | None = None, force: bool = False) -> int:
         '''
         Hand each request whose claim expired to ``requeue(raw)`` and return how many were handed.
 
         Runs at most once per ``reap_interval_seconds`` unless ``force``. A request taken ``max_deliveries``
-        times is dropped and logged instead. A claim whose payload is gone is dropped silently.
+        times is logged and handed to ``drop(raw)`` instead, if given. A claim whose payload is gone is dropped
+        silently.
+
+        The claim is forgotten after ``requeue`` returns, not before: a reaper killed in between leaves it for
+        the next reap, which queues the request again (the same request, the same place in its queue, so
+        twice is not twice). A claim whose worker took the request again meanwhile is left alone.
         '''
         now = time.time()
         if not force and now < self._next_reap:
@@ -111,21 +122,40 @@ class ClaimedPops:
             score = await client.zscore(self._claims_key, request_id)
             if score is None or score > now:
                 continue  # refreshed or acked since the range was read
-            if not await client.zrem(self._claims_key, request_id):
-                continue  # another pod's reaper took it
-            claim_key = f'{self._claim_prefix}{request_id}'
-            raw = await client.get(claim_key)
-            deliveries = int(await client.hget(self._deliveries_key, request_id) or 0)
-            await client.delete(claim_key)
-            if raw is None:
-                await client.hdel(self._deliveries_key, request_id)
-                continue
-            if deliveries >= self._max_deliveries:
-                await client.hdel(self._deliveries_key, request_id)
-                logger.error('Dropped %s, taken %d times without finishing: %s', request_id, deliveries, raw)
-                continue
-            logger.warning('Putting back %s, its worker is gone (taken %d of %d times)', request_id, deliveries,
-                           self._max_deliveries)
-            await requeue(raw)
-            handed += 1
+            if not await client.set(f'{self._reaping_prefix}{request_id}', '1', nx=True, ex=_REAP_LOCK_SECONDS):
+                continue  # another pod's reaper has it
+            handed += await self._reap_one(request_id, now, requeue, drop)
+            await client.delete(f'{self._reaping_prefix}{request_id}')
         return handed
+
+    async def _reap_one(self, request_id: str, now: float, requeue: Callable[[str], Awaitable[None]],
+                        drop: Callable[[str], Awaitable[None]] | None) -> int:
+        '''Queue one lapsed claim again, or drop it. Returns 1 if it was handed to ``requeue``.'''
+        client = self._manager.client
+        claim_key = f'{self._claim_prefix}{request_id}'
+        raw = await client.get(claim_key)
+        deliveries = int(await client.hget(self._deliveries_key, request_id) or 0)
+        if raw is None:
+            await self._forget(request_id)
+            return 0
+        if deliveries >= self._max_deliveries:
+            await self._forget(request_id)
+            logger.error('Dropped %s, taken %d times without finishing: %s', request_id, deliveries, raw)
+            if drop is not None:
+                await drop(raw)
+            return 0
+        logger.warning('Putting back %s, its worker is gone (taken %d of %d times)', request_id, deliveries,
+                       self._max_deliveries)
+        await requeue(raw)
+        score = await client.zscore(self._claims_key, request_id)
+        if score is not None and score <= now:  # not taken again since
+            await client.zrem(self._claims_key, request_id)
+            await client.delete(claim_key)
+        return 1
+
+    async def _forget(self, request_id: str) -> None:
+        '''Remove a claim and its delivery count.'''
+        client = self._manager.client
+        await client.zrem(self._claims_key, request_id)
+        await client.delete(f'{self._claim_prefix}{request_id}')
+        await client.hdel(self._deliveries_key, request_id)

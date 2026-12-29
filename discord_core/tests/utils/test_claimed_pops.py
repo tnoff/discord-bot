@@ -161,14 +161,48 @@ async def test_reap_skips_a_claim_refreshed_after_the_range_was_read(claims, red
 
 
 @pytest.mark.asyncio
-async def test_reap_leaves_a_claim_another_reaper_took(claims, redis_client, mocker):
-    '''The removal returns 0 because the other pod got there first: this pod does not requeue it too.'''
+async def test_reap_leaves_a_claim_another_reaper_has(claims, redis_client):
+    '''Another pod's reaper holds the claim's reaping key: this pod does not queue it again too.'''
     await claims.claim('r1', 'raw')
     await _lapse(redis_client, 'r1')
-    mocker.patch.object(redis_client, 'zrem', mocker.AsyncMock(return_value=0))
+    await redis_client.set('q:reaping:r1', '1', ex=30)
     handed = []
     assert await claims.reap(_collect(handed)) == 0
     assert not handed
+
+
+@pytest.mark.asyncio
+async def test_a_reaper_killed_after_queueing_leaves_the_claim_for_the_next_reap(claims, redis_client):
+    '''The claim is forgotten only after the request is queued again, so a kill in between loses nothing.'''
+    await claims.claim('r1', 'raw')
+    await _lapse(redis_client, 'r1')
+
+    async def killed(raw):
+        del raw
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await claims.reap(killed)
+    assert await redis_client.get('q:claim:r1') == 'raw'  # still there
+    await redis_client.delete('q:reaping:r1')  # the dead reaper's key lapses
+    handed = []
+    assert await claims.reap(_collect(handed), force=True) == 1
+    assert handed == ['raw']
+
+
+@pytest.mark.asyncio
+async def test_a_claim_taken_again_while_it_is_queued_is_not_forgotten(claims, redis_client):
+    '''A worker took the request again before the reaper finished: its claim stays.'''
+    await claims.claim('r1', 'raw')
+    await _lapse(redis_client, 'r1')
+
+    async def taken_again(raw):
+        del raw
+        await claims.claim('r1', 'raw')
+
+    assert await claims.reap(taken_again) == 1
+    assert await redis_client.get('q:claim:r1') == 'raw'
+    assert await redis_client.zscore(CLAIMS, 'r1') > 1.0
 
 
 @pytest.mark.asyncio
@@ -187,13 +221,15 @@ async def test_reap_drops_a_claim_whose_payload_is_gone(claims, redis_client):
 async def test_a_request_taken_too_often_is_dropped_and_logged(claims, redis_client, caplog):
     '''Three takes that never finished: the fourth reap drops it instead of queueing it again.'''
     handed = []
+    dropped = []
     returned = []
     for _ in range(3):
         await claims.claim('r1', 'raw')
         await _lapse(redis_client, 'r1')
-        returned.append(await claims.reap(_collect(handed), force=True))
+        returned.append(await claims.reap(_collect(handed), _collect(dropped), force=True))
     assert returned == [1, 1, 0]
     assert handed == ['raw', 'raw']
+    assert dropped == ['raw']
     assert 'Dropped r1, taken 3 times without finishing' in caplog.text
     assert await redis_client.hget(DELIVERIES, 'r1') is None
 

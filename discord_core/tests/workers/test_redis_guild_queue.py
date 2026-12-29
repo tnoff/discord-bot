@@ -224,7 +224,7 @@ def _claim_stub(redis_client):
 
 
 @pytest.mark.asyncio
-async def testtake_payload_claims_the_request_before_it_is_deleted(claim_stub, redis_client):
+async def test_take_payload_claims_the_request_before_it_is_deleted(claim_stub, redis_client):
     '''The payload ends up under the claim, and no longer under its queue key.'''
     request = make_request()
     await claim_stub.enqueue(request, 1.0)
@@ -235,10 +235,69 @@ async def testtake_payload_claims_the_request_before_it_is_deleted(claim_stub, r
 
 
 @pytest.mark.asyncio
-async def testtake_payload_of_an_expired_request_claims_nothing(claim_stub, redis_client):
+async def test_take_payload_of_an_expired_request_claims_nothing(claim_stub, redis_client):
     '''No payload, no claim: nothing for the reaper to find.'''
     assert await claim_stub.take_payload('qtest:request:gone', 'gone') is None
     assert await redis_client.zcard('qtest:claims') == 0
+
+
+@pytest.mark.asyncio
+async def test_pop_claimed_claims_the_request_and_takes_it_off_the_queue(claim_stub, redis_client):
+    '''The payload ends up under the claim, and neither the queue nor its payload key holds it any more.'''
+    request = make_request()
+    await claim_stub.enqueue(request, 1.0)
+    popped = await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key)
+    assert popped[0] == request.uuid
+    assert await redis_client.get(f'qtest:claim:{request.uuid}') == popped[1]
+    assert await redis_client.exists(claim_stub.request_key(request.uuid)) == 0
+    assert await claim_stub.queue_size(7) == 0
+
+
+@pytest.mark.asyncio
+async def test_pop_claimed_of_an_empty_queue_is_none(claim_stub):
+    assert await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key) is None
+
+
+@pytest.mark.asyncio
+async def test_pop_claimed_of_an_expired_request_claims_nothing(claim_stub, redis_client):
+    '''No payload, no claim: nothing for the reaper to find. The entry is still taken off the queue.'''
+    await redis_client.zadd(claim_stub.queue_key(7), {'gone': 1.0})
+    assert await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key) == ('gone', None)
+    assert await redis_client.zcard('qtest:claims') == 0
+    assert await claim_stub.queue_size(7) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_kill_between_the_claim_and_the_removal_leaves_the_request_in_both(claim_stub, redis_client, mocker):
+    '''The claim is written while the request is still queued, so there is no moment it is in neither.'''
+    request = make_request()
+    await claim_stub.enqueue(request, 1.0)
+    mocker.patch.object(redis_client, 'zrem', mocker.AsyncMock(side_effect=asyncio.CancelledError))
+    with pytest.raises(asyncio.CancelledError):
+        await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key)
+    assert await claim_stub.queue_size(7) == 1
+    assert await redis_client.get(f'qtest:claim:{request.uuid}') is not None
+
+
+@pytest.mark.asyncio
+async def test_pop_claimed_skips_an_entry_another_pod_took(claim_stub, redis_client, mocker):
+    '''The pop lock gave way and another pod removed the head first: this pod moves on to the next entry.'''
+    first, second = make_request(), make_request()
+    await claim_stub.enqueue(first, 1.0)
+    await claim_stub.enqueue(second, 2.0)
+    real = redis_client.zrem
+    calls = []
+
+    async def lose_the_first(key, member):
+        if not calls:
+            calls.append(member)
+            await real(key, member)  # the other pod
+            return 0
+        return await real(key, member)
+
+    mocker.patch.object(redis_client, 'zrem', lose_the_first)
+    popped = await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key)
+    assert popped[0] == second.uuid
 
 
 @pytest.mark.asyncio
@@ -246,7 +305,7 @@ async def test_a_request_whose_pod_died_is_submitted_again(claim_stub, redis_cli
     '''The claim ran out: the reaper submits the request again, as a new submission would be.'''
     request = make_request()
     await claim_stub.enqueue(request, 1.0)
-    await claim_stub.take_payload(claim_stub.request_key(request.uuid), request.uuid)
+    await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key)
     await redis_client.zadd('qtest:claims', {request.uuid: 1.0})
     assert await claim_stub.reap_claims() == 1
     assert claim_stub.submitted == [(7, request.uuid, None)]
@@ -257,7 +316,7 @@ async def test_a_request_of_a_torn_down_guild_is_dropped_by_the_reaper(claim_stu
     '''A guild blocked while its pod was dead is not revived by the reaper.'''
     request = make_request()
     await claim_stub.enqueue(request, 1.0)
-    await claim_stub.take_payload(claim_stub.request_key(request.uuid), request.uuid)
+    await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key)
     await claim_stub.block_guild(7)
     await redis_client.zadd('qtest:claims', {request.uuid: 1.0})
     with caplog.at_level('INFO', logger='qtest'):
@@ -271,7 +330,37 @@ async def test_holding_a_request_acks_its_claim_when_the_body_ends(claim_stub, r
     '''A request that was worked and finished leaves no claim behind.'''
     request = make_request()
     await claim_stub.enqueue(request, 1.0)
-    await claim_stub.take_payload(claim_stub.request_key(request.uuid), request.uuid)
+    await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key)
     async with claim_stub.holding(request):
         assert await redis_client.zscore('qtest:claims', request.uuid) is not None
+    assert await redis_client.zcard('qtest:claims') == 0
+
+
+@pytest.mark.asyncio
+async def test_a_request_dropped_after_its_takes_is_reported(claim_stub, redis_client):
+    '''The reaper gives up on a request that keeps killing its pod, and tells the caller which one.'''
+    request = make_request()
+    await claim_stub.enqueue(request, 1.0)
+    await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key)
+    await redis_client.hset('qtest:deliveries', request.uuid, 3)
+    await redis_client.zadd('qtest:claims', {request.uuid: 1.0})
+    reported = []
+
+    async def on_drop(dropped):
+        reported.append(dropped.uuid)
+
+    assert await claim_stub.reap_claims(on_drop) == 0
+    assert reported == [request.uuid]
+    assert not claim_stub.submitted
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_request_is_not_reported_without_a_callback(claim_stub, redis_client):
+    '''A host that does not care to hear of drops still has them logged and cleared.'''
+    request = make_request()
+    await claim_stub.enqueue(request, 1.0)
+    await claim_stub.pop_claimed(claim_stub.queue_key(7), claim_stub.request_key)
+    await redis_client.hset('qtest:deliveries', request.uuid, 3)
+    await redis_client.zadd('qtest:claims', {request.uuid: 1.0})
+    assert await claim_stub.reap_claims() == 0
     assert await redis_client.zcard('qtest:claims') == 0
