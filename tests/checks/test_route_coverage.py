@@ -52,9 +52,6 @@ def _server_spans(pod: str) -> set[str]:
 
 
 SERVED = _served_by_pod()
-#: The ytmusic submit route, which no pod serves any more but the pinned core's registry still lists; the pin bump
-#: that follows the release takes this away (#1254).
-SERVED['search'] -= {'POST /v*/search/ytmusic'}
 
 
 @pytest.mark.parametrize('pod', sorted(SERVED))

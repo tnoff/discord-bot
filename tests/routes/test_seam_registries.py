@@ -210,11 +210,6 @@ def _on_the_wire(seam: str, entry: str) -> str:
                                      else 'discord_search')
     return f'{method} {under(pod, path)}'
 
-#: Routes this checkout's core no longer lists but the pinned one still does; the pin bump that follows the release
-#: takes this away.
-_DROPPED_STILL_IN_THE_PIN = {'POST /v*/search/ytmusic'}
-
-
 def _no_major(path: str) -> str:
     '''`path` without its API major.'''
     return re.sub(r'/v\d+(?=/)', '/v*', path)
@@ -226,10 +221,8 @@ def _no_major(path: str) -> str:
 ])
 def test_wire_paths_are_unchanged(seam, registry):
     '''A rename here is a cross-pod protocol change, not a refactor.'''
-    # Without the API major: a route held at an older major beside its pod's current one (ytmusic submit, #1254)
-    # keeps its path in the pinned core and moves in this checkout's, and what is checked here is the protocol.
-    actual = {_no_major(f'{r.method} {r.template}') for r in registry.ALL} - _DROPPED_STILL_IN_THE_PIN
-    assert actual == {_no_major(_on_the_wire(seam, entry)) for entry in EXPECTED_WIRE_PATHS[seam]}
+    actual = {f'{r.method} {r.template}' for r in registry.ALL}
+    assert actual == {_on_the_wire(seam, entry) for entry in EXPECTED_WIRE_PATHS[seam]}
 
 
 def test_the_commands_seam_is_one_parameterised_post_and_the_teardown():
