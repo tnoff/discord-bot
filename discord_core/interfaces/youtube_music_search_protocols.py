@@ -21,6 +21,7 @@ time.
 '''
 import asyncio
 from abc import ABC, abstractmethod
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from random import randint, seed
 from time import time
@@ -197,6 +198,21 @@ class YoutubeMusicSearchWorkerBase(ABC):
         Async (unlike a plain in-memory get_nowait) so a Redis-backed subclass can
         do its pop I/O inline, mirroring DownloadWorkerBase.get_input_nowait.
         '''
+
+    @asynccontextmanager
+    async def holding(self, media_request: MediaRequest):
+        '''
+        Run the body with ``media_request`` held as in progress, so a worker killed in it loses nothing.
+
+        What a Redis-backed queue does with this: see ``ClaimedPops.holding``. A queue that cannot lose a
+        popped request (one in a process's own memory dies with it) has nothing to hold.
+        '''
+        del media_request
+        yield
+
+    async def reap_claims(self) -> int:
+        '''Queue again the requests whose worker is gone, and return how many. Nothing to do by default.'''
+        return 0
 
     @abstractmethod
     async def block_guild(self, guild_id: int) -> bool:
