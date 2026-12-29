@@ -214,3 +214,14 @@ def test_search_client_protocol_accepts_a_full_implementation_only():
     assert isinstance(ConformingSearchClient(), YoutubeMusicSearchClient)
     assert not isinstance(MissingMostOfTheSurface(), YoutubeMusicSearchClient)
     assert not isinstance(object(), YoutubeMusicSearchClient)
+
+
+@pytest.mark.asyncio
+async def test_a_queue_with_nothing_to_hold_runs_the_body_and_reaps_nothing():
+    '''The defaults for a queue that cannot lose a popped request: holding is transparent, reaping is zero.'''
+    worker, _, _ = make_worker([])
+    ran = []
+    async with worker.holding(make_request()):
+        ran.append(True)
+    assert ran == [True]
+    assert await worker.reap_claims() == 0
