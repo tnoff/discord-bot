@@ -36,6 +36,7 @@ from discord_downloader.utils.integrations.egress_pool import (
 
 from testing.tracing_support import record_spans
 from testing.fakes.asyncio_download_worker import AsyncioDownloadWorker
+from testing.fakes.object_store import StubObjectStore
 from testing.fakes.stub_peer import StubPeer
 from testing.helpers import fake_source_dict, generate_fake_context
 
@@ -489,24 +490,25 @@ async def test_prepare_source_s3_mode():
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_prepare_source_s3_mode_split_buckets_uploads_under_the_queue_prefix():
-    '''With a cache bucket configured the song waits in the queue bucket as queue/<file>; this pod never uploads to the cache bucket.'''
+async def test_prepare_source_s3_mode_split_buckets_uploads_under_the_queue_prefix(monkeypatch):
+    '''With a cache bucket configured the song waits in the queue bucket as queue/<file>; this pod never uploads to the
+    cache bucket. The upload is the real s3_client call against a stub store, so the span the library opens around it
+    (`s3_client.upload_file_async`) is one the pod's manifest declares.'''
     with NamedTemporaryFile(delete=False, suffix='.mp3') as tmp_file:
         download_path = Path(tmp_file.name)
     pcm_path = download_path.with_suffix('.pcm')
     pcm_path.write_bytes(b'pcm data')
     fake_context = generate_fake_context()
     x = make_download_client(MockYTDLP(fake_file_path=download_path),
-                             bucket_name='queue-bucket', cache_bucket_name='cache-bucket')
+                             bucket_name='discord_data_queue', cache_bucket_name='discord_data_cache')
     y = fake_source_dict(fake_context)
-    with patch('discord_downloader.interfaces.download_protocols.upload_file_async', return_value=True) as upload_mock:
+    queue_key = key_with_digest(f'queue/{pcm_path.name}', content_digest(b'pcm data'))
+    async with StubObjectStore() as store:
+        store.configure(monkeypatch)
         with patch('discord_downloader.interfaces.download_protocols.edit_audio_file', return_value=pcm_path):
             result = await x.create_source(y, 3)
     assert result.status.success
-    upload_mock.assert_called_once()
-    assert upload_mock.call_args[0][0] == 'queue-bucket'
-    queue_key = key_with_digest(f'queue/{pcm_path.name}', content_digest(b'pcm data'))
-    assert str(upload_mock.call_args[0][2]) == queue_key
+    assert store.objects == {('discord_data_queue', queue_key): b'pcm data'}
     assert result.file_name == Path(queue_key)
 
 

@@ -4,7 +4,6 @@ ignore:
   - test
   scopes:
   - opentelemetry.instrumentation.
-  - s3_client
   - test
 logs:
   discord_core.clients.http_dispatch_client:

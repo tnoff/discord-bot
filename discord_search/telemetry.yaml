@@ -2,7 +2,6 @@ doc: ../docs/monitoring/telemetry/search.md
 ignore:
   scopes:
   - opentelemetry.instrumentation.
-  - s3_client
   - test
 logs:
   discord_core.cli._lib.worker_pod:

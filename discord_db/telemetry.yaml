@@ -5,7 +5,6 @@ ignore:
   - asyncio
   scopes:
   - opentelemetry.instrumentation.
-  - s3_client
   - test
 logs:
   alembic.runtime.migration:
@@ -778,6 +777,26 @@ spans:
     description: 'One markov scan pass this replica holds the lease for: every channel
       check and the prune run under it'
     kind: internal
+  s3_client.head_object_async:
+    attributes:
+      bucket:
+        values:
+        - discord_database_backups
+      found:
+        values:
+        - 'False'
+        - 'True'
+    description: Read a backup back after uploading it, to check an object of the size uploaded is there (the s3_client library's own span)
+    kind: client
+  s3_client.upload_file_async:
+    attributes:
+      bucket:
+        values:
+        - discord_database_backups
+      bytes:
+        unbounded: the size of one object; span attribute only, never a metric label
+    description: Upload the compressed SQLite snapshot to the backup bucket (the s3_client library's own span)
+    kind: client
   sql_retry.retry_db_command:
     attributes:
       retry_count:
