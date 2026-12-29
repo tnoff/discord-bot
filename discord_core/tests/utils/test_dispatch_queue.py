@@ -279,6 +279,47 @@ async def test_a_guild_is_not_given_to_a_second_worker_until_released(dispatch_q
     assert await dispatch_queue.dequeue(timeout=0.05) is None
 
 
+class _GapRedis:
+    '''A Redis client that runs ``in_gap`` right after each BZPOPMIN: a lane popped from ``ready`` and not yet taken.'''
+
+    def __init__(self, redis, in_gap):
+        self._redis = redis
+        self._in_gap = in_gap
+
+    async def bzpopmin(self, *args, **kwargs):
+        '''Pop as the client does, then let the test act before the caller's next step.'''
+        popped = await self._redis.bzpopmin(*args, **kwargs)
+        await self._in_gap()
+        return popped
+
+    def __getattr__(self, name):
+        return getattr(self._redis, name)
+
+
+@pytest.mark.asyncio
+async def test_a_lane_put_back_between_a_pop_and_its_take_is_not_served_twice(dispatch_queue, redis_client):
+    '''
+    recover() runs after a worker popped the guild and before its take, so it sees a lane nobody holds and puts it
+    back in ``ready``. Another worker takes it; the first, finding it held, takes nothing.
+    '''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    second_worker = []
+
+    async def in_the_gap():
+        assert await dispatch_queue.recover() == 1
+        second_worker.append(await dispatch_queue.dequeue(timeout=1.0))
+
+    late = RedisDispatchQueue(_GapRedis(redis_client, in_the_gap), shard_id=0, pod_id='late-pod')
+
+    assert await late.dequeue(timeout=1.0) is None
+
+    assert second_worker[0][0] == 'send:a1'
+    assert await redis_client.hget(_inflight(1), 'member') == 'send:a1'
+    assert await redis_client.zrange(_lane(1), 0, -1) == ['send:a2']
+    assert await redis_client.zscore(_READY_KEY, '1') is None  # the holder puts the lane back when it releases
+
+
 @pytest.mark.asyncio
 async def test_release_hands_the_guild_back_and_keeps_its_order(dispatch_queue, redis_client):
     '''After a release the guild's next item is served, oldest first within a priority.'''

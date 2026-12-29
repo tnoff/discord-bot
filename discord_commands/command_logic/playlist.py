@@ -13,7 +13,7 @@ from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist import PlaylistItemAddStatus, PlaylistItemWrite
 from discord_core.types.search import SearchResult
 
-from discord_commands.clients.http_playlist_store import HttpPlaylistStore
+from discord_commands.clients.http_playlist_store import HttpPlaylistStore, PlaylistNameTaken
 from discord_commands.clients.search_client import check_youtube_video
 from discord_commands.command_logic.reply import Reply
 from discord_commands.utils.media_enqueuer import MediaEnqueuer
@@ -95,7 +95,12 @@ class PlaylistCommands:
             await self._say_kept(env, f'Unable to create playlist "{name}", a playlist with that name already exists')
             return None
 
-        playlist = await self.playlist_store.create_playlist(env.guild_id, name)
+        try:
+            playlist = await self.playlist_store.create_playlist(env.guild_id, name)
+        except PlaylistNameTaken:
+            # Two creates of one name raced past the check above; the loser is told what the check would have said.
+            await self._say_kept(env, f'Unable to create playlist "{name}", a playlist with that name already exists')
+            return None
         self.logger.info(f'Playlist created "{playlist_name}" with id {playlist.id} in guild {env.guild_id}')
         public_id = await playlist_public_view(self.playlist_store, playlist.id, env.guild_id)
         await self._say(env, f'Created playlist "{playlist_name}" with ID {public_id}')

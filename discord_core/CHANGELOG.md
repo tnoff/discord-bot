@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.103.1] - 2026-12-29
+
+### Changed
+
+- Dispatcher: a take refuses a guild a worker already holds, so recover() putting a guild back in ready between another worker's pop and take no longer lets two workers serve one guild (#1630).
+
 ## [3.103.0] - 2026-12-29
 
 ### Changed

@@ -169,6 +169,8 @@ async def test_run_once_waits_a_backoff_slice_before_popping(mocker):
     assert await driver.run_once(stop_event) is True
 
     assert client.backoff_waits == [(stop_event, 30.0)]
+    # Requests whose pod died are still queued again while the window is open.
+    assert client.events == ['reap']
     # Nothing popped or resolved: the request is still queued.
     assert client.queued == [request]
     assert not client.resolved
