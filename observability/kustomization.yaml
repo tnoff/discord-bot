@@ -1,0 +1,66 @@
+# What Flux applies from this repo (see tnoff/docker-apps#2341). The Grafana Operator turns these resources into dashboards
+# and an alert rule group in the Grafana in the monitoring namespace. They go in the Discord system folder (uid system-discord),
+# which tnoff/docker-apps owns: one dashboard per pod, and the rules that read what the pods emit themselves.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+configurations:
+  - nameref.yaml
+labels:
+  - pairs:
+      tnoff.dev/repo: discord-bot
+      tnoff.dev/service: discord
+    includeSelectors: false
+resources:
+  - dashboards.yaml
+  - alerts/discord-bot.yaml
+configMapGenerator:
+  - name: discord-gateway-dashboard
+    options:
+      labels:
+        # Without this label the operator does not notice a ConfigMap change.
+        app.kubernetes.io/managed-by: grafana-operator
+    files:
+      - discord-gateway.json=dashboards/discord-gateway.json
+  - name: discord-commands-dashboard
+    options:
+      labels:
+        # Without this label the operator does not notice a ConfigMap change.
+        app.kubernetes.io/managed-by: grafana-operator
+    files:
+      - discord-commands.json=dashboards/discord-commands.json
+  - name: discord-broker-dashboard
+    options:
+      labels:
+        # Without this label the operator does not notice a ConfigMap change.
+        app.kubernetes.io/managed-by: grafana-operator
+    files:
+      - discord-broker.json=dashboards/discord-broker.json
+  - name: discord-dispatcher-dashboard
+    options:
+      labels:
+        # Without this label the operator does not notice a ConfigMap change.
+        app.kubernetes.io/managed-by: grafana-operator
+    files:
+      - discord-dispatcher.json=dashboards/discord-dispatcher.json
+  - name: discord-downloader-dashboard
+    options:
+      labels:
+        # Without this label the operator does not notice a ConfigMap change.
+        app.kubernetes.io/managed-by: grafana-operator
+    files:
+      - discord-downloader.json=dashboards/discord-downloader.json
+  - name: discord-search-dashboard
+    options:
+      labels:
+        # Without this label the operator does not notice a ConfigMap change.
+        app.kubernetes.io/managed-by: grafana-operator
+    files:
+      - discord-search.json=dashboards/discord-search.json
+  - name: discord-db-dashboard
+    options:
+      labels:
+        # Without this label the operator does not notice a ConfigMap change.
+        app.kubernetes.io/managed-by: grafana-operator
+    files:
+      - discord-db.json=dashboards/discord-db.json

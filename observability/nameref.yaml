@@ -1,0 +1,9 @@
+# kustomize renames a generated ConfigMap with a content hash but does not know that a GrafanaDashboard's
+# configMapRef names it, so without this the dashboard would point at a ConfigMap that no longer exists.
+nameReference:
+  - kind: ConfigMap
+    version: v1
+    fieldSpecs:
+      - kind: GrafanaDashboard
+        group: grafana.integreatly.org
+        path: spec/configMapRef/name
