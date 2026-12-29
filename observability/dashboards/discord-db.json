@@ -1413,6 +1413,175 @@
         "x": 0,
         "y": 58
       },
+      "id": 30,
+      "panels": [],
+      "title": "Loop passes",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "description": "Passes of the db's loops (the SQLite backup and the Markov scan) per hour, by outcome (span metrics, INTERNAL spans carrying `worker`). A pass is one timer-driven run of a loop; it is not a request or a queue item, so the error-rate panels above never count it. A loop that stops passing shows as a flat zero here and as red on \"Loops and listeners\"; an error is a pass that failed.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "mappings": [],
+          "noValue": "no data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 59
+      },
+      "id": 31,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "sum by (span_name, status_code) (increase(traces_span_metrics_calls{service_name=\"discord-db\", span_name=~\"db.backup.run|markov.scan\"}[1h]))",
+          "legendFormat": "{{span_name}} {{status_code}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Loop passes by outcome",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "description": "95th percentile duration of a pass of the db's loops (the SQLite backup and the Markov scan) (span metrics).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "mappings": [],
+          "noValue": "no data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 59
+      },
+      "id": 32,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, span_name) (rate(traces_span_metrics_duration_bucket{service_name=\"discord-db\", span_name=~\"db.backup.run|markov.scan\"}[$__rate_interval])))",
+          "legendFormat": "{{span_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Loop pass latency p95",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 66
+      },
       "id": 21,
       "panels": [],
       "title": "Queues",
@@ -1464,7 +1633,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 59
+        "y": 67
       },
       "id": 22,
       "options": {
@@ -1542,7 +1711,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 59
+        "y": 67
       },
       "id": 23,
       "options": {
@@ -1620,7 +1789,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 66
+        "y": 74
       },
       "id": 24,
       "options": {
@@ -1698,7 +1867,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 66
+        "y": 74
       },
       "id": 25,
       "options": {
@@ -1736,7 +1905,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 73
+        "y": 81
       },
       "id": 26,
       "panels": [],
@@ -1789,7 +1958,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 74
+        "y": 82
       },
       "id": 27,
       "options": {
@@ -1830,7 +1999,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 74
+        "y": 82
       },
       "id": 28,
       "options": {
@@ -1869,7 +2038,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 82
+        "y": 90
       },
       "id": 29,
       "options": {
