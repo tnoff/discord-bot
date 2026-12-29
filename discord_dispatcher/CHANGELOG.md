@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.21] - 2026-12-29
+
+### Changed
+
+- The `delete_messages.check` span carries `worker`, the loop's own name as `worker_healthy` reports it, so a dashboard or alert can tell a loop pass from a helper span and line it up with the loop's health (#1254).
+
 ## [3.5.20] - 2026-12-29
 
 ### Changed
