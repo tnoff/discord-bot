@@ -198,6 +198,9 @@ paths:
                 $ref: '#/components/schemas/PlaylistCreatePlaylistResponse'
         '422':
           description: A required field is missing or has the wrong shape.
+        '409':
+          description: A playlist with that name already exists in the guild. Not retried, and not an
+            error span.
   /v3/database/playlist/delete_item:
     post:
       operationId: post-v3-database-playlist-delete_item

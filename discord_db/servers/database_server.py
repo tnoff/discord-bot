@@ -78,6 +78,7 @@ from typing import Callable
 from aiohttp import web
 from opentelemetry import trace
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
 from discord_core.servers.base import AiohttpServerBase
 
@@ -230,6 +231,9 @@ class DatabaseHttpServer(AiohttpServerBase):
         '''
         try:
             result = await call()
+        except web.HTTPException:
+            # A handler's own answer (the 409 below), not a store failure: it goes out as it is.
+            raise
         except Exception as exc:
             span = trace.get_current_span()
             span.record_exception(exc)
@@ -386,7 +390,13 @@ class DatabaseHttpServer(AiohttpServerBase):
         request_body = self._parse(GuildNameRequest, body)
 
         async def call():
-            entry = await self._playlist_store.create_playlist(request_body.guild_id, request_body.name)
+            try:
+                entry = await self._playlist_store.create_playlist(request_body.guild_id, request_body.name)
+            except IntegrityError as exc:
+                # The (name, server_id) unique constraint: the name is taken. The commands pod checks first, so
+                # only two creates racing get here. A 409 is a caller's answer, not a store failure: it is not
+                # an error span and not a retry, and the caller says so in words rather than quoting SQL.
+                raise web.HTTPConflict(text='a playlist with that name already exists') from exc
             return entry.model_dump(mode='json')
 
         return await self._respond('playlist.create_playlist', call)

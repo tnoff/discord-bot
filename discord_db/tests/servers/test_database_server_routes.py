@@ -116,9 +116,11 @@ async def test_each_route_is_served(fake_engine, route):  #pylint:disable=redefi
 @pytest.mark.asyncio
 async def test_a_store_failure_is_a_200_envelope_and_an_error_span(mocker, fake_engine):  #pylint:disable=redefined-outer-name
     '''The wire answer is the contract callers parse; the span is what the server error rate reads, and a
-    failing store has to show in it. A second playlist of the same name breaks the unique constraint.'''
+    failing store has to show in it.'''
     exporter = record_spans(mocker)
     server = await _server(fake_engine)
+    mocker.patch.object(server._playlist_store, 'create_playlist',  #pylint:disable=protected-access
+                        side_effect=RuntimeError('the store is down'))
     route = next(r for r in database_routes.ALL if _key(r) == ('playlist', 'create_playlist'))
     async with TestClient(TestServer(server.build_app())) as client:
         response = await client.request(route.method, route.template, json={'guild_id': GUILD, 'name': 'seed'})
@@ -128,6 +130,23 @@ async def test_a_store_failure_is_a_200_envelope_and_an_error_span(mocker, fake_
     (span,) = [s for s in exporter.get_finished_spans() if s.name == f'{route.method} {route.template}']
     assert span.status.status_code is StatusCode.ERROR
     assert span.attributes['http.status_code'] == 200
+
+
+@pytest.mark.asyncio
+async def test_a_taken_playlist_name_is_a_409_and_not_an_error_span(mocker, fake_engine):  #pylint:disable=redefined-outer-name
+    '''A second playlist of the same name breaks the (name, server_id) unique constraint. That is the caller's
+    answer, not a store failure: a 409 with a plain sentence (no SQL), and a request span that is not in error.'''
+    exporter = record_spans(mocker)
+    server = await _server(fake_engine)
+    route = next(r for r in database_routes.ALL if _key(r) == ('playlist', 'create_playlist'))
+    async with TestClient(TestServer(server.build_app())) as client:
+        response = await client.request(route.method, route.template, json={'guild_id': GUILD, 'name': 'seed'})
+        text = await response.text()
+    assert response.status == 409
+    assert text == 'a playlist with that name already exists'
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == f'{route.method} {route.template}']
+    assert span.status.status_code is not StatusCode.ERROR
+    assert span.attributes['http.status_code'] == 409
 
 
 @pytest.mark.asyncio
