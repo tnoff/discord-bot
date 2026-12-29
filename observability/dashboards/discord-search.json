@@ -70,34 +70,26 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "pod_lifecycle_phase: Starting until the pod has started serving, Running, then Draining and Closing while it shuts down, Stopped at the end. A pod that stays Starting is never Ready, so a rolling update stalls on it.",
+      "description": "One band per background loop (worker_healthy) and HTTP listener (server_up): green while it reports 1, red at 0. The pod's own /health restarts a wedged loop; Discord Worker Down (below 1 for 10 minutes) is the alerting half. A loop that legitimately went away stops producing a series, so its band ends.",
       "fieldConfig": {
         "defaults": {
           "color": {
             "mode": "thresholds"
           },
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          },
           "mappings": [
             {
               "type": "value",
               "options": {
-                "0": {
-                  "text": "Starting",
-                  "color": "orange"
-                },
                 "1": {
-                  "text": "Running",
+                  "text": "Healthy",
                   "color": "green"
                 },
-                "2": {
-                  "text": "Draining",
-                  "color": "orange"
-                },
-                "3": {
-                  "text": "Closing",
-                  "color": "orange"
-                },
-                "4": {
-                  "text": "Stopped",
+                "0": {
+                  "text": "Down",
                   "color": "red"
                 }
               }
@@ -108,8 +100,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "red",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
               }
             ]
           },
@@ -118,25 +114,26 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 4,
-        "w": 6,
+        "h": 8,
+        "w": 24,
         "x": 0,
         "y": 1
       },
       "id": 2,
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "mergeValues": true,
+        "showValue": "auto",
+        "alignValue": "left",
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
         },
-        "textMode": "auto"
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -145,579 +142,27 @@
             "uid": "mimir"
           },
           "editorMode": "code",
-          "expr": "min(pod_lifecycle_phase{job=\"discord-search\"})",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
+          "expr": "max by (server) (server_up{job=\"discord-search\"})",
+          "legendFormat": "{{server}}",
+          "range": true,
+          "instant": false,
           "refId": "A"
-        }
-      ],
-      "title": "Lifecycle phase",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "The longest an event-loop wake-up was late since the last export (event_loop_lag_seconds). Near zero when the loop is free; seconds mean something is blocking it.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 1
-              },
-              {
-                "color": "red",
-                "value": 5
-              }
-            ]
-          },
-          "unit": "s"
         },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 6,
-        "y": 1
-      },
-      "id": 3,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "mimir"
           },
           "editorMode": "code",
-          "expr": "max(event_loop_lag_seconds{job=\"discord-search\"})",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
+          "expr": "max by (worker) (worker_healthy{job=\"discord-search\"})",
+          "legendFormat": "{{worker}}",
+          "range": true,
+          "instant": false,
+          "refId": "B"
         }
       ],
-      "title": "Event loop lag",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "server_up for search_server: 1 while its HTTP listener accepts requests. Alert: Discord Worker Down (below 1 for 10 minutes).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "Healthy",
-                  "color": "green"
-                },
-                "0": {
-                  "text": "Down",
-                  "color": "red"
-                }
-              }
-            }
-          ],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 12,
-        "y": 1
-      },
-      "id": 4,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "mimir"
-          },
-          "editorMode": "code",
-          "expr": "max(server_up{job=\"discord-search\", server=\"search_server\"})",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "search_server listener",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "worker_healthy for the youtube_music_search loop: 1 while it is making progress. The pod's own /health restarts a wedged loop; Discord Worker Down (below 1 for 10 minutes) is the alerting half.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "Healthy",
-                  "color": "green"
-                },
-                "0": {
-                  "text": "Down",
-                  "color": "red"
-                }
-              }
-            }
-          ],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
-        "y": 1
-      },
-      "id": 5,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "mimir"
-          },
-          "editorMode": "code",
-          "expr": "max(worker_healthy{job=\"discord-search\", worker=\"youtube_music_search\"})",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "youtube_music_search",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "worker_healthy for the search_input_worker loop: 1 while it is making progress. The pod's own /health restarts a wedged loop; Discord Worker Down (below 1 for 10 minutes) is the alerting half.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "Healthy",
-                  "color": "green"
-                },
-                "0": {
-                  "text": "Down",
-                  "color": "red"
-                }
-              }
-            }
-          ],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 0,
-        "y": 5
-      },
-      "id": 6,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "mimir"
-          },
-          "editorMode": "code",
-          "expr": "max(worker_healthy{job=\"discord-search\", worker=\"search_input_worker\"})",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "search_input_worker",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "worker_healthy for the search_track_worker loop: 1 while it is making progress. The pod's own /health restarts a wedged loop; Discord Worker Down (below 1 for 10 minutes) is the alerting half.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "Healthy",
-                  "color": "green"
-                },
-                "0": {
-                  "text": "Down",
-                  "color": "red"
-                }
-              }
-            }
-          ],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 6,
-        "y": 5
-      },
-      "id": 7,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "mimir"
-          },
-          "editorMode": "code",
-          "expr": "max(worker_healthy{job=\"discord-search\", worker=\"search_track_worker\"})",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "search_track_worker",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "worker_healthy for the search_metrics loop: 1 while it is making progress. The pod's own /health restarts a wedged loop; Discord Worker Down (below 1 for 10 minutes) is the alerting half.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "Healthy",
-                  "color": "green"
-                },
-                "0": {
-                  "text": "Down",
-                  "color": "red"
-                }
-              }
-            }
-          ],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 12,
-        "y": 5
-      },
-      "id": 8,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "mimir"
-          },
-          "editorMode": "code",
-          "expr": "max(worker_healthy{job=\"discord-search\", worker=\"search_metrics\"})",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "search_metrics",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "worker_healthy for the expansion_metrics loop: 1 while it is making progress. The pod's own /health restarts a wedged loop; Discord Worker Down (below 1 for 10 minutes) is the alerting half.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "Healthy",
-                  "color": "green"
-                },
-                "0": {
-                  "text": "Down",
-                  "color": "red"
-                }
-              }
-            }
-          ],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
-        "y": 5
-      },
-      "id": 9,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "mimir"
-          },
-          "editorMode": "code",
-          "expr": "max(worker_healthy{job=\"discord-search\", worker=\"expansion_metrics\"})",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "expansion_metrics",
-      "type": "stat"
+      "title": "Loops and listeners",
+      "type": "state-timeline"
     },
     {
       "datasource": {
@@ -783,7 +228,7 @@
         "x": 0,
         "y": 9
       },
-      "id": 10,
+      "id": 3,
       "options": {
         "mergeValues": true,
         "showValue": "auto",
@@ -821,7 +266,7 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "The longest an event-loop wake-up was late in each export interval.",
+      "description": "The longest an event-loop wake-up was late in each export interval (event_loop_lag_seconds). Near zero when the loop is free; seconds mean something is blocking it.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -835,7 +280,7 @@
             "spanGaps": false,
             "lineInterpolation": "linear",
             "thresholdsStyle": {
-              "mode": "off"
+              "mode": "dashed"
             },
             "stacking": {
               "mode": "none",
@@ -850,6 +295,14 @@
               {
                 "color": "green",
                 "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
               }
             ]
           },
@@ -864,7 +317,7 @@
         "x": 12,
         "y": 9
       },
-      "id": 11,
+      "id": 4,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -902,7 +355,7 @@
         "x": 0,
         "y": 15
       },
-      "id": 12,
+      "id": 5,
       "panels": [],
       "title": "Summary",
       "type": "row"
@@ -912,11 +365,27 @@
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "SERVER spans: requests other pods (or Discord users) made of this component. The share that did not end in an error span over the dashboard range (span metrics).",
+      "description": "Share of spans that did not end in an error, 30 minute window (span metrics). Requests served = SERVER spans; Background work = CONSUMER spans; Outbound calls = CLIENT spans. A kind with no traffic in the window has no line.",
       "fieldConfig": {
         "defaults": {
           "color": {
             "mode": "thresholds"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0.9
           },
           "mappings": [],
           "noValue": "no data",
@@ -937,30 +406,29 @@
               }
             ]
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "max": 1
         },
         "overrides": []
       },
       "gridPos": {
-        "h": 4,
-        "w": 4,
+        "h": 6,
+        "w": 12,
         "x": 0,
         "y": 16
       },
-      "id": 13,
+      "id": 6,
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
         },
-        "textMode": "auto"
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -969,26 +437,65 @@
             "uid": "mimir"
           },
           "editorMode": "code",
-          "expr": "1 - (sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_SERVER\", status_code=\"STATUS_CODE_ERROR\"}[$__range])) or vector(0)) / sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_SERVER\"}[$__range]))",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
+          "expr": "sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_SERVER\", status_code!=\"STATUS_CODE_ERROR\"}[30m])) / sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_SERVER\"}[30m]))",
+          "legendFormat": "Requests served",
+          "range": true,
+          "instant": false,
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CONSUMER\", status_code!=\"STATUS_CODE_ERROR\"}[30m])) / sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CONSUMER\"}[30m]))",
+          "legendFormat": "Background work",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CLIENT\", status_code!=\"STATUS_CODE_ERROR\"}[30m])) / sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CLIENT\"}[30m]))",
+          "legendFormat": "Outbound calls",
+          "range": true,
+          "instant": false,
+          "refId": "C"
         }
       ],
-      "title": "Requests served: success",
-      "type": "stat"
+      "title": "Success rate",
+      "type": "timeseries"
     },
     {
       "datasource": {
         "type": "prometheus",
         "uid": "mimir"
       },
-      "description": "SERVER spans: requests other pods (or Discord users) made of this component. Calls over the dashboard range.",
+      "description": "Spans per second by kind (span metrics): requests served, queue items processed and calls made to other pods and the outside.",
       "fieldConfig": {
         "defaults": {
           "color": {
             "mode": "thresholds"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
           },
           "mappings": [],
           "noValue": "no data",
@@ -1001,166 +508,29 @@
               }
             ]
           },
-          "unit": "short"
+          "unit": "reqps",
+          "min": 0
         },
         "overrides": []
       },
       "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 4,
-        "y": 16
-      },
-      "id": 14,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "mimir"
-          },
-          "editorMode": "code",
-          "expr": "sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_SERVER\"}[$__range]))",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "Requests served: count",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "CONSUMER spans: items this component claimed from a queue or an event and processed. The share that did not end in an error span over the dashboard range (span metrics).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0.95
-              },
-              {
-                "color": "green",
-                "value": 0.99
-              }
-            ]
-          },
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 8,
-        "y": 16
-      },
-      "id": 15,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "mimir"
-          },
-          "editorMode": "code",
-          "expr": "1 - (sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CONSUMER\", status_code=\"STATUS_CODE_ERROR\"}[$__range])) or vector(0)) / sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CONSUMER\"}[$__range]))",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "Background work: success",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "CONSUMER spans: items this component claimed from a queue or an event and processed. Calls over the dashboard range.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 4,
+        "h": 6,
+        "w": 12,
         "x": 12,
         "y": 16
       },
-      "id": 16,
+      "id": 7,
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
         },
-        "textMode": "auto"
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -1169,151 +539,39 @@
             "uid": "mimir"
           },
           "editorMode": "code",
-          "expr": "sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CONSUMER\"}[$__range]))",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
+          "expr": "sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_SERVER\"}[$__rate_interval]))",
+          "legendFormat": "Requests served",
+          "range": true,
+          "instant": false,
           "refId": "A"
-        }
-      ],
-      "title": "Background work: count",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "CLIENT spans: calls this component made to other pods and to the outside. The share that did not end in an error span over the dashboard range (span metrics).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0.95
-              },
-              {
-                "color": "green",
-                "value": 0.99
-              }
-            ]
-          },
-          "unit": "percentunit"
         },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 16,
-        "y": 16
-      },
-      "id": 17,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "mimir"
           },
           "editorMode": "code",
-          "expr": "1 - (sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CLIENT\", status_code=\"STATUS_CODE_ERROR\"}[$__range])) or vector(0)) / sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CLIENT\"}[$__range]))",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "Outbound calls: success",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "mimir"
-      },
-      "description": "CLIENT spans: calls this component made to other pods and to the outside. Calls over the dashboard range.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "noValue": "no data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
+          "expr": "sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CONSUMER\"}[$__rate_interval]))",
+          "legendFormat": "Background work",
+          "range": true,
+          "instant": false,
+          "refId": "B"
         },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 20,
-        "y": 16
-      },
-      "id": 18,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "mimir"
           },
           "editorMode": "code",
-          "expr": "sum(increase(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CLIENT\"}[$__range]))",
-          "instant": true,
-          "legendFormat": "__auto",
-          "range": false,
-          "refId": "A"
+          "expr": "sum(rate(traces_span_metrics_calls{service_name=\"discord-search\", span_kind=\"SPAN_KIND_CLIENT\"}[$__rate_interval]))",
+          "legendFormat": "Outbound calls",
+          "range": true,
+          "instant": false,
+          "refId": "C"
         }
       ],
-      "title": "Outbound calls: count",
-      "type": "stat"
+      "title": "Calls per second",
+      "type": "timeseries"
     },
     {
       "collapsed": false,
@@ -1321,9 +579,9 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 20
+        "y": 22
       },
-      "id": 19,
+      "id": 8,
       "panels": [],
       "title": "Queues",
       "type": "row"
@@ -1374,9 +632,9 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 21
+        "y": 23
       },
-      "id": 20,
+      "id": 9,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -1452,9 +710,9 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 21
+        "y": 23
       },
-      "id": 21,
+      "id": 10,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -1530,9 +788,9 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 28
+        "y": 30
       },
-      "id": 22,
+      "id": 11,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -1608,9 +866,9 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 28
+        "y": 30
       },
-      "id": 23,
+      "id": 12,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -1646,9 +904,9 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 35
+        "y": 37
       },
-      "id": 24,
+      "id": 13,
       "panels": [],
       "title": "Requests",
       "type": "row"
@@ -1699,9 +957,9 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 36
+        "y": 38
       },
-      "id": 25,
+      "id": 14,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -1777,9 +1035,9 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 36
+        "y": 38
       },
-      "id": 26,
+      "id": 15,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -1855,9 +1113,9 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 43
+        "y": 45
       },
-      "id": 27,
+      "id": 16,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -1933,9 +1191,9 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 43
+        "y": 45
       },
-      "id": 28,
+      "id": 17,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -1971,9 +1229,9 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 50
+        "y": 52
       },
-      "id": 29,
+      "id": 18,
       "panels": [],
       "title": "Search work",
       "type": "row"
@@ -2024,9 +1282,9 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 51
+        "y": 53
       },
-      "id": 30,
+      "id": 19,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2102,9 +1360,9 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 51
+        "y": 53
       },
-      "id": 31,
+      "id": 20,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2180,9 +1438,9 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 58
+        "y": 60
       },
-      "id": 32,
+      "id": 21,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2258,9 +1516,9 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 58
+        "y": 60
       },
-      "id": 33,
+      "id": 22,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2296,9 +1554,9 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 65
+        "y": 67
       },
-      "id": 34,
+      "id": 23,
       "panels": [],
       "title": "Outbound calls",
       "type": "row"
@@ -2349,9 +1607,9 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 66
+        "y": 68
       },
-      "id": 36,
+      "id": 25,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2427,9 +1685,9 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 66
+        "y": 68
       },
-      "id": 37,
+      "id": 26,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2505,9 +1763,9 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 73
+        "y": 75
       },
-      "id": 38,
+      "id": 27,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2583,9 +1841,9 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 73
+        "y": 75
       },
-      "id": 39,
+      "id": 28,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2621,9 +1879,9 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 80
+        "y": 82
       },
-      "id": 40,
+      "id": 29,
       "panels": [],
       "title": "Logs and errors",
       "type": "row"
@@ -2674,9 +1932,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 81
+        "y": 83
       },
-      "id": 41,
+      "id": 30,
       "options": {
         "legend": {
           "displayMode": "list",
@@ -2715,9 +1973,9 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 81
+        "y": 83
       },
-      "id": 42,
+      "id": 31,
       "options": {
         "dedupStrategy": "signature",
         "enableInfiniteScrolling": false,
@@ -2754,9 +2012,9 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 89
+        "y": 91
       },
-      "id": 43,
+      "id": 32,
       "options": {
         "cellHeight": "sm",
         "showHeader": true

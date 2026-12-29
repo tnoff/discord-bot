@@ -38,7 +38,7 @@ spec:
       system: discord
     annotations:
       summary: Discord {{ $labels.worker }} ({{ $labels.job }}) is down
-      description: Background loop or HTTP server {{ $labels.worker }} on {{ $labels.job }} has been reporting 0 (worker_healthy or server_up) for 10m -- the loop is wedged or dead, or the server is not accepting requests, not merely slow. The pod's own /health and livenessProbe restart a wedged loop, so this is the alerting half; if it does NOT clear on its own, the restart is failing too. Each loop and listener has a tile in the Health row of its component's dashboard (Discord Gateway, Commands, Broker, Dispatcher, Downloader, Search, DB). A loop that legitimately went away (retired or renamed at a cutover) stops producing a series rather than reporting 0, so it resolves rather than firing.
+      description: Background loop or HTTP server {{ $labels.worker }} on {{ $labels.job }} has been reporting 0 (worker_healthy or server_up) for 10m -- the loop is wedged or dead, or the server is not accepting requests, not merely slow. The pod's own /health and livenessProbe restart a wedged loop, so this is the alerting half; if it does NOT clear on its own, the restart is failing too. Each loop and listener has a band in the Loops and listeners panel of the Health row of its component's dashboard (Discord Gateway, Commands, Broker, Dispatcher, Downloader, Search, DB). A loop that legitimately went away (retired or renamed at a cutover) stops producing a series rather than reporting 0, so it resolves rather than firing.
     data:
     - refId: A
       relativeTimeRange:
@@ -93,7 +93,7 @@ spec:
       component: db
     annotations:
       __dashboardUid__: discord-db
-      __panelId__: '31'
+      __panelId__: '22'
       summary: Discord {{ $labels.queue }} queue backing up
       description: "queue_depth (waiting) for {{ $labels.queue }} has exceeded 100 for 15m \u2014 the cog's result-consumer loop is not draining (stalled or wedged). This is the OOM-leak precursor (docs findings/2026-07-19): a full queue eventually drops results and unbounded retention climbs toward the pod limit. The heartbeat alert catches an outright-dead loop; this catches an alive-but-stalled one. Check the discord-commands pod (the markov result loop runs there) and the discord-gateway pod for a blocked consumer."
     data:
@@ -150,7 +150,7 @@ spec:
       component: broker
     annotations:
       __dashboardUid__: discord-broker
-      __panelId__: '31'
+      __panelId__: '22'
       summary: Discord history event queue backing up
       description: queue_depth{queue=history_event} on the broker has exceeded 100 for 15m -- the HistoryWorker is not draining play-history events into the db pod (stalled, or the db pod / playlist store is failing). Events are durable in the broker, so nothing is lost yet, but play history and analytics lag. The history_worker loop is covered by Discord Worker Down; this catches an alive-but-stalled worker. Check the discord-broker pod logs for history_worker errors and the db pod health.
     data:
@@ -207,7 +207,7 @@ spec:
       component: search
     annotations:
       __dashboardUid__: discord-search
-      __panelId__: '21'
+      __panelId__: '10'
       summary: Discord search {{ $labels.queue }} queue not draining
       description: 'The oldest !play {{ $labels.queue }} waiting in the search pod has waited over 300s for 3m (queue_oldest_wait_seconds). !play hands its input to the search pod and returns, so nothing consumes it here means the bundle stays a placeholder row. Usual causes: the search pod has no music.download_client.url (it then runs no workers and logs ''not consuming !play inputs''), a crash loop, or a worker wedged on the downloader or broker. Inputs and tracks are durable in Redis and leases expire, so nothing is lost; check the discord-search pod logs, then the downloader and broker.'
     data:
@@ -264,7 +264,7 @@ spec:
       component: downloader
     annotations:
       __dashboardUid__: discord-downloader
-      __panelId__: '17'
+      __panelId__: '9'
       summary: Discord download client error rate above 15%
       description: "Terminal download failures on the downloader have exceeded 15% of downloader.create_source spans over the last hour. Only retry_limit_exceeded stamps the span ERROR \u2014 per-attempt retryable failures end OK, so this is a give-up rate, not the per-exit churn on the \"Download Failures by Egress Exit\" panel. Usual cause is one or more flagged Mullvad exits; identify them from the downloader logs (`Download failure ... attributed to egress exit <hostname>`) and drop them from egress_exits in apps/discord/config.yaml. The sibling Discord Download Failure Backlog rule only catches a SUSTAINED cluster-wide backlog; this one catches a high give-up ratio that never accumulates in the failure ZSET. The ratio is gated on at least 3 terminal give-ups in the hour: below that the sample is too small to mean anything, and a single ERROR span in an idle window reads as 100%."
     data:
@@ -321,7 +321,7 @@ spec:
       component: downloader
     annotations:
       __dashboardUid__: discord-downloader
-      __panelId__: '20'
+      __panelId__: '12'
       summary: Discord cache uploads to Object Storage are failing
       description: '{{ humanize $value }} cache uploads failed in the last 30m (span downloader.upload_s3 on discord-downloader). This is Object Storage, not YouTube: read the downloader logs (service.name=discord-downloader in Loki) for the botocore error, check the pod''s rpst sidecar log (`kubectl logs -c rpst`; a failed token exchange shows there) and the discord-downloader OCI policy on the cache bucket, and look at the Telemetry/Persistence alerts for a wider Object Storage problem. Downloads fail behind this, so Download Client Errors may fire too.'
     data:
@@ -378,7 +378,7 @@ spec:
       component: db
     annotations:
       __dashboardUid__: discord-db
-      __panelId__: '19'
+      __panelId__: '10'
       summary: No successful discord DB backup in the last 13h
       description: The discord-db pod has not finished a backup (db.backup.run span with OK status) in 13h; one runs every 6h. Look at the failing spans in Tempo ({name="db.backup.run" && status=error}, the s3_client.upload_file_async span under it, and a read-back error naming the key and sizes), then 'Backup ::' and 'Exception in loop runner' in the discord-db logs and the db_backup heartbeat. The object's modification time in discord_database_backups is the real proof.
     data:
