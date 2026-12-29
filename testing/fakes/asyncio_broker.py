@@ -9,13 +9,11 @@ from pathlib import Path
 from shutil import copyfile
 from typing import List
 
-from opentelemetry.trace import SpanKind
 from s3_client.aio import delete_file_async, get_file_async
 
 from discord_core.types.download import LifecycleEvent, DownloadResult, LifecycleStatusUpdate
-from discord_core.types.media_download import MediaDownload, media_download_attributes
+from discord_core.types.media_download import MediaDownload
 from discord_core.types.media_request import MediaRequest
-from discord_core.utils.otel import async_otel_span_wrapper, otel_span_wrapper
 
 from discord_core.types.player_session import PlayerSession
 
@@ -134,20 +132,18 @@ class AsyncioBroker(BundleAttachMixin, MediaBrokerBase):
         return media_download
 
     async def register_download(self, media_download: MediaDownload) -> None:
-        async with async_otel_span_wrapper('music.broker.register_download', kind=SpanKind.INTERNAL,
-                               attributes=media_download_attributes(media_download)):
-            key = str(media_download.media_request.uuid)
-            entry = self._registry.get(key)
-            if entry is None:
-                self._registry[key] = BrokerEntry(
-                    request=media_download.media_request,
-                    download=media_download,
-                    zone=Zone.AVAILABLE,
-                )
-            else:
-                entry.download = media_download
-                entry.zone = Zone.AVAILABLE
-            await self._maybe_render_bundle(media_download.media_request)
+        key = str(media_download.media_request.uuid)
+        entry = self._registry.get(key)
+        if entry is None:
+            self._registry[key] = BrokerEntry(
+                request=media_download.media_request,
+                download=media_download,
+                zone=Zone.AVAILABLE,
+            )
+        else:
+            entry.download = media_download
+            entry.zone = Zone.AVAILABLE
+        await self._maybe_render_bundle(media_download.media_request)
 
     # ------------------------------------------------------------------
     # Player lifecycle
@@ -174,32 +170,24 @@ class AsyncioBroker(BundleAttachMixin, MediaBrokerBase):
         staged = self._staged.get(media_request_uuid)
         if entry.zone == Zone.CHECKED_OUT and staged and staged.exists():
             return staged
-        attributes = {
-            'music.media_request.uuid': media_request_uuid,
-            'music.guild_id': guild_id,
-            'music.broker.s3_mode': bool(self.bucket_name),
-        }
-        if entry.download:
-            attributes.update(media_download_attributes(entry.download))
-        with otel_span_wrapper('music.broker.checkout', kind=SpanKind.INTERNAL, attributes=attributes):
-            if guild_path is not None and entry.download is not None and entry.download.file_path:
-                guild_path.mkdir(exist_ok=True)
-                uuid_path = guild_path / f'{entry.download.media_request.uuid}{"".join(i for i in entry.download.file_path.suffixes)}'
-                if self.bucket_name:
-                    await get_file_async(self.bucket_name, str(entry.download.file_path), uuid_path)
-                else:
-                    if not entry.download.file_path.exists():
-                        raise FileNotFoundError('Unable to locate base path')
-                    src_md5, dst_md5 = await asyncio.to_thread(
-                        _copy_and_checksum, entry.download.file_path, uuid_path
-                    )
-                    if src_md5 != dst_md5:
-                        logger.warning('Checksum mismatch after copyfile: src=%s dst=%s src_md5=%s dst_md5=%s',
-                                       entry.download.file_path, uuid_path, src_md5, dst_md5)
-                self._staged[media_request_uuid] = uuid_path
-            entry.zone = Zone.CHECKED_OUT
-            entry.checked_out_by = guild_id
-            return self._staged.get(media_request_uuid)
+        if guild_path is not None and entry.download is not None and entry.download.file_path:
+            guild_path.mkdir(exist_ok=True)
+            uuid_path = guild_path / f'{entry.download.media_request.uuid}{"".join(i for i in entry.download.file_path.suffixes)}'
+            if self.bucket_name:
+                await get_file_async(self.bucket_name, str(entry.download.file_path), uuid_path)
+            else:
+                if not entry.download.file_path.exists():
+                    raise FileNotFoundError('Unable to locate base path')
+                src_md5, dst_md5 = await asyncio.to_thread(
+                    _copy_and_checksum, entry.download.file_path, uuid_path
+                )
+                if src_md5 != dst_md5:
+                    logger.warning('Checksum mismatch after copyfile: src=%s dst=%s src_md5=%s dst_md5=%s',
+                                   entry.download.file_path, uuid_path, src_md5, dst_md5)
+            self._staged[media_request_uuid] = uuid_path
+        entry.zone = Zone.CHECKED_OUT
+        entry.checked_out_by = guild_id
+        return self._staged.get(media_request_uuid)
 
     async def remove(self, media_request_uuid: str) -> None:
         entry = self._registry.pop(media_request_uuid, None)

@@ -1,0 +1,1 @@
+The telemetry manifest no longer declares `music.broker.checkout` and `music.broker.register_download`. Only the in-process test double emitted them; the real broker never has, so the generated reference listed two spans the pod does not produce (#1254).
