@@ -28,9 +28,13 @@ from urllib.parse import quote
 
 from opentelemetry.trace import SpanKind
 
-from discord_core.utils.otel import async_otel_span_wrapper
+from discord_core.utils.otel import AttributeNaming, async_otel_span_wrapper
 
 OTEL_SPAN_PREFIX = 'db.backup'
+
+# LoopHealth registry key and heartbeat background_job value; also the `worker` of each pass's span, so a dashboard
+# can put the loop's health beside the passes that failed.
+LOOP_BACKUP = 'db_backup'
 
 # The key is the file name alone: a key with a leading slash is accepted by Oracle's S3 API and refused
 # by S3-compatible gateways in front of it. Same format as the CronJob's `date -u '+%Y-%m-%d-%H-%M-%S'`.
@@ -124,7 +128,8 @@ class SqliteBackupLoop:
         # A fixed key overwrites the last backup in place (the bucket's versioning keeps the history);
         # without one, every backup is a new object and nothing is ever overwritten.
         key = self.key or backup_key(self.clock())
-        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.run', kind=SpanKind.INTERNAL):
+        async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.run', kind=SpanKind.INTERNAL,
+                                           attributes={AttributeNaming.WORKER.value: LOOP_BACKUP}):
             # A directory per run, so two runs (the surge pod of a rollout) cannot clobber each other.
             with tempfile.TemporaryDirectory(dir=self.staging_dir, prefix='sqlite-backup-') as staging:
                 packed = await asyncio.to_thread(snapshot_gzipped, self.source_path, staging)

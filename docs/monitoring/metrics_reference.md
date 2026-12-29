@@ -138,6 +138,29 @@ gates a probe. A draining server reads `0` by design; it is not an unhealthy wor
 ## Traces
 
 Traces use the service name configured in `OTEL_SERVICE_NAME`. Each pod sets its own; the gateway pod uses `discord-gateway`.
+
+### Span kinds, and the passes of a loop
+
+| Kind | What it is | Counted by the error-rate alerts |
+|------|------------|----------------------------------|
+| SERVER | A request arriving at a pod's HTTP server | yes |
+| CONSUMER | One item taken off a queue (`queue` says which) | yes |
+| CLIENT | A call to another pod or to the object store | no |
+| INTERNAL | Everything else | no |
+
+A timer-driven pass of a background loop has no request and no queue item, so it is INTERNAL. It carries
+`worker`, the loop's own name as `worker_healthy` reports it, so a dashboard or an alert can tell a pass from the
+helper spans around it (the db's store-method spans, say) and line a loop's health up with the passes that failed. A
+span with a `worker` attribute is a pass; the spans under it are not marked. The passes today:
+
+| Span | `worker` | Pod |
+|------|----------|-----|
+| `db.backup.run` | `db_backup` | db |
+| `markov.scan` | `markov_check` | db |
+| `delete_messages.check` | `delete_message_check` | dispatcher |
+
+`worker` is not yet a span-metrics dimension, so it is on the traces and not on `traces_span_metrics_*` until the
+collector's list is extended (docker-apps `monitoring/collector/config.yaml`).
 Redis and `requests` calls are traced automatically by the instrumentors, and everything the bot code starts is on the
 per-pod pages above. `egress.hostname` / `egress.ip` on `downloader.create_source` need `music.download.egress_probe`
 (see the [music docs](../music.md#egress-exit-attribution)).

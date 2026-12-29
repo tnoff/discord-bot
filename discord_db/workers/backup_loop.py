@@ -32,11 +32,8 @@ from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.otel import publish_worker_health
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
-from discord_db.loop_logic.backup import BackupError, SqliteBackupLoop
+from discord_db.loop_logic.backup import LOOP_BACKUP, BackupError, SqliteBackupLoop
 from discord_db.types.loop_config import BackupConfig
-
-# LoopHealth registry key and heartbeat background_job value.
-LOOP_BACKUP = 'db_backup'
 
 # The lease every replica contends for; one name, so one backup per interval across replicas.
 LEASE_BACKUP = 'sqlite_backup'

@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from discord_core.clients.redis_client import RedisManager
 from discord_core.types.results import ChannelHistoryResultBody
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import async_otel_span_wrapper, publish_worker_health
+from discord_core.utils.otel import AttributeNaming, async_otel_span_wrapper, publish_worker_health
 
 from discord_dispatcher.workers.delete_schedule import DeleteSchedule
 
@@ -110,7 +110,7 @@ class DeleteMessagesLoop:
         if not await self.scan_lock.acquire(self.config.loop_sleep_interval):
             self.logger.debug('DeleteMessages :: another replica holds the scan lock, skipping')
             return
-        async with async_otel_span_wrapper('delete_messages.check'):
+        async with async_otel_span_wrapper('delete_messages.check', attributes={AttributeNaming.WORKER.value: LOOP_DELETE_MESSAGE_CHECK}):
             for channel in self.config.discord_channels:
                 await self._check_channel(channel)
 

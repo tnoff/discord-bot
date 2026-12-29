@@ -10,7 +10,7 @@ from discord_core.clients.dispatch_client_base import DispatchRemoteError
 from discord_core.types.dispatch_result import ChannelHistoryResult, GuildEmojisResult, UNKNOWN_MESSAGE_CODE
 from discord_core.types.fetched_message import FetchedMessage
 
-from discord_db.loop_logic.markov import MarkovLoop, clean_message
+from discord_db.loop_logic.markov import LOOP_MARKOV_CHECK, MarkovLoop, clean_message
 
 from testing.tracing_support import record_spans
 
@@ -250,6 +250,8 @@ async def test_a_scan_is_one_span_with_every_channel_check_and_the_prune_under_i
     await loop.request()
     spans = {span.name: span for span in exporter.get_finished_spans()}
     scan = spans['markov.scan']
+    # The marker of a pass of a loop: the loop's own name, as `worker_healthy` reports it
+    assert scan.attributes['worker'] == LOOP_MARKOV_CHECK
     assert spans['markov.channel_check'].parent.span_id == scan.context.span_id
     assert spans['markov.message_delete'].parent.span_id == scan.context.span_id
 

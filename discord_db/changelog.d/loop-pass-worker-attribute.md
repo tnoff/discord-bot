@@ -1,0 +1,1 @@
+The pass spans of the db's loops (`db.backup.run`, `markov.scan`) carry `worker`, the loop's own name as `worker_healthy` reports it, so a dashboard or alert can tell a loop pass from a helper span and line it up with the loop's health (#1254).

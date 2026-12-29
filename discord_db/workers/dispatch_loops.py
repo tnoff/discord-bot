@@ -36,7 +36,7 @@ from discord_core.utils.otel import capture_span_context, publish_worker_health
 from discord_core.utils.queue_depth import WAITING, HeadAges, publish_queue_depth
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
-from discord_db.loop_logic.markov import MarkovLoop
+from discord_db.loop_logic.markov import LOOP_MARKOV_CHECK, MarkovLoop
 from discord_db.types.loop_config import MarkovConfig
 
 # The cog name the dispatch client keys the markov result queue by, as the gateway's cog had it.
@@ -48,8 +48,8 @@ DEFAULT_DRAIN_SECONDS = 10.0
 # The lease the replica that runs a scan holds; one name, so one scan at a time across replicas.
 LEASE_MARKOV = 'markov_scan'
 
-# LoopHealth registry keys and heartbeat background_job values, unchanged by the move.
-LOOP_MARKOV_CHECK = 'markov_check'
+# LoopHealth registry key and heartbeat background_job value, unchanged by the move (the scan's is LOOP_MARKOV_CHECK,
+# defined beside the scan's span in loop_logic/markov.py).
 LOOP_MARKOV_RESULT = 'markov_result'
 
 

@@ -18,6 +18,7 @@ from discord_dispatcher.workers.delete_messages import (
 from discord_dispatcher.workers.delete_schedule import delete_member
 
 from testing.fakes.asyncio_delete_schedule import AsyncioDeleteSchedule
+from testing.tracing_support import record_spans
 
 LOGGER = getLogger('test')
 NOW = datetime.now(timezone.utc)
@@ -83,6 +84,17 @@ async def test_scan_schedules_old_messages_for_immediate_deletion():
     assert schedule.pending() == {delete_member(1, 2, 10), delete_member(1, 2, 11)}
     claimed = await schedule.claim_due(10, 60)
     assert {entry.message_id for entry in claimed} == {10, 11}
+
+
+@pytest.mark.asyncio
+async def test_a_scan_is_a_span_marked_with_the_loop_it_belongs_to(mocker):
+    '''The marker of a pass of a loop is the loop's own name, as `worker_healthy` reports it.'''
+    exporter = record_spans(mocker)
+    loop, _ = make_loop(AsyncMock(return_value=history()))
+    await loop.scan()
+    spans = {span.name: span for span in exporter.get_finished_spans()}
+    assert spans['delete_messages.check'].attributes['worker'] == LOOP_DELETE_MESSAGE_CHECK
+    assert 'worker' not in spans['delete_messages.channel_check'].attributes
 
 
 @pytest.mark.asyncio
