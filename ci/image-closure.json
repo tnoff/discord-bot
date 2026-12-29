@@ -32,6 +32,7 @@
         "discord_broker.workers.gateway_intents",
         "discord_broker.workers.guild_queue",
         "discord_broker.workers.guild_queue_registry",
+        "discord_broker.workers.history_event_claims",
         "discord_broker.workers.history_worker",
         "discord_broker.workers.media_bundle",
         "discord_broker.workers.play_order",

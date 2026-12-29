@@ -13,7 +13,8 @@ from discord_core.workers.redis_queues import RESULT_QUEUE_KEY
 from discord_core.workers.wake_signal import WakeSignal
 
 from discord_broker.workers.download_result_claims import PROCESSING_KEY_PREFIX, RESULT_WAKE_KEY, DownloadResultClaims
-from discord_broker.workers.guild_queue_registry import HISTORY_WAKE_KEY, GuildQueueRegistry
+from discord_broker.workers.guild_queue_registry import GuildQueueRegistry
+from discord_broker.workers.history_event_claims import HISTORY_WAKE_KEY
 from discord_broker.workers.waking_result_queue import WakingResultQueue
 
 
@@ -115,7 +116,7 @@ async def test_a_play_record_queued_by_finish_wakes_the_history_worker_and_one_n
 async def test_a_play_record_put_back_wakes_the_history_worker():
     client, manager = _rig()
     reg = GuildQueueRegistry(manager)
-    await reg.requeue_history_event({'n': 1})
+    await reg.retry_history_event({'n': 1})
     assert await client.llen(HISTORY_WAKE_KEY) == 1
 
 
@@ -126,7 +127,7 @@ async def test_wait_for_history_event_is_woken_by_a_record_and_ends_on_timeout()
     waiter = asyncio.create_task(reg.wait_for_history_event(30.0, asyncio.Event()))
     await asyncio.sleep(0.05)
     assert not waiter.done()
-    await reg.requeue_history_event({'n': 1})
+    await reg.retry_history_event({'n': 1})
     await asyncio.wait_for(waiter, 1.0)
     await asyncio.wait_for(reg.wait_for_history_event(0.05, asyncio.Event()), 1.0)
 
@@ -136,7 +137,7 @@ async def test_a_failed_token_write_never_fails_putting_a_record_back(mocker):
     _, manager = _rig()
     reg = GuildQueueRegistry(manager)
     mocker.patch.object(reg._history_wake, 'notify', AsyncMock(side_effect=RedisError('lost')))
-    await reg.requeue_history_event({'n': 1})
+    await reg.retry_history_event({'n': 1})
     assert (await reg.history_event_backlog())[0] == 1
 
 
