@@ -1,0 +1,1 @@
+The pod disposes its database engine in CLOSING, on the event loop that owns its pooled connections, instead of after the loop has returned, so a pod roll closes them cleanly rather than relying on the post-exit release (#1254).
