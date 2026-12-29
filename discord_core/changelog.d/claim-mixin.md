@@ -1,0 +1,1 @@
+Adds `RedisClaimMixin` (`discord_core.workers.redis_guild_queue`): `holding`, `reap_claims` and a claim-taking `take_payload` for the Redis guild-queue workers, so the downloader and search pods share one copy of the `ClaimedPops` wiring (#1609).

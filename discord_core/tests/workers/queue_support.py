@@ -1,12 +1,14 @@
 '''Redis-backed stand-in worker and request builders for the queue-worker tests.'''
 import json
+import logging
 
 from discord_core.cogs.music_helpers.common import SearchType
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import PlaylistAddRequest
 from discord_core.types.search import SearchResult
+from discord_core.utils.claimed_pops import ClaimedPops
 from discord_core.workers.redis_guild_queue import (
-    RedisGuildBlockMixin, build_status_snapshot, collect_queue_sizes, drain_guild_zset)
+    RedisClaimMixin, RedisGuildBlockMixin, build_status_snapshot, collect_queue_sizes, drain_guild_zset)
 
 KEY_PREFIX = 'qtest:guild:'
 
@@ -91,3 +93,12 @@ class RedisQueueStub(RedisGuildBlockMixin, _Base):
         base.update(self.snapshot_overrides)
         return build_status_snapshot(base['failure_summary'], base['failure_count'],
                                      base['backoff_seconds'], sizes)
+
+
+class RedisClaimStub(RedisClaimMixin, RedisQueueStub):
+    '''The queue worker stub with claims on what it pops.'''
+
+    def __init__(self, client):
+        super().__init__(client)
+        self._claims = ClaimedPops(self._manager, 'qtest', reap_interval_seconds=0.0)
+        self.logger = logging.getLogger('qtest')

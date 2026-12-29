@@ -115,6 +115,48 @@ class RedisGuildBlockMixin:
         await super().submit(guild_id, media_request, priority=priority)
 
 
+class RedisClaimMixin:
+    '''
+    Keep a popped request under a ``ClaimedPops`` claim, and queue it again when its pod is gone.
+
+    Mix in BEFORE the worker base so ``holding`` and ``reap_claims`` replace the base's no-ops. The host
+    class sets ``self._claims`` (a ``ClaimedPops``) and has ``submit`` and ``logger``. Its pop calls
+    ``take_payload`` where it used to GET and DELETE the request, and its consumer runs each request
+    under ``holding`` and calls ``reap_claims`` once per loop.
+    '''
+
+    @asynccontextmanager
+    async def holding(self, media_request: MediaRequest):
+        '''Keep the popped request's claim alive for the length of the body; acked when it ends.'''
+        async with self._claims.holding(str(media_request.uuid)):
+            yield
+
+    async def reap_claims(self) -> int:
+        '''Queue again every request whose pod stopped refreshing its claim (rate-limited inside).'''
+        return await self._claims.reap(self._requeue_stranded)
+
+    async def _requeue_stranded(self, raw: str) -> None:
+        '''Put back a request a dead pod was working, unless its guild was torn down meanwhile.'''
+        media_request = parse_media_request(json.loads(raw))
+        try:
+            await self.submit(media_request.guild_id, media_request)
+        except PutsBlocked:
+            self.logger.info('Guild %s was torn down, dropping "%s"', media_request.guild_id, media_request)
+
+    async def take_payload(self, request_key: str, request_uuid: str) -> str | None:
+        '''
+        Read a popped request's payload, claim it, and delete it from the queue; None if it expired.
+
+        Claimed before it is deleted, so a kill in between leaves it in both places and not in neither.
+        '''
+        client = self._manager.client
+        raw = await client.get(request_key)
+        if raw is not None:
+            await self._claims.claim(request_uuid, raw)
+        await client.delete(request_key)
+        return raw
+
+
 POP_LOCK_TTL_SECONDS = 10
 POP_LOCK_POLL_INTERVAL_SECONDS = 0.05
 POP_LOCK_WAIT_SECONDS = 5.0
