@@ -94,6 +94,11 @@ class TestDownloadGuildQueue(GuildQueueWorkerSuite):
     def make_request(self, guild_id=7):
         return queue_request(guild_id=guild_id)
 
+    async def pop(self, worker):
+        # A YouTube pop claims the pod's wait window, which would turn the next pop away.
+        await worker._manager.client.delete(worker._youtube_wait_until_key)
+        return await worker._merged_get_nowait()
+
 
 # --------------------------------------------------------------------------- #
 # Key / score helpers

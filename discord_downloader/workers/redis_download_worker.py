@@ -42,9 +42,10 @@ from discord_core.exceptions import ExitEarlyException
 from discord_core.types.download import DownloadErrorType, DownloadResult
 from discord_core.types.media_request import MediaRequest
 from discord_core.types.playlist_add_request import parse_media_request
+from discord_core.utils.claimed_pops import ClaimedPops
 
 from discord_core.workers.redis_guild_queue import (
-    RedisGuildBlockMixin,
+    RedisClaimMixin, RedisGuildBlockMixin,
     build_status_snapshot, collect_queue_sizes, drain_guild_zset, oldest_queued_age, redis_pop_lock,
 )
 from discord_core.workers.wake_signal import WakeSignal
@@ -88,6 +89,10 @@ DEFERRED_RETRIES_KEY = 'discord_bot:download:deferred_retries'
 DEFERRED_PROMOTE_BATCH = 32
 
 REQUEST_TTL_SECONDS = 86400  # 24h fallback so abandoned items eventually expire
+# A popped request is kept under a claim until its download ends (ClaimedPops), so a pod killed mid-download
+# costs a repeat rather than the request. The lease is kept ahead by a heartbeat, so a killed pod is noticed
+# within about a minute however long its downloads run.
+CLAIMS_PREFIX = 'discord_bot:download'
 FAILURE_TTL_SECONDS = 600  # 10 min — matches FailureQueue.max_age_seconds default
 # Wake signals (#1355). A token is left whenever a request lands on a queue, and an idle driver blocks on
 # one instead of polling. WAKE_KEY wakes any idle driver; WAKE_DIRECT_KEY is left only for DIRECT items and
@@ -128,7 +133,7 @@ def youtube_failures_key(egress_key: str) -> str:
 POP_LOCK_KEY_PREFIX = 'discord_bot:download:poplock:'
 
 
-class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
+class RedisDownloadWorker(RedisClaimMixin, RedisGuildBlockMixin, DownloadWorkerBase):
     '''
     Multi-pod download engine backed by Redis ZSET queues.
 
@@ -163,6 +168,7 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
         self._failure_park_seconds = failure_park_seconds
         self._probe_failure_limit = probe_failure_limit
         self._manager = redis_manager
+        self._claims = ClaimedPops(redis_manager, CLAIMS_PREFIX)
         self._wake = WakeSignal(redis_manager, WAKE_KEY)
         self._wake_direct = WakeSignal(redis_manager, WAKE_DIRECT_KEY)
         self._youtube_egress_key = youtube_egress_key
@@ -243,9 +249,9 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
 
     async def _round_robin_pop(self, *, direct: bool) -> tuple[int, str, str | None] | None:
         '''
-        Pick the guild with the oldest last_popped_ts, ZPOPMIN one request, rotate
-        that guild to the back (or drop it when emptied), and GET+DEL the payload.
-        Returns (guild_id, request_uuid, raw) or None.  Caller holds _pop_lock.
+        Pick the guild with the oldest last_popped_ts, ZPOPMIN one request, claim its payload (see
+        ``ClaimedPops``) and delete it from the queue, then rotate that guild to the back (or drop it when
+        emptied). Returns (guild_id, request_uuid, raw) or None.  Caller holds _pop_lock.
         '''
         client = self._manager.client
         guilds_zset = self._guilds_zset_key(direct=direct)
@@ -260,13 +266,13 @@ class RedisDownloadWorker(RedisGuildBlockMixin, DownloadWorkerBase):
                 await client.zrem(guilds_zset, guild_id)
                 continue
             request_uuid = popped[0][0]
+            # Claimed straight after the pop, before the rotation below: a kill between the two is the
+            # only window in which the request is in neither place.
+            raw = await self.take_payload(self._request_key(request_uuid), request_uuid)
             if await client.zcard(guild_queue) == 0:
                 await client.zrem(guilds_zset, guild_id)
             else:
                 await client.zadd(guilds_zset, {guild_id: self._now_seconds()})
-            request_key = self._request_key(request_uuid)
-            raw = await client.get(request_key)
-            await client.delete(request_key)
             return int(guild_id), request_uuid, raw
 
     async def _pool_is_empty(self, *, direct: bool) -> bool:

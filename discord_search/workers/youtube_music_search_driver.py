@@ -70,7 +70,7 @@ class YoutubeMusicSearchDriver:
 
     search_client : anything with the pop/resolve half of the search surface —
         ``backoff_wait`` / ``backoff_seconds_remaining`` / ``get_input_nowait`` /
-        ``resolve`` / ``submit``.  In-process that is an
+        ``resolve`` / ``submit`` / ``holding`` / ``reap_claims``.  In-process that is an
         AsyncioYoutubeMusicSearchClient; in the pod it is the
         RedisYoutubeMusicSearchWorker itself (HttpYoutubeMusicSearchClient
         deliberately does NOT implement this half — under HA the loop runs where
@@ -172,6 +172,7 @@ class YoutubeMusicSearchDriver:
             # completed iteration, then wait the next slice.
             return True
 
+        await self.search_client.reap_claims()
         try:
             media_request = await self.search_client.get_input_nowait()
         except QueueEmpty:
@@ -191,22 +192,25 @@ class YoutubeMusicSearchDriver:
                                  span_contexts=[media_request.span_context],
                                  parent=media_request.trace_parent) as span:
             self.logger.debug(f'Running youtube music search for input "{media_request.search_result.raw_search_string}"')
-            try:
-                youtube_music_result = await self.search_client.resolve(media_request)
-            except asyncio.CancelledError:
-                # Only the pod's shutdown cancels a driver, once its drain budget is spent. The pop
-                # deleted the request from Redis, so put it back or it is lost.
-                await self._requeue_cancelled(media_request)
-                raise
-            except YoutubeMusicRetryException as e:
-                await self._handle_retry(media_request, e)
-                span.set_status(StatusCode.ERROR)
-                return False
-            if youtube_music_result:
-                # This returns the raw id, make sure we add the proper prefix for caching bits
-                media_request.search_result.add_youtube_music_result(f'{YOUTUBE_VIDEO_PREFIX}{youtube_music_result}')
+            # Held as in progress until it is on the track queue or put back: a pod killed meanwhile
+            # leaves a claim the next run's reaper queues again, instead of losing the search.
+            async with self.search_client.holding(media_request):
+                try:
+                    youtube_music_result = await self.search_client.resolve(media_request)
+                except asyncio.CancelledError:
+                    # Only the pod's shutdown cancels a driver, once its drain budget is spent. The pop
+                    # deleted the request from Redis, so put it back or it is lost.
+                    await self._requeue_cancelled(media_request)
+                    raise
+                except YoutubeMusicRetryException as e:
+                    await self._handle_retry(media_request, e)
+                    span.set_status(StatusCode.ERROR)
+                    return False
+                if youtube_music_result:
+                    # This returns the raw id, make sure we add the proper prefix for caching bits
+                    media_request.search_result.add_youtube_music_result(f'{YOUTUBE_VIDEO_PREFIX}{youtube_music_result}')
 
-            # Back on the track queue as a resolved entry: the track worker runs the cache check and the
-            # download submit, with the same lease and redelivery as every other track.
-            await self.track_queue.put_resolved(media_request)
+                # Back on the track queue as a resolved entry: the track worker runs the cache check and the
+                # download submit, with the same lease and redelivery as every other track.
+                await self.track_queue.put_resolved(media_request)
         return True

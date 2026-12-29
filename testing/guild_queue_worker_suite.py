@@ -51,6 +51,15 @@ class GuildQueueWorkerSuite:
         '''A request this worker accepts.'''
         raise NotImplementedError
 
+    async def pop(self, worker):
+        '''Take the next request the way the pod's consumer loop does.'''
+        raise NotImplementedError
+
+    @staticmethod
+    async def lapse(worker, request):
+        '''Let the claim on a popped request run out, as it does when its pod is killed.'''
+        await worker._manager.client.zadd(worker._claims._claims_key, {str(request.uuid): 1.0})
+
     @pytest.mark.asyncio
     async def test_block_guild_expires(self):
         '''The block carries a TTL, mirroring the transient in-process block. A key with no
@@ -112,3 +121,51 @@ class GuildQueueWorkerSuite:
         assert [str(d.uuid) for d in dropped] == [str(drop.uuid)]
         assert await w.queue_size(7) == 1
         assert await w._manager.client.zscore(self.guilds_key, '7') is not None
+
+    @pytest.mark.asyncio
+    async def test_a_request_whose_pod_was_killed_is_queued_again(self):
+        '''Popped, then the pod dies: the claim runs out and the reaper puts the same request back.'''
+        w = self.make_worker()
+        request = self.make_request(7)
+        await w.submit(7, request)
+        popped = await self.pop(w)
+        assert await w.queue_size(7) == 0
+        await self.lapse(w, popped)
+        assert await w.reap_claims() == 1
+        assert await w.queue_size(7) == 1
+        assert (await self.pop(w)).uuid == request.uuid
+
+    @pytest.mark.asyncio
+    async def test_a_request_held_while_it_runs_is_not_queued_again(self):
+        '''A request still being worked has a live claim; one that finished has none.'''
+        w = self.make_worker()
+        await w.submit(7, self.make_request(7))
+        popped = await self.pop(w)
+        assert await w.reap_claims() == 0
+        async with w.holding(popped):
+            pass
+        await self.lapse(w, popped)
+        assert await w.reap_claims() == 0
+        assert await w.queue_size(7) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_request_of_a_torn_down_guild_is_not_queued_again(self):
+        '''The guild was blocked while the pod was dead: the reaper drops the request rather than revive it.'''
+        w = self.make_worker()
+        await w.submit(7, self.make_request(7))
+        popped = await self.pop(w)
+        await w.block_guild(7)
+        await self.lapse(w, popped)
+        await w.reap_claims()
+        assert await w.queue_size(7) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_popped_request_with_no_payload_leaves_no_claim(self):
+        '''The payload expired between enqueue and pop: nothing to claim, nothing for the reaper to find.'''
+        w = self.make_worker()
+        request = self.make_request(7)
+        await w.submit(7, request)
+        await w._manager.client.delete(w._request_key(str(request.uuid)))
+        with pytest.raises(Exception):
+            await self.pop(w)
+        assert await w._manager.client.zcard(w._claims._claims_key) == 0
