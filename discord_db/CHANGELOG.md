@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.33] - 2026-12-29
+
+### Changed
+
+- Pin discord_core to core-v3.103.1 (a dispatcher take refuses a guild a worker already holds).
+
 ## [3.6.32] - 2026-12-29
 
 ### Changed
