@@ -977,12 +977,17 @@ class DownloadWorkerBase(ABC):
                     # for download", after HTTP 403s on the player calls), the same
                     # exit-level flagging as the bot check above, and a different exit
                     # gets formats for the same video. So retry quietly until the retry
-                    # limit; only then is it the video's problem and a rejection, with
-                    # the same message as before.
-                    if media_request.download_retry_information.retry_count + 1 < max_retries:
+                    # limit. Running out of retries is a failed download, not a verdict on
+                    # the video (2026-12-29: every exit was 403ed and the video was filed
+                    # under rejected requests), so it ends as RETRY_LIMIT_EXCEEDED like
+                    # the bot-flag check below.
+                    if media_request.download_retry_information.retry_count + 1 >= max_retries:
+                        span.set_status(StatusCode.ERROR)
                         return self._make_error_result(
-                            DownloadErrorType.RETRYABLE, media_request, span_context, error_str, understood=True)
-                    return self._make_error_result(DownloadErrorType.INVALID_FORMAT, media_request, span_context, error_str, user_message='Video is not available in requested format')
+                            DownloadErrorType.RETRY_LIMIT_EXCEEDED, media_request, span_context, error_str,
+                            user_message=self._retry_limit_message(max_retries, error_str))
+                    return self._make_error_result(
+                        DownloadErrorType.RETRYABLE, media_request, span_context, error_str, understood=True)
                 if 'Sign in to confirm you' in match_str and any(marker in match_str for marker in BOT_FLAG_MARKERS):
                     span.record_exception(error)
                     if media_request.download_retry_information.retry_count + 1 >= max_retries:
