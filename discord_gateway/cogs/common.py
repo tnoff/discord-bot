@@ -93,10 +93,6 @@ class CogHelperBase(Cog):
         '''Register this cog with the dispatcher to receive a result queue.'''
         self._result_queue = self.dispatcher.register_cog_queue(self._cog_name)
 
-    async def dispatch_fetch(self, guild_id: int, func, **retry_kwargs):
-        '''Fetch a Discord object through the dispatcher (LOW priority).'''
-        return await self.dispatcher.fetch_object(guild_id, func, **retry_kwargs)
-
     async def dispatch_channel_history(
         self,
         guild_id: int,

@@ -223,16 +223,12 @@ packages at the repo root, shared across all of them.
 ## Things to keep doing
 
 - Use `self.dispatch_message(guild_id, channel_id, content)` /
-  `self.dispatch_fetch(guild_id, func)` / `self.dispatch_delete(...)`
-  instead of calling `async_retry_discord_message_command` directly. See
+  `self.dispatch_delete(...)` instead of calling
+  `async_retry_discord_message_command` directly. See
   `discord_gateway/cogs/common.py` for the full helper set and
-  `docs/message_dispatcher.md` for the underlying mechanism. `dispatch_fetch`
-  routes through the dispatcher's `fetch_object`, which no dispatcher class
-  implements any more (a callable cannot go through a guild's queue; neither
-  `MessageDispatcher` nor the `HttpDispatchClient` every gateway cog receives has
-  it), so calling
-  `dispatch_fetch` from a real cog raises `AttributeError` today. Treat it as
-  dead code until that's reconciled, not as a pattern to copy.
+  `docs/message_dispatcher.md` for the underlying mechanism. There is no helper
+  that fetches an arbitrary Discord object: a callable cannot go through a
+  guild's queue, so a fetch is a typed request such as `dispatch_channel_history`.
 - No cog in `discord_gateway` holds a database session or client — that pod has no DB
   engine and does not call the db pod. Reach data from the commands pod, through the HTTP
   store wrappers in `discord_commands/clients/`, which call the `discord-db` pod. `select()` / `delete()` / `AsyncSession` and an actual
