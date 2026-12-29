@@ -1152,6 +1152,9 @@ spans:
         - discord_data_cache
       bytes:
         unbounded: the size of one object; span attribute only, never a metric label
+      found:
+        values:
+        - 'False'
     description: Read a cached song's manifest from the cache bucket (the s3_client
       library's own span)
     kind: client
