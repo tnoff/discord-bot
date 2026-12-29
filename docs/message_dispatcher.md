@@ -46,9 +46,16 @@ priority order.
   the hold of the worker that took the guild after it. The same holds for the per-bundle
   execution lock. In the worst case an item that outlives its hold still runs twice; the
   token only stops that from spreading to the next holder.
+- `inflight:{shard}:{guild}` holds the item the worker took (member, score, payload) until
+  `release` deletes it, so a take is not the only copy: a worker killed mid-item (OOM, node
+  loss) costs a repeat, not the item. `recover()` puts the item back in its lane once the
+  hold has lapsed. This makes delivery at-least-once: a send whose Discord call landed
+  before the kill can appear twice. An item taken three times without finishing is dropped
+  and logged as an error, so one that kills its worker does not loop (`deliveries:{member}`
+  counts the takes, and is deleted on release).
 - `RedisDispatchQueue.recover()` (run at start, then periodically) puts back a guild a dead
-  worker left out of `ready`, and moves into lanes anything a pod from before the
-  per-guild queues left in `queue:{shard}`.
+  worker left out of `ready`, the item a dead worker had in flight, and moves into lanes
+  anything a pod from before the per-guild queues left in `queue:{shard}`.
 
 ## Priority levels
 
@@ -289,6 +296,8 @@ architecture](./architecture.md#bot--cog-pod) for the complete example and
 | `discord_bot:dispatch:lane:{shard_id}:{guild_id}` | Sorted Set | None | One guild's work queue (`0` for items naming no guild); score = `priority×10¹²+timestamp_ms` |
 | `discord_bot:dispatch:ready:{shard_id}` | Sorted Set | None | Guilds with work and no worker; score = that guild's most urgent item |
 | `discord_bot:dispatch:serving:{shard_id}:{guild_id}` | String (hold token) | 60 s, refreshed by the holder | A worker is serving this guild |
+| `discord_bot:dispatch:inflight:{shard_id}:{guild_id}` | Hash (member, score, payload) | 1 day | The item a worker took and has not finished |
+| `discord_bot:dispatch:deliveries:{member}` | Integer | 1 day | Takes of an item that never finished |
 | `discord_bot:dispatch:queue:{shard_id}` | Sorted Set | None | The one queue every guild used to share; only drained now (`recover()`) |
 | `discord_bot:dispatch:payload:{member}` | String (JSON) | 1 day | Work item payload |
 | `discord_bot:dispatch:result:{request_id}` | String (JSON) | 1 day | Completed fetch result |

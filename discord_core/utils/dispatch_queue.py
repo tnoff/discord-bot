@@ -17,6 +17,11 @@ Keys, for shard ``s`` and lane ``g`` (the guild id, or ``0`` for an item that na
   so a worker that dies does not hold the lane forever, and a live one keeps it alive (``serving()``).
   Refreshing and releasing compare the token first, so a worker whose hold lapsed (a long stall, a Redis
   blip) cannot extend or delete the hold of whoever took the lane after it.
+- ``inflight:{s}:{g}``: the item a worker has taken from the lane and not finished: its member, score and payload.
+  A take is not destructive: if the worker is killed, its hold expires and ``recover()`` puts the item back, so a
+  hard kill costs a repeat (at-least-once) rather than the item. The release deletes it. ``deliveries:{member}``
+  counts the takes of an item that never finished, so one that kills its worker is dropped after
+  ``_MAX_DELIVERIES`` instead of being retried for ever; ``poison:{s}`` lists the members dropped that way.
 - ``executing:{bundle_key}``: the per-bundle execution lock, set to a token of its own and released the same way.
 - ``tombstone:{bundle_key}`` and ``bundle_guild:{bundle_key}``: notes any pod can read (below).
 - ``payload:{member}``, ``result:{request_id}``: as before.
@@ -28,12 +33,15 @@ import contextlib
 from contextvars import Context, ContextVar
 import hashlib
 import json
+import logging
 import time
 import uuid
 
 import redis.asyncio as aioredis
 
 from discord_core.interfaces.dispatch_protocols import QueueStats
+
+logger = logging.getLogger(__name__)
 
 _PREFIX = 'discord_bot:dispatch'
 
@@ -61,6 +69,8 @@ _RESULT_TTL = 86400   # 1 day — fallback expiry for orphaned fetch results
 _LOCK_TTL = 30        # seconds — execution lock for mutable bundle updates
 _SERVING_TTL = 60     # seconds — how long a lane stays held after its worker stops refreshing it
 _SERVING_REFRESH = 15  # seconds between refreshes while a worker holds a lane
+_MAX_DELIVERIES = 3  # takes of one item that never finished, before it is dropped as one that kills its worker
+_POISON_KEEP = 100  # members remembered in ``poison:{s}`` until recover() reports them
 _TOMBSTONE_TTL = 300  # seconds — how long a removed bundle's key refuses a trailing update
 _BUNDLE_GUILD_TTL = 3600  # seconds — how long the guild a bundle was last updated for is remembered
 _MIGRATE_BATCH = 100
@@ -90,9 +100,39 @@ end
 return 1
 '''
 
-# Take the lane's most urgent item and mark the lane as served, in one step.
-# KEYS: lane, serving.  ARGV: serving ttl, hold token, payload key prefix.
-_TAKE = '''
+# Put the item a worker took and never finished back in its lane, unless it has already been taken
+# ``_MAX_DELIVERIES`` times without finishing (then it is dropped and noted in the poison list). The payload and
+# the lane entry are only added, never overwritten, so a newer update of the same member keeps its place.
+# Returns 1 if put back, -1 if dropped, 0 if nothing was in flight.
+_STRANDED = '''
+local function requeue_stranded(inflight, lane, payload_prefix, ttl, deliveries_prefix, max, poison, keep)
+    local member = redis.call('HGET', inflight, 'member')
+    if not member then
+        return 0
+    end
+    local payload = redis.call('HGET', inflight, 'payload')
+    local score = redis.call('HGET', inflight, 'score')
+    redis.call('DEL', inflight)
+    if tonumber(redis.call('GET', deliveries_prefix .. member) or '0') >= tonumber(max) then
+        redis.call('DEL', deliveries_prefix .. member)
+        redis.call('LPUSH', poison, member)
+        redis.call('LTRIM', poison, 0, keep - 1)
+        redis.call('EXPIRE', poison, ttl)
+        return -1
+    end
+    redis.call('SET', payload_prefix .. member, payload, 'EX', ttl, 'NX')
+    redis.call('ZADD', lane, 'NX', score, member)
+    return 1
+end
+'''
+
+# Take the lane's most urgent item and mark the lane as served, in one step. The item is also recorded as in
+# flight, so a worker that dies with it does not lose it. An item a previous holder left in flight (its hold
+# lapsed and recover() has not run yet) goes back in the lane first, so this take does not overwrite it.
+# KEYS: lane, serving, inflight, poison.
+# ARGV: serving ttl, hold token, payload key prefix, in-flight ttl, deliveries key prefix, max deliveries, poison keep.
+_TAKE = _STRANDED + '''
+requeue_stranded(KEYS[3], KEYS[1], ARGV[3], ARGV[4], ARGV[5], ARGV[6], KEYS[4], ARGV[7])
 local popped = redis.call('ZPOPMIN', KEYS[1])
 if #popped == 0 then
     return false
@@ -102,6 +142,10 @@ local payload_key = ARGV[3] .. popped[1]
 local raw = redis.call('GET', payload_key)
 redis.call('DEL', payload_key)
 if raw then
+    redis.call('HSET', KEYS[3], 'member', popped[1], 'score', popped[2], 'payload', raw)
+    redis.call('EXPIRE', KEYS[3], ARGV[4])
+    redis.call('INCR', ARGV[5] .. popped[1])
+    redis.call('EXPIRE', ARGV[5] .. popped[1], ARGV[4])
     return {popped[1], raw}
 end
 return {popped[1]}
@@ -109,13 +153,19 @@ return {popped[1]}
 
 # Stop serving a lane, and put it back in ``ready`` if it has work. A lane another worker holds now (this
 # worker's hold lapsed and the lane was taken) is left to that worker, which puts it back itself.
-# KEYS: lane, ready, serving.  ARGV: lane, hold token.
+# The item the worker finished is no longer in flight, nor does it count a delivery.
+# KEYS: lane, ready, serving, inflight.  ARGV: lane, hold token, deliveries key prefix.
 _RELEASE = '''
 local holder = redis.call('GET', KEYS[3])
 if holder and holder ~= ARGV[2] then
     return 0
 end
 redis.call('DEL', KEYS[3])
+local finished = redis.call('HGET', KEYS[4], 'member')
+if finished then
+    redis.call('DEL', ARGV[3] .. finished)
+end
+redis.call('DEL', KEYS[4])
 local head = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
 if #head > 0 then
     redis.call('ZADD', KEYS[2], head[2], ARGV[1])
@@ -136,6 +186,21 @@ if #head == 0 then
 end
 redis.call('ZADD', KEYS[2], head[2], ARGV[1])
 return 1
+'''
+
+# Put back the item of a worker that is gone: one still in flight with nobody serving its lane.
+# KEYS: inflight, serving, lane, ready, poison.
+# ARGV: lane, payload key prefix, in-flight ttl, deliveries key prefix, max deliveries, poison keep.
+_RECOVER_INFLIGHT = _STRANDED + '''
+if redis.call('EXISTS', KEYS[2]) == 1 then
+    return 0
+end
+local result = requeue_stranded(KEYS[1], KEYS[3], ARGV[2], ARGV[3], ARGV[4], ARGV[5], KEYS[5], ARGV[6])
+if result == 1 then
+    local head = redis.call('ZRANGE', KEYS[3], 0, 0, 'WITHSCORES')
+    redis.call('ZADD', KEYS[4], head[2], ARGV[1])
+end
+return result
 '''
 
 # Keep a lane held while its worker is alive, without bringing back one it has already let go, and without
@@ -199,6 +264,7 @@ class RedisDispatchQueue:
         self._shard_id = shard_id
         self._queue_key = f'{_PREFIX}:queue:{shard_id}'
         self._ready_key = f'{_PREFIX}:ready:{shard_id}'
+        self._poison_key = f'{_PREFIX}:poison:{shard_id}'
         self._pod_id = pod_id
 
     def _new_token(self) -> str:
@@ -231,6 +297,10 @@ class RedisDispatchQueue:
     def serving_key(self, lane: str) -> str:
         '''Redis key held while a worker is serving the lane.'''
         return f'{_PREFIX}:serving:{self._shard_id}:{lane}'
+
+    def _inflight_key(self, lane: str) -> str:
+        '''Redis key holding the item a worker has taken from the lane and not finished.'''
+        return f'{_PREFIX}:inflight:{self._shard_id}:{lane}'
 
     def _score(self, priority: int) -> float:
         '''Lower score = processed sooner. Ties broken by millisecond timestamp.'''
@@ -290,8 +360,9 @@ class RedisDispatchQueue:
         lane = popped[1]
         token = self._new_token()
         taken = await self._redis.eval(
-            _TAKE, 2, self.lane_key(lane), self.serving_key(lane),
-            _SERVING_TTL, token, f'{_PREFIX}:payload:')
+            _TAKE, 4, self.lane_key(lane), self.serving_key(lane), self._inflight_key(lane), self._poison_key,
+            _SERVING_TTL, token, f'{_PREFIX}:payload:', _PAYLOAD_TTL, f'{_PREFIX}:deliveries:', _MAX_DELIVERIES,
+            _POISON_KEEP)
         if not taken:
             # Nothing left in the lane (another pod emptied it): it is in neither set, as it should be.
             return None
@@ -309,7 +380,8 @@ class RedisDispatchQueue:
         if token is None:
             return
         await self._redis.eval(
-            _RELEASE, 3, self.lane_key(lane), self._ready_key, self.serving_key(lane), lane, token)
+            _RELEASE, 4, self.lane_key(lane), self._ready_key, self.serving_key(lane), self._inflight_key(lane),
+            lane, token, f'{_PREFIX}:deliveries:')
 
     async def release(self, payload: dict) -> None:
         '''Let go of the guild an item was taken from, so its next item can be served.'''
@@ -361,7 +433,26 @@ class RedisDispatchQueue:
             lane = key.rsplit(':', 1)[1]
             moved += await self._redis.eval(
                 _REPAIR, 3, key, self._ready_key, self.serving_key(lane), lane)
-        return moved
+        return moved + await self._recover_inflight()
+
+    async def _recover_inflight(self) -> int:
+        '''
+        Put back the item of every lane whose worker is gone: in flight, with nobody serving the lane.
+
+        An item taken ``_MAX_DELIVERIES`` times without finishing is dropped instead, and logged.
+        '''
+        put_back = 0
+        async for key in self._redis.scan_iter(f'{_PREFIX}:inflight:{self._shard_id}:*', count=_SCAN_COUNT):
+            lane = key.rsplit(':', 1)[1]
+            outcome = await self._redis.eval(
+                _RECOVER_INFLIGHT, 5, key, self.serving_key(lane), self.lane_key(lane), self._ready_key,
+                self._poison_key, lane, f'{_PREFIX}:payload:', _PAYLOAD_TTL, f'{_PREFIX}:deliveries:',
+                _MAX_DELIVERIES, _POISON_KEEP)
+            put_back += max(outcome, 0)
+        for member in await self._redis.lrange(self._poison_key, 0, -1):
+            logger.error('DispatchQueue :: dropped %s, taken %d times without finishing', member, _MAX_DELIVERIES)
+        await self._redis.delete(self._poison_key)
+        return put_back
 
     async def _migrate_shared_queue(self) -> int:
         moved = 0
