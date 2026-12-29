@@ -152,67 +152,19 @@ def test_voice_sessions_reports_both_counts_under_one_metric(fake_context, mocke
     fake_context['bot'].voice_clients = [voice_client]
 
     result = cog._Music__voice_sessions_callback(None)  # pylint: disable=protected-access
-    tagged = [(o.attributes['tracked_by'], o.attributes.get('discord.guild'), o.value) for o in result]
 
-    assert ('player', 123, 1) in tagged
-    assert ('player', 456, 1) in tagged
-    assert ('voice_client', 123, 1) in tagged
-    assert len([t for t in tagged if t[0] == 'player']) == 2
-    assert len([t for t in tagged if t[0] == 'voice_client']) == 1
+    assert {o.attributes['tracked_by']: o.value for o in result} == {'player': 2, 'voice_client': 1}
+    assert all(set(o.attributes) == {'tracked_by'} for o in result)
 
 
-def test_voice_sessions_keeps_the_idle_zero_distinct_from_per_guild_series(fake_context):  #pylint:disable=redefined-outer-name
-    """The explicit zero survives the merge, and carries no guild.
-
-    The zero is what separates "bot up and idle" from "bot down" -- without it
-    the series vanishes and the two read identically. Tagging observations by
-    copying their attributes rather than mutating is what keeps it a distinct
-    series from the per-guild ones, so sum() still means what it looks like.
-    """
+def test_voice_sessions_reports_zero_for_both_when_idle(fake_context):  #pylint:disable=redefined-outer-name
+    """An idle bot reports 0 on each side rather than no series, so up-and-idle reads differently from down."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
     fake_context['bot'].voice_clients = []
 
     result = cog._Music__voice_sessions_callback(None)  # pylint: disable=protected-access
 
-    assert len(result) == 2
-    for obs in result:
-        assert obs.value == 0
-        assert 'discord.guild' not in obs.attributes
-    assert {o.attributes['tracked_by'] for o in result} == {'player', 'voice_client'}
-
-
-def test_music_active_players_callback(fake_context):  #pylint:disable=redefined-outer-name
-    """Test active players callback method"""
-    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-
-    # Add some fake players
-    cog.players[123] = 'player1'
-    cog.players[456] = 'player2'
-    cog.players[789] = 'player3'
-
-    result = cog._Music__active_players_callback(None)  # pylint: disable=protected-access
-    # It returns an observation for each player with guild attribute
-    assert len(result) == 3
-    assert result[0].value == 1
-    assert result[1].value == 1
-    assert result[2].value == 1
-
-def test_music_active_players_callback_reports_zero_when_idle(fake_context):  #pylint:disable=redefined-outer-name
-    """With no players the gauge reports an explicit 0 rather than no series.
-
-    Emitting nothing made an idle bot indistinguishable from a dead one in
-    Mimir, and made "a bundle is alive with no player behind it" unwritable as
-    an alert. The zero only exists while the pod is running, which is what
-    separates the two cases."""
-    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    assert not cog.players
-
-    result = cog._Music__active_players_callback(None)  # pylint: disable=protected-access
-
-    assert len(result) == 1
-    assert result[0].value == 0
-    # No guild to name, so the zero carries no guild attribute — aggregate with sum()
-    assert not (result[0].attributes or {})
+    assert {o.attributes['tracked_by']: o.value for o in result} == {'player': 0, 'voice_client': 0}
 
 @pytest.mark.asyncio
 async def test_cog_unload_with_players(mocker, fake_context):  #pylint:disable=redefined-outer-name

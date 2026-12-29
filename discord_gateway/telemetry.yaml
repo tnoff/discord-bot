@@ -5,7 +5,6 @@ ignore:
   - peer-probe-test
   scopes:
   - opentelemetry.instrumentation.
-  - s3_client
   - test
   spans:
   - testcog.
@@ -186,6 +185,25 @@ spans:
         - '501'
         - '503'
     description: Serve or call POST /v1/commands/{command}
+    kind: client
+  POST /v1/dispatch/send:
+    attributes:
+      api_version:
+        values:
+        - v1
+      http.request.method:
+        values:
+        - POST
+      http.route:
+        values:
+        - /v1/dispatch/send
+      http.status_code:
+        values:
+        - '200'
+      retry_count:
+        values:
+        - '0'
+    description: Send a cog's reply (a message to a channel) through the dispatcher pod
     kind: client
   POST /v1/guilds/{guild_id}/teardown:
     attributes:
@@ -1171,6 +1189,16 @@ spans:
     description: A Discord user's `users` command in the role cog; origin=external,
       ERROR only if the command raised
     kind: server
+  s3_client.get_file_async:
+    attributes:
+      bucket:
+        values:
+        - discord_data_queue
+      bytes:
+        unbounded: the size of one object; span attribute only, never a metric label
+    description: Read a queued track's object from the store into the player's staging
+      directory (the s3_client library's own span)
+    kind: client
   urbandictionary.urban:
     attributes:
       discord.author:

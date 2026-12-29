@@ -130,21 +130,6 @@ RESUME_BROKER_POLL_SECONDS = 10.0
 LOOP_CLEANUP_PLAYERS = 'cleanup_players'
 LOOP_PROCESS_GATEWAY_INTENTS = 'process_gateway_intents'
 
-#
-def _tagged(observation: Observation, tracked_by: str) -> Observation:
-    '''
-    Re-stamp an observation with the side of the voice stack that produced it.
-
-    The two callbacks already emit their own attributes -- a guild id, or nothing
-    at all for the explicit zero -- and both shapes have to survive. Merging into
-    a copy rather than mutating keeps the zero series distinct from the per-guild
-    ones, which is what makes `sum()` over this metric mean what it looks like.
-    '''
-    attributes = dict(observation.attributes or {})
-    attributes[AttributeNaming.TRACKED_BY.value] = tracked_by
-    return Observation(observation.value, attributes=attributes)
-
-
 class Music(CogHelperBase): #pylint:disable=too-many-public-methods
     '''
     Music related commands
@@ -235,58 +220,18 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
         is discord.py's raw sockets. They agree almost always -- 1 disagreeing
         minute in 10,008 over a week -- and the disagreement is the signal: a
         socket with no player behind it is a stranded bot, and that condition
-        cannot be written without both series.
-        '''
-        return ([_tagged(o, 'player') for o in self.__active_players_callback(_options)]
-                + [_tagged(o, 'voice_client')
-                   for o in self.__voice_clients_connected_callback(_options)])
+        cannot be written without both counts.
 
-    def __active_players_callback(self, _options):
+        One series per side and no guild label: a count is a count, an idle bot
+        reports 0 rather than no series (so up-and-idle differs from down), and
+        which guild a stranded socket belongs to is on the span of the reap
+        (`music.reap_orphaned_voice_client`), not on a metric label.
         '''
-        Get active players, or an explicit zero when there are none.
-
-        The zero matters more than it looks.  Emitting only per-guild
-        observations meant the whole series vanished whenever no guild had a
-        player, so "bot up and idle" and "bot down" were indistinguishable in
-        Mimir — and the condition worth alerting on, a broker bundle still alive
-        with no player behind it, could not be written at all.  The zero exists
-        only while this pod is running, which is exactly what separates the two.
-
-        It carries no guild attribute because there is no guild to name; that
-        makes it a distinct series from the per-guild ones, so aggregate with
-        sum() rather than reading a single series.  Note the per-guild series go
-        stale rather than vanishing instantly, so sum() can briefly count both a
-        departing guild and this zero — any alert on it wants a `for:` longer
-        than the staleness window.
-        '''
-        if not self.players:
-            return [Observation(0)]
+        voice_clients = sum(1 for client in self.bot.voice_clients if getattr(client, 'guild', None) is not None)
         return [
-            Observation(1, attributes={DiscordContextNaming.GUILD.value: key})
-            for key in self.players
+            Observation(len(self.players), attributes={AttributeNaming.TRACKED_BY.value: 'player'}),
+            Observation(voice_clients, attributes={AttributeNaming.TRACKED_BY.value: 'voice_client'}),
         ]
-
-    def __voice_clients_connected_callback(self, _options):
-        '''
-        Active voice connections, one observation per connected guild.
-
-        Unlike active_players (which counts MusicPlayer objects in self.players),
-        this reflects the raw voice socket, so an orphaned connection whose player
-        was already reaped still shows here — the signal a stranded bot leaves.
-
-        Falls back to an explicit zero when nothing is connected, for the same
-        reason active_players does: without it the series disappears entirely and
-        an idle bot reads identically to a dead one.
-        '''
-        items = []
-        for voice_client in self.bot.voice_clients:
-            guild = getattr(voice_client, 'guild', None)
-            if guild is None:
-                continue
-            items.append(Observation(1, attributes={
-                DiscordContextNaming.GUILD.value: guild.id,
-            }))
-        return items or [Observation(0)]
 
     async def cog_load(self):
         '''

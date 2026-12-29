@@ -6,6 +6,8 @@ from unittest.mock import Mock, patch, AsyncMock
 
 import pytest
 
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from discord.errors import ClientException
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
@@ -969,3 +971,28 @@ def test_a_track_that_is_ending_or_a_player_shutting_down_is_not_stalled(fake_co
         player.next.clear()
         player.shutdown_called = True
         assert not player.check_playback(grace_seconds=1)
+
+
+# ---------------------------------------------------------------------------
+# The object store read, over the real s3_client
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_staging_a_track_reads_it_from_the_object_store(fake_context, monkeypatch): #pylint:disable=redefined-outer-name
+    '''Staging goes through the real s3_client call, not a stand-in, so the span the library opens around the read
+    (`s3_client.get_file_async`) is one the pod's manifest declares.'''
+    async def serve(request):
+        assert request.path.endswith('/track.mp3')
+        return web.Response(body=b'audio')
+
+    app = web.Application()
+    app.router.add_get('/{tail:.*}', serve)
+    async with TestServer(app) as store:
+        monkeypatch.setenv('AWS_ENDPOINT_URL_S3', str(store.make_url('')))
+        monkeypatch.setenv('AWS_ACCESS_KEY_ID', 'test-key')
+        monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'test-secret')
+        monkeypatch.setenv('S3_BACKEND', 's3')
+        with with_mock_broker_player(fake_context) as player:
+            staged = await player._ensure_staged(  #pylint:disable=protected-access
+                'media-uuid', 'discord_data_queue', 'track.mp3')
+            assert staged.read_bytes() == b'audio'
