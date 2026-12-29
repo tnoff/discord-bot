@@ -12,9 +12,10 @@ It prints two GITHUB_OUTPUT lines on stdout (diagnostics go to stderr):
     only=true             every changed file is in METADATA_ONLY: nothing any job
                           inspects changed, so every job skips.
     tests_skippable=true  every changed file is METADATA_ONLY, documentation no test
-                          reads, or a hand edit to one of the three docs a test
-                          compares that leaves every GENERATED block untouched:
-                          tox skips. It is a superset of `only`.
+                          reads, a dashboard or alert rule under observability/, or a
+                          hand edit to one of the three docs a test compares that
+                          leaves every GENERATED block untouched: tox skips. It is a
+                          superset of `only`.
 
 Only tox is gated on `tests_skippable`. The secret scan, the version and pin
 checks and the workflow-contract check stay on for a documentation PR: they take
@@ -23,7 +24,7 @@ The image build is already conditional on which images a change reaches.
 
 AN ALLOW-LIST, NOT A DENY-LIST
 ------------------------------
-A path skips tox only if it is named here. Everything else, including a file
+A path skips tox only if it is named here (or sits under OBSERVABILITY_DIR). Everything else, including a file
 nobody has classified yet, runs the whole suite. Documentation is not safe to
 skip wholesale because several docs are test inputs: each holds a block that is
 regenerated from the code and compared byte for byte, so editing one by hand can
@@ -73,6 +74,12 @@ DOCS_READ_BY_TESTS = frozenset({
 # Whole directories a test reads: docs/openapi/*.yaml is generated and compared.
 DOC_DIRS_READ_BY_TESTS = ('docs/openapi/',)
 
+# The dashboards and alert rules Flux applies. No test reads them: ci.yml's `observability` job lints every query
+# against the pods' manifests and renders the kustomization, and it runs for any change under observability/, so
+# that job is what checks an edit here and a tox run adds nothing. A telemetry.yaml, which feeds that lint, is not
+# under this prefix and still runs everything.
+OBSERVABILITY_DIR = 'observability/'
+
 # Repo-root prose that no test reads.
 ROOT_DOCS = frozenset({
     'AGENTS.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'DEVELOPMENT.md', 'LICENSE', 'README.md', 'mkdocs.yml',
@@ -99,6 +106,11 @@ def is_documentation(path: str) -> bool:
     return path not in DOCS_READ_BY_TESTS and not path.startswith(DOC_DIRS_READ_BY_TESTS)
 
 
+def is_observability(path: str) -> bool:
+    '''True for a dashboard, alert rule or kustomization under observability/, which no test reads.'''
+    return path.startswith(OBSERVABILITY_DIR)
+
+
 def edits_outside_generated_blocks(path: str, before: Optional[str], after: Optional[str]) -> bool:
     '''True when a compared doc changed but every GENERATED block in it did not.
 
@@ -123,7 +135,7 @@ def classify(changed_files, prose_only: Optional[Callable[[str], bool]] = None) 
     if not changed:
         return Skippable(everything=False, tests=False)
     everything = all(path in METADATA_ONLY for path in changed)
-    tests = all(path in METADATA_ONLY or is_documentation(path)
+    tests = all(path in METADATA_ONLY or is_documentation(path) or is_observability(path)
                 or (path in DOCS_READ_BY_TESTS and prose_only(path))
                 for path in changed)
     return Skippable(everything=everything, tests=tests)
