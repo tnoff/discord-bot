@@ -5,7 +5,7 @@ import fakeredis.aioredis
 import pytest
 
 from discord_core.tests.workers.queue_support import (
-    KEY_PREFIX, RedisQueueStub, make_playlist_add, make_request)
+    KEY_PREFIX, RedisClaimStub, RedisQueueStub, make_playlist_add, make_request)
 from discord_core.types.queue import PutsBlocked
 from discord_core.workers import redis_guild_queue
 from discord_core.workers.redis_guild_queue import (
@@ -211,3 +211,67 @@ async def test_the_oldest_queued_age_is_the_longest_across_guilds_and_zero_when_
     await redis_client.zadd('q:1', {'a': PRIORITY_SCALE + now - 30})
     await redis_client.zadd('q:2', {'b': 2 * PRIORITY_SCALE + now - 120})
     assert await oldest_queued_age(redis_client, ['q:1', 'q:2'], now) == pytest.approx(120.0)
+
+
+# ---------------------------------------------------------------------------
+# Claims on a popped request
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(name='claim_stub')
+def _claim_stub(redis_client):
+    '''A queue worker stub that claims what it pops.'''
+    return RedisClaimStub(redis_client)
+
+
+@pytest.mark.asyncio
+async def testtake_payload_claims_the_request_before_it_is_deleted(claim_stub, redis_client):
+    '''The payload ends up under the claim, and no longer under its queue key.'''
+    request = make_request()
+    await claim_stub.enqueue(request, 1.0)
+    raw = await claim_stub.take_payload(claim_stub.request_key(request.uuid), request.uuid)
+    assert raw is not None
+    assert await redis_client.get(f'qtest:claim:{request.uuid}') == raw
+    assert await redis_client.exists(claim_stub.request_key(request.uuid)) == 0
+
+
+@pytest.mark.asyncio
+async def testtake_payload_of_an_expired_request_claims_nothing(claim_stub, redis_client):
+    '''No payload, no claim: nothing for the reaper to find.'''
+    assert await claim_stub.take_payload('qtest:request:gone', 'gone') is None
+    assert await redis_client.zcard('qtest:claims') == 0
+
+
+@pytest.mark.asyncio
+async def test_a_request_whose_pod_died_is_submitted_again(claim_stub, redis_client):
+    '''The claim ran out: the reaper submits the request again, as a new submission would be.'''
+    request = make_request()
+    await claim_stub.enqueue(request, 1.0)
+    await claim_stub.take_payload(claim_stub.request_key(request.uuid), request.uuid)
+    await redis_client.zadd('qtest:claims', {request.uuid: 1.0})
+    assert await claim_stub.reap_claims() == 1
+    assert claim_stub.submitted == [(7, request.uuid, None)]
+
+
+@pytest.mark.asyncio
+async def test_a_request_of_a_torn_down_guild_is_dropped_by_the_reaper(claim_stub, redis_client, caplog):
+    '''A guild blocked while its pod was dead is not revived by the reaper.'''
+    request = make_request()
+    await claim_stub.enqueue(request, 1.0)
+    await claim_stub.take_payload(claim_stub.request_key(request.uuid), request.uuid)
+    await claim_stub.block_guild(7)
+    await redis_client.zadd('qtest:claims', {request.uuid: 1.0})
+    with caplog.at_level('INFO', logger='qtest'):
+        await claim_stub.reap_claims()
+    assert not claim_stub.submitted
+    assert 'Guild 7 was torn down' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_holding_a_request_acks_its_claim_when_the_body_ends(claim_stub, redis_client):
+    '''A request that was worked and finished leaves no claim behind.'''
+    request = make_request()
+    await claim_stub.enqueue(request, 1.0)
+    await claim_stub.take_payload(claim_stub.request_key(request.uuid), request.uuid)
+    async with claim_stub.holding(request):
+        assert await redis_client.zscore('qtest:claims', request.uuid) is not None
+    assert await redis_client.zcard('qtest:claims') == 0
