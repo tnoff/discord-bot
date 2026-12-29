@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.37] - 2026-12-29
+
+### Changed
+
+- Comment only: the `server_up` naming convention is `<pod>_server` (#1254).
+
 ## [3.20.36] - 2026-12-29
 
 ### Changed
