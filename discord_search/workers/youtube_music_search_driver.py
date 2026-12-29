@@ -161,6 +161,8 @@ class YoutubeMusicSearchDriver:
         concerned) and False when a request hit a 429 and was retried or failed.
         Raises ExitEarlyException, via backoff_wait, when shutdown fires mid-wait.
         '''
+        # Before the backoff wait, so a search whose pod died is queued again while a window is open, not after it.
+        await self.search_client.reap_claims()
         # Wait out any active 429 backoff BEFORE popping, one slice per iteration.
         # Popping first would hold a request in this process's memory for the whole
         # window — and the Redis-backed queue DELetes on pop, so a restart during
@@ -172,7 +174,6 @@ class YoutubeMusicSearchDriver:
             # completed iteration, then wait the next slice.
             return True
 
-        await self.search_client.reap_claims()
         try:
             media_request = await self.search_client.get_input_nowait()
         except QueueEmpty:
