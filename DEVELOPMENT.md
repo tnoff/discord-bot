@@ -176,7 +176,7 @@ prefix, with `queue_client_suite` / `queue_server_suite` / `queue_round_trip_sui
 this way; the rest still have the older wire tests in `tests/integration/` and are being converted.
 
 The repo-root folders besides the packages: `testing/` (the shared test infrastructure the pods' tests import: `helpers`,
-`db_helpers`, the `*_suite` bases, and `fakes/`, the test doubles; it holds no tests), `tests/` (the tests that belong
+`db_helpers`, the `*_suite` bases, and `fakes/`, the test doubles; it holds no tests, apart from `kill_test.py`, a script you run by hand: `python -m testing.kill_test` SIGKILLs real workers against a throwaway Redis in Docker, to check that `ClaimedPops` and the dispatcher's in-flight record lose nothing to a hard kill), `tests/` (the tests that belong
 to no single pod: `routes/` the pods' OpenAPI contracts, `integration/` the two-pod tests, `checks/` repo-wide
 conventions, the generated-doc checks and the few tests that read two pods to pin a shared value or shape, `fakes/` the tests of the doubles, `ci/` the tests of the CI tooling) and `ci/`, the CI and doc tooling itself (change selection, the image build filter,
 version and pin checks, the generators behind the generated doc blocks). `ci/` is not a package and ships in no
