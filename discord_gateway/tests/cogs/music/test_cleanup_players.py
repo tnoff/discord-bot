@@ -6,7 +6,6 @@ import pytest
 from opentelemetry.trace import StatusCode
 
 from discord_core.exceptions import ExitEarlyException
-from discord_core.utils.discord_context import DiscordContextNaming
 
 from discord_gateway.cogs.music import Music
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
@@ -240,41 +239,31 @@ async def test_a_sweep_that_finds_no_orphan_opens_no_span(mocker, fake_context):
     assert not exporter.get_finished_spans()
 
 
+def _voice_client_count(cog) -> int:
+    '''What the voice-sessions gauge reports for the raw voice sockets.'''
+    observations = cog._Music__voice_sessions_callback(None)  # pylint: disable=protected-access
+    return {o.attributes['tracked_by']: o.value for o in observations}['voice_client']
+
+
 def test_voice_clients_connected_gauge(fake_context):  # pylint: disable=redefined-outer-name
-    """The voice-clients gauge reports one observation per connected guild and
-    skips clients that have no guild."""
+    """The voice-client count skips clients that have no guild."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-    guild_a = FakeGuild()
-    cog.bot.voice_clients = [FakeVoiceClient(guild=guild_a), FakeVoiceClient(guild=None)]
+    cog.bot.voice_clients = [FakeVoiceClient(guild=FakeGuild()), FakeVoiceClient(guild=None)]
 
-    observations = cog._Music__voice_clients_connected_callback(None)  # pylint: disable=protected-access
-
-    assert len(observations) == 1
-    assert observations[0].value == 1
-    assert observations[0].attributes[DiscordContextNaming.GUILD.value] == guild_a.id
+    assert _voice_client_count(cog) == 1
 
 
 def test_voice_clients_connected_gauge_reports_zero_when_disconnected(fake_context):  # pylint: disable=redefined-outer-name
-    """With nothing connected the gauge reports an explicit 0 rather than no
-    series — same reason as active_players: an idle bot must not read as a dead
-    one."""
+    """With nothing connected the count is an explicit 0 rather than no series: an idle bot must not read as a dead one."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
     cog.bot.voice_clients = []
 
-    observations = cog._Music__voice_clients_connected_callback(None)  # pylint: disable=protected-access
-
-    assert len(observations) == 1
-    assert observations[0].value == 0
-    assert not (observations[0].attributes or {})
+    assert _voice_client_count(cog) == 0
 
 
 def test_voice_clients_connected_gauge_reports_zero_when_all_lack_guilds(fake_context):  # pylint: disable=redefined-outer-name
-    """A client with no guild is skipped; if that leaves nothing, the gauge still
-    reports 0 rather than an empty list."""
+    """A client with no guild is skipped; if that leaves nothing, the count is 0."""
     cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
     cog.bot.voice_clients = [FakeVoiceClient(guild=None)]
 
-    observations = cog._Music__voice_clients_connected_callback(None)  # pylint: disable=protected-access
-
-    assert len(observations) == 1
-    assert observations[0].value == 0
+    assert _voice_client_count(cog) == 0
