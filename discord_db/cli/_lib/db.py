@@ -140,6 +140,11 @@ def dispose_db_engine(db_engine) -> None:
     belong to another loop or process: release them without touching them and
     let process exit close the sockets, which is the next thing that happens.
     Nothing is in flight by then -- main_loop has already drained the server.
+
+    The pod's normal exit no longer reaches the branch above with anything in the
+    pool: main_loop disposes the engine itself in CLOSING, on the loop that owns
+    the connections, and this call then finds an empty pool. It remains for a
+    start that fails before the pod runner gets that far.
     '''
     if not db_engine:
         return
