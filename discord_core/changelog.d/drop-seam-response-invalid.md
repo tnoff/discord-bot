@@ -1,0 +1,1 @@
+Drops the `seam_response_invalid` counter and the `seam`, `seam_prefix` and `seam_response_model` attribute names (#1254). It never fired in 30 days of prod. A body a peer sent that a client cannot parse still logs an ERROR naming the seam, prefix and model, and raises `SeamResponseInvalid`, which marks the span it escapes through.

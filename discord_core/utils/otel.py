@@ -77,13 +77,6 @@ class MetricNaming(Enum):
     # (tnoff/discord-bot#1254).
     QUEUE_DEPTH = 'queue_depth'
 
-    # Seams.
-    # Incremented when a peer's response body fails validation. A COUNTER, not a
-    # gauge: unlike the breach above there is no steady state to observe, only
-    # events, and a rate() over this is what distinguishes one malformed row from
-    # a peer that has drifted wholesale.
-    SEAM_RESPONSE_INVALID = 'seam_response_invalid'
-
     # Outcome of every HttpDispatchClient call -- success, failure, or a call the
     # circuit breaker refused outright. The bot and the broker both speak the
     # dispatch seam through that client, which is what keeps this name here
@@ -134,19 +127,6 @@ class AttributeNaming(Enum):
     # Provider-agnostic egress exit the download traffic left from (see
     # utils/integrations/egress_probe.py).  High-cardinality attribution lives on
     # spans/logs, never a metric label.
-    # Which pod-to-pod seam a response came from ('broker', 'database', ...).
-    # Low cardinality by construction: there are five seams and there will not be
-    # many more. The MISSING ROUTES are not a label -- that would put up to 33
-    # values on one series -- they go in the log line and the span.
-    SEAM = 'seam'
-    # Which client on the seam, for pods that run several. The bot speaks the
-    # database seam through three store clients at three prefixes; without this
-    # they share one label set and a breach cannot be attributed to one of them.
-    # The client's ROUTE_PREFIX, or '' for a seam that has none.
-    SEAM_PREFIX = 'seam_prefix'
-    # The model that rejected the body. Low cardinality by construction -- it is
-    # a class name from this build, not anything the peer controls.
-    SEAM_RESPONSE_MODEL = 'seam_response_model'
     # Which API version a request was under: `v1`, or `unversioned`. An attribute on the SERVER span
     # that handled it and the CLIENT span that made it, and a spanmetrics dimension. Low cardinality: one value per major per pod.
     API_VERSION = 'api_version'
