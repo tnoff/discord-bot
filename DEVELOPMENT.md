@@ -432,9 +432,6 @@ content = await self.dispatch_message(guild_id, channel_id, 'hello')
 # Delete a message by ID (NORMAL priority)
 await self.dispatch_delete(guild_id, channel_id, message_id)
 
-# Fetch any Discord object with retry (LOW priority)
-result = await self.dispatch_fetch(guild_id, partial(channel.history, limit=100))
-
 # Fire-and-forget request/response (results land in self._result_queue —
 # call self.register_result_queue() once in cog_load first)
 await self.dispatch_channel_history(guild_id, channel_id, limit=100)
@@ -446,13 +443,10 @@ in the one entrypoint that builds cogs (`discord_gateway/cli/bot.py`) that is
 always an `HttpDispatchClient` talking to the `discord-dispatcher` pod. There
 is no in-process fallback and no config toggle any more; `dispatch_http_url`
 is a hard requirement of the bot process itself, checked before any cog is
-even loaded. `dispatch_fetch` is the one exception worth knowing about: it
-calls `self.dispatcher.fetch_object(...)`, which no dispatcher class
-implements any more (`MessageDispatcher` dropped it: a callable cannot be queued,
-and every call to Discord goes through a guild's queue) — `HttpDispatchClient`
-has no `fetch_object` method either, so calling `dispatch_fetch` from a real cog
-raises `AttributeError` today. It is exercised only in unit tests with a fake
-dispatcher; don't copy it into new code until that's reconciled.
+even loaded. There is no helper that fetches an arbitrary Discord object: a
+callable cannot be queued, and every call to Discord goes through a guild's
+queue, so a fetch is a typed request (`dispatch_channel_history`,
+`dispatch_guild_emojis`) whose result lands in `self._result_queue`.
 
 There is no `send_funcs` method — it does not exist anywhere in
 `CogHelperBase` or any cog.

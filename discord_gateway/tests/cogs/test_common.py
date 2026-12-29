@@ -129,20 +129,6 @@ async def test_dispatch_delete_removes_message(fake_context):  #pylint:disable=r
     assert msg.deleted
 
 
-# ---------------------------------------------------------------------------
-# dispatch_fetch
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_dispatch_fetch_delegates_to_dispatcher(fake_context):  #pylint:disable=redefined-outer-name
-    '''dispatch_fetch routes through MessageDispatcher.fetch_object and returns the result.'''
-    cog = CogHelperBase(fake_context['bot'], {}, FakeMessageDispatcher(fake_context['bot']))
-    func = AsyncMock(return_value=42)
-    result = await cog.dispatch_fetch(fake_context['guild'].id, func)
-    assert result == 42
-    func.assert_called_once()
-
-
 def test_envelope_from_ctx(fake_context):  #pylint:disable=redefined-outer-name
     '''Ids and names are read off ctx; no voice state means no voice channel'''
     ctx = fake_context['context']

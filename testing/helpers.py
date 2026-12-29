@@ -648,10 +648,6 @@ class FakeMessageDispatcher():
     def remove_mutable(self, _key: str) -> None:
         '''No-op stand-in for the BundleDispatchSink protocol.'''
 
-    async def fetch_object(self, _guild_id: int, func: Callable, **_retry_kwargs: Any) -> Any:
-        '''Call func and return its result.'''
-        return await func()
-
 
 class FakeDispatchServer:
     '''Minimal dispatcher stand-in for DispatchHttpServer tests that records method calls.'''
