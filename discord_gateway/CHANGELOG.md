@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.111] - 2026-12-29
+
+### Changed
+
+- `voice_sessions` no longer carries a guild label: it is one count per `tracked_by` (`player`, `voice_client`), 0 when idle, so a stranded socket is still `voice_client > player` and the guild is on the reap's span. The manifest now declares `POST /v1/dispatch/send` and the `s3_client.get_file_async` span, each observed by a test over the real client (#1254).
+
 ## [3.17.110] - 2026-12-29
 
 ### Changed
