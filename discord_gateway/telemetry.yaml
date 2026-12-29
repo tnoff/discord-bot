@@ -63,20 +63,6 @@ metrics:
         - gateway
     type: gauge
     unit: '1'
-  seam_response_invalid:
-    description: Responses from a peer that this build could not parse
-    labels:
-      seam:
-        bounded_by: the peer pods and seams the gateway calls, fixed in code
-        max_values: 20
-      seam_prefix:
-        bounded_by: the peer pods and seams the gateway calls, fixed in code
-        max_values: 20
-      seam_response_model:
-        bounded_by: the peer pods and seams the gateway calls, fixed in code
-        max_values: 20
-    type: counter
-    unit: '1'
   voice_sessions:
     description: Voice sessions, by what counted them
     labels:
