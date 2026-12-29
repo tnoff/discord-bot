@@ -1959,6 +1959,73 @@ async def test_run_opens_a_consumer_span_that_is_error_only_for_a_fault(mocker, 
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize('success,error_type,retry_count,expected', [
+    (True, None, 0, 'ok'),
+    (True, None, 2, 'ok_after_retry'),
+    (False, DownloadErrorType.PRIVATE_VIDEO, 0, 'rejected'),
+    (False, DownloadErrorType.RETRY_LIMIT_EXCEEDED, 2, 'failed'),
+    (False, DownloadErrorType.FILE_NOT_FOUND, 0, 'failed'),
+])
+async def test_run_records_how_each_finished_request_ended(mocker, success, error_type, retry_count, expected):
+    '''The consumer span of a request that is final says how it ended, so the outcome can be counted per
+    track: first-try success, success after retries, a declined video, or a failed download.'''
+    exporter = record_spans(mocker)
+    client = make_download_client(broker=AsyncMock())
+    mr = fake_source_dict(generate_fake_context())
+    mr.download_retry_information.retry_count = retry_count
+    await client.submit(mr.guild_id, mr)
+    status = DlStatus(success=success, error_type=error_type, error_detail=None if success else 'no')
+    done = DownloadResult(status=status, media_request=mr, ytdlp_data=None, file_name=None)
+    mocker.patch.object(client, 'create_source', AsyncMock(return_value=done))
+    await client.run(asyncio.Event())
+    (span,) = _process_request_spans(exporter)
+    assert span.attributes['download.outcome'] == expected
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize('success,error_type,retry_count', [
+    (True, None, 0),
+    (True, None, 2),
+    (False, DownloadErrorType.PRIVATE_VIDEO, 0),
+    (False, DownloadErrorType.RETRY_LIMIT_EXCEEDED, 2),
+    (False, DownloadErrorType.FILE_NOT_FOUND, 0),
+])
+async def test_run_reports_each_kind_of_final_result_once(mocker, success, error_type, retry_count):
+    '''Every way a request can end is reported to the broker exactly once, retried or not. This runs on the
+    real tracer, so the telemetry contract sees each `download.outcome` value; the test above, which swaps in
+    its own recorder to read the attribute, is invisible to it.'''
+    mock_broker = AsyncMock()
+    client = make_download_client(broker=mock_broker)
+    mr = fake_source_dict(generate_fake_context())
+    mr.download_retry_information.retry_count = retry_count
+    await client.submit(mr.guild_id, mr)
+    status = DlStatus(success=success, error_type=error_type, error_detail=None if success else 'no')
+    done = DownloadResult(status=status, media_request=mr, ytdlp_data=None, file_name=None)
+    mocker.patch.object(client, 'create_source', AsyncMock(return_value=done))
+    await client.run(asyncio.Event())
+    (reported,) = _reported_results(mock_broker)
+    assert reported.status.success is success
+    assert reported.status.error_type == error_type
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_run_leaves_the_outcome_off_a_request_that_will_be_retried(mocker):
+    '''A retry is not the end of the request, so it carries no outcome and is not counted as one; the
+    span stays OK, as before.'''
+    exporter = record_spans(mocker)
+    client = make_download_client(broker=AsyncMock())
+    mr = fake_source_dict(generate_fake_context())
+    await client.submit(mr.guild_id, mr)
+    retry = DownloadResult(status=DlStatus(success=False, error_type=DownloadErrorType.RETRYABLE, error_detail='no'),
+                           media_request=mr, ytdlp_data=None, file_name=None)
+    mocker.patch.object(client, 'create_source', AsyncMock(return_value=retry))
+    await client.run(asyncio.Event())
+    (span,) = _process_request_spans(exporter)
+    assert 'download.outcome' not in span.attributes
+    assert span.status.status_code is StatusCode.OK
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_the_download_runs_under_the_consumer_span_not_in_a_trace_of_its_own(mocker):
     '''The yt-dlp work runs in a thread. A span it opens must be a child of the claimed item's span: handed to the
     thread without the trace context, it was the root of its own trace and nothing tied it to the item.'''
