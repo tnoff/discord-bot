@@ -21,8 +21,3 @@ class BotMetricNaming(Enum):
     # discord.py's raw sockets. A socket with no player behind it is a stranded
     # bot, and that divergence cannot be expressed without both series.
     VOICE_SESSIONS = 'voice_sessions'
-    # Registered only when the cache really is a filesystem -- with a storage
-    # bucket, disk_usage on the download dir reports the pod root instead. Named
-    # for the only case that creates them rather than for storage in general.
-    CACHE_FILESYSTEM_MAX_BYTES = 'cache_filesystem_max_bytes'
-    CACHE_FILESYSTEM_USED_BYTES = 'cache_filesystem_used_bytes'

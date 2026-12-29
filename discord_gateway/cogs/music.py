@@ -4,7 +4,6 @@
 import asyncio
 from asyncio import sleep
 from pathlib import Path
-from shutil import disk_usage
 from tempfile import TemporaryDirectory
 from time import time
 from typing import Optional
@@ -219,11 +218,6 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
 
         # Callback functions
         create_observable_gauge(METER_PROVIDER, BotMetricNaming.VOICE_SESSIONS.value, self.__voice_sessions_callback, 'Voice sessions, by what counted them')
-        # Cache filesystem stats — only meaningful in local mode with a dedicated mount
-        if not storage_bucket_name and self.download_dir and self.download_dir.is_mount():
-            # Cache stats
-            create_observable_gauge(METER_PROVIDER, BotMetricNaming.CACHE_FILESYSTEM_MAX_BYTES.value, self.__cache_filestats_callback_total, 'Max size of cache filesystem', unit='bytes')
-            create_observable_gauge(METER_PROVIDER, BotMetricNaming.CACHE_FILESYSTEM_USED_BYTES.value, self.__cache_filestats_callback_used, 'Used size of cache filesystem', unit='bytes')
         # Heartbeat gauges. Every one is driven by LoopHealth (successful
         # iterations), not by task liveness — see utils/loop_health. A loop only
         # emits a series once it registers in cog_load, so the ones that don't
@@ -293,24 +287,6 @@ class Music(CogHelperBase): #pylint:disable=too-many-public-methods
                 DiscordContextNaming.GUILD.value: guild.id,
             }))
         return items or [Observation(0)]
-
-    def __cache_filestats_callback_used(self, _options):
-        '''
-        Cache stats observer
-        '''
-        _, used, _ = disk_usage(str(self.download_dir))
-        return [
-            Observation(used)
-        ]
-
-    def __cache_filestats_callback_total(self, _options):
-        '''
-        Cache stats observer
-        '''
-        total, _, _ = disk_usage(str(self.download_dir))
-        return [
-            Observation(total)
-        ]
 
     async def cog_load(self):
         '''

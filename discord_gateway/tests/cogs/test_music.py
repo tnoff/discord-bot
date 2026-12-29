@@ -17,7 +17,6 @@ from discord_gateway.cogs.music import Music, LOOP_CLEANUP_PLAYERS, LOOP_PROCESS
 from discord_gateway.cogs.music_helpers.music_player import MusicPlayer
 
 from discord_gateway.types.cleanup_reason import CleanupReason
-from discord_gateway.utils.bot_metrics import BotMetricNaming
 
 from testing.pod_state_support import worker_healthy_of
 from testing.helpers import fake_context  #pylint:disable=unused-import
@@ -133,69 +132,6 @@ def test_music_heartbeat_callbacks_report_loop_health(fake_context):  #pylint:di
     health.record_success()
     assert worker_healthy_of(LOOP_PROCESS_GATEWAY_INTENTS) == 1
 
-def test_music_cache_filestats_callbacks(fake_context, mocker):  #pylint:disable=redefined-outer-name
-    """Test cache filesystem stats callback methods"""
-    cog = Music(fake_context['bot'], BASE_MUSIC_CONFIG, fake_context['dispatcher'])
-
-    # Mock disk_usage to return tuple (total, used, free)
-    mock_disk_usage = mocker.patch('discord_gateway.cogs.music.disk_usage')
-    mock_disk_usage.return_value = (1024*1024*1000, 1024*1024*500, 1024*1024*500)  # 1GB total, 500MB used, 500MB free
-
-    # Test used space callback
-    result = cog._Music__cache_filestats_callback_used(None)  # pylint: disable=protected-access
-    assert len(result) == 1
-    assert result[0].value == 1024*1024*500  # 500MB in bytes
-
-    # Test total space callback
-    result = cog._Music__cache_filestats_callback_total(None)  # pylint: disable=protected-access
-    assert len(result) == 1
-    assert result[0].value == 1024*1024*1000  # 1GB in bytes
-
-def test_music_cache_filestats_gauges_report_the_download_dirs_filesystem(fake_context, mocker, tmp_path):  #pylint:disable=redefined-outer-name
-    """On a local mount the two gauges are real instruments on the real meter and report that filesystem's sizes.
-
-    Nothing is patched but `is_mount`, so the gauges are the ones the telemetry plugin reads when the run ends.
-    """
-    mocker.patch.object(Path, 'is_mount', return_value=True)
-    config = music_config({'music': {'download': {'download_dir_path': str(tmp_path)}}})
-    cog = Music(fake_context['bot'], config, fake_context['dispatcher'])
-    [total] = getattr(cog, '_Music__cache_filestats_callback_total')(None)
-    [used] = getattr(cog, '_Music__cache_filestats_callback_used')(None)
-    assert 0 < used.value <= total.value
-
-
-def test_music_cache_filestats_gauges_registered_only_on_a_local_mount(fake_context, mocker, tmp_path):  #pylint:disable=redefined-outer-name
-    """The cache filesystem gauges exist only when the cache really is a filesystem.
-
-    Both halves of the condition matter. With a storage bucket the cache is
-    object storage, where `disk_usage` on the download dir reports the POD's root
-    filesystem -- a real number about the wrong thing. Without a dedicated mount
-    it reports whatever volume the path happens to land on, the same error one
-    level down. Prod runs with a bucket, so these two gauges are absent there by
-    design, and `cache_filesystem_*_bytes` is named for the only case that
-    creates them rather than for storage in general.
-    """
-    registered = []
-    mocker.patch('discord_gateway.cogs.music.create_observable_gauge',
-                 side_effect=lambda _meter, name, *a, **k: registered.append(name))
-    mocker.patch.object(Path, 'is_mount', return_value=True)
-
-    config = music_config({'music': {'download': {'download_dir_path': str(tmp_path)}}})
-    Music(fake_context['bot'], config, fake_context['dispatcher'])
-    assert BotMetricNaming.CACHE_FILESYSTEM_MAX_BYTES.value in registered
-    assert BotMetricNaming.CACHE_FILESYSTEM_USED_BYTES.value in registered
-
-    registered.clear()
-    bucketed = music_config({'music': {'download': {
-        'download_dir_path': str(tmp_path),
-        'storage': {'backend': 's3', 'bucket_name': 'cache-bucket'},
-    }}})
-    Music(fake_context['bot'], bucketed, fake_context['dispatcher'])
-    assert BotMetricNaming.CACHE_FILESYSTEM_MAX_BYTES.value not in registered, (
-        'the cache gauges were registered against object storage, where disk_usage '
-        'reports the pod root filesystem rather than the cache'
-    )
-    assert BotMetricNaming.CACHE_FILESYSTEM_USED_BYTES.value not in registered
 
 
 def test_voice_sessions_reports_both_counts_under_one_metric(fake_context, mocker):  #pylint:disable=redefined-outer-name

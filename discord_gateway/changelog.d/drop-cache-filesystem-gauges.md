@@ -1,0 +1,1 @@
+Drops the `cache_filesystem_max_bytes` and `cache_filesystem_used_bytes` gauges (#1254). They were only registered when the gateway had no storage bucket and a dedicated mount, which is the old local mode; under object storage they never existed, and the cache is S3 objects now, so a mount's disk usage says nothing about it.
