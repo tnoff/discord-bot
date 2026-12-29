@@ -502,14 +502,141 @@ async def test_recover_leaves_a_held_guild_and_a_ready_guild_alone(dispatch_queu
 
 @pytest.mark.asyncio
 async def test_a_dead_workers_hold_expires_and_recover_serves_the_guild_again(dispatch_queue, redis_client):
-    '''A worker that dies mid-item leaves its hold to expire; recover then puts the guild's remaining work back.'''
+    '''A worker that dies mid-item leaves its hold to expire; recover then puts the guild's remaining work back,
+    and the item it died holding (see the in-flight tests below).'''
     await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
     await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
     await dispatch_queue.dequeue(timeout=1.0)
     assert await dispatch_queue.recover() == 0
     await redis_client.delete(_serving(1))
-    assert await dispatch_queue.recover() == 1
+    assert await dispatch_queue.recover() == 2  # the guild, and the item that was in flight
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a1'
+
+
+# ---------------------------------------------------------------------------
+# In flight: a hard kill costs a repeat, not the item
+# ---------------------------------------------------------------------------
+
+def _inflight(guild_id):
+    return f'discord_bot:dispatch:inflight:0:{guild_id}'
+
+
+POISON_KEY = 'discord_bot:dispatch:poison:0'
+
+
+@pytest.mark.asyncio
+async def test_a_taken_item_is_recorded_in_flight_until_it_is_released(dispatch_queue, redis_client):
+    '''The take keeps the member, score and payload, so the item exists somewhere other than the worker.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1, 'x': 1}, priority=1)
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    record = await redis_client.hgetall(_inflight(1))
+    assert record['member'] == 'send:a1'
+    assert json.loads(record['payload']) == {'guild_id': 1, 'x': 1}
+    assert float(record['score']) > 0
+    await dispatch_queue.release(payload)
+    assert await redis_client.exists(_inflight(1)) == 0
+    assert await dispatch_queue.recover() == 0
+
+
+@pytest.mark.asyncio
+async def test_an_item_whose_worker_was_killed_is_put_back_with_its_payload_and_score(dispatch_queue, redis_client):
+    '''The hold lapses with the item unfinished: recover returns it to the lane, ahead of what was queued behind it.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1, 'x': 1}, priority=1)
+    await dispatch_queue.dequeue(timeout=1.0)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1, 'x': 2}, priority=1)
+    assert await dispatch_queue.recover() == 0  # the worker is still holding the guild
+    await redis_client.delete(_serving(1))
+    assert await dispatch_queue.recover() >= 1
+    assert await redis_client.exists(_inflight(1)) == 0
+    member, payload = await dispatch_queue.dequeue(timeout=1.0)
+    assert (member, payload['x']) == ('send:a1', 1)
+    assert (await dispatch_queue.dequeue(timeout=0.05)) is None  # a2 waits for the hold on the guild
+    await dispatch_queue.release(payload)
     assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a2'
+
+
+@pytest.mark.asyncio
+async def test_a_killed_workers_only_item_is_put_back_when_the_lane_is_empty(dispatch_queue, redis_client):
+    '''The lane's key is gone once its last item is taken; the in-flight record alone brings the guild back.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.dequeue(timeout=1.0)
+    assert await redis_client.exists(_lane(1)) == 0
+    await redis_client.delete(_serving(1))
+    assert await dispatch_queue.recover() == 1
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a1'
+
+
+@pytest.mark.asyncio
+async def test_an_update_queued_while_the_item_was_in_flight_is_not_overwritten_by_the_recovery(
+        dispatch_queue, redis_client):
+    '''A newer copy of the same member keeps its payload and place: the stranded one is only put back if absent.'''
+    await dispatch_queue.enqueue_unique('mutable:m1', {'guild_id': 1, 'v': 1}, priority=1)
+    await dispatch_queue.dequeue(timeout=1.0)
+    await dispatch_queue.enqueue_unique('mutable:m1', {'guild_id': 1, 'v': 2}, priority=1)
+    await redis_client.delete(_serving(1))
+    await dispatch_queue.recover()
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    assert payload['v'] == 2
+    await dispatch_queue.release(payload)
+    assert await dispatch_queue.dequeue(timeout=0.05) is None
+
+
+@pytest.mark.asyncio
+async def test_a_take_after_a_lapse_puts_the_stranded_item_back_instead_of_overwriting_it(
+        dispatch_queue, redis_client):
+    '''A second worker takes the guild before recover ran: the first worker's item goes back and is not lost.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    await dispatch_queue.dequeue(timeout=1.0)
+    await redis_client.delete(_serving(1))
+    await redis_client.zadd(_READY_KEY, {'1': 0})  # the lane was readied again, as a late release or a restart would
+    member, payload = await dispatch_queue.dequeue(timeout=1.0)
+    assert member == 'send:a1'
+    await dispatch_queue.release(payload)
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a2'
+
+
+@pytest.mark.asyncio
+async def test_an_item_that_keeps_killing_its_worker_is_dropped_and_reported(dispatch_queue, redis_client, caplog):
+    '''Three takes that never finished and the fourth recovery drops it, so one poison item cannot loop for ever.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    for _ in range(3):
+        assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a1'
+        await redis_client.delete(_serving(1))
+        await dispatch_queue.recover()
+    assert await dispatch_queue.dequeue(timeout=0.05) is None
+    assert await redis_client.exists(_inflight(1)) == 0
+    assert await redis_client.exists(POISON_KEY) == 0
+    assert 'dropped send:a1' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_finished_item_resets_its_delivery_count(dispatch_queue, redis_client):
+    '''Two kills and then a finish: the next update of the same member starts again from none.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    for _ in range(2):
+        await dispatch_queue.dequeue(timeout=1.0)
+        await redis_client.delete(_serving(1))
+        await dispatch_queue.recover()
+    _, payload = await dispatch_queue.dequeue(timeout=1.0)
+    await dispatch_queue.release(payload)
+    assert await redis_client.exists('discord_bot:dispatch:deliveries:send:a1') == 0
+
+
+@pytest.mark.asyncio
+async def test_a_late_release_by_a_lapsed_worker_leaves_the_new_holders_item_in_flight(dispatch_queue, redis_client):
+    '''A's release is refused by the token check, so B's in-flight record survives it.'''
+    await dispatch_queue.enqueue('send:a1', {'guild_id': 1}, priority=1)
+    await dispatch_queue.enqueue('send:a2', {'guild_id': 1}, priority=1)
+    _, payload_a = await dispatch_queue.dequeue(timeout=1.0)
+    await redis_client.delete(_serving(1))
+    await dispatch_queue.recover()
+    task_b, finish_b = await _take_in_a_task(dispatch_queue, 'send:a1')  # B, in a task of its own
+    await dispatch_queue.release(payload_a)
+    assert await redis_client.hget(_inflight(1), 'member') == 'send:a1'
+    finish_b.set()
+    await task_b
+    assert await redis_client.exists(_inflight(1)) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -593,7 +720,7 @@ async def test_a_lapsed_workers_release_leaves_the_new_holders_hold_alone(dispat
     _, payload_a = await dispatch_queue.dequeue(timeout=1.0)
     await redis_client.delete(_serving(1))  # A stalled past the hold; it expired
     await dispatch_queue.recover()
-    task_b, finish_b = await _take_in_a_task(dispatch_queue, 'send:a2')
+    task_b, finish_b = await _take_in_a_task(dispatch_queue, 'send:a1')  # A's item, redelivered
     held_by_b = await redis_client.get(_serving(1))
 
     await dispatch_queue.release(payload_a)
@@ -602,7 +729,7 @@ async def test_a_lapsed_workers_release_leaves_the_new_holders_hold_alone(dispat
     assert await dispatch_queue.dequeue(timeout=0.05) is None  # nobody else is handed the guild
     finish_b.set()
     await task_b
-    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a3'
+    assert (await dispatch_queue.dequeue(timeout=1.0))[0] == 'send:a2'
 
 
 @pytest.mark.asyncio
@@ -616,7 +743,7 @@ async def test_a_lapsed_workers_serving_block_does_not_release_or_refresh_the_ne
     async with dispatch_queue.serving(payload_a):
         await redis_client.delete(_serving(1))
         await dispatch_queue.recover()
-        task_b, finish_b = await _take_in_a_task(dispatch_queue, 'send:a2')
+        task_b, finish_b = await _take_in_a_task(dispatch_queue, 'send:a1')  # A's item, redelivered
         await redis_client.expire(_serving(1), 2)
         await asyncio.sleep(0.1)
         assert await redis_client.ttl(_serving(1)) <= 2  # A's keep-alive did not extend it
