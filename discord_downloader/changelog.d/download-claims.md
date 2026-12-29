@@ -1,1 +1,0 @@
-A popped download is kept under a claim (`ClaimedPops`) with a heartbeat while it runs, and a reaper queues it again when its pod is gone, so a pod killed mid-download costs a repeat instead of leaving the request `in_flight` for a day. A request taken three times without finishing is dropped and logged (#1609).

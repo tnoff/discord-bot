@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.20.39] - 2026-12-29
+
+### Changed
+
+- Pins discord_core 3.103.0 (adds ClaimedPops, RedisClaimMixin and the search worker's holding/reap_claims hooks, #1609).
+- A popped download is kept under a claim (`ClaimedPops`) with a heartbeat while it runs, and a reaper queues it again when its pod is gone, so a pod killed mid-download costs a repeat instead of leaving the request `in_flight` for a day. A request taken three times without finishing is dropped and logged (#1609).
+
 ## [3.20.38] - 2026-12-29
 
 ### Changed

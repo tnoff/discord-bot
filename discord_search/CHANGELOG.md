@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.42] - 2026-12-29
+
+### Changed
+
+- Pins discord_core 3.103.0 (adds ClaimedPops, RedisClaimMixin and the search worker's holding/reap_claims hooks, #1609).
+- A popped YouTube Music search is kept under a claim (`ClaimedPops`) with a heartbeat while it runs, and the driver's reaper queues it again when its pod is gone, so a pod killed mid-search loses nothing. A request taken three times without finishing is dropped and logged (#1609).
+
 ## [3.7.41] - 2026-12-29
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.20] - 2026-12-29
+
+### Changed
+
+- Pins discord_core 3.103.0 (adds ClaimedPops, RedisClaimMixin and the search worker's holding/reap_claims hooks, #1609).
+
 ## [3.5.19] - 2026-12-29
 
 ### Changed
