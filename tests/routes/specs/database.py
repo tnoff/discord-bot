@@ -9,6 +9,8 @@ so a row whose ``result`` type disagrees with what the handler serialises fails.
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
+from sqlalchemy.exc import IntegrityError
+
 from discord_core.routes import database as database_routes
 from discord_core.types.guild_analytics import GuildAnalyticsEntry
 from discord_core.types.markov import MarkovChannelEntry
@@ -61,7 +63,15 @@ def fails(group: str, method: str):
     return arrange
 
 
-def row(group, name: str, body: dict, sample):
+def conflicts(group: str, method: str):
+    '''An arrangement that makes the store method break a unique constraint, as a taken name does.'''
+    async def arrange(env) -> dict:
+        getattr(getattr(env.parts, group), method).side_effect = IntegrityError('insert', {}, Exception('UNIQUE'))
+        return {}
+    return arrange
+
+
+def row(group, name: str, body: dict, sample, *extra_calls):
     '''One route: the calls that prove its contract on the live handler.
 
     `sample` is what the mock store returns; the handler turns it into the wire form. A body of
@@ -72,7 +82,7 @@ def row(group, name: str, body: dict, sample):
     return route, operation(CONTRACTS[route], (
         Call(200, body=body, arrange=returns(group.name, name, sample)),
         Call(200, body=body, arrange=fails(group.name, name)),
-        unreadable))
+        unreadable, *extra_calls))
 
 
 GUILD_BODY = {'guild_id': GUILD}
@@ -99,7 +109,7 @@ OPERATIONS = dict([
     row(PL, 'get_playlist_by_name', NAME_BODY, PLAYLIST),
     row(PL, 'get_history_playlist', GUILD_BODY, PLAYLIST),
     row(PL, 'ensure_history_playlist', GUILD_BODY, 3),
-    row(PL, 'create_playlist', NAME_BODY, PLAYLIST),
+    row(PL, 'create_playlist', NAME_BODY, PLAYLIST, Call(409, body=NAME_BODY, arrange=conflicts('playlist', 'create_playlist'))),
     row(PL, 'delete_playlist', PLAYLIST_BODY, True),
     row(PL, 'rename_playlist', {**PLAYLIST_BODY, 'name': 'new'}, True),
     row(PL, 'mark_queued', PLAYLIST_BODY, True),

@@ -197,14 +197,17 @@ def _owning_its_tasks(name: str, job) -> Worker:
 
 async def main_loop(database_server: DatabaseHttpServer, health_server,
                     dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None,
-                    backup_worker: BackupWorker | None = None):
+                    backup_worker: BackupWorker | None = None, db_engine=None):
     '''
     Run the persistence pod until SIGTERM/SIGINT, then drain the loops and the HTTP server.
 
     dispatch_loops : the markov loop (general.include), if on. Registered in LOOP_HEALTH, so its heartbeat
         gauge and this pod's probes both read it: it is a core service, and a stalled loop is a wedged
         process, which a restart fixes.
-    dispatcher : the dispatcher client the loops fetch through, closed last.
+    dispatcher : the dispatcher client the loops fetch through, closed in CLOSING.
+    db_engine : the database engine, disposed in CLOSING after the dispatcher client, on the event loop that owns
+        its pooled connections, so they close cleanly. ``managed_db`` disposes it again once the loop has returned,
+        which is then a no-op on an empty pool; it stays for a start that fails before the runner gets this far.
     backup_worker : the SQLite backup loop (``backup.enabled``), if on. Registered as a non-gating loop: it
         has its heartbeat gauge and shows in the probe payload, but never fails a probe, since a bucket that is
         down is an alert, not a reason to drop the database.
@@ -224,15 +227,15 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
         health_server=health_server,
         servers=[database_server],
         workers=workers,
-        closers=[dispatcher.close] if dispatcher else [],
+        closers=[*([dispatcher.close] if dispatcher else []), *([db_engine.dispose] if db_engine else [])],
     ))
 
 
 def run_database(database_server: DatabaseHttpServer, health_server,
                  dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None,
-                 backup_worker: BackupWorker | None = None):
+                 backup_worker: BackupWorker | None = None, db_engine=None):
     '''Schedule main_loop on an event loop.'''
-    run_loop(main_loop(database_server, health_server, dispatch_loops, dispatcher, backup_worker))
+    run_loop(main_loop(database_server, health_server, dispatch_loops, dispatcher, backup_worker, db_engine))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -292,7 +295,7 @@ def run(settings: dict, general_config: GeneralConfig):
 
         backup_worker = build_backup_worker(settings, general_config, LoopLeaseClient(session_generator), logger)
 
-        run_database(database_server, health_server, dispatch_loops, dispatcher, backup_worker)
+        run_database(database_server, health_server, dispatch_loops, dispatcher, backup_worker, db_engine=db_engine)
 
 
 if __name__ == '__main__':  # pragma: no cover

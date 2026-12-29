@@ -9,6 +9,7 @@ from sqlalchemy.sql.functions import count as sql_count
 from discord_core.types.playlist import PlaylistItemWrite
 
 
+from discord_commands.clients.http_playlist_store import PlaylistNameTaken
 from discord_commands.command_logic.playlist import PlaylistCommands
 
 from testing.db_helpers import async_mock_session, Playlist, PlaylistItem
@@ -69,6 +70,16 @@ async def test_create_refuses_a_name_twice(reply, sent, delete_afters, fake_engi
     assert 'a playlist with that name already exists' in sent[1][2]
     assert delete_afters[1] is None
     assert await _count(fake_engine, Playlist) == 1
+
+
+@pytest.mark.asyncio
+async def test_create_tells_the_loser_of_a_race_the_name_is_taken(reply, sent, delete_afters, fake_stores, envelope, mocker):  #pylint:disable=redefined-outer-name
+    '''The name check passed and a second create won before this one landed: the db pod answered 409. The person
+    is told what the check would have said, and the message is kept like the check's.'''
+    mocker.patch.object(fake_stores.playlist, 'create_playlist', side_effect=PlaylistNameTaken('new-playlist'))
+    assert await _logic(reply, fake_stores).create(envelope, 'new-playlist') is None
+    assert 'a playlist with that name already exists' in sent[0][2]
+    assert delete_afters == [None]
 
 
 @pytest.mark.asyncio

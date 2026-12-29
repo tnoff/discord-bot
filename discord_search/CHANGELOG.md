@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.43] - 2026-12-29
+
+### Changed
+
+- Search: look for requests whose pod died before waiting out a 429 backoff window, so they are queued again during it rather than after it.
+
 ## [3.7.42] - 2026-12-29
 
 ### Changed

@@ -46,6 +46,9 @@ priority order.
   the hold of the worker that took the guild after it. The same holds for the per-bundle
   execution lock. In the worst case an item that outlives its hold still runs twice; the
   token only stops that from spreading to the next holder.
+  The take itself refuses a guild that is already held: popping a guild from `ready` and
+  taking it are two steps, and `recover()` can put the guild back in `ready` between them,
+  so the first take to run holds the guild and the other takes nothing.
 - `inflight:{shard}:{guild}` holds the item the worker took (member, score, payload) until
   `release` deletes it, so a take is not the only copy: a worker killed mid-item (OOM, node
   loss) costs a repeat, not the item. `recover()` puts the item back in its lane once the
