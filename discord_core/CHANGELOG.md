@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.103.0] - 2026-12-29
+
+### Changed
+
+- Adds `RedisClaimMixin` (`discord_core.workers.redis_guild_queue`): `holding`, `reap_claims` and a claim-taking `take_payload` for the Redis guild-queue workers, so the downloader and search pods share one copy of the `ClaimedPops` wiring (#1609).
+
 ## [3.102.0] - 2026-12-29
 
 ### Changed
