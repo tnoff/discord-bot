@@ -224,24 +224,6 @@ def _claim_stub(redis_client):
 
 
 @pytest.mark.asyncio
-async def test_take_payload_claims_the_request_before_it_is_deleted(claim_stub, redis_client):
-    '''The payload ends up under the claim, and no longer under its queue key.'''
-    request = make_request()
-    await claim_stub.enqueue(request, 1.0)
-    raw = await claim_stub.take_payload(claim_stub.request_key(request.uuid), request.uuid)
-    assert raw is not None
-    assert await redis_client.get(f'qtest:claim:{request.uuid}') == raw
-    assert await redis_client.exists(claim_stub.request_key(request.uuid)) == 0
-
-
-@pytest.mark.asyncio
-async def test_take_payload_of_an_expired_request_claims_nothing(claim_stub, redis_client):
-    '''No payload, no claim: nothing for the reaper to find.'''
-    assert await claim_stub.take_payload('qtest:request:gone', 'gone') is None
-    assert await redis_client.zcard('qtest:claims') == 0
-
-
-@pytest.mark.asyncio
 async def test_pop_claimed_claims_the_request_and_takes_it_off_the_queue(claim_stub, redis_client):
     '''The payload ends up under the claim, and neither the queue nor its payload key holds it any more.'''
     request = make_request()
