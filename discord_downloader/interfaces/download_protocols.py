@@ -162,6 +162,19 @@ DOWNLOAD_QUEUE = 'download'
 # Plain strings here rather than AttributeNaming members: this pod installs
 # discord_core from its pinned tag, so a new member would need a core release first.
 DOWNLOAD_FORMAT_ATTRIBUTE_PREFIX = 'download.format'
+# How a request ended, set on its downloader.process_request span once it is final (never on a retry or
+# an idle poll, which stay uncounted). The collector turns it into a span-metrics dimension, so a spell of
+# YouTube blocking shows up as the share of finished requests that needed retries (or failed) even though
+# every retried attempt's span stays OK. Four values, bounded:
+#   ok              downloaded on the first attempt
+#   ok_after_retry  downloaded, but only after one or more retries
+#   rejected        the video was declined (private, too long, banned, ...): a decision, not a fault
+#   failed          the download failed (retries used up, missing file, no search result)
+DOWNLOAD_OUTCOME_ATTRIBUTE = 'download.outcome'
+OUTCOME_OK = 'ok'
+OUTCOME_OK_AFTER_RETRY = 'ok_after_retry'
+OUTCOME_REJECTED = 'rejected'
+OUTCOME_FAILED = 'failed'
 
 # YouTube's playability reason when it gives none: what a flagged exit gets for a
 # video that is fine, as well as what a dead one gets. Matched at the END of the
@@ -772,8 +785,15 @@ class DownloadWorkerBase(ABC):
         # Report the finished result to the broker, which persists a successful
         # download (zone=AVAILABLE) and queues every result for its own result
         # worker to hand on (#1396). The 202 means the result is durably queued.
-        if not result.status.success and not is_rejection(result.status.error_type):
+        if result.status.success:
+            retried = media_request.download_retry_information.retry_count > 0
+            outcome = OUTCOME_OK_AFTER_RETRY if retried else OUTCOME_OK
+        elif is_rejection(result.status.error_type):
+            outcome = OUTCOME_REJECTED
+        else:
+            outcome = OUTCOME_FAILED
             span.set_status(StatusCode.ERROR)
+        span.set_attribute(DOWNLOAD_OUTCOME_ATTRIBUTE, outcome)
         if self._broker is not None:
             await self._report_result(media_request, result)
 
