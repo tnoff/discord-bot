@@ -59,7 +59,8 @@ async def test_run_reaps_claims_before_it_pops_and_holds_a_popped_request_while_
     await worker.submit(7, request)
     events = []
 
-    async def reap():
+    async def reap(on_drop):
+        assert on_drop.__name__ == '_report_dropped'  # what a request given up on is reported through
         events.append('reap')
         return 0
 

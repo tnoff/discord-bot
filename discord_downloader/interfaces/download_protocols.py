@@ -27,7 +27,7 @@ from pathlib import Path
 import random
 import shutil
 from time import time
-from typing import Callable, List, Sequence
+from typing import Awaitable, Callable, List, Sequence
 
 from opentelemetry.instrumentation.utils import suppress_instrumentation
 from opentelemetry.trace.status import StatusCode
@@ -627,9 +627,28 @@ class DownloadWorkerBase(ABC):
         del media_request
         yield
 
-    async def reap_claims(self) -> int:
-        '''Queue again the requests whose pod is gone, and return how many. Nothing to do by default.'''
+    async def reap_claims(self, on_drop: Callable[[MediaRequest], Awaitable[None]] | None = None) -> int:
+        '''
+        Queue again the requests whose pod is gone, and return how many. Nothing to do by default.
+
+        ``on_drop`` is called with each request given up on after too many takes (see ``ClaimedPops.reap``).
+        '''
+        del on_drop
         return 0
+
+    async def _report_dropped(self, media_request: MediaRequest) -> None:
+        '''
+        Tell the broker a request was given up on, so whoever waits on it sees a failure.
+
+        The request was taken several times and its pod went away each time, so it is most likely the request
+        that takes the pod down; without this the user would see it downloading until the record expires.
+        '''
+        if self._broker is None:
+            return
+        await self._report_result(media_request, self._make_error_result(
+            DownloadErrorType.RETRY_LIMIT_EXCEEDED, media_request, None,
+            'Dropped after the pods working on it stopped repeatedly before finishing',
+            user_message='Download failed: the worker handling it stopped repeatedly before it finished'))
 
     async def _wait_for_work(self, shutdown_event: asyncio.Event) -> None:
         '''
@@ -689,7 +708,7 @@ class DownloadWorkerBase(ABC):
         # something has to look. This is the only place that runs regardless of
         # which dequeue branch is taken below.
         await self._promote_ready_retries()
-        await self.reap_claims()
+        await self.reap_claims(on_drop=self._report_dropped)
         if self.backoff_seconds_remaining:
             try:
                 media_request = await self._dequeue_direct()

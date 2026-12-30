@@ -169,3 +169,23 @@ class GuildQueueWorkerSuite:
         with pytest.raises(Exception):
             await self.pop(w)
         assert await w._manager.client.zcard(w._claims._claims_key) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_request_that_keeps_killing_its_pod_is_dropped_and_reported(self):
+        '''Taken again and again without finishing, it is given up on: not queued a fourth time, and told to on_drop.'''
+        w = self.make_worker()
+        request = self.make_request(7)
+        await w.submit(7, request)
+        dropped = []
+
+        async def on_drop(media_request):
+            dropped.append(media_request.uuid)
+
+        for _ in range(3):
+            popped = await self.pop(w)
+            await self.lapse(w, popped)
+            w._claims._next_reap = 0.0  # the reaper runs at most once per interval
+            await w.reap_claims(on_drop)
+        assert dropped == [request.uuid]
+        assert await w.queue_size(7) == 0
+        assert await w._manager.client.zcard(w._claims._claims_key) == 0

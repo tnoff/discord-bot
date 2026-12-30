@@ -41,9 +41,9 @@ class AsyncioYoutubeMusicSearchClient(AsyncioQueueWorkerClient):
         '''Hold the request as in progress for the length of the ``async with`` body.'''
         return self._worker.holding(media_request)
 
-    async def reap_claims(self) -> int:
-        '''Queue again the requests whose pod is gone.'''
-        return await self._worker.reap_claims()
+    async def reap_claims(self, on_drop=None) -> int:
+        '''Queue again the requests whose pod is gone; ``on_drop`` hears of those given up on.'''
+        return await self._worker.reap_claims(on_drop)
 
     async def resolve(self, media_request: MediaRequest) -> str | None:
         '''Resolve a request to a videoId (or None); re-raises on a 429.'''
