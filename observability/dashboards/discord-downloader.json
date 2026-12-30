@@ -1334,6 +1334,175 @@
         "type": "prometheus",
         "uid": "mimir"
       },
+      "description": "One count per request the downloader finished with, by `download.outcome` (ok, ok_after_retry, rejected, failed). Requests handed back for a retry are not counted until they finish, so this is per track played, not per attempt. Retried attempts are OK spans, so the success-rate panel can't see them; this one can.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "mappings": [],
+          "noValue": "no data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 57
+      },
+      "id": 37,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "sum by (download_outcome) (increase(traces_span_metrics_calls{service_name=\"discord-downloader\", span_name=\"downloader.process_request\", download_outcome!=\"\"}[1h]))",
+          "legendFormat": "{{download_outcome}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Finished tracks by outcome (1h)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "description": "Share of finished tracks whose outcome was not `ok`: ok_after_retry, rejected or failed. The second series is the share that failed outright. A high first line with a low second line means the retries are carrying the load.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "mappings": [],
+          "noValue": "no data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 57
+      },
+      "id": 38,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(traces_span_metrics_calls{service_name=\"discord-downloader\", span_name=\"downloader.process_request\", download_outcome!~\"|ok\"}[1h])) / sum(increase(traces_span_metrics_calls{service_name=\"discord-downloader\", span_name=\"downloader.process_request\", download_outcome!=\"\"}[1h]))",
+          "legendFormat": "not ok on first try",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(traces_span_metrics_calls{service_name=\"discord-downloader\", span_name=\"downloader.process_request\", download_outcome=\"failed\"}[1h])) / sum(increase(traces_span_metrics_calls{service_name=\"discord-downloader\", span_name=\"downloader.process_request\", download_outcome!=\"\"}[1h]))",
+          "legendFormat": "failed",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ],
+      "title": "Tracks not clean on first try (1h share)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
       "description": "Download requests (span metrics, CONSUMER spans), the 10 busiest by span_name. `downloader.process_request` is one span per request the worker claimed.",
       "fieldConfig": {
         "defaults": {
@@ -1375,7 +1544,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 57
+        "y": 64
       },
       "id": 20,
       "options": {
@@ -1453,7 +1622,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 57
+        "y": 64
       },
       "id": 21,
       "options": {
@@ -1531,7 +1700,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 64
+        "y": 71
       },
       "id": 22,
       "options": {
@@ -1609,7 +1778,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 64
+        "y": 71
       },
       "id": 23,
       "options": {
@@ -1647,7 +1816,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 71
+        "y": 78
       },
       "id": 24,
       "panels": [],
@@ -1700,7 +1869,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 72
+        "y": 79
       },
       "id": 25,
       "options": {
@@ -1778,7 +1947,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 72
+        "y": 79
       },
       "id": 26,
       "options": {
@@ -1816,7 +1985,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 79
+        "y": 86
       },
       "id": 27,
       "panels": [],
@@ -1869,7 +2038,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 80
+        "y": 87
       },
       "id": 29,
       "options": {
@@ -1947,7 +2116,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 80
+        "y": 87
       },
       "id": 30,
       "options": {
@@ -2025,7 +2194,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 87
+        "y": 94
       },
       "id": 31,
       "options": {
@@ -2103,7 +2272,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 87
+        "y": 94
       },
       "id": 32,
       "options": {
@@ -2141,7 +2310,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 94
+        "y": 101
       },
       "id": 33,
       "panels": [],
@@ -2194,7 +2363,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 95
+        "y": 102
       },
       "id": 34,
       "options": {
@@ -2235,7 +2404,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 95
+        "y": 102
       },
       "id": 35,
       "options": {
@@ -2274,7 +2443,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 103
+        "y": 110
       },
       "id": 36,
       "options": {
