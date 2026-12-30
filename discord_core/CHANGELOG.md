@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.105.0] - 2026-12-30
+
+### Changed
+
+- Removed `RedisClaimMixin.take_payload`: every pod now pops with `pop_claimed` (#1609).
+
 ## [3.104.0] - 2026-12-29
 
 ### Changed
