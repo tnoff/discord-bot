@@ -14,7 +14,8 @@ from discord_core.clients.redis_client import RedisManager
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, QueueStats, WorkQueue
 from discord_core.interfaces.result_queue import DownloadResultQueue
-from discord_core.utils.dispatch_queue import RedisDispatchQueue
+from discord_core.utils.dispatch_queue import RedisDispatchQueue, lane_for
+from discord_core.utils.sharding import check_shard_index, shard_of
 
 BUNDLE_KEY_PREFIX = 'discord_bot:bundle:'
 BUNDLE_TTL_SECONDS = 86400  # 1 day — fallback expiry for orphaned bundles
@@ -69,31 +70,52 @@ class RedisBundleStore(BundleStore):
 
 
 class RedisWorkQueue(WorkQueue):
-    '''WorkQueue backed by RedisDispatchQueue.'''
+    '''
+    WorkQueue backed by RedisDispatchQueue.
 
-    def __init__(self, manager: RedisManager, shard_id: int, process_id: str):
+    With one shard (the default) everything goes through the one queue. With ``shard_count`` above one, this pod
+    still serves only its own ``shard_id`` (``dequeue``, ``serving`` and ``recover``), but an item is put on the
+    queue of the shard its guild belongs to (``shard_of``), whichever pod accepted the request: the HTTP server is
+    stateless, and the delete sweeper queues a due delete in its guild's shard the same way. The keys that are not
+    per guild (results, locks, tombstones, bundle notes) are shared by every shard.
+    '''
+
+    def __init__(self, manager: RedisManager, shard_id: int, process_id: str, shard_count: int = 1):
+        check_shard_index(shard_id, shard_count)
         self._manager = manager
         self._shard_id = shard_id
+        self._shard_count = shard_count
         self._process_id = process_id
-        self._queue: RedisDispatchQueue | None = None
+        self._queues: dict[int, RedisDispatchQueue] = {}
+
+    def _queue_of(self, shard_id: int) -> RedisDispatchQueue:
+        if shard_id not in self._queues:
+            self._queues[shard_id] = RedisDispatchQueue(self._manager.client, shard_id, self._process_id)
+        return self._queues[shard_id]
 
     def _get_queue(self) -> RedisDispatchQueue:
-        if self._queue is None:
-            self._queue = RedisDispatchQueue(self._manager.client, self._shard_id, self._process_id)
-        return self._queue
+        '''The queue of this pod's own shard.'''
+        return self._queue_of(self._shard_id)
+
+    def _queue_for(self, payload: dict) -> RedisDispatchQueue:
+        '''The queue of the shard the item's guild belongs to (shard 0 for an item that names none).'''
+        return self._queue_of(shard_of(int(lane_for(payload)), self._shard_count))
 
     async def enqueue(self, member: str, payload: dict, priority: int) -> None:
-        await self._get_queue().enqueue(member, payload, priority)
+        await self._queue_for(payload).enqueue(member, payload, priority)
 
     async def enqueue_unique(self, member: str, payload: dict, priority: int,
                              overwrite: bool = True) -> None:
-        await self._get_queue().enqueue_unique(member, payload, priority, overwrite=overwrite)
+        await self._queue_for(payload).enqueue_unique(member, payload, priority, overwrite=overwrite)
 
     async def dequeue(self, timeout: float = 1.0) -> tuple[str, dict] | None:
         return await self._get_queue().dequeue(timeout)
 
     async def stats(self) -> QueueStats:
-        return await self._get_queue().stats()
+        '''What every shard holds, not only this pod's: each pod reports the same figures, so ``max by`` reads right.'''
+        every = [await self._queue_of(shard).stats() for shard in range(self._shard_count)]
+        return QueueStats(waiting=sum(s.waiting for s in every), held=sum(s.held for s in every),
+                          oldest_wait_seconds=max(s.oldest_wait_seconds for s in every))
 
     def serving(self, payload: dict) -> AbstractAsyncContextManager:
         return self._get_queue().serving(payload)
