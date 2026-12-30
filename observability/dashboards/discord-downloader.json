@@ -917,7 +917,7 @@
     {
       "datasource": {
         "type": "loki",
-        "uid": "P8E80F9AEF21F6940"
+        "uid": "loki"
       },
       "description": "Retryable and terminal download failures attributed to the Mullvad exit that served them. Loki-backed: per-exit attribution is kept off metrics for cardinality. One exit climbing while the rest stay flat is a flagged IP (drop it from egress_exits in apps/discord/config.yaml); failures spread evenly are ordinary retry-and-rotate churn.",
       "fieldConfig": {
@@ -979,7 +979,7 @@
         {
           "datasource": {
             "type": "loki",
-            "uid": "P8E80F9AEF21F6940"
+            "uid": "loki"
           },
           "editorMode": "code",
           "expr": "sum by (exit) (count_over_time({service_name=\"discord-downloader\"} |~ \"attributed to egress exit\" | regexp \"attributed to egress exit (?P<exit>[a-z0-9-]+)\" [$__auto]))",
@@ -2151,7 +2151,7 @@
     {
       "datasource": {
         "type": "loki",
-        "uid": "P8E80F9AEF21F6940"
+        "uid": "loki"
       },
       "description": "Lines discord-downloader logs over OTLP, by level (Loki).",
       "fieldConfig": {
@@ -2213,7 +2213,7 @@
         {
           "datasource": {
             "type": "loki",
-            "uid": "P8E80F9AEF21F6940"
+            "uid": "loki"
           },
           "editorMode": "code",
           "expr": "sum by (detected_level) (count_over_time({service_name=\"discord-downloader\"}[$__interval]))",
@@ -2228,7 +2228,7 @@
     {
       "datasource": {
         "type": "loki",
-        "uid": "P8E80F9AEF21F6940"
+        "uid": "loki"
       },
       "description": "WARN and above from discord-downloader. A line carries the trace_id of the request it was logged in: open its details to jump to the trace.",
       "gridPos": {
@@ -2253,7 +2253,7 @@
         {
           "datasource": {
             "type": "loki",
-            "uid": "P8E80F9AEF21F6940"
+            "uid": "loki"
           },
           "editorMode": "code",
           "expr": "{service_name=\"discord-downloader\"} | detected_level=~\"warn|error\"",
