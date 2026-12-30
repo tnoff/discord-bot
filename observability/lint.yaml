@@ -4,4 +4,4 @@
 # a dimension named discord.guild becomes the label discord_guild.
 span_metrics:
   enabled: true
-  extra_labels: [discord_guild, http_status_code, cache_hit, api_version, http_route, queue, origin]
+  extra_labels: [discord_guild, http_status_code, cache_hit, api_version, http_route, queue, origin, download_outcome]
