@@ -121,8 +121,7 @@ class RedisClaimMixin:
 
     Mix in BEFORE the worker base so ``holding`` and ``reap_claims`` replace the base's no-ops. The host
     class sets ``self._claims`` (a ``ClaimedPops``) and has ``submit`` and ``logger``. Its pop calls
-    ``pop_claimed`` (or, until it switches, ``take_payload`` after its own pop) and its consumer runs each request
-    under ``holding`` and calls ``reap_claims`` once per loop.
+    ``pop_claimed`` and its consumer runs each request under ``holding`` and calls ``reap_claims`` once per loop.
     '''
 
     @asynccontextmanager
@@ -150,21 +149,6 @@ class RedisClaimMixin:
             await self.submit(media_request.guild_id, media_request)
         except PutsBlocked:
             self.logger.info('Guild %s was torn down, dropping "%s"', media_request.guild_id, media_request)
-
-    async def take_payload(self, request_key: str, request_uuid: str) -> str | None:
-        '''
-        Read a popped request's payload, claim it, and delete it from the queue; None if it expired.
-
-        Claimed before it is deleted, so a kill in between leaves it in both places and not in neither. The
-        pods still call this after their own ZPOPMIN; ``pop_claimed`` replaces both steps, and this goes once the
-        pods pin a core that has it.
-        '''
-        client = self._manager.client
-        raw = await client.get(request_key)
-        if raw is not None:
-            await self._claims.claim(request_uuid, raw)
-        await client.delete(request_key)
-        return raw
 
     async def pop_claimed(self, guild_queue: str, request_key: Callable[[str], str]) -> tuple[str, str | None] | None:
         '''
