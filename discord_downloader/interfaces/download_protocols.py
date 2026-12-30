@@ -162,6 +162,19 @@ DOWNLOAD_QUEUE = 'download'
 # Plain strings here rather than AttributeNaming members: this pod installs
 # discord_core from its pinned tag, so a new member would need a core release first.
 DOWNLOAD_FORMAT_ATTRIBUTE_PREFIX = 'download.format'
+# How a request ended, set on its downloader.process_request span once it is final (never on a retry or
+# an idle poll, which stay uncounted). The collector turns it into a span-metrics dimension, so a spell of
+# YouTube blocking shows up as the share of finished requests that needed retries (or failed) even though
+# every retried attempt's span stays OK. Four values, bounded:
+#   ok              downloaded on the first attempt
+#   ok_after_retry  downloaded, but only after one or more retries
+#   rejected        the video was declined (private, too long, banned, ...): a decision, not a fault
+#   failed          the download failed (retries used up, missing file, no search result)
+DOWNLOAD_OUTCOME_ATTRIBUTE = 'download.outcome'
+OUTCOME_OK = 'ok'
+OUTCOME_OK_AFTER_RETRY = 'ok_after_retry'
+OUTCOME_REJECTED = 'rejected'
+OUTCOME_FAILED = 'failed'
 
 # YouTube's playability reason when it gives none: what a flagged exit gets for a
 # video that is fine, as well as what a dead one gets. Matched at the END of the
@@ -772,8 +785,15 @@ class DownloadWorkerBase(ABC):
         # Report the finished result to the broker, which persists a successful
         # download (zone=AVAILABLE) and queues every result for its own result
         # worker to hand on (#1396). The 202 means the result is durably queued.
-        if not result.status.success and not is_rejection(result.status.error_type):
+        if result.status.success:
+            retried = media_request.download_retry_information.retry_count > 0
+            outcome = OUTCOME_OK_AFTER_RETRY if retried else OUTCOME_OK
+        elif is_rejection(result.status.error_type):
+            outcome = OUTCOME_REJECTED
+        else:
+            outcome = OUTCOME_FAILED
             span.set_status(StatusCode.ERROR)
+        span.set_attribute(DOWNLOAD_OUTCOME_ATTRIBUTE, outcome)
         if self._broker is not None:
             await self._report_result(media_request, result)
 
@@ -977,12 +997,17 @@ class DownloadWorkerBase(ABC):
                     # for download", after HTTP 403s on the player calls), the same
                     # exit-level flagging as the bot check above, and a different exit
                     # gets formats for the same video. So retry quietly until the retry
-                    # limit; only then is it the video's problem and a rejection, with
-                    # the same message as before.
-                    if media_request.download_retry_information.retry_count + 1 < max_retries:
+                    # limit. Running out of retries is a failed download, not a verdict on
+                    # the video (2026-12-29: every exit was 403ed and the video was filed
+                    # under rejected requests), so it ends as RETRY_LIMIT_EXCEEDED like
+                    # the bot-flag check below.
+                    if media_request.download_retry_information.retry_count + 1 >= max_retries:
+                        span.set_status(StatusCode.ERROR)
                         return self._make_error_result(
-                            DownloadErrorType.RETRYABLE, media_request, span_context, error_str, understood=True)
-                    return self._make_error_result(DownloadErrorType.INVALID_FORMAT, media_request, span_context, error_str, user_message='Video is not available in requested format')
+                            DownloadErrorType.RETRY_LIMIT_EXCEEDED, media_request, span_context, error_str,
+                            user_message=self._retry_limit_message(max_retries, error_str))
+                    return self._make_error_result(
+                        DownloadErrorType.RETRYABLE, media_request, span_context, error_str, understood=True)
                 if 'Sign in to confirm you' in match_str and any(marker in match_str for marker in BOT_FLAG_MARKERS):
                     span.record_exception(error)
                     if media_request.download_retry_information.retry_count + 1 >= max_retries:

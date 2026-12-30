@@ -279,6 +279,12 @@ spans:
       discord.idle_poll:
         values:
         - 'True'
+      download.outcome:
+        values:
+        - failed
+        - ok
+        - ok_after_retry
+        - rejected
       music.media_request.guild:
         unbounded: a Discord guild id; span attribute only, never a metric label
       music.media_request.requester:
@@ -298,6 +304,7 @@ spans:
       retry_count:
         values:
         - '0'
+        - '2'
     description: Download one request taken off the download queue and hand its result
       to the broker, or put it back to retry
     kind: consumer

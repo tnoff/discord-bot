@@ -443,7 +443,7 @@ async def test_an_idle_loop_is_woken_by_a_record_rather_than_waiting_out_the_int
     stop = asyncio.Event()
     task = asyncio.create_task(idle_env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
     await asyncio.sleep(0.1)
-    await idle_env.queues.requeue_history_event(_event(title='Woken'))
+    await idle_env.queues.retry_history_event(_event(title='Woken'))
     for _ in range(100):
         if idle_env.playlists.written:
             break
@@ -470,3 +470,41 @@ async def test_a_wait_that_fails_is_logged_and_the_loop_keeps_draining(env, mock
     await asyncio.wait_for(task, 2)
     assert len(env.playlists.written) == 1
     assert 'wait for a play record failed' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_record_a_killed_worker_held_is_recorded_by_the_next(env):
+    '''A pod taken down mid-record (its lease gone, the record still on its list) costs a repeat, not the play.'''
+    dead = GuildQueueRegistry(RedisManager.from_client(env.client), history_worker_id='dead')
+    await env.push(_event(title='Held'))
+    assert (await dead.pop_history_event())['title'] == 'Held'  # taken, then the pod is killed
+    stop = asyncio.Event()
+    task = asyncio.create_task(env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
+    for _ in range(200):
+        if env.playlists.written:
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(task, 2)
+    assert [item.title for _, item, _ in env.playlists.written] == ['Held']
+    assert env.analytics.plays == [(1, 90, False)]
+
+
+@pytest.mark.asyncio
+async def test_a_record_is_gone_from_the_processing_list_once_it_is_recorded(env):
+    '''Recording is the ack: nothing is left for a reaper to put back.'''
+    await env.push(_event(title='Done'))
+    assert await env.worker.process_one() is Outcome.DONE
+    assert not [key async for key in env.client.scan_iter('discord_bot:broker:history_events:processing:*')
+                if await env.client.llen(key)]
+
+
+@pytest.mark.asyncio
+async def test_the_loop_keeps_its_lease_alive(env):
+    '''The worker says it is alive on every pass, so another pod's reaper leaves its record alone.'''
+    stop = asyncio.Event()
+    task = asyncio.create_task(env.worker.run(stop, LOOP_HEALTH.register(history_worker.LOOP_HISTORY_WORKER)))
+    await asyncio.sleep(0.1)
+    stop.set()
+    await asyncio.wait_for(task, 2)
+    assert [key async for key in env.client.scan_iter('discord_bot:broker:history_events:worker:*')]

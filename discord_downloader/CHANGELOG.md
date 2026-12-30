@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.20.42] - 2026-12-30
+
+### Changed
+
+- `downloader.process_request` spans now carry `download.outcome` once a request is final: `ok` (first attempt), `ok_after_retry`, `rejected` (the video was declined) or `failed`. A retried attempt carries none and stays OK, so the error rate is unchanged; the point is that the share of finished tracks that needed retries, or failed, can now be read from span metrics once the collector keeps `download.outcome` as a dimension. Before this, a spell of YouTube blocking was invisible until a request used up all its retries.
+
+## [3.20.41] - 2026-12-29
+
+### Changed
+
+- A video that still reports "Requested format is not available" after the last retry is now a failed download (`retry_limit_exceeded`) instead of a rejection. Every exit being flagged by YouTube is not a verdict on the video, so it no longer lands under "Rejected Requests" with "Video is not available in requested format"; it gets the same retry-limit message as the bot-flag and unrecognised-error cases.
+
 ## [3.20.40] - 2026-12-29
 
 ### Changed

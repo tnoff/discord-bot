@@ -41,6 +41,7 @@ HISTORY_QUEUE = 'history_event'
 # queued or put back, so this only bounds a token that could not be written.
 DEFAULT_IDLE_INTERVAL_SECONDS = 5.0
 DEFAULT_ERROR_BACKOFF_SECONDS = 5.0
+DEFAULT_REAP_INTERVAL_SECONDS = 30.0
 MAX_ATTEMPTS = 5
 
 # The db could not answer, or the call to it failed in transit: worth trying again.
@@ -60,7 +61,7 @@ class HistoryWorker:
     def __init__(self, queues: GuildQueueRegistry, playlists, analytics, max_size: int,
                  idle_interval: float = DEFAULT_IDLE_INTERVAL_SECONDS,
                  error_backoff: float = DEFAULT_ERROR_BACKOFF_SECONDS,
-                 max_attempts: int = MAX_ATTEMPTS):
+                 max_attempts: int = MAX_ATTEMPTS, reap_interval: float = DEFAULT_REAP_INTERVAL_SECONDS):
         '''
         playlists : something with ensure_history_playlist / record_history_item
         analytics : something with record_play
@@ -73,6 +74,7 @@ class HistoryWorker:
         self._idle_interval = idle_interval
         self._error_backoff = error_backoff
         self._max_attempts = max_attempts
+        self._reap_interval = reap_interval
         self._history_playlist_ids: dict[int, int] = {}
         self._depth = 0
         # The list stores no queue time, so the oldest wait is how long its head has been watched.
@@ -121,12 +123,12 @@ class HistoryWorker:
             try:
                 await self._record(event)
             except asyncio.CancelledError:
-                # Only the pod's shutdown cancels the worker, once its drain budget is spent. The pop
-                # took the record off the list, so put it back for the next pod; `event` remembers
-                # what already succeeded, so the play is not counted twice.
+                # Only the pod's shutdown cancels the worker, once its drain budget is spent. Put the record
+                # back for the next pod; `event` remembers what already succeeded, so the play is not
+                # counted twice.
                 logger.warning('Recording play of %s in guild %s cancelled at shutdown, putting it back',
                                event.get('webpage_url'), event.get('guild_id'))
-                await self._queues.requeue_history_event(event)
+                await self._queues.retry_history_event(event)
                 raise
             except TRANSIENT_ERRORS as exc:
                 span.set_status(StatusCode.ERROR)
@@ -134,16 +136,19 @@ class HistoryWorker:
                 if event['attempts'] >= self._max_attempts:
                     logger.error('Giving up recording play of %s in guild %s after %s attempts: %s',
                                  event.get('webpage_url'), event.get('guild_id'), event['attempts'], exc)
+                    await self._queues.ack_history_event()
                     return Outcome.DONE
                 logger.warning('Could not record play of %s in guild %s (attempt %s of %s), will retry: %s',
                                event.get('webpage_url'), event.get('guild_id'), event['attempts'],
                                self._max_attempts, exc)
-                await self._queues.requeue_history_event(event)
+                await self._queues.retry_history_event(event)
                 return Outcome.RETRY
             except Exception:
                 span.set_status(StatusCode.ERROR)
                 logger.exception('Dropping unrecordable play record %s', event)
+                await self._queues.ack_history_event()
                 return Outcome.DONE
+            await self._queues.ack_history_event()
             return Outcome.DONE
 
     async def run(self, stop_event: asyncio.Event, health: LoopHealth) -> None:
@@ -152,8 +157,16 @@ class HistoryWorker:
 
         ``health`` is the worker's loop-health entry, registered (and its heartbeat gauge published) by the pod.
         '''
+        reap_at = 0.0
+        loop = asyncio.get_running_loop()
         while not stop_event.is_set():
             try:
+                await self._queues.refresh_history_lease()
+                if loop.time() >= reap_at:
+                    reap_at = loop.time() + self._reap_interval
+                    reaped = await self._queues.reap_history_events()
+                    if reaped:
+                        logger.warning('Put back %s play record(s) held by a worker that is gone', reaped)
                 outcome = await self.process_one()
             except Exception:
                 logger.exception('HistoryWorker :: pass failed')
