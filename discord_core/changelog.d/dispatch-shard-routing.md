@@ -1,1 +1,0 @@
-Shard support for the dispatcher, unused until configured: `discord_core.utils.sharding.shard_of` (Discord's `(guild_id >> 22) % count`), `RedisWorkQueue(shard_count=)` puts an item on its guild's shard whichever pod accepted it and reports the depth of every shard, and `general.dispatch_shard_count` (default 1; `dispatch_shard_id` must be below it) (#1431).
