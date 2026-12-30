@@ -7,7 +7,10 @@ Configure with:
                                                  auth; see require_discord_token)
     general.redis_url / general.redis_sentinel — Redis connection (required — raises
                                                  DiscordBotException if neither is set)
-    general.dispatch_shard_id                  — this process's shard index (default 0)
+    general.dispatch_shard_id                  — the shard this pod serves (default 0)
+    general.dispatch_shard_count               — how many shards the dispatcher is split into (default 1);
+                                                 every pod puts an item on its guild's shard, and serves only
+                                                 its own
     general.dispatch_process_id                — this process's worker id for the sharded work
                                                  queue (default: a random uuid4)
     general.dispatch_server                    — {host, port} for the HTTP server
@@ -110,9 +113,9 @@ def run(settings: dict, general_config: GeneralConfig):
     redis_manager = RedisManager.from_general_config(general_config)
 
     bundle_store = RedisBundleStore(redis_manager)
-    shard_id = int(settings.get('general', {}).get('dispatch_shard_id', 0))
     process_id = settings.get('general', {}).get('dispatch_process_id') or str(uuid.uuid4())
-    work_queue = RedisWorkQueue(redis_manager, shard_id, process_id)
+    work_queue = RedisWorkQueue(redis_manager, general_config.dispatch_shard_id, process_id,
+                                shard_count=general_config.dispatch_shard_count)
 
     bot = build_bot(general_config)
     delete_schedule = RedisDeleteSchedule(redis_manager)
