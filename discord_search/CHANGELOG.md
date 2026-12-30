@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.45] - 2026-12-30
+
+### Changed
+
+- Pin discord_core to core-v3.104.0. The round-robin pop now claims the head of a guild queue before removing it (no window with the request in neither place), and a search the reaper gives up on after repeated worker loss is failed on the broker, so the user stops seeing it pending (#1609).
+
 ## [3.7.44] - 2026-12-29
 
 ### Changed

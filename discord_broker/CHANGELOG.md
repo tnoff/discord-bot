@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.49] - 2026-12-30
+
+### Changed
+
+- Pin discord_core to core-v3.104.0 (claims: a request that keeps killing its pod is dropped and reported, pops claim before they remove).
+
 ## [3.14.48] - 2026-12-29
 
 ### Changed
