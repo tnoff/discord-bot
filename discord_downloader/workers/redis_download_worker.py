@@ -249,9 +249,9 @@ class RedisDownloadWorker(RedisClaimMixin, RedisGuildBlockMixin, DownloadWorkerB
 
     async def _round_robin_pop(self, *, direct: bool) -> tuple[int, str, str | None] | None:
         '''
-        Pick the guild with the oldest last_popped_ts, ZPOPMIN one request, claim its payload (see
-        ``ClaimedPops``) and delete it from the queue, then rotate that guild to the back (or drop it when
-        emptied). Returns (guild_id, request_uuid, raw) or None.  Caller holds _pop_lock.
+        Pick the guild with the oldest last_popped_ts, take its head request under a claim (see
+        ``RedisClaimMixin.pop_claimed``), then rotate that guild to the back (or drop it when emptied).
+        Returns (guild_id, request_uuid, raw) or None.  Caller holds _pop_lock.
         '''
         client = self._manager.client
         guilds_zset = self._guilds_zset_key(direct=direct)
@@ -261,14 +261,13 @@ class RedisDownloadWorker(RedisClaimMixin, RedisGuildBlockMixin, DownloadWorkerB
                 return None
             guild_id = guilds[0]
             guild_queue = self._guild_queue_key(int(guild_id), direct=direct)
-            popped = await client.zpopmin(guild_queue, 1)
-            if not popped:
+            # The claim is written before the request leaves the queue, so a kill at any point leaves it in
+            # one place or the other.
+            popped = await self.pop_claimed(guild_queue, self._request_key)
+            if popped is None:
                 await client.zrem(guilds_zset, guild_id)
                 continue
-            request_uuid = popped[0][0]
-            # Claimed straight after the pop, before the rotation below: a kill between the two is the
-            # only window in which the request is in neither place.
-            raw = await self.take_payload(self._request_key(request_uuid), request_uuid)
+            request_uuid, raw = popped
             if await client.zcard(guild_queue) == 0:
                 await client.zrem(guilds_zset, guild_id)
             else:

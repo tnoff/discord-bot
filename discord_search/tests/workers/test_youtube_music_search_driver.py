@@ -51,11 +51,14 @@ class FakeSearchClient:
         self.backoff_waits = []
         self.submitted = []
         self.resolved = []
+        self.dropped = []  # requests the reaper gives up on at the next reap
         self.events = []  # what happened, in order: reap, hold, resolve, release
 
-    async def reap_claims(self):
-        '''Record that the loop looked for requests whose pod is gone.'''
+    async def reap_claims(self, on_drop=None):
+        '''Record that the loop looked for requests whose pod is gone, and hand back the dropped ones.'''
         self.events.append('reap')
+        for media_request in self.dropped:
+            await on_drop(media_request)
         return 0
 
     @asynccontextmanager
@@ -359,3 +362,17 @@ async def test_run_once_releases_the_hold_when_the_search_is_retried(mocker):
     assert await _driver(client, FakeBroker(), mocker).run_once(asyncio.Event()) is False
     assert client.events[-1] == 'release'
     assert client.submitted
+
+
+@pytest.mark.asyncio
+async def test_run_once_fails_a_request_the_reaper_gave_up_on(mocker):
+    '''A search dropped after its workers kept dying is failed on the broker, not left looking busy.'''
+    request = _media_request()
+    client = FakeSearchClient()
+    client.dropped = [request]
+    broker = FakeBroker()
+    await _driver(client, broker, mocker).run_once(asyncio.Event())
+    request_uuid, update = broker.status_updates[0]
+    assert request_uuid == str(request.uuid)
+    assert update.event == LifecycleEvent.FAILED
+    assert 'stopped repeatedly' in update.failure_reason

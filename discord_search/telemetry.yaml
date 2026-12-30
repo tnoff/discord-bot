@@ -11,6 +11,7 @@ logs:
   discord_core.utils.claimed_pops:
     fields: {}
     levels:
+    - ERROR
     - WARNING
   discord_core.workers.poller:
     fields: {}

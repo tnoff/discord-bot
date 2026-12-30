@@ -2774,3 +2774,27 @@ async def test_the_download_is_a_child_of_the_tracks_root_and_still_links_the_co
     assert span.context.trace_id == {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}['trace_id']
     assert span.parent.span_id == {'trace_id': 0x4BF92F3577B34DA6A3CE929D0E0E4736, 'span_id': 0x00F067AA0BA902B7, 'trace_flags': 1}['span_id']
     assert [link.context.span_id for link in span.links] == [{'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331, 'trace_flags': 1}['span_id']]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_request_the_reaper_gave_up_on_is_reported_as_failed():
+    '''Dropped after its pods kept dying: the broker gets a failed result, so the user stops seeing it downloading.'''
+    mock_broker = AsyncMock()
+    client = make_download_client(broker=mock_broker)
+    request = fake_source_dict(generate_fake_context())
+
+    await client._report_dropped(request)
+
+    result = mock_broker.register_download_result.await_args.args[0]
+    assert result.media_request == request
+    assert not result.status.success
+    assert result.status.error_type == DownloadErrorType.RETRY_LIMIT_EXCEEDED
+    assert not is_rejection(result.status.error_type)
+    assert 'stopped repeatedly' in result.status.user_message
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_request_the_reaper_gave_up_on_needs_no_broker_to_be_dropped():
+    '''Without a broker there is nobody to tell: dropping is just quiet.'''
+    client = make_download_client()
+    await client._report_dropped(fake_source_dict(generate_fake_context()))

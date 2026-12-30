@@ -108,6 +108,13 @@ class YoutubeMusicSearchDriver:
         update = LifecycleStatusUpdate(event=event, **details)
         await self.broker_client.update_request_status(str(media_request.uuid), update)
 
+    async def _report_dropped(self, media_request: MediaRequest) -> None:
+        '''Fail a request given up on after its worker went away too many times, so its owner is told.'''
+        self.logger.warning(f'Youtube music search for "{media_request}" dropped after repeated worker loss')
+        await self._push_lifecycle(
+            media_request, LifecycleEvent.FAILED,
+            failure_reason='Youtube music search failed: the worker handling it stopped repeatedly before it finished')
+
     async def _handle_retry(self, media_request: MediaRequest,
                             error: YoutubeMusicRetryException) -> None:
         '''
@@ -162,7 +169,7 @@ class YoutubeMusicSearchDriver:
         Raises ExitEarlyException, via backoff_wait, when shutdown fires mid-wait.
         '''
         # Before the backoff wait, so a search whose pod died is queued again while a window is open, not after it.
-        await self.search_client.reap_claims()
+        await self.search_client.reap_claims(on_drop=self._report_dropped)
         # Wait out any active 429 backoff BEFORE popping, one slice per iteration.
         # Popping first would hold a request in this process's memory for the whole
         # window — and the Redis-backed queue DELetes on pop, so a restart during
