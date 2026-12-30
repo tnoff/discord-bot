@@ -234,12 +234,21 @@ class GeneralConfig(BaseModel):
     dispatch_cross_process: bool = False
     dispatch_process_id: Optional[str] = None
     dispatch_shard_id: int = 0
+    dispatch_shard_count: int = Field(default=1, ge=1)
     dispatch_gateway: bool = True
     # Run `alembic upgrade head` at startup. Read only by the db entrypoint --
     # it is the only process that holds an engine, and the only image that ships
     # the migrations. Defaults False so the runner lands inert and the ConfigMap
     # decides when it runs; see projects/alembic-migration-ownership.md (docs).
     run_migrations: bool = False
+
+    @model_validator(mode='after')
+    def require_dispatch_shard_in_range(self):
+        '''A dispatcher pod's shard must be one of the shards the dispatcher is split into.'''
+        if not 0 <= self.dispatch_shard_id < self.dispatch_shard_count:
+            raise ValueError(f'dispatch_shard_id {self.dispatch_shard_id} is outside 0..{self.dispatch_shard_count - 1} '
+                             f'(dispatch_shard_count {self.dispatch_shard_count})')
+        return self
 
 def get_logger(logger_name, logging_config: Optional[LoggingConfig], otlp_logger=None):
     '''

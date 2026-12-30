@@ -168,9 +168,9 @@ async def test_redis_work_queue_get_result_missing_returns_none():
 async def test_redis_work_queue_lazy_queue_creation():
     '''_get_queue creates the inner RedisDispatchQueue lazily on first call.'''
     q = RedisWorkQueue(_manager(), shard_id=0, process_id='test-pod')
-    assert q._queue is None  # pylint: disable=protected-access
+    assert not q._queues  # pylint: disable=protected-access
     q._get_queue()  # pylint: disable=protected-access
-    assert q._queue is not None  # pylint: disable=protected-access
+    assert list(q._queues) == [0]  # pylint: disable=protected-access
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +223,98 @@ async def test_redis_download_result_queue_shared_across_instances():
     pod_b = RedisDownloadResultQueue(manager)
     await pod_a.put(minimal_download_result())
     assert await pod_b.depth() == 1
+
+
+def _pods(count: int):
+    '''One RedisWorkQueue per shard over one Redis, as the dispatcher pods of a split dispatcher are.'''
+    manager = _manager()
+    return [RedisWorkQueue(manager, shard_id=i, process_id=f'pod-{i}', shard_count=count) for i in range(count)]
+
+
+def _guild_in_shard(shard: int) -> int:
+    '''A guild id that shard_of puts in the shard when there are two.'''
+    return (shard << 22) | 1
+
+
+@pytest.mark.asyncio
+async def test_redis_work_queue_puts_an_item_on_its_guilds_shard_whichever_pod_took_the_request():
+    '''Pod 0 accepts a request for a guild of shard 1: only pod 1 serves it.'''
+    zero, one = _pods(2)
+    guild = _guild_in_shard(1)
+    await zero.enqueue('send:1', {'guild_id': guild}, priority=1)
+    assert await zero.dequeue(timeout=0.05) is None
+    taken = await one.dequeue(timeout=0.5)
+    assert taken is not None and taken[0] == 'send:1'
+
+
+@pytest.mark.asyncio
+async def test_redis_work_queue_routes_enqueue_unique_the_same_way():
+    '''The lock-retry and mutable-bundle path routes by guild too, and still collapses duplicates.'''
+    zero, one = _pods(2)
+    guild = _guild_in_shard(1)
+    await zero.enqueue_unique('mutable:k', {'guild_id': guild, 'v': 1}, priority=0)
+    await zero.enqueue_unique('mutable:k', {'guild_id': guild, 'v': 2}, priority=0)
+    assert await zero.dequeue(timeout=0.05) is None
+    assert (await one.dequeue(timeout=0.5))[0] == 'mutable:k'
+    assert await one.dequeue(timeout=0.05) is None
+
+
+@pytest.mark.asyncio
+async def test_redis_work_queue_routes_a_guild_roles_call_by_its_params_guild():
+    '''An item names its guild as params.guild_id for a guild-roles call; that is the guild routed on.'''
+    zero, one = _pods(2)
+    await zero.enqueue('roles:1', {'params': {'guild_id': _guild_in_shard(1)}}, priority=1)
+    assert await zero.dequeue(timeout=0.05) is None
+    assert (await one.dequeue(timeout=0.5))[0] == 'roles:1'
+
+
+@pytest.mark.asyncio
+async def test_redis_work_queue_sends_an_item_with_no_guild_to_shard_zero():
+    '''A bot-wide item has no shard of its own: shard 0 serves it, from whichever pod it was posted to.'''
+    zero, one = _pods(2)
+    await one.enqueue('fetch:1', {'channel_id': 5}, priority=1)
+    assert await one.dequeue(timeout=0.05) is None
+    assert (await zero.dequeue(timeout=0.5))[0] == 'fetch:1'
+
+
+@pytest.mark.asyncio
+async def test_redis_work_queue_serves_each_shards_guilds_from_its_own_pod_only():
+    '''Both shards have work; each pod takes only its own shard's.'''
+    zero, one = _pods(2)
+    await zero.enqueue('a', {'guild_id': _guild_in_shard(0)}, priority=1)
+    await zero.enqueue('b', {'guild_id': _guild_in_shard(1)}, priority=1)
+    assert (await zero.dequeue(timeout=0.5))[0] == 'a'
+    assert await zero.dequeue(timeout=0.05) is None
+    assert (await one.dequeue(timeout=0.5))[0] == 'b'
+
+
+@pytest.mark.asyncio
+async def test_redis_work_queue_stats_count_every_shard_from_every_pod():
+    '''Each pod reports the whole dispatcher's depth, so a max across pods is the figure, as for one shard.'''
+    zero, one = _pods(2)
+    await zero.enqueue('a', {'guild_id': _guild_in_shard(0)}, priority=1)
+    await zero.enqueue('b', {'guild_id': _guild_in_shard(1)}, priority=1)
+    await zero.enqueue('c', {'guild_id': _guild_in_shard(1)}, priority=1)
+    for pod in (zero, one):
+        stats = await pod.stats()
+        assert (stats.waiting, stats.held) == (3, 0)
+    taken = await one.dequeue(timeout=0.5)
+    async with one.serving(taken[1]):
+        assert (await zero.stats()).held == 1
+
+
+@pytest.mark.asyncio
+async def test_redis_work_queue_one_shard_behaves_as_before():
+    '''The default count is one: every guild is on the one queue.'''
+    (only,) = _pods(1)
+    await only.enqueue('a', {'guild_id': _guild_in_shard(1)}, priority=1)
+    assert (await only.dequeue(timeout=0.5))[0] == 'a'
+
+
+def test_redis_work_queue_refuses_a_shard_outside_its_count():
+    '''A pod that is shard 2 of 2 would serve nothing.'''
+    with pytest.raises(ValueError):
+        RedisWorkQueue(_manager(), shard_id=2, process_id='pod', shard_count=2)
 
 
 @pytest.mark.asyncio
