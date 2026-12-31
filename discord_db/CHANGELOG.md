@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.36] - 2026-12-31
+
+### Changed
+
+- Pin discord_core to core-v3.107.0. The playlist routes keyed by a row id take an optional `guild_id`: a row of another guild is treated as not there (None, False, 0, or nothing), and nothing is read or written; a call without one is as before. `delete_playlist` now looks the playlist up before it clears its items (#1431).
+
 ## [3.6.35] - 2026-12-31
 
 ### Changed

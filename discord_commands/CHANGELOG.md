@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.46] - 2026-12-31
+
+### Changed
+
+- Pin discord_core to core-v3.107.0. The playlist client and `!playlist` commands send the guild with every call keyed by a playlist or item id, so a sharded db can route them (#1431).
+
 ## [0.23.45] - 2026-12-31
 
 ### Changed

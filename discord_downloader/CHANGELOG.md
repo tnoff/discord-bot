@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.45] - 2026-12-31
+
+### Changed
+
+- Pin discord_core to core-v3.107.0 (the playlist routes keyed by a row id take an optional guild_id).
+
 ## [3.20.44] - 2026-12-31
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.51] - 2026-12-31
+
+### Changed
+
+- Pin discord_core to core-v3.107.0. The playlist and history clients send the guild with the calls keyed by a playlist or item id, so a sharded db can route them (#1431).
+
 ## [3.14.50] - 2026-12-31
 
 ### Changed
