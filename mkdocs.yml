@@ -47,6 +47,9 @@ nav:
       - Broker: pods/broker.md
       - Downloader: pods/downloader.md
       - Search: pods/search.md
+      - Commands: pods/commands.md
+      - Db: pods/db.md
+      - Gateway: pods/gateway.md
   - Development: DEVELOPMENT.md
   - Agents/Conventions: AGENTS.md
   - Contributing: CONTRIBUTING.md
