@@ -6,7 +6,7 @@ asyncpg and alembic are installed in this image and no other. It has **no Redis*
 store call is request and response.
 
 The markov history loop it can run is described in [Architecture: the db pod's markov loop](../architecture.md#the-db-pods-markov-loop)
-and [Markov](../markov.md), and the backup worker in [Database backup](../db_backup.md). What every pod shares is in
+and [Markov](../cogs/markov.md), and the backup worker in [Database backup](../db_backup.md). What every pod shares is in
 [What pods share](common.md).
 
 ## What it runs

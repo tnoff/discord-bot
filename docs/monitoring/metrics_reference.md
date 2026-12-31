@@ -163,7 +163,7 @@ span with a `worker` attribute is a pass; the spans under it are not marked. The
 collector's list is extended (docker-apps `monitoring/collector/config.yaml`).
 Redis and `requests` calls are traced automatically by the instrumentors, and everything the bot code starts is on the
 per-pod pages above. `egress.hostname` / `egress.ip` on `downloader.create_source` need `music.download.egress_probe`
-(see the [music docs](../music.md#egress-exit-attribution)).
+(see the [music docs](../cogs/music.md#egress-exit-attribution)).
 
 ## Logs
 

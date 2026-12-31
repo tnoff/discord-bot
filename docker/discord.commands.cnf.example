@@ -36,7 +36,7 @@ music:
     url: http://search:8084
   media_search_client:
     url: http://search:8084
-# The markov loop's settings, the same keys the cog read (docs/markov.md). The delete_messages
+# The markov loop's settings, the same keys the cog read (docs/cogs/markov.md). The delete_messages
 # loop runs in the dispatcher (docs/delete_messages.md).
 markov:
   loop_sleep_interval: 300

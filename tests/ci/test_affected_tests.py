@@ -256,7 +256,7 @@ def test_central_inputs_select_no_package_and_only_the_files_that_always_run(tre
     ('.pylintrc', True), ('.pylintrc.test', True), ('.pylintrc.bak', False),
     ('ci/image-closure.json', True),
     # Close but not on the list: a prefix needs its slash, a file is exact.
-    ('docs/openapi', False), ('docker', False), ('.github', False), ('docs/music.md', False),
+    ('docs/openapi', False), ('docker', False), ('.github', False), ('docs/cogs/music.md', False),
     ('catalog-info.yaml.bak', False), ('alembic/env.py', False), ('pyproject.toml', False),
 ])
 def test_is_central_input(path, expected):

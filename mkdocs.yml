@@ -11,11 +11,11 @@ nav:
       - Messaging system: messaging.md
       - Message dispatcher: message_dispatcher.md
   - Cogs:
-      - General: general.md
-      - Music: music.md
-      - Markov: markov.md
-      - Role assignment: role.md
-      - Urban Dictionary: urban.md
+      - General: cogs/general.md
+      - Music: cogs/music.md
+      - Markov: cogs/markov.md
+      - Role assignment: cogs/role.md
+      - Urban Dictionary: cogs/urban.md
       - Delete messages: delete_messages.md
   - Music internals:
       - Background: music/background.md

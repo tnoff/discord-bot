@@ -1,5 +1,5 @@
 '''
-The config the db pod's markov loop reads (docs/markov.md).
+The config the db pod's markov loop reads (docs/cogs/markov.md).
 '''
 from pydantic import BaseModel, Field, field_validator, model_validator
 

@@ -46,12 +46,12 @@ To check the available functions, use `!help` command.
 
 | Cog | Config key | Example commands | Docs |
 |-----|------------|------------------|------|
-| `General` | (always loaded) | `!hello`, `!roll <dice>`, `!meta` | [docs/general.md](./docs/general.md) |
+| `General` | (always loaded) | `!hello`, `!roll <dice>`, `!meta` | [docs/cogs/general.md](./docs/cogs/general.md) |
 | delete messages | `delete_messages` | (none — a background loop in the dispatcher pod) | [docs/delete_messages.md](./docs/delete_messages.md) |
-| `Markov` | `markov` | `!markov speak`, `!markov on/off` | [docs/markov.md](./docs/markov.md) |
-| `Music` | `music` | `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [docs/music.md](./docs/music.md) |
-| `RoleAssignment` | `role` | `!role add/remove/list/users/available` | [docs/role.md](./docs/role.md) |
-| `UrbanDictionary` | `urban` | `!urban <term>` | [docs/urban.md](./docs/urban.md) |
+| `Markov` | `markov` | `!markov speak`, `!markov on/off` | [docs/cogs/markov.md](./docs/cogs/markov.md) |
+| `Music` | `music` | `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [docs/cogs/music.md](./docs/cogs/music.md) |
+| `RoleAssignment` | `role` | `!role add/remove/list/users/available` | [docs/cogs/role.md](./docs/cogs/role.md) |
+| `UrbanDictionary` | `urban` | `!urban <term>` | [docs/cogs/urban.md](./docs/cogs/urban.md) |
 
 The gateway only parses commands. Every command is forwarded to the `discord-commands` pod, which runs it
 and replies through the dispatcher (see [HA architecture](./docs/architecture.md#the-commands-pod)). The
@@ -73,6 +73,6 @@ Discord messages on the bot's behalf over HTTP. See
 - [Message dispatcher](./docs/message_dispatcher.md)
 - [Messaging system](./docs/messaging.md) — the dispatcher/bundle model used by every pod
 - [Monitoring and observability](./docs/monitoring/)
-- Music deep-dives: [overview](./docs/music.md), [media broker](./docs/music/media_broker.md), [flow](./docs/music/flow.md)
+- Music deep-dives: [overview](./docs/cogs/music.md), [media broker](./docs/music/media_broker.md), [flow](./docs/music/flow.md)
 - For setup, tests, and contributing: [DEVELOPMENT.md](./DEVELOPMENT.md)
 - For agent-specific guidance: [AGENTS.md](./AGENTS.md)

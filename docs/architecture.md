@@ -529,7 +529,7 @@ general:
     port: 8086
 markov:
   server_reject_list: []                        # guild ids markov refuses to run for
-role: {}                                        # per-guild role rules, see role.md
+role: {}                                        # per-guild role rules, see cogs/role.md
 music:
   general:
     message_delete_after: 300                   # seconds before playlist replies are removed
@@ -672,7 +672,7 @@ Config files go in `volumes/cnf/` (copy the `docker/*.cnf.example` files):
 `discord.commands.cnf`, `discord.bot.cnf`, and the downloader config for your profile —
 `discord.downloader.direct.cnf` for `local`, `discord.downloader.cnf` (which
 carries the `mullvad-socks5` egress block, see
-[Egress Modes](./music.md#egress-modes)) for `vpn`. Each is mounted at
+[Egress Modes](./cogs/music.md#egress-modes)) for `vpn`. Each is mounted at
 `/opt/discord/cnf/discord.cnf` in its container.
 
 ### Startup order

@@ -23,10 +23,10 @@ Configure with:
                                 Intents.default()
     general.rejectlist_guilds — guild IDs the bot leaves on sight (on_ready)
     general.monitoring        — optional OTLP / health-server config
-    music.*                   — Music cog, see docs/music.md
-    markov.*                  — Markov cog (read by the commands pod), see docs/markov.md
-    role.*                    — RoleAssignment cog (read by the commands pod), see docs/role.md
-    urban.*                   — UrbanDictionary cog, see docs/urban.md
+    music.*                   — Music cog, see docs/cogs/music.md
+    markov.*                  — Markov cog (read by the commands pod), see docs/cogs/markov.md
+    role.*                    — RoleAssignment cog (read by the commands pod), see docs/cogs/role.md
+    urban.*                   — UrbanDictionary cog, see docs/cogs/urban.md
     delete_messages.*         — read by the dispatcher pod, see docs/delete_messages.md
 '''
 import asyncio

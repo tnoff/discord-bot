@@ -16,11 +16,11 @@ Potential input includes
 
 Once joined to a voice chat channel, call `!join` or `!awaken` to have the bot join the same voice channel you are in. Then enter `!play` with the input of the video you would like to listen to.
 
-![](./images/basic_play.png)
+![](../images/basic_play.png)
 
 If multiple videos are requested, they will be downloaded and placed into the queue, which will be posted to the channel.
 
-![](./images/queue.png)
+![](../images/queue.png)
 
 There is some logic to ensure that the queue messages are the most recent messages shown in the channel, for readability.
 
@@ -537,7 +537,7 @@ backoff everywhere else.
 
 This feature helps handle temporary network issues without requiring manual intervention, improving the reliability of playlist and album downloads.
 
-The bot also includes an **adaptive backoff system** that automatically increases wait times when failures occur frequently. See [Retry Backoff System](./music/retry_backoff.md) for detailed explanation of the simple counting-based algorithm and configuration options.
+The bot also includes an **adaptive backoff system** that automatically increases wait times when failures occur frequently. See [Retry Backoff System](../music/retry_backoff.md) for detailed explanation of the simple counting-based algorithm and configuration options.
 
 ### Download Tuning Reference
 
@@ -641,8 +641,8 @@ Set `cache_bucket_name` on the broker, downloader and gateway together, after al
 
 For additonal reading:
 
-- [Terminology](./music/terminology.md)
-- [Background Tasks](./music/background.md)
-- [Video Download Flow](./music/flow.md)
-- [Discord Messaging](./messaging.md)
-- [Retry Backoff System](./music/retry_backoff.md)
+- [Terminology](../music/terminology.md)
+- [Background Tasks](../music/background.md)
+- [Video Download Flow](../music/flow.md)
+- [Discord Messaging](../messaging.md)
+- [Retry Backoff System](../music/retry_backoff.md)

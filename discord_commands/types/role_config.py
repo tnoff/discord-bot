@@ -1,5 +1,5 @@
 '''
-The `role` config the role commands read (docs/role.md), validated into integer-keyed settings.
+The `role` config the role commands read (docs/cogs/role.md), validated into integer-keyed settings.
 '''
 from pydantic import BaseModel, Field, ValidationError as PydanticValidationError
 

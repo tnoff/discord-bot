@@ -44,7 +44,7 @@ Configure with:
     general.include.markov           — run the markov history loop in this pod
     general.dispatch_http_url        — dispatcher URL; required when the loop is on
     markov.*                         — loop_sleep_interval, message_check_limit,
-                                       history_retention_days (see docs/markov.md)
+                                       history_retention_days (see docs/cogs/markov.md)
     backup.*                         — enabled, bucket, interval_seconds, retry_seconds,
                                        staging_dir, key: back the SQLite file up to object
                                        storage on a timer (see docs/db_backup.md)

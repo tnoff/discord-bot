@@ -44,7 +44,7 @@ Generated from each pod's own `cli/<entrypoint>.py` module docstring --
 nothing here is retyped by hand, so it cannot drift from the code the way a
 hand-copied reference has before. Per-cog config (`music.*`, `markov.*`,
 `role.*`, `urban.*`, `delete_messages.*`) is named in the bot pod's block only
-as a pointer; each has its own page (docs/music.md, docs/markov.md, etc.).
+as a pointer; each has its own page (docs/cogs/music.md, docs/cogs/markov.md, etc.).
 
 ### discord-gateway
 
@@ -64,10 +64,10 @@ Configure with:
                                 Intents.default()
     general.rejectlist_guilds — guild IDs the bot leaves on sight (on_ready)
     general.monitoring        — optional OTLP / health-server config
-    music.*                   — Music cog, see docs/music.md
-    markov.*                  — Markov cog (read by the commands pod), see docs/markov.md
-    role.*                    — RoleAssignment cog (read by the commands pod), see docs/role.md
-    urban.*                   — UrbanDictionary cog, see docs/urban.md
+    music.*                   — Music cog, see docs/cogs/music.md
+    markov.*                  — Markov cog (read by the commands pod), see docs/cogs/markov.md
+    role.*                    — RoleAssignment cog (read by the commands pod), see docs/cogs/role.md
+    urban.*                   — UrbanDictionary cog, see docs/cogs/urban.md
     delete_messages.*         — read by the dispatcher pod, see docs/delete_messages.md
 ```
 
@@ -207,7 +207,7 @@ Configure with:
     general.include.markov           — run the markov history loop in this pod
     general.dispatch_http_url        — dispatcher URL; required when the loop is on
     markov.*                         — loop_sleep_interval, message_check_limit,
-                                       history_retention_days (see docs/markov.md)
+                                       history_retention_days (see docs/cogs/markov.md)
     backup.*                         — enabled, bucket, interval_seconds, retry_seconds,
                                        staging_dir, key: back the SQLite file up to object
                                        storage on a timer (see docs/db_backup.md)
@@ -227,7 +227,7 @@ Configure with:
     general.database_http_url — discord-db pod URL; the markov and playlist commands read and write
                                 through it (required — raises DiscordBotException if missing)
     markov.server_reject_list — optional guild ids markov refuses to run for (the history loop runs in the db pod, #1358)
-    role.*                    — per-guild role rules for the role commands, see docs/role.md (optional)
+    role.*                    — per-guild role rules for the role commands, see docs/cogs/role.md (optional)
     music.playlist.server_playlist_max_size — most items a playlist holds (default 64; merge and save honour it)
     music.general.message_delete_after — seconds before music and playlist replies are removed (default 300)
     music.broker_client.url — broker pod URL: the play queue and history, gateway intents (required)

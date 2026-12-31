@@ -58,7 +58,7 @@ are watched; `guild_teardown` is not.
 | `music.broker_client.url`, `download_client.url`, `youtube_music_search_client.url`, `media_search_client.url` | required: the pod refuses to start without them |
 | `general.commands_server` | `{host, port}`; default `0.0.0.0:8086` |
 | `markov.server_reject_list` | guild ids markov refuses to run for |
-| `role.*` | per-guild role rules ([Role](../role.md)) |
+| `role.*` | per-guild role rules ([Role](../cogs/role.md)) |
 | `music.playlist.server_playlist_max_size`, `music.player.queue_max_size`, `music.general.message_delete_after` | playlist and queue ceilings (64 and 128) and how long replies stay (300 s) |
 
 A missing required URL raises at startup rather than coming up and answering every command with "unavailable".

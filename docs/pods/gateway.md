@@ -67,7 +67,7 @@ with "Commands are unavailable right now". See [Health server](../monitoring/hea
 | `general.include` | which optional cogs load |
 | `general.intents` | extra discord.py intents beyond the defaults |
 | `general.rejectlist_guilds` | guilds the bot leaves on sight |
-| `music.*` | the music cog, see [Music](../music.md) |
+| `music.*` | the music cog, see [Music](../cogs/music.md) |
 
 ## Scaling
 
