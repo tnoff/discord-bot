@@ -67,6 +67,25 @@ watched, so a stalled one fails `/health` and the pod is restarted; the metrics 
 | `music.playlist.server_playlist_max_size` | ceiling for a history or playlist-add target (default 64) |
 | `music.player.queue_max_size` | longest play queue a finished download joins (default 128) |
 
+## Scaling
+
+**Today:** one replica. The broker is built to run several, because everything it knows is in Redis, but prod has not
+run more than one, so treat what follows as the design rather than something exercised at N > 1.
+
+**More replicas.** There is no per-guild shard here: the broker's keys are global, so you add replicas, not shards.
+- Mutations of one bundle are serialised by a Redis lock (`SET NX EX`), not a process lock, so two replicas, or the old
+  and new pod of a rolling update, cannot overwrite each other's update.
+- Finished downloads and play records are claimed onto a processing list of the claiming process, with a lease. A pod that
+  dies leaves its list for another pod's reaper to put back, so no replica owns a record that only it can recover.
+  Delivery is at-least-once: a finished request is remembered for an hour so a repeat is skipped, and a worker that is
+  alive but slow past its lease can have a play record written a second time.
+- The HTTP server keeps no per-request state, so any replica can answer any call.
+
+**What stays single.** The video-cache catalog and the playlists are not here: the broker calls the db pod, which is one
+pod today. Its playlist calls already name the guild, which is what routing by guild needs, but the broker takes one
+`database_http_url` today, so splitting the db by guild will also mean giving it the list of db URLs. Queue gauges are polled by every replica from shared Redis, so use `max`, not `sum`, over them
+([More than one replica](../monitoring/metrics_reference.md#more-than-one-replica)); some existing broker panels still use `sum`.
+
 ## Telemetry
 
 [Broker telemetry](../monitoring/telemetry/broker.md) lists the spans, metrics and logs the pod emits.

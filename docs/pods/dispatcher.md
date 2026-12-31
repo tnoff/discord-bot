@@ -71,6 +71,33 @@ making progress, and an idle dequeue counts), so the runner starts that `Worker`
 | `general.dispatch_process_id` | this process's worker id; default a random uuid |
 | `delete_messages.*` | turns on the delete-messages scan |
 
+## Scaling
+
+**Today:** one replica, one shard (`dispatch_shard_count: 1`). Both ways of going wider are in the code; nothing is cut over.
+
+**More replicas of a shard.** Safe, and it keeps each guild's ordering:
+- The queue is in Redis, one lane per guild. A worker takes a guild by popping it from `ready`, so no other worker is
+  given it, and holds it with a lease it refreshes while its item runs.
+- Ownership is a *hold token* that is new on every take, not the process id. A worker whose hold lapsed cannot extend or
+  delete the hold of the worker that took the guild after it, and replicas that share a `dispatch_process_id` (the
+  deployed config does) still do not share a hold.
+- The item a worker took is also kept in `inflight` until it is released, and `recover()` puts it back when the hold has
+  lapsed. A worker killed mid-item costs a repeat, never the item (delivery is at-least-once). An item taken three times
+  without finishing is dropped and logged.
+- The HTTP server keeps no state: results, execution locks, tombstones and bundle notes are in Redis, so any replica can
+  take a request and any replica can answer its poll. The delete sweeper claims atomically and the delete-messages scan
+  takes a lock, so neither runs twice.
+
+**What replicas do not share:** discord.py's rate-limit buckets are per process. The lanes order work per guild; they do not
+make N replicas respect one global rate limit. Queue gauges are polled from shared Redis by every replica, so aggregate
+them with `max`, not `sum` ([More than one replica](../monitoring/metrics_reference.md#more-than-one-replica)).
+
+**Sharding by guild.** For scale and isolation, set `dispatch_shard_count` above 1 and run one Deployment per shard, each
+with its own `dispatch_shard_id`. A guild's shard is `(guild_id >> 22) % count`, Discord's own function, and any pod
+accepts any request and puts the item on that guild's shard. The rules (and why to change the count only while the
+queues are empty) are in [Sharding](../message_dispatcher.md#sharding). The per-shard Deployments are not in the
+deployment repo yet: they wait until a second shard is wanted.
+
 ## Telemetry
 
 [Dispatcher telemetry](../monitoring/telemetry/dispatcher.md) lists the spans, metrics and logs the pod emits.
