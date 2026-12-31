@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.46] - 2026-12-31
+
+### Changed
+
+- Pin discord_core to core-v3.106.0 (shard support for the dispatcher work queue, off until configured; take_payload removed).
+
 ## [3.7.45] - 2026-12-30
 
 ### Changed
