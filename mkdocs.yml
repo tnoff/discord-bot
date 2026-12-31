@@ -43,6 +43,8 @@ nav:
       - Memory profiling: monitoring/memory_profiling.md
   - Pods:
       - What pods share: pods/common.md
+      - Dispatcher: pods/dispatcher.md
+      - Broker: pods/broker.md
   - Development: DEVELOPMENT.md
   - Agents/Conventions: AGENTS.md
   - Contributing: CONTRIBUTING.md
