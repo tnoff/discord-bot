@@ -47,7 +47,7 @@ To check the available functions, use `!help` command.
 | Cog | Config key | Example commands | Docs |
 |-----|------------|------------------|------|
 | `General` | (always loaded) | `!hello`, `!roll <dice>`, `!meta` | [docs/cogs/general.md](./docs/cogs/general.md) |
-| delete messages | `delete_messages` | (none — a background loop in the dispatcher pod) | [docs/delete_messages.md](./docs/delete_messages.md) |
+| delete messages | `delete_messages` | (none — a background loop in the dispatcher pod) | [docs/cogs/delete_messages.md](./docs/cogs/delete_messages.md) |
 | `Markov` | `markov` | `!markov speak`, `!markov on/off` | [docs/cogs/markov.md](./docs/cogs/markov.md) |
 | `Music` | `music` | `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [docs/cogs/music.md](./docs/cogs/music.md) |
 | `RoleAssignment` | `role` | `!role add/remove/list/users/available` | [docs/cogs/role.md](./docs/cogs/role.md) |

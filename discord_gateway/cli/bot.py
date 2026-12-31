@@ -27,7 +27,7 @@ Configure with:
     markov.*                  — Markov cog (read by the commands pod), see docs/cogs/markov.md
     role.*                    — RoleAssignment cog (read by the commands pod), see docs/cogs/role.md
     urban.*                   — UrbanDictionary cog, see docs/cogs/urban.md
-    delete_messages.*         — read by the dispatcher pod, see docs/delete_messages.md
+    delete_messages.*         — read by the dispatcher pod, see docs/cogs/delete_messages.md
 '''
 import asyncio
 import logging

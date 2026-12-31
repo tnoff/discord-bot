@@ -30,7 +30,7 @@ Entry point: `discord_dispatcher/cli/dispatcher.py`. It builds a `PodSpec` with:
 - **The delete sweeper**, which every 5 seconds claims due `delete_after` deletes and runs them. A claim is leased for
   60 seconds, so a pod that dies mid-delete has it retried.
 - **The delete-messages scan**, only when the `delete_messages` section is configured (see
-  [Delete Messages](../delete_messages.md)).
+  [Delete Messages](../cogs/delete_messages.md)).
 
 Before the workers start, and then every 30 seconds, a worker runs `recover()`: it puts back a guild whose worker died
 and an item a dead worker had in flight (delivery is at-least-once).

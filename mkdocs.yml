@@ -16,7 +16,7 @@ nav:
       - Markov: cogs/markov.md
       - Role assignment: cogs/role.md
       - Urban Dictionary: cogs/urban.md
-      - Delete messages: delete_messages.md
+      - Delete messages: cogs/delete_messages.md
   - Music internals:
       - Background: music/background.md
       - Terminology: music/terminology.md

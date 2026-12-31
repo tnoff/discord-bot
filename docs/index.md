@@ -18,7 +18,7 @@ It runs as **seven pods** that work together (gateway, dispatcher, broker, downl
 | Cog | Docs |
 |---|---|
 | General (always loaded): `!hello`, `!roll <dice>`, `!meta` | [General](cogs/general.md) |
-| Delete messages: a background loop in the dispatcher pod | [Delete messages](delete_messages.md) |
+| Delete messages: a background loop in the dispatcher pod | [Delete messages](cogs/delete_messages.md) |
 | Markov: `!markov speak`, `!markov on/off` | [Markov](cogs/markov.md) |
 | Music: `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [Music](cogs/music.md), with deep-dives on the [media broker](music/media_broker.md) and [flow](music/flow.md) |
 | Role assignment: `!role add/remove/list/users/available` | [Role assignment](cogs/role.md) |

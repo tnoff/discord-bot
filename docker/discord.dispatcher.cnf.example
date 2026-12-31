@@ -18,7 +18,7 @@ general:
     health_server:
       enabled: true
       port: 8080
-# Optional: delete messages older than delete_after days from these channels (docs/delete_messages.md).
+# Optional: delete messages older than delete_after days from these channels (docs/cogs/delete_messages.md).
 # The section's presence turns the loop on.
 # delete_messages:
 #   loop_sleep_interval: 300

@@ -372,7 +372,7 @@ shutdown is a few budgets long, not their sum.
 
 The **markov history loop** does not run here: it moved to the db pod
 (#1358), see [The db pod's markov loop](#the-db-pods-markov-loop). The delete-messages loop
-runs in the dispatcher, see [docs/delete_messages.md](delete_messages.md).
+runs in the dispatcher, see [docs/cogs/delete_messages.md](cogs/delete_messages.md).
 
 The `role` commands read the `role` section of this pod's config and ask
 Discord for roles and members through the dispatcher (see [Awaitable

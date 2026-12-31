@@ -1,4 +1,4 @@
-'''Tests for the dispatcher's delete-messages loop (docs/delete_messages.md).'''
+'''Tests for the dispatcher's delete-messages loop (docs/cogs/delete_messages.md).'''
 import asyncio
 from datetime import datetime, timedelta, timezone
 from logging import getLogger

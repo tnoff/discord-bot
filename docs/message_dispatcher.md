@@ -17,7 +17,7 @@ Discord rate-limits API calls per guild. Without coordination, cogs compete for
 the same rate-limit buckets:
 
 - Music sends/edits progress messages at high frequency during downloads.
-- Markov issues channel history reads. The delete-messages loop runs in the dispatcher itself (see [delete_messages.md](delete_messages.md)).
+- Markov issues channel history reads. The delete-messages loop runs in the dispatcher itself (see [delete_messages.md](cogs/delete_messages.md)).
 
 `MessageDispatcher` solves this with **one Redis-backed priority work queue per
 guild** (a lane: a sorted set, scored by priority and timestamp). A guild's lane is

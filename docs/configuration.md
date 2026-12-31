@@ -68,7 +68,7 @@ Configure with:
     markov.*                  — Markov cog (read by the commands pod), see docs/cogs/markov.md
     role.*                    — RoleAssignment cog (read by the commands pod), see docs/cogs/role.md
     urban.*                   — UrbanDictionary cog, see docs/cogs/urban.md
-    delete_messages.*         — read by the dispatcher pod, see docs/delete_messages.md
+    delete_messages.*         — read by the dispatcher pod, see docs/cogs/delete_messages.md
 ```
 
 ### discord-dispatcher
@@ -90,7 +90,7 @@ Configure with:
     general.monitoring                         — optional OTLP / health-server config
     delete_messages.*                          — discord_channels and loop_sleep_interval; the
                                                  section's presence turns the loop on
-                                                 (see docs/delete_messages.md)
+                                                 (see docs/cogs/delete_messages.md)
 ```
 
 ### discord-broker
