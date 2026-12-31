@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.107.0] - 2026-12-31
+
+### Changed
+
+- The playlist routes keyed by a row id (`get_playlist`, `delete_playlist`, `rename_playlist`, `mark_queued`, `get_playlist_size`, `list_items`, `add_items`, `delete_item`, `delete_item_by_index`, `record_history_item`) take an optional `guild_id`, on their request models and on `PlaylistStore`: a sharded db finds the shard by guild, which a row id cannot say. A store that is given one treats a row of another guild as not there. Nothing sends it yet (#1431).
+
 ## [3.106.0] - 2026-12-30
 
 ### Changed
