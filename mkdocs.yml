@@ -41,6 +41,8 @@ nav:
       - Loop health: monitoring/loop_health.md
       - Process metrics: monitoring/process_metrics.md
       - Memory profiling: monitoring/memory_profiling.md
+  - Pods:
+      - What pods share: pods/common.md
   - Development: DEVELOPMENT.md
   - Agents/Conventions: AGENTS.md
   - Contributing: CONTRIBUTING.md
