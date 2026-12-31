@@ -257,7 +257,8 @@ in Redis and the poll returns 200.
 | `general.dispatch_server.port` | (required) | Port for the HTTP server (typically 8082) |
 | `general.redis_url` | (required) | Redis connection URL |
 | `general.dispatch_process_id` | auto UUID | Pod identifier used in Redis lock keys |
-| `general.dispatch_shard_id` | `0` | Selects which Redis queue shard to use |
+| `general.dispatch_shard_id` | `0` | The shard this pod serves. Must be below `dispatch_shard_count` |
+| `general.dispatch_shard_count` | `1` | How many shards the dispatcher is split into. See [Sharding](#sharding) |
 | `general.dispatch_worker_count` | `2` | Number of worker coroutines. A guild's queue is served by one at a time, so this is how many guilds are served at once |
 
 **Bot/cog pods** — forward all dispatch calls to the dispatcher over HTTP:
@@ -277,6 +278,7 @@ general:
     port: 8082
   dispatch_process_id: "dispatcher"
   dispatch_shard_id: 0
+  dispatch_shard_count: 1
   dispatch_worker_count: 2
   monitoring:
     health_server:
@@ -291,6 +293,23 @@ The bot pod's full config (`dispatch_http_url` alongside `database_http_url` and
 the cog `include` list, etc.) isn't repeated here — see [HA
 architecture](./architecture.md#bot--cog-pod) for the complete example and
 [HA architecture](./architecture.md#docker-compose) for the full multi-pod setup.
+
+### Sharding
+
+With `dispatch_shard_count` above 1 the dispatcher is split by guild, for scale and isolation. Nothing needs it today:
+the default of 1 is one shard, and every key and behaviour is as described above.
+
+- A guild's shard is `(guild_id >> 22) % dispatch_shard_count`, Discord's own function (`discord_core.utils.sharding.shard_of`).
+  An item that names no guild goes to shard 0.
+- Every dispatcher pod still accepts every request, because the HTTP server is stateless. It puts the item on the lane of
+  the item's guild in that guild's shard, whichever shard the pod serves. The delete sweeper does the same for a due delete.
+- A pod serves only its own shard (`dispatch_shard_id`): it takes lanes from `ready:{its shard}` and runs `recover()` over
+  its shard's keys. Run one Deployment per shard, each with its own `dispatch_shard_id` and the same `dispatch_shard_count`.
+- Results, execution locks, tombstones and bundle notes are not per guild, so any pod can post a request and read its result.
+- Every pod's queue-depth gauges cover every shard, so `max by (queue, state)` across pods is still the dispatcher's depth.
+- Changing the count moves guilds between shards. Items already queued under the old count stay in the shard they were put
+  in until they are served, so change it when the queues are empty, and give every pod the same value.
+- A pod whose `dispatch_shard_id` is not below `dispatch_shard_count` refuses to start.
 
 ### Redis keys used by the dispatcher
 

@@ -263,3 +263,35 @@ def test_dispatcher_run_hands_the_pod_its_depth_poller(mocker):
 def test_dispatcher_entrypoint_runs_its_loop_beside_the_lag_monitor():
     '''The dispatcher's own run_loop exports event_loop_lag_seconds, so its manifest documents it.'''
     assert runs_beside_the_loop_lag_monitor(dispatcher_run_loop)
+
+
+def _work_queue_call_of_run(mocker, general):
+    '''Run the entrypoint's `run` with the general section and return how it built its RedisWorkQueue.'''
+    mocker.patch('discord_dispatcher.cli.dispatcher.run_bot')
+    mocker.patch('discord_dispatcher.cli.dispatcher.setup_observability')
+    mocker.patch('discord_core.cli._lib.gateway.Bot', side_effect=fake_bot_yielder(guilds=[]))
+    mocker.patch('discord_dispatcher.cli.dispatcher.MessageDispatcher')
+    work_queue = mocker.patch('discord_dispatcher.cli.dispatcher.RedisWorkQueue')
+    settings = {'general': {'discord_token': 'foo', 'redis_url': 'redis://localhost:6379/0', **general}}
+    dispatcher_run(settings, GeneralConfig.model_validate(settings['general']))
+    return work_queue.call_args
+
+
+def test_dispatcher_run_serves_one_shard_unless_told_otherwise(mocker):
+    '''No shard settings: shard 0 of 1, as before sharding existed.'''
+    call = _work_queue_call_of_run(mocker, {})
+    assert call.args[1] == 0
+    assert call.kwargs['shard_count'] == 1
+
+
+def test_dispatcher_run_hands_its_queue_the_configured_shard_and_count(mocker):
+    '''The pod serves dispatch_shard_id of dispatch_shard_count shards.'''
+    call = _work_queue_call_of_run(mocker, {'dispatch_shard_id': 1, 'dispatch_shard_count': 3})
+    assert call.args[1] == 1
+    assert call.kwargs['shard_count'] == 3
+
+
+def test_dispatcher_run_refuses_a_shard_outside_the_count():
+    '''A pod that is shard 2 of 2 would serve nothing: the config does not load.'''
+    with pytest.raises(ValidationError):
+        GeneralConfig.model_validate({'dispatch_shard_id': 2, 'dispatch_shard_count': 2})

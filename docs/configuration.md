@@ -79,7 +79,10 @@ Configure with:
                                                  auth; see require_discord_token)
     general.redis_url / general.redis_sentinel — Redis connection (required — raises
                                                  DiscordBotException if neither is set)
-    general.dispatch_shard_id                  — this process's shard index (default 0)
+    general.dispatch_shard_id                  — the shard this pod serves (default 0)
+    general.dispatch_shard_count               — how many shards the dispatcher is split into (default 1);
+                                                 every pod puts an item on its guild's shard, and serves only
+                                                 its own
     general.dispatch_process_id                — this process's worker id for the sharded work
                                                  queue (default: a random uuid4)
     general.dispatch_server                    — {host, port} for the HTTP server
