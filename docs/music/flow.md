@@ -729,7 +729,7 @@ Completed processing of "Playlist Name"
 (deleted after 5 minutes)
 ```
 
-See [messaging.md](../messaging.md) for details on how these messages are efficiently edited/deleted.
+See [Download bundle messages](bundles.md) and [Minimizing API calls](../message_dispatcher.md#minimizing-api-calls) for how these messages are efficiently edited/deleted.
 
 ---
 

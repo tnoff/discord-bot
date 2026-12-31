@@ -7,9 +7,9 @@ guild, applies retry logic, and deduplicates rapid-fire mutable message
 updates, all for the gateway, the commands pod and the broker reaching it over HTTP via
 `HttpDispatchClient`.
 
-This page is the full reference for the worker itself. For the higher-level
-messaging/bundle model built on top of it (message types, bundle updates,
-priority queue), see [docs/messaging.md](./messaging.md).
+This page is the full reference for the worker itself. For the download bundle the
+broker builds on top of it (its rows, pagination and lifecycle), see
+[Download bundle messages](music/bundles.md).
 
 ## Why it exists
 
@@ -139,6 +139,21 @@ On each flush the dispatcher:
 
 Bundles are created lazily on the first `update_mutable` call for a key and live
 until `remove_mutable` is called (or the bundle has `delete_after` set).
+
+### Minimizing API calls
+
+The diff is what keeps a bundle that changes often from costing a send and a delete per change
+(`MessageMutableBundle.get_message_dispatch`, in `discord_dispatcher/workers/message_dispatcher.py`):
+
+- **Edit, do not resend.** New content is matched against the messages the bundle already holds
+  (`_match_existing_message_content`). A message whose content and `delete_after` are unchanged costs no call. A changed one is
+  one edit, where delete-and-send would be two.
+- **Delete only the surplus.** When the new content has fewer messages than the bundle holds, the unmatched messages at the end
+  are deleted and the rest are edited to the new content. A bundle that shrinks from five messages to three costs two
+  deletes and the edits, not five deletes and three sends. When it grows, the extra messages are sent.
+- **Resend only when pushed up.** A sticky bundle (`sticky=True`) is meant to stay at the bottom of the channel. Before a flush,
+  `should_clear_messages` compares the bundle's last message ids with the channel's recent history, and only when something else
+  has been posted below it does the bundle delete and resend itself. Otherwise it edits in place.
 
 ## Delayed deletes (`delete_after`)
 

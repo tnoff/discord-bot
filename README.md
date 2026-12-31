@@ -71,7 +71,7 @@ Discord messages on the bot's behalf over HTTP. See
 - [CLI and application lifecycle](./docs/cli.md)
 - [`CogHelperBase` reference (for developers)](./DEVELOPMENT.md#cog-skeleton)
 - [Message dispatcher](./docs/message_dispatcher.md)
-- [Messaging system](./docs/messaging.md) — the dispatcher/bundle model used by every pod
+- [Message dispatcher](./docs/message_dispatcher.md) and [download bundle messages](./docs/music/bundles.md) — the dispatcher every pod uses, and the bundle the broker builds on it
 - [Monitoring and observability](./docs/monitoring/)
 - Music deep-dives: [overview](./docs/cogs/music.md), [media broker](./docs/music/media_broker.md), [flow](./docs/music/flow.md)
 - For setup, tests, and contributing: [DEVELOPMENT.md](./DEVELOPMENT.md)

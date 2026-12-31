@@ -10,7 +10,7 @@ It runs as **seven pods** that work together (gateway, dispatcher, broker, downl
 - [Configuration](configuration.md): per-pod config files, database, logging, the cog include-list, intents and guild removal
 - [Architecture](architecture.md): what each pod does, how they talk to each other, and container runtime details
 - [CLI and application lifecycle](cli.md)
-- [Messaging system](messaging.md) and [message dispatcher](message_dispatcher.md): the dispatcher/bundle model every pod uses
+- [Message dispatcher](message_dispatcher.md) and [download bundle messages](music/bundles.md): the dispatcher every pod uses
 - [Monitoring and observability](monitoring/index.md)
 
 ## Cogs

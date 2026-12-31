@@ -36,7 +36,7 @@ All loops run asynchronously and are managed by the Discord bot's event loop. Th
 
 All Discord API calls are handled by `MessageDispatcher`, the sole worker of the separate `discord-dispatcher` pod (`discord_dispatcher/workers/message_dispatcher.py`) — not a cog loaded alongside Music. It is Redis-backed (one sorted-set queue per guild, drained by `BZPOPMIN` workers) rather than an in-process `asyncio.PriorityQueue`, and the bot reaches it over HTTP via `HttpDispatchClient` (`discord_core/clients/http_dispatch_client.py`); `dispatch_http_url` is a required config value, with no in-process fallback. No dedicated send-messages background loop runs inside the Music cog.
 
-See [messaging.md](../messaging.md) and [AGENTS.md](../../AGENTS.md#messagedispatcher-is-a-separate-pod-not-a-cog) for details.
+See [Download bundle messages](bundles.md) and [AGENTS.md](../../AGENTS.md#messagedispatcher-is-a-separate-pod-not-a-cog) for details.
 
 ---
 
