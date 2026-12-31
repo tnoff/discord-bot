@@ -75,3 +75,20 @@ def test_a_missing_or_malformed_body_is_refused(model, body):
     '''Each is a 422 on the server: the request never reached the database.'''
     with pytest.raises(ValidationError):
         model.model_validate(body)
+
+
+@pytest.mark.parametrize('model, body', [
+    (requests.PlaylistRequest, {'playlist_id': 1}),
+    (requests.RenamePlaylistRequest, {'playlist_id': 1, 'name': 'n'}),
+    (requests.AddItemsRequest, {'playlist_id': 1, 'items': [], 'max_size': 5}),
+    (requests.DeleteItemRequest, {'item_id': 1}),
+    (requests.DeleteItemByIndexRequest, {'playlist_id': 1, 'index': 0}),
+    (requests.RecordHistoryItemRequest, {'playlist_id': 1, 'item': {'video_url': 'u', 'title': 't'}, 'max_size': 5}),
+])
+def test_a_row_id_request_may_name_the_guild_of_the_row(model, body):
+    '''A sharded db finds the shard by guild, which a row id cannot say; the guild is optional so a caller that does
+    not send it is read as before.'''
+    assert model.model_validate(body).guild_id is None
+    assert model.model_validate({**body, 'guild_id': 7}).guild_id == 7
+    with pytest.raises(ValidationError):
+        model.model_validate({**body, 'guild_id': 'x'})
