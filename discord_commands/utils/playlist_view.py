@@ -5,7 +5,7 @@ async def playlist_public_view(playlist_store: PlaylistStore, playlist_id: int, 
     '''
     Get playlist by db id, and view which public index servers see it as
     '''
-    playlist = await playlist_store.get_playlist(playlist_id)
+    playlist = await playlist_store.get_playlist(playlist_id, guild_id=guild_id)
     if not playlist:
         return None
     if playlist.server_id != guild_id:

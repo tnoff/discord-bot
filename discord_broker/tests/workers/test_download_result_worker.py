@@ -48,21 +48,25 @@ class FakePlaylists:
         self.status = PlaylistItemAddStatus.ADDED
         self.added = []
         self.deleted = []
+        self.guilds = []  # the guild each row-id call named, in call order
         self.playlist = PlaylistEntry(id=3, server_id=GUILD, is_history=False)
         self.listed = [PlaylistEntry(id=2, server_id=GUILD), PlaylistEntry(id=3, server_id=GUILD)]
         self.closed = False
 
-    async def get_playlist(self, _playlist_id):
+    async def get_playlist(self, _playlist_id, guild_id=None):
+        self.guilds.append(guild_id)
         return self.playlist
 
     async def list_playlists(self, _guild_id):
         return self.listed
 
-    async def add_items(self, playlist_id, items, max_size):
+    async def add_items(self, playlist_id, items, max_size, guild_id=None):
+        self.guilds.append(guild_id)
         self.added.append((playlist_id, items, max_size))
         return [PlaylistItemAddOutcome(video_url=items[0].video_url, status=self.status)]
 
-    async def delete_item(self, item_id):
+    async def delete_item(self, item_id, guild_id=None):
+        self.guilds.append(guild_id)
         self.deleted.append(item_id)
         return True
 
@@ -298,6 +302,8 @@ async def test_a_playlist_add_puts_the_video_in_the_playlist_and_completes():
     assert (playlist_id, items[0].video_url, items[0].title, items[0].uploader, max_size) == (
         3, 'https://example.com/v', 'A Video', 'Someone', PLAYLIST_MAX)
     assert rig.states()[-1][1].event is LifecycleEvent.COMPLETED
+    # Every call keyed by a row id names the guild the row belongs to, so a sharded db can route it.
+    assert rig.playlists.guilds and set(rig.playlists.guilds) == {GUILD}
 
 
 @pytest.mark.asyncio

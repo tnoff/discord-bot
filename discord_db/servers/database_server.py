@@ -24,23 +24,23 @@ this yet. The entrypoint that does is MR 3.
     POST /database/markov/prune_relations_before  {cutoff} -> bool
     POST /database/playlist/list_playlists        {guild_id} -> [PlaylistEntry]
     POST /database/playlist/count_playlists       {guild_id} -> int
-    POST /database/playlist/get_playlist          {playlist_id} -> PlaylistEntry | null
+    POST /database/playlist/get_playlist          {playlist_id, guild_id?} -> PlaylistEntry | null
     POST /database/playlist/get_playlist_by_name  {guild_id, name}
                                                   -> PlaylistEntry | null
     POST /database/playlist/get_history_playlist  {guild_id} -> PlaylistEntry | null
     POST /database/playlist/ensure_history_playlist {guild_id} -> int
     POST /database/playlist/create_playlist       {guild_id, name} -> PlaylistEntry
-    POST /database/playlist/delete_playlist       {playlist_id} -> bool
-    POST /database/playlist/rename_playlist       {playlist_id, name} -> bool
-    POST /database/playlist/mark_queued           {playlist_id} -> bool
-    POST /database/playlist/get_playlist_size     {playlist_id} -> int
-    POST /database/playlist/list_items            {playlist_id} -> [PlaylistItemEntry]
-    POST /database/playlist/add_items             {playlist_id, items, max_size}
+    POST /database/playlist/delete_playlist       {playlist_id, guild_id?} -> bool
+    POST /database/playlist/rename_playlist       {playlist_id, name, guild_id?} -> bool
+    POST /database/playlist/mark_queued           {playlist_id, guild_id?} -> bool
+    POST /database/playlist/get_playlist_size     {playlist_id, guild_id?} -> int
+    POST /database/playlist/list_items            {playlist_id, guild_id?} -> [PlaylistItemEntry]
+    POST /database/playlist/add_items             {playlist_id, items, max_size, guild_id?}
                                                   -> [PlaylistItemAddOutcome]
-    POST /database/playlist/delete_item           {item_id} -> bool
-    POST /database/playlist/delete_item_by_index  {playlist_id, index}
+    POST /database/playlist/delete_item           {item_id, guild_id?} -> bool
+    POST /database/playlist/delete_item_by_index  {playlist_id, index, guild_id?}
                                                   -> PlaylistItemEntry | null
-    POST /database/playlist/record_history_item   {playlist_id, item, max_size} -> bool
+    POST /database/playlist/record_history_item   {playlist_id, item, max_size, guild_id?} -> bool
     POST /database/video_cache/touch_link          {guild_id, cache_key, size_bytes?} -> bool
     POST /database/video_cache/evict_links         {evict_all?} -> [str]
     POST /database/video_cache/links_exist         {cache_keys} -> [str]
@@ -347,7 +347,8 @@ class DatabaseHttpServer(AiohttpServerBase):
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
-            entry = await self._playlist_store.get_playlist(request_body.playlist_id)
+            entry = await self._playlist_store.get_playlist(
+                request_body.playlist_id, guild_id=request_body.guild_id)
             return entry.model_dump(mode='json') if entry else None
 
         return await self._respond('playlist.get_playlist', call)
@@ -407,7 +408,8 @@ class DatabaseHttpServer(AiohttpServerBase):
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
-            return await self._playlist_store.delete_playlist(request_body.playlist_id)
+            return await self._playlist_store.delete_playlist(
+                request_body.playlist_id, guild_id=request_body.guild_id)
 
         return await self._respond('playlist.delete_playlist', call)
 
@@ -417,7 +419,8 @@ class DatabaseHttpServer(AiohttpServerBase):
         request_body = self._parse(RenamePlaylistRequest, body)
 
         async def call():
-            return await self._playlist_store.rename_playlist(request_body.playlist_id, request_body.name)
+            return await self._playlist_store.rename_playlist(
+                request_body.playlist_id, request_body.name, guild_id=request_body.guild_id)
 
         return await self._respond('playlist.rename_playlist', call)
 
@@ -427,7 +430,8 @@ class DatabaseHttpServer(AiohttpServerBase):
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
-            return await self._playlist_store.mark_queued(request_body.playlist_id)
+            return await self._playlist_store.mark_queued(
+                request_body.playlist_id, guild_id=request_body.guild_id)
 
         return await self._respond('playlist.mark_queued', call)
 
@@ -437,7 +441,8 @@ class DatabaseHttpServer(AiohttpServerBase):
         request_body = self._parse(PlaylistRequest, body)
 
         async def call():
-            return await self._playlist_store.get_playlist_size(request_body.playlist_id)
+            return await self._playlist_store.get_playlist_size(
+                request_body.playlist_id, guild_id=request_body.guild_id)
 
         return await self._respond('playlist.get_playlist_size', call)
 
@@ -448,7 +453,8 @@ class DatabaseHttpServer(AiohttpServerBase):
 
         async def call():
             return [entry.model_dump(mode='json')
-                    for entry in await self._playlist_store.list_items(request_body.playlist_id)]
+                    for entry in await self._playlist_store.list_items(
+                        request_body.playlist_id, guild_id=request_body.guild_id)]
 
         return await self._respond('playlist.list_items', call)
 
@@ -460,7 +466,8 @@ class DatabaseHttpServer(AiohttpServerBase):
         async def call():
             return [outcome.model_dump(mode='json') for outcome in
                     await self._playlist_store.add_items(
-                        request_body.playlist_id, request_body.items, request_body.max_size)]
+                        request_body.playlist_id, request_body.items, request_body.max_size,
+                        guild_id=request_body.guild_id)]
 
         return await self._respond('playlist.add_items', call)
 
@@ -470,7 +477,8 @@ class DatabaseHttpServer(AiohttpServerBase):
         request_body = self._parse(DeleteItemRequest, body)
 
         async def call():
-            return await self._playlist_store.delete_item(request_body.item_id)
+            return await self._playlist_store.delete_item(
+                request_body.item_id, guild_id=request_body.guild_id)
 
         return await self._respond('playlist.delete_item', call)
 
@@ -484,7 +492,7 @@ class DatabaseHttpServer(AiohttpServerBase):
 
         async def call():
             entry = await self._playlist_store.delete_item_by_index(
-                request_body.playlist_id, request_body.index)
+                request_body.playlist_id, request_body.index, guild_id=request_body.guild_id)
             return entry.model_dump(mode='json') if entry else None
 
         return await self._respond('playlist.delete_item_by_index', call)
@@ -496,7 +504,7 @@ class DatabaseHttpServer(AiohttpServerBase):
 
         async def call():
             return await self._playlist_store.record_history_item(
-                request_body.playlist_id, request_body.item, request_body.max_size)
+                request_body.playlist_id, request_body.item, request_body.max_size, guild_id=request_body.guild_id)
 
         return await self._respond('playlist.record_history_item', call)
 

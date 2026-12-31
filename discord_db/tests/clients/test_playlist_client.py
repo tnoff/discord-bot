@@ -376,3 +376,68 @@ async def test_the_history_playlist_asked_for_at_once_is_made_once(fake_engine):
     async with async_mock_session(fake_engine) as session:
         rows = (await session.execute(select(Playlist).where(Playlist.is_history == True))).scalars().all()  # noqa: E712  pylint:disable=singleton-comparison
     assert len(rows) == 1
+
+
+# A row of another guild is "not there" to a call that names its own guild (the keys are by row id; a sharded db
+# routes by guild). Left unnamed the call is as ever.
+OTHER_GUILD = 777
+
+
+async def _playlist_with_items(store, *urls):
+    '''A playlist of GUILD_ID holding the urls; returns its entry and its items.'''
+    playlist = await store.create_playlist(GUILD_ID, 'mixtape')
+    await store.add_items(playlist.id, writes(*urls), MAX_SIZE)
+    return playlist, await store.list_items(playlist.id)
+
+
+@pytest.mark.asyncio
+async def test_a_row_is_found_by_the_guild_it_belongs_to(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Naming the right guild changes nothing.'''
+    store = build_store(fake_engine)
+    playlist, items = await _playlist_with_items(store, 'a', 'b')
+    assert (await store.get_playlist(playlist.id, guild_id=GUILD_ID)).id == playlist.id
+    assert await store.get_playlist_size(playlist.id, guild_id=GUILD_ID) == 2
+    assert [i.video_url for i in await store.list_items(playlist.id, guild_id=GUILD_ID)] == ['a', 'b']
+    assert await store.rename_playlist(playlist.id, 'renamed', guild_id=GUILD_ID) is True
+    assert await store.mark_queued(playlist.id, guild_id=GUILD_ID) is True
+    assert await store.delete_item(items[0].id, guild_id=GUILD_ID) is True
+    assert (await store.delete_item_by_index(playlist.id, 0, guild_id=GUILD_ID)).video_url == 'b'
+
+
+@pytest.mark.asyncio
+async def test_another_guilds_playlist_reads_as_not_there(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Reads of a row that belongs to another guild answer as an id that does not exist.'''
+    store = build_store(fake_engine)
+    playlist, _ = await _playlist_with_items(store, 'a', 'b')
+    assert await store.get_playlist(playlist.id, guild_id=OTHER_GUILD) is None
+    assert await store.get_playlist_size(playlist.id, guild_id=OTHER_GUILD) == 0
+    assert await store.list_items(playlist.id, guild_id=OTHER_GUILD) == []
+    # ...and nothing was touched: the owner still sees it all.
+    assert await store.get_playlist_size(playlist.id) == 2
+
+
+@pytest.mark.asyncio
+async def test_another_guilds_playlist_is_not_written(fake_engine):  #pylint:disable=redefined-outer-name
+    '''Writes aimed at another guild's row do nothing and report what they report for a missing row.'''
+    store = build_store(fake_engine)
+    playlist, items = await _playlist_with_items(store, 'a', 'b')
+    assert await store.rename_playlist(playlist.id, 'stolen', guild_id=OTHER_GUILD) is False
+    assert await store.mark_queued(playlist.id, guild_id=OTHER_GUILD) is False
+    assert await store.add_items(playlist.id, writes('c'), MAX_SIZE, guild_id=OTHER_GUILD) == []
+    assert await store.record_history_item(playlist.id, writes('h')[0], MAX_SIZE, guild_id=OTHER_GUILD) is False
+    assert await store.delete_item(items[0].id, guild_id=OTHER_GUILD) is False
+    assert await store.delete_item_by_index(playlist.id, 0, guild_id=OTHER_GUILD) is None
+    assert await store.delete_playlist(playlist.id, guild_id=OTHER_GUILD) is True
+    kept = await store.get_playlist(playlist.id)
+    assert kept.name == 'mixtape' and kept.last_queued is None
+    assert [i.video_url for i in await store.list_items(playlist.id)] == ['a', 'b']
+
+
+@pytest.mark.asyncio
+async def test_the_owning_guild_can_delete_its_playlist_and_items(fake_engine):  #pylint:disable=redefined-outer-name
+    '''delete_playlist with the right guild still removes the playlist and its items.'''
+    store = build_store(fake_engine)
+    playlist, _ = await _playlist_with_items(store, 'a')
+    assert await store.delete_playlist(playlist.id, guild_id=GUILD_ID) is True
+    assert await store.get_playlist(playlist.id) is None
+    assert await store.list_items(playlist.id) == []

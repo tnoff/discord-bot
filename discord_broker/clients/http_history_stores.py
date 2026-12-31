@@ -33,7 +33,8 @@ class HttpHistoryPlaylistStore(HttpStoreBase):
         async with self._span('ensure_history_playlist', {DiscordContextNaming.GUILD.value: guild_id}):
             return await self._call('ensure_history_playlist', GuildRequest(guild_id=guild_id).model_dump(mode='json'))
 
-    async def record_history_item(self, playlist_id: int, item: PlaylistItemWrite, max_size: int) -> bool:
+    async def record_history_item(self, playlist_id: int, item: PlaylistItemWrite, max_size: int,
+                                  guild_id: int | None = None) -> bool:
         '''
         Write one played track to the history playlist, evicting to make room.
 
@@ -42,10 +43,11 @@ class HttpHistoryPlaylistStore(HttpStoreBase):
         playlist_id : History playlist row id
         item : The track that just played
         max_size : Ceiling on the playlist's item count, enforced on the db side in one transaction
+        guild_id : The guild the playlist belongs to, or None
         '''
         async with self._span('record_history_item', {'playlist.id': playlist_id}):
             return await self._call('record_history_item', RecordHistoryItemRequest(
-                playlist_id=playlist_id, item=item, max_size=max_size).model_dump(mode='json'))
+                playlist_id=playlist_id, item=item, max_size=max_size, guild_id=guild_id).model_dump(mode='json'))
 
 
 class HttpPlayAnalyticsStore(HttpStoreBase):

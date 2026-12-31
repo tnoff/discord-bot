@@ -137,7 +137,8 @@ class PlaylistCommands:
 
         # The entry comes back built, because the title is wanted for the message and the row is
         # gone by then.
-        item = await self.playlist_store.delete_item_by_index(playlist_id, video_index - 1)
+        item = await self.playlist_store.delete_item_by_index(
+            playlist_id, video_index - 1, guild_id=env.guild_id)
         public_id = await playlist_public_view(self.playlist_store, playlist_id, env.guild_id)
         if item:
             await self._say(env, f'Removed item "{item.title}" from playlist {public_id}')
@@ -150,7 +151,7 @@ class PlaylistCommands:
         if not playlist_id:
             return
 
-        items = await self.playlist_store.list_items(playlist_id)
+        items = await self.playlist_store.list_items(playlist_id, guild_id=env.guild_id)
         if not items:
             await self._say(env, f'No items in playlist {playlist_id}')
             return
@@ -174,12 +175,12 @@ class PlaylistCommands:
         if is_history:
             await self._say(env, 'Cannot delete history playlist, is reserved')
             return
-        await self._delete_playlist(playlist_id)
+        await self._delete_playlist(playlist_id, env.guild_id)
         await self._say(env, f'Deleted playlist {playlist_index}')
 
-    async def _delete_playlist(self, playlist_id: int) -> None:
+    async def _delete_playlist(self, playlist_id: int, guild_id: int) -> None:
         self.logger.info(f'Deleting playlist items "{playlist_id}"')
-        await self.playlist_store.delete_playlist(playlist_id)
+        await self.playlist_store.delete_playlist(playlist_id, guild_id=guild_id)
 
     async def rename(self, env: CommandEnvelope, playlist_index: int, playlist_name: str) -> None:
         '''Rename a playlist. The history playlist is reserved.'''
@@ -196,7 +197,7 @@ class PlaylistCommands:
             return
 
         self.logger.info(f'Renaming playlist {playlist_id} to name "{playlist_name}"')
-        await self.playlist_store.rename_playlist(playlist_id, playlist_name)
+        await self.playlist_store.rename_playlist(playlist_id, playlist_name, guild_id=env.guild_id)
         await self._say(env, f'Renamed playlist {playlist_index} to name "{playlist_name}"')
 
     async def merge(self, env: CommandEnvelope, playlist_index_one: str, playlist_index_two: str) -> None:
@@ -214,12 +215,12 @@ class PlaylistCommands:
             await self._say(env, f'Cannot find playlist {playlist_index_two}')
             return
 
-        source_items = await self.playlist_store.list_items(source_id)
+        source_items = await self.playlist_store.list_items(source_id, guild_id=env.guild_id)
         outcomes = await self.playlist_store.add_items(
             target_id,
             [PlaylistItemWrite(video_url=item.video_url, title=item.title, uploader=item.uploader)
              for item in source_items],
-            self.server_playlist_max_size)
+            self.server_playlist_max_size, guild_id=env.guild_id)
         for outcome in outcomes:
             if outcome.status == PlaylistItemAddStatus.PLAYLIST_FULL:
                 await self._say(env, f'Cannot add more items to playlist "{target_id}", already max size')
@@ -230,7 +231,7 @@ class PlaylistCommands:
                 await self._say(env, f'Added item "{outcome.title}" to playlist {playlist_index_one}')
                 continue
             await self._say(env, f'Unable to add playlist item "{outcome.title}", likely already exists')
-        await self._delete_playlist(source_id)
+        await self._delete_playlist(source_id, env.guild_id)
 
     async def save(self, env: CommandEnvelope, name: str, is_history: bool = False) -> None:
         '''Save the guild's queue, or its play history, to a new playlist called ``name``.'''
@@ -257,7 +258,8 @@ class PlaylistCommands:
             await self._say(env, 'There are no videos to add to playlist')
             return
 
-        outcomes = await self.playlist_store.add_items(playlist_id, queue_copy, self.server_playlist_max_size)
+        outcomes = await self.playlist_store.add_items(
+            playlist_id, queue_copy, self.server_playlist_max_size, guild_id=env.guild_id)
         for outcome in outcomes:
             if outcome.status == PlaylistItemAddStatus.PLAYLIST_FULL:
                 await self._say(env, 'Cannot add more items to playlist, already max size')
@@ -285,9 +287,9 @@ class PlaylistCommands:
         '''Put the playlist's items on the guild's queue, optionally shuffled and capped at ``max_num``.'''
         self.logger.info(f'Playlist queue called for playlist {playlist_id} in server "{env.guild_id}"')
 
-        playlist = await self.playlist_store.get_playlist(playlist_id)
+        playlist = await self.playlist_store.get_playlist(playlist_id, guild_id=env.guild_id)
         playlist_name = playlist.name if playlist else None
-        items = await self.playlist_store.list_items(playlist_id)
+        items = await self.playlist_store.list_items(playlist_id, guild_id=env.guild_id)
         if is_history:
             playlist_name = HISTORY_PLAYLIST_NAME
         playlist_items = []
@@ -322,4 +324,4 @@ class PlaylistCommands:
 
         # The search pod queues the tracks; once it has them the playlist counts as queued.
         await self.enqueuer.queue_tracks(env, playlist_items, playlist_name)
-        await self.playlist_store.mark_queued(playlist_id)
+        await self.playlist_store.mark_queued(playlist_id, guild_id=env.guild_id)

@@ -95,7 +95,7 @@ class DownloadResultWorker:
 
     async def _public_index(self, playlist_id: int, guild_id: int) -> int | None:
         '''Which index servers see a playlist as: 0 for history, else its position in the guild's list.'''
-        playlist = await self._playlists.get_playlist(playlist_id)
+        playlist = await self._playlists.get_playlist(playlist_id, guild_id=guild_id)
         if not playlist or playlist.server_id != guild_id:
             return None
         if playlist.is_history:
@@ -112,7 +112,8 @@ class DownloadResultWorker:
         if media_request.history_playlist_item_id and self._playlists is not None:
             logger.info('Unable to find playlist item %s from history playlist, deleting',
                         media_request.history_playlist_item_id)
-            await self._playlists.delete_item(media_request.history_playlist_item_id)
+            await self._playlists.delete_item(media_request.history_playlist_item_id,
+                                              guild_id=media_request.guild_id)
 
     async def _add_playlist_item(self, request: PlaylistAddRequest, data: dict) -> None:
         '''Put the video a playlist-add download found into the playlist, and say how that went.'''
@@ -128,7 +129,7 @@ class DownloadResultWorker:
             request.playlist_id,
             [PlaylistItemWrite(video_url=data.get('webpage_url', ''), title=title,
                                uploader=data.get('uploader', ''))],
-            self._playlist_max_size)
+            self._playlist_max_size, guild_id=request.guild_id)
         status = outcomes[0].status
         if status == PlaylistItemAddStatus.PLAYLIST_FULL:
             await self._push_state(request_uuid, LifecycleEvent.FAILED, rejected=True,

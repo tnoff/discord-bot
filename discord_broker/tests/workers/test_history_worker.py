@@ -31,6 +31,7 @@ class FakePlaylists:
     def __init__(self):
         self.ensured = []
         self.written = []
+        self.written_guilds = []
         self.errors = []          # raised, one per call, before anything is recorded
         self.record_result = True
         self.closed = False
@@ -41,10 +42,11 @@ class FakePlaylists:
         self.ensured.append(guild_id)
         return 1000 + guild_id
 
-    async def record_history_item(self, playlist_id, item, max_size):
+    async def record_history_item(self, playlist_id, item, max_size, guild_id=None):
         if self.errors:
             raise self.errors.pop(0)
         self.written.append((playlist_id, item, max_size))
+        self.written_guilds.append(guild_id)
         return self.record_result
 
     async def close(self):
@@ -120,6 +122,8 @@ async def test_a_play_is_counted_and_added_to_the_guilds_history(env):
     assert playlist_id == 1003
     assert item == PlaylistItemWrite(video_url='https://example.com/Song', title='Song', uploader='Someone')
     assert max_size == MAX_SIZE
+    # The write names the guild whose playlist it is, so a sharded db can route it.
+    assert env.playlists.written_guilds == [3]
 
 
 @pytest.mark.asyncio
@@ -416,7 +420,8 @@ async def test_a_record_cancelled_at_shutdown_goes_back_on_the_list(env, caplog)
     back for the next pod, remembering the analytics half already landed.'''
     started = asyncio.Event()
 
-    async def hang(_playlist_id, _item, _max_size):
+    async def hang(_playlist_id, _item, _max_size, guild_id=None):
+        del guild_id
         started.set()
         await asyncio.Event().wait()
     env.playlists.record_history_item = hang

@@ -156,3 +156,30 @@ async def test_a_path_no_route_serves_is_a_404_the_manifest_has_a_span_for(fake_
     server = await _server(fake_engine)
     async with TestClient(TestServer(server.build_app())) as client:
         assert (await client.get('/v2/database/nothing')).status == 404
+
+
+@pytest.mark.asyncio
+async def test_a_row_id_route_given_the_wrong_guild_answers_as_for_a_missing_row(fake_engine):  #pylint:disable=redefined-outer-name
+    '''A route keyed by row id, given the guild, serves the row to its guild and "nothing there" to any other.'''
+    server = await _server(fake_engine)
+    async with TestClient(TestServer(server.build_app())) as client:
+        async def post(route_name, **body):
+            route = database_routes.PLAYLIST.routes[route_name]
+            response = await client.request(route.method, route.template, json=body)
+            assert response.status == 200
+            payload = await response.json()
+            assert payload['error'] is None
+            return payload['result']
+
+        playlist = await post('create_playlist', guild_id=GUILD, name='mine')
+        added = await post('add_items', playlist_id=playlist['id'], items=[ITEM], max_size=5, guild_id=GUILD)
+        assert [outcome['status'] for outcome in added] == ['added']
+
+        assert (await post('get_playlist', playlist_id=playlist['id'], guild_id=GUILD))['id'] == playlist['id']
+        assert await post('get_playlist', playlist_id=playlist['id'], guild_id=GUILD + 1) is None
+        assert await post('get_playlist_size', playlist_id=playlist['id'], guild_id=GUILD + 1) == 0
+        assert await post('list_items', playlist_id=playlist['id'], guild_id=GUILD + 1) == []
+        assert await post('rename_playlist', playlist_id=playlist['id'], name='x', guild_id=GUILD + 1) is False
+        assert await post('add_items', playlist_id=playlist['id'], items=[ITEM], max_size=5, guild_id=GUILD + 1) == []
+        # Without a guild the call is as it was: the row is served.
+        assert await post('get_playlist_size', playlist_id=playlist['id']) == 1

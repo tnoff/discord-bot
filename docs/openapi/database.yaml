@@ -541,6 +541,12 @@ components:
         max_size:
           title: Max Size
           type: integer
+        guild_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Guild Id
       required:
       - playlist_id
       - items
@@ -581,6 +587,12 @@ components:
         index:
           title: Index
           type: integer
+        guild_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Guild Id
       required:
       - playlist_id
       - index
@@ -592,6 +604,12 @@ components:
         item_id:
           title: Item Id
           type: integer
+        guild_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Guild Id
       required:
       - item_id
       title: DeleteItemRequest
@@ -1228,6 +1246,12 @@ components:
         playlist_id:
           title: Playlist Id
           type: integer
+        guild_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Guild Id
       required:
       - playlist_id
       title: PlaylistRequest
@@ -1243,6 +1267,12 @@ components:
         max_size:
           title: Max Size
           type: integer
+        guild_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Guild Id
       required:
       - playlist_id
       - item
@@ -1276,6 +1306,12 @@ components:
         name:
           title: Name
           type: string
+        guild_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Guild Id
       required:
       - playlist_id
       - name

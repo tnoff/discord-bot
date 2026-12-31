@@ -67,7 +67,7 @@ async def test_playlist_routes_send_the_playlist_and_read_the_reply(method, rout
     stub = answering(ROUTES[route], result)
     async with serving(stub) as tc:
         assert await getattr(_client(tc), method)(3) == expected
-    assert stub.calls_to(ROUTES[route]) == [{'playlist_id': 3}]
+    assert stub.calls_to(ROUTES[route]) == [{'playlist_id': 3, 'guild_id': None}]
 
 
 @pytest.mark.asyncio
@@ -105,7 +105,7 @@ async def test_a_rename_sends_the_playlist_and_the_new_name():
     stub = answering(ROUTES['rename_playlist'], True)
     async with serving(stub) as tc:
         assert await _client(tc).rename_playlist(3, 'new') is True
-    assert stub.calls_to(ROUTES['rename_playlist']) == [{'playlist_id': 3, 'name': 'new'}]
+    assert stub.calls_to(ROUTES['rename_playlist']) == [{'playlist_id': 3, 'name': 'new', 'guild_id': None}]
 
 
 @pytest.mark.asyncio
@@ -130,7 +130,7 @@ async def test_index_zero_is_sent_as_a_real_position():
     stub = answering(route, ITEM)
     async with serving(stub) as tc:
         assert await _client(tc).delete_item_by_index(3, 0) == ITEM
-    assert stub.calls_to(route) == [{'playlist_id': 3, 'index': 0}]
+    assert stub.calls_to(route) == [{'playlist_id': 3, 'index': 0, 'guild_id': None}]
 
 
 @pytest.mark.asyncio
@@ -147,7 +147,7 @@ async def test_an_item_is_deleted_by_its_row_id():
     stub = answering(ROUTES['delete_item'], False)
     async with serving(stub) as tc:
         assert await _client(tc).delete_item(4) is False
-    assert stub.calls_to(ROUTES['delete_item']) == [{'item_id': 4}]
+    assert stub.calls_to(ROUTES['delete_item']) == [{'item_id': 4, 'guild_id': None}]
 
 
 @pytest.mark.asyncio
@@ -158,3 +158,33 @@ async def test_a_failed_store_is_unavailable_and_asked_once():
         with pytest.raises(DatabaseUnavailable):
             await _client(tc).list_playlists(GUILD)
     assert len(stub.calls_to(ROUTES['list_playlists'])) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('method, route, args, result, extra', [
+    ('get_playlist', 'get_playlist', (3,), None, {}),
+    ('delete_playlist', 'delete_playlist', (3,), True, {}),
+    ('rename_playlist', 'rename_playlist', (3, 'new'), True, {'name': 'new'}),
+    ('mark_queued', 'mark_queued', (3,), True, {}),
+    ('list_items', 'list_items', (3,), [ITEM], {}),
+    ('delete_item_by_index', 'delete_item_by_index', (3, 0), None, {'index': 0}),
+])
+async def test_the_guild_of_a_playlist_is_sent_when_given(method, route, args, result, extra):
+    '''A sharded db finds the shard by guild, so a call that knows it sends it with the playlist id.'''
+    stub = answering(ROUTES[route], result)
+    async with serving(stub) as tc:
+        await getattr(_client(tc), method)(*args, guild_id=GUILD)
+    assert stub.calls_to(ROUTES[route]) == [{'playlist_id': 3, 'guild_id': GUILD, **extra}]
+
+
+@pytest.mark.asyncio
+async def test_the_guild_of_an_item_and_of_a_batch_is_sent_when_given():
+    '''The item route is keyed by the item's id alone, and the batch route carries the ceiling beside the guild.'''
+    stub = answering(ROUTES['delete_item'], True)
+    answer(stub, ROUTES['add_items'], [])
+    async with serving(stub) as tc:
+        await _client(tc).delete_item(4, guild_id=GUILD)
+        await _client(tc).add_items(3, [_write('a')], 64, guild_id=GUILD)
+    assert stub.calls_to(ROUTES['delete_item']) == [{'item_id': 4, 'guild_id': GUILD}]
+    (sent,) = stub.calls_to(ROUTES['add_items'])
+    assert (sent['playlist_id'], sent['max_size'], sent['guild_id']) == (3, 64, GUILD)
