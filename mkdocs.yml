@@ -45,6 +45,8 @@ nav:
       - What pods share: pods/common.md
       - Dispatcher: pods/dispatcher.md
       - Broker: pods/broker.md
+      - Downloader: pods/downloader.md
+      - Search: pods/search.md
   - Development: DEVELOPMENT.md
   - Agents/Conventions: AGENTS.md
   - Contributing: CONTRIBUTING.md
