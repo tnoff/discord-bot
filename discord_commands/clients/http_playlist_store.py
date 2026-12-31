@@ -73,7 +73,8 @@ class HttpPlaylistStore(HttpStoreBase):
         async with self._span(route, {DiscordContextNaming.GUILD.value: guild_id}):
             return await self._call(route, GuildRequest(guild_id=guild_id).model_dump(mode='json'))
 
-    async def _playlist_call(self, route: str, model: type[BaseModel], playlist_id: int, **extra):
+    async def _playlist_call(self, route: str, model: type[BaseModel], playlist_id: int,
+                             guild_id: int | None = None, **extra):
         '''
         Run one of the routes keyed by playlist row id.
 
@@ -84,10 +85,12 @@ class HttpPlaylistStore(HttpStoreBase):
         route : Route name under the playlist prefix
         model : The route's request model
         playlist_id : Playlist row id
+        guild_id : The guild the playlist belongs to, when the caller knows it (a sharded db routes by it)
         extra : Any further body fields the route takes
         '''
         async with self._span(route, {'playlist.id': playlist_id}):
-            return await self._call(route, model(playlist_id=playlist_id, **extra).model_dump(mode='json'))
+            return await self._call(route, model(playlist_id=playlist_id, guild_id=guild_id,
+                                                 **extra).model_dump(mode='json'))
 
     async def list_playlists(self, guild_id: int) -> List[PlaylistEntry]:
         '''
@@ -109,13 +112,14 @@ class HttpPlaylistStore(HttpStoreBase):
         '''
         return await self._guild_call('count_playlists', guild_id)
 
-    async def get_playlist(self, playlist_id: int) -> PlaylistEntry | None:
+    async def get_playlist(self, playlist_id: int, guild_id: int | None = None) -> PlaylistEntry | None:
         '''
         Return one playlist by row id, or None.
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist belongs to, or None
         '''
-        result = await self._playlist_call('get_playlist', PlaylistRequest, playlist_id)
+        result = await self._playlist_call('get_playlist', PlaylistRequest, playlist_id, guild_id)
         return self._validate(PlaylistEntry, result) if result else None
 
     async def get_playlist_by_name(self, guild_id: int, name: str) -> PlaylistEntry | None:
@@ -168,42 +172,46 @@ class HttpPlaylistStore(HttpStoreBase):
                 raise
         return self._validate(PlaylistEntry, result)
 
-    async def delete_playlist(self, playlist_id: int) -> bool:
+    async def delete_playlist(self, playlist_id: int, guild_id: int | None = None) -> bool:
         '''
         Delete a playlist and every item in it.
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist belongs to, or None
         '''
-        return await self._playlist_call('delete_playlist', PlaylistRequest, playlist_id)
+        return await self._playlist_call('delete_playlist', PlaylistRequest, playlist_id, guild_id)
 
-    async def rename_playlist(self, playlist_id: int, name: str) -> bool:
+    async def rename_playlist(self, playlist_id: int, name: str, guild_id: int | None = None) -> bool:
         '''
         Rename a playlist. False when there is no such playlist.
 
         playlist_id : Playlist row id
         name : New name
+        guild_id : The guild the playlist belongs to, or None
         '''
-        return await self._playlist_call('rename_playlist', RenamePlaylistRequest, playlist_id, name=name)
+        return await self._playlist_call('rename_playlist', RenamePlaylistRequest, playlist_id, guild_id, name=name)
 
-    async def mark_queued(self, playlist_id: int) -> bool:
+    async def mark_queued(self, playlist_id: int, guild_id: int | None = None) -> bool:
         '''
         Record that a playlist was just queued.
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist belongs to, or None
         '''
-        return await self._playlist_call('mark_queued', PlaylistRequest, playlist_id)
+        return await self._playlist_call('mark_queued', PlaylistRequest, playlist_id, guild_id)
 
-    async def list_items(self, playlist_id: int) -> List[PlaylistItemEntry]:
+    async def list_items(self, playlist_id: int, guild_id: int | None = None) -> List[PlaylistItemEntry]:
         '''
         Return a playlist's items, oldest first.
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist belongs to, or None
         '''
-        result = await self._playlist_call('list_items', PlaylistRequest, playlist_id)
+        result = await self._playlist_call('list_items', PlaylistRequest, playlist_id, guild_id)
         return [self._validate(PlaylistItemEntry, entry) for entry in result]
 
     async def add_items(self, playlist_id: int, items: List[PlaylistItemWrite],
-                        max_size: int) -> List[PlaylistItemAddOutcome]:
+                        max_size: int, guild_id: int | None = None) -> List[PlaylistItemAddOutcome]:
         '''
         Add items to a playlist, stopping when it is full.
 
@@ -214,22 +222,25 @@ class HttpPlaylistStore(HttpStoreBase):
         playlist_id : Playlist row id
         items : Items to add, in order
         max_size : Ceiling on the playlist's item count
+        guild_id : The guild the playlist belongs to, or None
         '''
         result = await self._playlist_call(
-            'add_items', AddItemsRequest, playlist_id, items=items, max_size=max_size)
+            'add_items', AddItemsRequest, playlist_id, guild_id, items=items, max_size=max_size)
         return [self._validate(PlaylistItemAddOutcome, outcome) for outcome in result]
 
-    async def delete_item(self, item_id: int) -> bool:
+    async def delete_item(self, item_id: int, guild_id: int | None = None) -> bool:
         '''
         Delete one item by row id. False when it is already gone.
 
         item_id : PlaylistItem row id
+        guild_id : The guild the item's playlist belongs to, or None
         '''
         async with self._span('delete_item'):
-            return await self._call('delete_item', DeleteItemRequest(item_id=item_id).model_dump(mode='json'))
+            return await self._call('delete_item', DeleteItemRequest(
+                item_id=item_id, guild_id=guild_id).model_dump(mode='json'))
 
-    async def delete_item_by_index(self, playlist_id: int,
-                                   index: int) -> PlaylistItemEntry | None:
+    async def delete_item_by_index(self, playlist_id: int, index: int,
+                                   guild_id: int | None = None) -> PlaylistItemEntry | None:
         '''
         Delete the item at a zero-based position, returning what was deleted.
 
@@ -238,6 +249,8 @@ class HttpPlaylistStore(HttpStoreBase):
 
         playlist_id : Playlist row id
         index : Zero-based position in list order
+        guild_id : The guild the playlist belongs to, or None
         '''
-        result = await self._playlist_call('delete_item_by_index', DeleteItemByIndexRequest, playlist_id, index=index)
+        result = await self._playlist_call(
+            'delete_item_by_index', DeleteItemByIndexRequest, playlist_id, guild_id, index=index)
         return self._validate(PlaylistItemEntry, result) if result else None

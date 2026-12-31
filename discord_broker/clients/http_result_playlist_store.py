@@ -34,35 +34,40 @@ class HttpResultPlaylistStore(HttpStoreBase):
             result = await self._call('list_playlists', GuildRequest(guild_id=guild_id).model_dump(mode='json'))
         return [self._validate(PlaylistEntry, entry) for entry in result]
 
-    async def get_playlist(self, playlist_id: int) -> PlaylistEntry | None:
+    async def get_playlist(self, playlist_id: int, guild_id: int | None = None) -> PlaylistEntry | None:
         '''
         One playlist by row id, or None.
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist belongs to, or None
         '''
         async with self._span('get_playlist', {'playlist.id': playlist_id}):
-            result = await self._call('get_playlist', PlaylistRequest(playlist_id=playlist_id).model_dump(mode='json'))
+            result = await self._call('get_playlist', PlaylistRequest(
+                playlist_id=playlist_id, guild_id=guild_id).model_dump(mode='json'))
         return self._validate(PlaylistEntry, result) if result else None
 
     async def add_items(self, playlist_id: int, items: List[PlaylistItemWrite],
-                        max_size: int) -> List[PlaylistItemAddOutcome]:
+                        max_size: int, guild_id: int | None = None) -> List[PlaylistItemAddOutcome]:
         '''
         Add items to a playlist, stopping when it is full. One outcome per item attempted.
 
         playlist_id : Playlist row id
         items : Items to add, in order
         max_size : Ceiling on the playlist's item count
+        guild_id : The guild the playlist belongs to, or None
         '''
         async with self._span('add_items', {'playlist.id': playlist_id}):
             result = await self._call('add_items', AddItemsRequest(
-                playlist_id=playlist_id, items=items, max_size=max_size).model_dump(mode='json'))
+                playlist_id=playlist_id, items=items, max_size=max_size, guild_id=guild_id).model_dump(mode='json'))
         return [self._validate(PlaylistItemAddOutcome, outcome) for outcome in result]
 
-    async def delete_item(self, item_id: int) -> bool:
+    async def delete_item(self, item_id: int, guild_id: int | None = None) -> bool:
         '''
         Delete one item by row id. False when it is already gone.
 
         item_id : PlaylistItem row id
+        guild_id : The guild the item's playlist belongs to, or None
         '''
         async with self._span('delete_item'):
-            return await self._call('delete_item', DeleteItemRequest(item_id=item_id).model_dump(mode='json'))
+            return await self._call('delete_item', DeleteItemRequest(
+                item_id=item_id, guild_id=guild_id).model_dump(mode='json'))

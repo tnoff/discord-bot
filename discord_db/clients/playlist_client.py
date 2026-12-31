@@ -70,7 +70,20 @@ def history_playlist_name(guild_id: int) -> str:
     return f'{PLAYHISTORY_PREFIX}{guild_id}_{utcnow().timestamp()}'
 
 
-def _items_in_order(playlist_id: int):
+def _in_guild(playlist, guild_id: int | None) -> bool:
+    '''
+    True when a call may touch the playlist row: it named no guild, or the playlist is that guild's.
+
+    A sharded deployment sends the guild of the row it is after (see PlaylistStore); a row of another guild is
+    treated as not there.
+
+    playlist : Playlist row
+    guild_id : Guild the caller says the row belongs to, or None
+    '''
+    return guild_id is None or playlist.server_id == guild_id
+
+
+def _items_in_order(playlist_id: int, guild_id: int | None = None):
     '''
     Select a playlist's items in the order the public interface promises.
 
@@ -81,12 +94,13 @@ def _items_in_order(playlist_id: int):
     every play.
 
     playlist_id : Playlist row id
+    guild_id : When given, the playlist must be this guild's, or nothing is selected
     '''
-    return (
-        select(PlaylistItem)
-        .where(PlaylistItem.playlist_id == playlist_id)
-        .order_by(PlaylistItem.created_at.asc(), PlaylistItem.id.asc())
-    )
+    statement = select(PlaylistItem).where(PlaylistItem.playlist_id == playlist_id)
+    if guild_id is not None:
+        statement = statement.join(Playlist, Playlist.id == PlaylistItem.playlist_id).where(
+            Playlist.server_id == guild_id)
+    return statement.order_by(PlaylistItem.created_at.asc(), PlaylistItem.id.asc())
 
 
 class PlaylistClient(SessionStoreBase):
@@ -129,16 +143,17 @@ class PlaylistClient(SessionStoreBase):
                 db_session,
                 lambda: self.__count_playlists(db_session, guild_id))
 
-    async def get_playlist(self, playlist_id: int) -> PlaylistEntry | None:
+    async def get_playlist(self, playlist_id: int, guild_id: int | None = None) -> PlaylistEntry | None:
         '''
-        Return one playlist by row id, or None.
+        Return one playlist by row id, or None (also when it is another guild's, if a guild is named).
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist should belong to, or None
         '''
         async with self.session_generator() as db_session:
             row = await async_retry_database_commands(
                 db_session, lambda: db_session.get(Playlist, playlist_id))
-            return PlaylistEntry.from_row(row) if row else None
+            return PlaylistEntry.from_row(row) if row and _in_guild(row, guild_id) else None
 
     async def get_playlist_by_name(self, guild_id: int, name: str) -> PlaylistEntry | None:
         '''
@@ -210,18 +225,21 @@ class PlaylistClient(SessionStoreBase):
                 return PlaylistEntry.from_row(playlist)
 
     @serialized
-    async def delete_playlist(self, playlist_id: int) -> bool:
+    async def delete_playlist(self, playlist_id: int, guild_id: int | None = None) -> bool:
         '''
-        Delete a playlist and every item in it.
+        Delete a playlist and every item in it. Another guild's playlist is left alone, as one that is not there.
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist should belong to, or None
         '''
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.delete_playlist', kind=SpanKind.INTERNAL):
             async with self.session_generator() as db_session:
                 async def delete_records():
+                    playlist = await db_session.get(Playlist, playlist_id)
+                    if playlist is not None and not _in_guild(playlist, guild_id):
+                        return
                     await db_session.execute(
                         sa_delete(PlaylistItem).where(PlaylistItem.playlist_id == playlist_id))
-                    playlist = await db_session.get(Playlist, playlist_id)
                     if playlist:
                         await db_session.delete(playlist)
                     await db_session.commit()
@@ -230,17 +248,18 @@ class PlaylistClient(SessionStoreBase):
                 return True
 
     @serialized
-    async def rename_playlist(self, playlist_id: int, name: str) -> bool:
+    async def rename_playlist(self, playlist_id: int, name: str, guild_id: int | None = None) -> bool:
         '''
-        Rename a playlist. False when there is no such playlist.
+        Rename a playlist. False when there is no such playlist (or it is another guild's, if a guild is named).
 
         playlist_id : Playlist row id
         name : New name
+        guild_id : The guild the playlist should belong to, or None
         '''
         async with self.session_generator() as db_session:
             async def rename():
                 playlist = await db_session.get(Playlist, playlist_id)
-                if not playlist:
+                if not playlist or not _in_guild(playlist, guild_id):
                     return False
                 playlist.name = name
                 await db_session.commit()
@@ -249,16 +268,17 @@ class PlaylistClient(SessionStoreBase):
             return await async_retry_database_commands(db_session, rename)
 
     @serialized
-    async def mark_queued(self, playlist_id: int) -> bool:
+    async def mark_queued(self, playlist_id: int, guild_id: int | None = None) -> bool:
         '''
-        Record that a playlist was just queued.
+        Record that a playlist was just queued. False when there is no such playlist (or it is another guild's).
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist should belong to, or None
         '''
         async with self.session_generator() as db_session:
             async def mark():
                 playlist = await db_session.get(Playlist, playlist_id)
-                if not playlist:
+                if not playlist or not _in_guild(playlist, guild_id):
                     return False
                 # `last_queued`, the mapped column. Assigning `last_queued_at`
                 # here wrote nothing at all and went unnoticed for the life of
@@ -269,39 +289,49 @@ class PlaylistClient(SessionStoreBase):
 
             return await async_retry_database_commands(db_session, mark)
 
-    async def get_playlist_size(self, playlist_id: int) -> int:
+    async def get_playlist_size(self, playlist_id: int, guild_id: int | None = None) -> int:
         '''
-        Return how many items a playlist holds.
+        Return how many items a playlist holds. 0 for another guild's playlist, if a guild is named.
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist should belong to, or None
         '''
         async with self.session_generator() as db_session:
-            return await async_retry_database_commands(
-                db_session, lambda: self.__playlist_size(db_session, playlist_id))
+            async def size():
+                if not await self.__owned(db_session, playlist_id, guild_id):
+                    return 0
+                return await self.__playlist_size(db_session, playlist_id)
 
-    async def list_items(self, playlist_id: int) -> List[PlaylistItemEntry]:
+            return await async_retry_database_commands(db_session, size)
+
+    async def list_items(self, playlist_id: int, guild_id: int | None = None) -> List[PlaylistItemEntry]:
         '''
-        Return a playlist's items, oldest first.
+        Return a playlist's items, oldest first. None of another guild's, if a guild is named.
 
         playlist_id : Playlist row id
+        guild_id : The guild the playlist should belong to, or None
         '''
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.list_items', kind=SpanKind.INTERNAL):
-            return await self._select_all(_items_in_order(playlist_id),
+            return await self._select_all(_items_in_order(playlist_id, guild_id),
                                           PlaylistItemEntry.from_row)
 
     @serialized
     async def add_items(self, playlist_id: int, items: List[PlaylistItemWrite],
-                        max_size: int) -> List[PlaylistItemAddOutcome]:
+                        max_size: int, guild_id: int | None = None) -> List[PlaylistItemAddOutcome]:
         '''
-        Add items to a playlist, stopping when it is full.
+        Add items to a playlist, stopping when it is full. Nothing is added to another guild's, if a guild is named.
 
         playlist_id : Playlist row id
         items : Items to add, in order
         max_size : Ceiling on the playlist's item count
+        guild_id : The guild the playlist should belong to, or None
         '''
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.add_items', kind=SpanKind.INTERNAL):
             outcomes = []
             async with self.session_generator() as db_session:
+                if not await async_retry_database_commands(
+                        db_session, lambda: self.__owned(db_session, playlist_id, guild_id)):
+                    return outcomes
                 for item in items:
                     outcome = await async_retry_database_commands(
                         db_session,
@@ -312,27 +342,34 @@ class PlaylistClient(SessionStoreBase):
             return outcomes
 
     @serialized
-    async def delete_item(self, item_id: int) -> bool:
+    async def delete_item(self, item_id: int, guild_id: int | None = None) -> bool:
         '''
-        Delete one item by row id. False when it is already gone.
+        Delete one item by row id. False when it is already gone (or is in another guild's playlist, if a guild is named).
 
         item_id : PlaylistItem row id
+        guild_id : The guild the item's playlist should belong to, or None
         '''
-        return await self._delete_row(PlaylistItem, item_id)
+        if guild_id is None:
+            return await self._delete_row(PlaylistItem, item_id)
+        return await self._delete_row(
+            PlaylistItem, item_id,
+            scope=lambda statement: statement.join(Playlist, Playlist.id == PlaylistItem.playlist_id).where(
+                Playlist.server_id == guild_id))
 
     @serialized
-    async def delete_item_by_index(self, playlist_id: int,
-                                   index: int) -> PlaylistItemEntry | None:
+    async def delete_item_by_index(self, playlist_id: int, index: int,
+                                   guild_id: int | None = None) -> PlaylistItemEntry | None:
         '''
         Delete the item at a zero-based position, returning what was deleted.
 
         playlist_id : Playlist row id
         index : Zero-based position in list order
+        guild_id : The guild the playlist should belong to, or None; another guild's has no items to find
         '''
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.delete_item_by_index', kind=SpanKind.INTERNAL):
             async with self.session_generator() as db_session:
                 async def delete_at_index():
-                    rows = (await db_session.execute(_items_in_order(playlist_id))).scalars().all()
+                    rows = (await db_session.execute(_items_in_order(playlist_id, guild_id))).scalars().all()
                     if not 0 <= index < len(rows):
                         return None
                     target = rows[index]
@@ -347,19 +384,20 @@ class PlaylistClient(SessionStoreBase):
 
     @serialized
     async def record_history_item(self, playlist_id: int, item: PlaylistItemWrite,
-                                  max_size: int) -> bool:
+                                  max_size: int, guild_id: int | None = None) -> bool:
         '''
         Write one played track to the history playlist, evicting to make room.
 
         playlist_id : History playlist row id
         item : The track that just played
         max_size : Ceiling on the playlist's item count
+        guild_id : The guild the playlist should belong to, or None; another guild's is not written to
         '''
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.record_history_item', kind=SpanKind.INTERNAL):
             async with self.session_generator() as db_session:
                 async def record():
                     playlist = await db_session.get(Playlist, playlist_id)
-                    if not playlist:
+                    if not playlist or not _in_guild(playlist, guild_id):
                         return False
                     # Move-to-most-recent: the same track played again should
                     # sit at the end of history, not keep its original position.
@@ -415,6 +453,20 @@ class PlaylistClient(SessionStoreBase):
         return PlaylistItemAddOutcome(video_url=item.video_url, title=item.title,
                                       status=PlaylistItemAddStatus.ADDED,
                                       item_id=playlist_item.id)
+
+    async def __owned(self, db_session, playlist_id: int, guild_id: int | None) -> bool:
+        '''
+        True when a call may touch the playlist: no guild was named, or the playlist is that guild's.
+
+        db_session : Sqlalchemy async db session
+        playlist_id : Playlist row id
+        guild_id : The guild the caller says the playlist belongs to, or None
+        '''
+        if guild_id is None:
+            return True
+        server_id = (await db_session.execute(
+            select(Playlist.server_id).where(Playlist.id == playlist_id))).scalar()
+        return server_id == guild_id
 
     async def __playlist_size(self, db_session, playlist_id: int) -> int:
         '''

@@ -107,7 +107,8 @@ class HistoryWorker:
         item = PlaylistItemWrite(video_url=event['webpage_url'], title=event.get('title'),
                                  uploader=event.get('uploader'))
         playlist_id = await self.ensure_history_playlist(guild_id)
-        if not await self._playlists.record_history_item(playlist_id, item, self._max_size):
+        if not await self._playlists.record_history_item(
+                playlist_id, item, self._max_size, guild_id=guild_id):
             # The playlist was deleted since we looked it up. The next record asks again.
             del self._history_playlist_ids[guild_id]
             logger.warning('History playlist %s for guild %s no longer exists, dropping %s',

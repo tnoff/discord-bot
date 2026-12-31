@@ -16,6 +16,8 @@ this entirely, and nothing it promised its callers changes.
 '''
 from typing import Callable, List
 
+from sqlalchemy import select
+
 from discord_db.utils.sql_retry import async_retry_database_commands
 from discord_db.utils.write_gate import WriteGate
 
@@ -50,16 +52,21 @@ class SessionStoreBase():
                 db_session, lambda: db_session.execute(statement))
             return [build(row) for row in rows.scalars().all()]
 
-    async def _delete_row(self, model, row_id: int) -> bool:
+    async def _delete_row(self, model, row_id: int, scope: Callable | None = None) -> bool:
         '''
         Delete one row by primary key. False when it was already gone.
 
         model : Sqlalchemy model class
         row_id : Primary key value
+        scope : Narrows the select of the row (a join and a where, say): a row outside it is treated as not there
         '''
         async with self.session_generator() as db_session:
             async def delete_record():
-                row = await db_session.get(model, row_id)
+                if scope is None:
+                    row = await db_session.get(model, row_id)
+                else:
+                    row = (await db_session.execute(
+                        scope(select(model).where(model.id == row_id)))).scalars().first()
                 if not row:
                     return False
                 await db_session.delete(row)

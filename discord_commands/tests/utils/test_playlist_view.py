@@ -10,7 +10,8 @@ class FakeStore:
     def __init__(self, playlists):
         self.playlists = playlists
 
-    async def get_playlist(self, playlist_id):
+    async def get_playlist(self, playlist_id, guild_id=None):
+        del guild_id
         return next((item for item in self.playlists if item.id == playlist_id), None)
 
     async def list_playlists(self, guild_id):

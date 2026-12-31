@@ -41,7 +41,19 @@ async def test_a_played_track_crosses_with_its_ceiling(reply):
     async with serving(stub) as tc:
         client = HttpHistoryPlaylistStore(str(tc.make_url('')), session=tc.session)
         assert await client.record_history_item(3, ITEM, 100) is reply
-    assert stub.calls_to(route) == [{'playlist_id': 3, 'item': ITEM.model_dump(mode='json'), 'max_size': 100}]
+    assert stub.calls_to(route) == [
+        {'playlist_id': 3, 'item': ITEM.model_dump(mode='json'), 'max_size': 100, 'guild_id': None}]
+
+
+@pytest.mark.asyncio
+async def test_the_guild_of_the_history_playlist_crosses_when_given():
+    '''A sharded db finds the shard by guild, which the playlist id alone cannot say.'''
+    route = PLAYLIST_ROUTES['record_history_item']
+    stub = answering(route, True)
+    async with serving(stub) as tc:
+        client = HttpHistoryPlaylistStore(str(tc.make_url('')), session=tc.session)
+        assert await client.record_history_item(3, ITEM, 100, guild_id=5) is True
+    assert stub.calls_to(route)[0]['guild_id'] == 5
 
 
 @pytest.mark.asyncio
