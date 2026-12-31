@@ -1,15 +1,20 @@
 # Health Server
 
-Each pod builds its own health server explicitly in its own `cli/*.py` — there
-is no runtime selection based on a config flag any more (`dispatch_gateway`
-is inert; nothing reads it to choose behavior). There are four
-implementations:
+Every pod serves `/health` and `/ready` on port 8080 from a `HealthServerBase`
+(`discord_core/servers/health_server_base.py`). Each pod builds its server in its own `cli/*.py`, only when
+`general.monitoring.health_server.enabled` is true. The pod-by-pod picture (what each pod runs, and how it starts and
+stops) is in [Pods](../pods/common.md); this page is the health server itself.
 
-| Pod(s) | Class | What it checks |
+| Pod | Class | What it checks |
 |---|---|---|
 | `discord-gateway` | `HealthServer` (`discord_gateway/servers/health_server.py`) | Discord connection (`is_ready` and not closed) + background-loop health. **No peer probes** |
-| `discord-dispatcher`, `discord-broker`, `discord-commands`, `discord-downloader`, `discord-search` | `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`, built via `discord_core/cli/_lib/worker_pod.py`) | Redis `PING` (both probes) plus background-loop health |
+| `discord-dispatcher` | `DispatchHealthServer` (`discord_dispatcher/servers/dispatch_health_server.py`) | `RedisPingHealthServer`, named for the dispatcher |
+| `discord-broker` | `BrokerHealthServer` (`discord_broker/servers/broker_health_server.py`) | `RedisPingHealthServer`, named for the broker |
+| `discord-commands`, `discord-downloader`, `discord-search` | `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`), built by `build_redis_health_server` in `discord_core/cli/_lib/worker_pod.py` | Redis `PING` (both probes) plus background-loop health |
 | `discord-db` | `DatabasePingHealthServer` (`discord_db/servers/database_health_server.py`) | Database `SELECT 1` (postgres or SQLite) |
+
+The dispatcher and broker classes add nothing to `RedisPingHealthServer` except the pod name, so what is said of the
+Redis-backed pods below holds for all five.
 
 ## Probes
 
@@ -41,11 +46,15 @@ general:
 |-----------|---------|---------|--------------------------------------|
 | `enabled` | boolean | `false` | Start the health server on boot      |
 | `port`    | integer | `8080`  | TCP port to listen on (1–65535)      |
+| `bind_address` | string | `0.0.0.0` | Address to bind; `127.0.0.1` behind a sidecar proxy |
+
+The same block configures every pod's health server, not only the gateway's.
 
 ### Endpoints
 
-`GET /health` — liveness. `GET /ready` (also `/readyz`, `/readiness`) — readiness.
-Both run the **same** check; any other path is treated as liveness.
+`GET /health` — liveness. `GET /ready` (also `/readyz`, `/readiness`) — readiness. Any other path is treated as
+liveness. For the gateway the pod-specific check is the same for both (the Discord connection); readiness also needs
+the pod to be RUNNING and every server it fronts bound, as on every pod (see [Probes](#probes)).
 
 The gateway deliberately does not probe its peers (dispatcher, db, broker,
 downloader, search, commands). A readiness probe that fails when a peer is down
@@ -61,6 +70,7 @@ unreachable commands pod is answered with "Commands are unavailable right now".
 | Ready and connected (`is_ready=True`)  | `200 OK`    | `{"status": "ok"}`           |
 | Not yet ready or closed                | `503 Service Unavailable` | `{"status": "unavailable"}` |
 | A background loop is stalled           | `503 Service Unavailable` | `{"status": "unavailable", "loops": {...}}` |
+| Not RUNNING (starting, draining, closing) | `503 Service Unavailable` on `/ready`; `/health` carries `"phase"` | `{"status": "unavailable", "phase": "draining"}` |
 
 The bot holds no database engine, so there is no `SELECT 1` ping and no `"db"`
 key, and the payload carries no per-peer keys.
@@ -68,10 +78,10 @@ key, and the payload carries no per-peer keys.
 ## Redis-backed pods (`discord-dispatcher`, `discord-broker`, `discord-commands`, `discord-downloader`, `discord-search`)
 
 These five pods share `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`).
-It is identical across them and checks no Discord or HTTP-peer state; the two worker pods
-(`discord-downloader`, `discord-search`) build it via
-`discord_core/cli/_lib/worker_pod.py`'s `build_redis_health_server`, the
-dispatcher and broker build it directly in their own `cli/*.py`.
+It is identical across them and checks no Discord or HTTP-peer state; the commands, downloader and search pods build it
+via `discord_core/cli/_lib/worker_pod.py`'s `build_redis_health_server`, the
+dispatcher and broker build their one-line subclasses directly in their own `cli/*.py`. A failed ping puts
+`"redis": "unavailable"` in the body.
 
 ### Configuration
 
@@ -191,7 +201,7 @@ docker run -d \
 
 ## Implementation notes
 
-- All four implementations share `HealthServerBase`
+- All of them share `HealthServerBase`
   (`discord_core/servers/health_server_base.py`), which is where loop health
   is folded into the probe result — so every process gets it identically.
 - Each runs as an `asyncio` task inside the process's main event loop — no extra threads or dependencies.
