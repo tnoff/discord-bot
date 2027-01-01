@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.48] - 2027-01-01
+
+### Changed
+
+- Pin core 3.108.0. The Redis check, health server, bind address and music limits come from the shared helpers; the run wrapper is run_commands, and the missing-Redis message now reads 'Redis required for commands HA mode'.
+
 ## [0.23.47] - 2027-01-01
 
 ### Changed

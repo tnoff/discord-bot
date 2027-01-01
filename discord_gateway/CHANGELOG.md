@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.120] - 2027-01-01
+
+### Changed
+
+- Pin core 3.108.0. The health server, its bind check and the music defaults come from the shared helpers; the run wrapper is run_gateway.
+
 ## [3.17.119] - 2027-01-01
 
 ### Changed

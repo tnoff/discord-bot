@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.38] - 2027-01-01
+
+### Changed
+
+- Pin core 3.108.0. The health-server check and the bind address come from the shared helpers.
+
 ## [3.6.37] - 2027-01-01
 
 ### Changed

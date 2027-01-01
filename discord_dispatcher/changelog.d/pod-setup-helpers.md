@@ -1,1 +1,0 @@
-Pin core 3.108.0. The health server is the shared RedisPingHealthServer (DispatchHealthServer, an empty subclass, is gone), and the Redis check and bind address come from the shared helpers; the run wrapper is run_dispatcher.

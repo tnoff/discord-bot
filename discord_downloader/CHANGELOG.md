@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.47] - 2027-01-01
+
+### Changed
+
+- Pin core 3.108.0. The Redis check, health server and bind address come from the shared pod setup helpers.
+
 ## [3.20.46] - 2027-01-01
 
 ### Changed

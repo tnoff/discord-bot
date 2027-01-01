@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.53] - 2027-01-01
+
+### Changed
+
+- Pin core 3.108.0. The health server is the shared RedisPingHealthServer (BrokerHealthServer, an empty subclass, is gone), the pod now fails at start with a clear message when Redis is not configured, and the music limits and bind address come from the shared helpers.
+
 ## [3.14.52] - 2027-01-01
 
 ### Changed

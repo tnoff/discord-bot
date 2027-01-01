@@ -1,1 +1,0 @@
-Pin core 3.108.0. The health server is the shared RedisPingHealthServer (BrokerHealthServer, an empty subclass, is gone), the pod now fails at start with a clear message when Redis is not configured, and the music limits and bind address come from the shared helpers.

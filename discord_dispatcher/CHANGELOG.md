@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.27] - 2027-01-01
+
+### Changed
+
+- Pin core 3.108.0. The health server is the shared RedisPingHealthServer (DispatchHealthServer, an empty subclass, is gone), and the Redis check and bind address come from the shared helpers; the run wrapper is run_dispatcher.
+
 ## [3.5.26] - 2027-01-01
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.48] - 2027-01-01
+
+### Changed
+
+- Pin core 3.108.0. The Redis check, health server, bind address and queue limit default come from the shared helpers.
+
 ## [3.7.47] - 2026-12-31
 
 ### Changed
