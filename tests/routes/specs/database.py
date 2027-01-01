@@ -19,7 +19,7 @@ from discord_core.types.playlist import (PlaylistEntry, PlaylistItemAddOutcome, 
 
 from discord_db.servers.database_server import DatabaseHttpServer
 
-from testing.contracts.database import CONTRACTS, GA, MK, PL, VC
+from testing.contracts.database import CONTRACTS, GA, MK, PL, PL3, VC
 from tests.routes.specs._model import Call, operation, serving
 
 GUILD = 5
@@ -126,3 +126,20 @@ OPERATIONS = dict([
     row(VC, 'links_exist', {'cache_keys': ['cache/a/audio.mp3']}, ['cache/a/audio.mp3']),
     row(VC, 'remove_links', {'cache_keys': ['cache/a/audio.mp3']}, 1),
 ])
+
+# The same ten routes at /v3, where `guild_id` is optional: a body that names none is served, and answers as for a row
+# that is not there. Absent across a core bump, when the pinned core has no /v3 group of its own.
+if PL3 is not None:
+    _V3_BODY = {'playlist_id': 3}
+    OPERATIONS.update([
+        row(PL3, 'get_playlist', _V3_BODY, PLAYLIST),
+        row(PL3, 'delete_playlist', _V3_BODY, True),
+        row(PL3, 'rename_playlist', {**_V3_BODY, 'name': 'new'}, True),
+        row(PL3, 'mark_queued', _V3_BODY, True),
+        row(PL3, 'get_playlist_size', _V3_BODY, 4),
+        row(PL3, 'list_items', _V3_BODY, [ITEM]),
+        row(PL3, 'add_items', {**_V3_BODY, 'items': [ITEM_WRITE], 'max_size': 64}, [ADD_OUTCOME]),
+        row(PL3, 'delete_item', {'item_id': 4}, True),
+        row(PL3, 'delete_item_by_index', {**_V3_BODY, 'index': 0}, ITEM),
+        row(PL3, 'record_history_item', {**_V3_BODY, 'item': ITEM_WRITE, 'max_size': 100}, True),
+    ])
