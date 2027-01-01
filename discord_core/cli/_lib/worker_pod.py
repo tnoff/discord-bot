@@ -1,8 +1,8 @@
 '''
 Shared scaffolding for the queue-consumer worker pods (downloader, search).
 
-Both pods validate redis + a broker URL, build an optional redis-ping health
-server, and drive guarded consumer loops under a LoopHealth entry. The skeleton
+Both pods validate a broker URL and drive guarded consumer loops under a LoopHealth entry
+(the Redis check and the health server are shared with every pod, see ``pod_setup``). The skeleton
 they run under is the shared pod runner (``pod_runner.run_pod``) like every other
 pod; what lives here is the part the two would otherwise copy, and the parts most
 worth getting right are the ones a copy silently drifts on: the broad-except loop
@@ -16,24 +16,16 @@ import asyncio
 import logging
 from typing import Awaitable, Callable
 
-from discord_core.clients.redis_client import RedisManager
+from discord_core.cli._lib.pod_setup import build_redis_health_server, require_redis_manager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
-from discord_core.servers.redis_health_server import RedisPingHealthServer
-from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LoopHealth
 
 logger = logging.getLogger(__name__)
 
-
-def require_redis_manager(general_config: GeneralConfig, mode_label: str) -> RedisManager:
-    '''Build the pod's RedisManager, or fail loudly when redis is unconfigured.
-
-    Both pods are Redis-queue consumers, so there is no in-process fallback worth
-    starting: without redis they would idle forever looking healthy.
-    '''
-    if not (general_config.redis_url or general_config.redis_sentinel):
-        raise DiscordBotException(f'Redis required for {mode_label} HA mode')
-    return RedisManager.from_general_config(general_config)
+# The helpers moved to ``pod_setup``. The pods still import them from here until they re-pin past this
+# release, so keep the names importable.
+__all__ = ['build_redis_health_server', 'drive_loop', 'require_broker_url', 'require_redis_manager',
+           'stale_block_sweep']
 
 
 def require_broker_url(settings: dict, mode_label: str) -> str:
@@ -47,29 +39,6 @@ def require_broker_url(settings: dict, mode_label: str) -> str:
     if not broker_url:
         raise DiscordBotException(f'music.broker_client.url required for {mode_label} HA mode')
     return broker_url
-
-
-def build_redis_health_server(general_config: GeneralConfig,
-                              redis_manager: RedisManager,
-                              pod: str) -> RedisPingHealthServer | None:
-    '''Build the /health + /ready server when monitoring.health_server is enabled.
-
-    HealthServerBase folds the LoopHealth registry into the probe for free, so a
-    registered-but-stalled consumer loop 503s the pod through this server.
-
-    `pod` is required rather than defaulted because this one class fronts two
-    different pods -- the downloader and the search pod -- and a default would
-    quietly name both the same.
-    '''
-    if not (general_config.monitoring and general_config.monitoring.health_server
-            and general_config.monitoring.health_server.enabled):
-        return None
-    return RedisPingHealthServer(
-        redis_manager,
-        port=general_config.monitoring.health_server.port,
-        bind_address=general_config.monitoring.health_server.bind_address,
-        pod=pod,
-    )
 
 
 def stale_block_sweep(worker, pod_label: str) -> Callable[[], Awaitable]:
