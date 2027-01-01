@@ -1,12 +1,12 @@
 # Download bundle messages
 
 When a user queues a playlist, an album or a search, the bot keeps **one set of Discord messages** that shows how every
-track is doing and edits it in place as they progress. That set is a *bundle*. It is built by the [broker](../pods/broker.md)
-and sent to Discord through the [dispatcher](../message_dispatcher.md), so it is the same whichever pod queued the tracks.
+track is doing and edits it in place as they progress. That set is a *bundle*. It is built by the [broker](../../pods/broker.md)
+and sent to Discord through the [dispatcher](../../pods/message_dispatcher.md), so it is the same whichever pod queued the tracks.
 
 This page covers the bundle itself: what it holds, how its rows keep their place, and how it ends. How the dispatcher
-turns a new rendering into the fewest Discord calls is in [Mutable bundles](../message_dispatcher.md#mutable-bundles) and
-[Minimizing API calls](../message_dispatcher.md#minimizing-api-calls). The state a request moves through is in
+turns a new rendering into the fewest Discord calls is in [Mutable bundles](../../pods/message_dispatcher.md#mutable-bundles) and
+[Minimizing API calls](../../pods/message_dispatcher.md#minimizing-api-calls). The state a request moves through is in
 [Media Broker](media_broker.md).
 
 ## What a bundle is made of

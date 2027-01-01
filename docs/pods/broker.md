@@ -6,7 +6,7 @@ the video-cache catalog and the playlists over HTTP on the [db](common.md) pod (
 checks media in and out of S3.
 
 The request lifecycle, the three zones, the data model and the state transitions are in
-[Media Broker](../music/media_broker.md). This page is the process around them. What every pod shares is in
+[Media Broker](../cogs/music/media_broker.md). This page is the process around them. What every pod shares is in
 [What pods share](common.md).
 
 ## What it runs

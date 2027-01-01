@@ -208,7 +208,7 @@ Tracks progress of each `MediaRequest` through the system:
 - One-off messages sent once and optionally deleted after timeout
 - Examples: error messages, command confirmations
 - Not edited after sending
-- Dispatched via `MessageDispatcher.send_message()`/`delete_message()`, enqueued under the `send:`/`delete:` member-key prefixes (there is no separate `single_immutable_queue` — see [Message dispatcher](../message_dispatcher.md#work-item-types))
+- Dispatched via `MessageDispatcher.send_message()`/`delete_message()`, enqueued under the `send:`/`delete:` member-key prefixes (there is no separate `single_immutable_queue` — see [Message dispatcher](../../pods/message_dispatcher.md#work-item-types))
 
 ### **`MessageType.MULTIPLE_MUTABLE`**
 - Bundles of messages that update in-place via edits
@@ -221,7 +221,7 @@ Tracks progress of each `MediaRequest` through the system:
 ## Background Loops
 
 There is no single-process "Send Messages Loop" any more — dispatch is HTTP
-to the `discord-dispatcher` pod (see [Message dispatcher](../message_dispatcher.md)).
+to the `discord-dispatcher` pod (see [Message dispatcher](../../pods/message_dispatcher.md)).
 Download and YouTube Music search each run as their own loop too, but in
 their own pods (`discord-downloader`, `discord-search`), not the gateway.
 The loops that actually run inside the gateway (`discord_gateway/cogs/music.py`)

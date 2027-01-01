@@ -5,8 +5,8 @@ served round-robin so one guild's backlog does not starve the others), runs yt-d
 reports to the [broker](broker.md), which owns the request's state. It also runs an HTTP server so the other pods can
 submit, clear and block downloads and read the queue and backoff status.
 
-The retry and backoff rules are in [Download Retry Backoff](../music/retry_backoff.md), and the request lifecycle is in
-[Media Broker](../music/media_broker.md). What every pod shares is in [What pods share](common.md).
+The retry and backoff rules are in [Download Retry Backoff](../cogs/music/retry_backoff.md), and the request lifecycle is in
+[Media Broker](../cogs/music/media_broker.md). What every pod shares is in [What pods share](common.md).
 
 ## What it runs
 

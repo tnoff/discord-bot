@@ -10,7 +10,7 @@ It runs as **seven pods** that work together (gateway, dispatcher, broker, downl
 - [Configuration](configuration.md): per-pod config files, database, logging, the cog include-list, intents and guild removal
 - [Architecture](architecture.md): what each pod does, how they talk to each other, and container runtime details
 - [CLI and application lifecycle](cli.md)
-- [Message dispatcher](message_dispatcher.md) and [download bundle messages](music/bundles.md): the dispatcher every pod uses
+- [Message dispatcher](pods/message_dispatcher.md) and [download bundle messages](cogs/music/bundles.md): the dispatcher every pod uses
 - [Monitoring and observability](monitoring/index.md)
 
 ## Cogs
@@ -20,7 +20,7 @@ It runs as **seven pods** that work together (gateway, dispatcher, broker, downl
 | General (always loaded): `!hello`, `!roll <dice>`, `!meta` | [General](cogs/general.md) |
 | Delete messages: a background loop in the dispatcher pod | [Delete messages](cogs/delete_messages.md) |
 | Markov: `!markov speak`, `!markov on/off` | [Markov](cogs/markov.md) |
-| Music: `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [Music](cogs/music.md), with deep-dives on the [media broker](music/media_broker.md) and [flow](music/flow.md) |
+| Music: `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [Music](cogs/music.md), with deep-dives on the [media broker](cogs/music/media_broker.md) and [flow](cogs/music/flow.md) |
 | Role assignment: `!role add/remove/list/users/available` | [Role assignment](cogs/role.md) |
 | Urban Dictionary: `!urban <term>` | [Urban Dictionary](cogs/urban.md) |
 

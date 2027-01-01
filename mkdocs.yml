@@ -7,7 +7,6 @@ nav:
   - Configuration: configuration.md
   - Architecture: architecture.md
   - CLI and lifecycle: cli.md
-  - Message dispatcher: message_dispatcher.md
   - Cogs:
       - General: cogs/general.md
       - Music: cogs/music.md
@@ -16,12 +15,12 @@ nav:
       - Urban Dictionary: cogs/urban.md
       - Delete messages: cogs/delete_messages.md
   - Music internals:
-      - Background: music/background.md
-      - Terminology: music/terminology.md
-      - Flow: music/flow.md
-      - Media broker: music/media_broker.md
-      - Download bundle messages: music/bundles.md
-      - Retry and backoff: music/retry_backoff.md
+      - Background: cogs/music/background.md
+      - Terminology: cogs/music/terminology.md
+      - Flow: cogs/music/flow.md
+      - Media broker: cogs/music/media_broker.md
+      - Download bundle messages: cogs/music/bundles.md
+      - Retry and backoff: cogs/music/retry_backoff.md
   - Monitoring:
       - Overview: monitoring/index.md
       - OTLP configuration: monitoring/otlp_configuration.md
@@ -43,6 +42,7 @@ nav:
   - Pods:
       - What pods share: pods/common.md
       - Dispatcher: pods/dispatcher.md
+      - Message dispatcher: pods/message_dispatcher.md
       - Broker: pods/broker.md
       - Downloader: pods/downloader.md
       - Search: pods/search.md

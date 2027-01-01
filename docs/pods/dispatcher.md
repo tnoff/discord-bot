@@ -6,7 +6,7 @@ connection (the [gateway](common.md) pod holds that), and it has no database. Wh
 restart or a second pod loses nothing.
 
 How a request becomes a Discord call, the priority levels, mutable bundles and delayed deletes are in
-[MessageDispatcher](../message_dispatcher.md). This page is the process around it. What every pod shares is in
+[MessageDispatcher](message_dispatcher.md). This page is the process around it. What every pod shares is in
 [What pods share](common.md).
 
 ## What it runs
@@ -67,7 +67,7 @@ making progress, and an idle dequeue counts), so the runner starts that `Worker`
 | `general.redis_url` / `general.redis_sentinel` | required; the pod refuses to start without one |
 | `general.dispatch_server` | `{host, port}`; default `0.0.0.0:8082` |
 | `general.dispatch_worker_count` | queue workers per pod; default 2 |
-| `general.dispatch_shard_id`, `dispatch_shard_count` | the shard this pod serves, and how many there are; see [Sharding](../message_dispatcher.md#sharding) |
+| `general.dispatch_shard_id`, `dispatch_shard_count` | the shard this pod serves, and how many there are; see [Sharding](message_dispatcher.md#sharding) |
 | `general.dispatch_process_id` | this process's worker id; default a random uuid |
 | `delete_messages.*` | turns on the delete-messages scan |
 
@@ -95,7 +95,7 @@ them with `max`, not `sum` ([More than one replica](../monitoring/metrics_refere
 **Sharding by guild.** For scale and isolation, set `dispatch_shard_count` above 1 and run one Deployment per shard, each
 with its own `dispatch_shard_id`. A guild's shard is `(guild_id >> 22) % count`, Discord's own function, and any pod
 accepts any request and puts the item on that guild's shard. The rules (and why to change the count only while the
-queues are empty) are in [Sharding](../message_dispatcher.md#sharding). The per-shard Deployments are not in the
+queues are empty) are in [Sharding](message_dispatcher.md#sharding). The per-shard Deployments are not in the
 deployment repo yet: they wait until a second shard is wanted.
 
 ## Telemetry

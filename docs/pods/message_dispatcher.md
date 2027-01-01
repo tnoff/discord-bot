@@ -9,7 +9,7 @@ updates, all for the gateway, the commands pod and the broker reaching it over H
 
 This page is the full reference for the worker itself. For the download bundle the
 broker builds on top of it (its rows, pagination and lifecycle), see
-[Download bundle messages](music/bundles.md).
+[Download bundle messages](../cogs/music/bundles.md).
 
 ## Why it exists
 
@@ -17,7 +17,7 @@ Discord rate-limits API calls per guild. Without coordination, cogs compete for
 the same rate-limit buckets:
 
 - Music sends/edits progress messages at high frequency during downloads.
-- Markov issues channel history reads. The delete-messages loop runs in the dispatcher itself (see [delete_messages.md](cogs/delete_messages.md)).
+- Markov issues channel history reads. The delete-messages loop runs in the dispatcher itself (see [delete_messages.md](../cogs/delete_messages.md)).
 
 `MessageDispatcher` solves this with **one Redis-backed priority work queue per
 guild** (a lane: a sorted set, scored by priority and timestamp). A guild's lane is
@@ -211,7 +211,7 @@ Each dispatch type emits an OpenTelemetry span:
 
 | Metric | Description |
 |--------|-------------|
-| `heartbeat{background_job="message_dispatcher"}` | `1` while the worker pool is completing dequeue cycles ([loop health](monitoring/loop_health.md)) |
+| `heartbeat{background_job="message_dispatcher"}` | `1` while the worker pool is completing dequeue cycles ([loop health](../monitoring/loop_health.md)) |
 | `queue_depth{queue="dispatch", state="waiting"}` | Work items stored in the guild queues and not yet taken |
 | `queue_depth{queue="dispatch", state="held"}` | Guilds a worker is serving (one item in flight each) |
 | `queue_oldest_wait_seconds{queue="dispatch"}` | How long the longest-waiting item has waited. One stuck guild shows here while the depth stays small |
@@ -306,8 +306,8 @@ general:
 
 The bot pod's full config (`dispatch_http_url` alongside `database_http_url` and `commands_http_url`,
 the cog `include` list, etc.) isn't repeated here — see [HA
-architecture](./architecture.md#bot--cog-pod) for the complete example and
-[HA architecture](./architecture.md#docker-compose) for the full multi-pod setup.
+architecture](../architecture.md#bot--cog-pod) for the complete example and
+[HA architecture](../architecture.md#docker-compose) for the full multi-pod setup.
 
 ### Sharding
 

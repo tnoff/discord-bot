@@ -24,9 +24,9 @@ assumptions about this repo, it's stale; check the current tree instead.
 | Dispatcher entry-point — the `discord-dispatcher` process | `discord_dispatcher/cli/dispatcher.py` (registered as `discord-dispatcher`, a separate package, not a sibling module) |
 | `POSSIBLE_COGS` registry | `discord_gateway/cli/_lib/cog_registry.py` |
 | `CogHelperBase` + dispatch helpers | `discord_gateway/cogs/common.py` (see `DEVELOPMENT.md`'s Cog skeleton / Dispatch helpers sections). There is no separate `CogHelper` class with DB-session helpers — that was retired along with the bot's direct database connection; `CogHelperBase` takes an injected `dispatcher` and holds no database handle at all. |
-| `MessageDispatcher` worker | `discord_dispatcher/workers/message_dispatcher.py` (see `docs/message_dispatcher.md`) — its own package, not a module under the bot's |
+| `MessageDispatcher` worker | `discord_dispatcher/workers/message_dispatcher.py` (see `docs/pods/message_dispatcher.md`) — its own package, not a module under the bot's |
 | Dispatch protocols / interfaces | `discord_core/interfaces/dispatch_protocols.py` |
-| Music subsystem (cog + gateway-side helpers) | `discord_gateway/cogs/music.py` + `discord_gateway/cogs/music_helpers/` (see `docs/music/`) — download/search/broker/db-side pieces live in their own pods, see the project layout below |
+| Music subsystem (cog + gateway-side helpers) | `discord_gateway/cogs/music.py` + `discord_gateway/cogs/music_helpers/` (see `docs/cogs/music/`) — download/search/broker/db-side pieces live in their own pods, see the project layout below |
 | Config models (`GeneralConfig`, `IncludeConfig`, …) | `discord_core/utils/common.py` |
 | OTel naming enums, span/metric wrappers | `discord_core/utils/otel.py` (see `docs/monitoring/`) |
 | DB models (`BASE`-inheriting) | `discord_db/database.py` |
@@ -147,7 +147,7 @@ every other pod over HTTP via `HttpBrokerClient`
 (`can_evict_base`, `can_evict_request`, on `RedisBroker`) must succeed
 before you delete the underlying file — otherwise an in-flight or
 checked-out copy gets pulled out from under a consumer. Full design in
-`docs/music/media_broker.md`.
+`docs/cogs/music/media_broker.md`.
 
 ### Heartbeat gauge pattern
 
@@ -226,7 +226,7 @@ packages at the repo root, shared across all of them.
   `self.dispatch_delete(...)` instead of calling
   `async_retry_discord_message_command` directly. See
   `discord_gateway/cogs/common.py` for the full helper set and
-  `docs/message_dispatcher.md` for the underlying mechanism. There is no helper
+  `docs/pods/message_dispatcher.md` for the underlying mechanism. There is no helper
   that fetches an arbitrary Discord object: a callable cannot go through a
   guild's queue, so a fetch is a typed request such as `dispatch_channel_history`.
 - No cog in `discord_gateway` holds a database session or client — that pod has no DB

@@ -35,7 +35,7 @@ from ci._skippable_changes import (DOC_DIRS_READ_BY_TESTS, DOCS_READ_BY_TESTS, M
     # Prose no test reads skips tox, but not the cheap checks.
     (['docs/guide.md'], Skippable(everything=False, tests=True)),
     (['docs/images/basic_play.png'], Skippable(everything=False, tests=True)),
-    (['docs/music/media_broker.md', 'docs/monitoring/loop_health.md'], Skippable(everything=False, tests=True)),
+    (['docs/cogs/music/media_broker.md', 'docs/monitoring/loop_health.md'], Skippable(everything=False, tests=True)),
     (['README.md', 'AGENTS.md', 'LICENSE'], Skippable(everything=False, tests=True)),
     (['docs/guide.md', 'renovate.json'], Skippable(everything=False, tests=True)),
     # No generated block any more, so it is prose like the rest.

@@ -478,8 +478,8 @@ survive pod restarts.
 ## Redis key reference
 
 The dispatcher's Redis key patterns and priority scoring are documented once,
-in [Redis keys used by the dispatcher](message_dispatcher.md#redis-keys-used-by-the-dispatcher)
-and [Priority levels](message_dispatcher.md#priority-levels) — not repeated
+in [Redis keys used by the dispatcher](pods/message_dispatcher.md#redis-keys-used-by-the-dispatcher)
+and [Priority levels](pods/message_dispatcher.md#priority-levels) — not repeated
 here.
 
 ---
@@ -489,8 +489,8 @@ here.
 ### Dispatcher pod
 
 The dispatcher pod's own config fields and a full `discord.dispatcher.cnf`
-example are in [message_dispatcher.md's Configuration
-section](message_dispatcher.md#configuration) — not repeated here.
+example are in [pods/message_dispatcher.md's Configuration
+section](pods/message_dispatcher.md#configuration) — not repeated here.
 
 ### Redis connection: direct URL vs. Sentinel
 

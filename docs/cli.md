@@ -68,7 +68,7 @@ Each cog performs specific cleanup during `cog_unload()`:
   runs in the broker pod, not here
 - There is no message-sending loop or download-file loop to cancel any
   more — dispatch is HTTP-based (see
-  [Message dispatcher](message_dispatcher.md)) and downloads run in the
+  [Message dispatcher](pods/message_dispatcher.md)) and downloads run in the
   standalone `discord-downloader` pod. The gateway holds no client for the
   downloader or the search pod at all; it talks to the broker, the
   dispatcher, the db pod and the commands pod

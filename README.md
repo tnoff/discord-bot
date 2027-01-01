@@ -61,7 +61,7 @@ markov and delete-messages background loops run there too.
 `MessageDispatcher` is not one of the bot's cogs at all — it is the sole
 worker of the separate `discord-dispatcher` pod, which sends and edits
 Discord messages on the bot's behalf over HTTP. See
-[Message dispatcher](./docs/message_dispatcher.md).
+[Message dispatcher](./docs/pods/message_dispatcher.md).
 
 ## Additional docs
 
@@ -70,9 +70,9 @@ Discord messages on the bot's behalf over HTTP. See
 - [HA architecture](./docs/architecture.md) — what each of the seven pods does, how they talk to each other, and container runtime details (non-root user, volume permissions, debug builds)
 - [CLI and application lifecycle](./docs/cli.md)
 - [`CogHelperBase` reference (for developers)](./DEVELOPMENT.md#cog-skeleton)
-- [Message dispatcher](./docs/message_dispatcher.md)
-- [Message dispatcher](./docs/message_dispatcher.md) and [download bundle messages](./docs/music/bundles.md) — the dispatcher every pod uses, and the bundle the broker builds on it
+- [Message dispatcher](./docs/pods/message_dispatcher.md)
+- [Message dispatcher](./docs/pods/message_dispatcher.md) and [download bundle messages](./docs/cogs/music/bundles.md) — the dispatcher every pod uses, and the bundle the broker builds on it
 - [Monitoring and observability](./docs/monitoring/)
-- Music deep-dives: [overview](./docs/cogs/music.md), [media broker](./docs/music/media_broker.md), [flow](./docs/music/flow.md)
+- Music deep-dives: [overview](./docs/cogs/music.md), [media broker](./docs/cogs/music/media_broker.md), [flow](./docs/cogs/music/flow.md)
 - For setup, tests, and contributing: [DEVELOPMENT.md](./DEVELOPMENT.md)
 - For agent-specific guidance: [AGENTS.md](./AGENTS.md)

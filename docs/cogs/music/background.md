@@ -20,7 +20,7 @@ All loops run asynchronously and are managed by the Discord bot's event loop. Th
     on its own once a failing dependency comes back
   - Health reporting via `LoopHealth`, which drives both the loop's heartbeat
     gauge and the process's health-server probe — see
-    [Background Loop Health](../monitoring/loop_health.md)
+    [Background Loop Health](../../monitoring/loop_health.md)
   - Graceful shutdown handling
   - OpenTelemetry integration
 
@@ -141,7 +141,7 @@ an expired lease goes back to the line).
   window — under the Redis-backed worker the pop DELetes the request, so a
   restart mid-wait would lose it outright.
 - Slicing keeps each iteration short enough to re-arm
-  [loop health](../monitoring/loop_health.md); the full window outgrows the
+  [loop health](../../monitoring/loop_health.md); the full window outgrows the
   staleness default after four failures, and a loop that never returns inside
   its window fails the livenessProbe — restarting the pod over a rate limit that
   a restart cannot fix (and which, under Redis, is shared with every other
@@ -278,7 +278,7 @@ here is not run a second time.
 
 **Peer outages**: it polls the broker, so it passes `peer_unavailable` to the loop
 runner — a broker outage re-arms the health window instead of restarting the
-gateway. See [Background Loop Health](../monitoring/loop_health.md#peer-outages).
+gateway. See [Background Loop Health](../../monitoring/loop_health.md#peer-outages).
 
 **Shutdown Behavior**: Exits early when the shutdown event is set; unfinished
 intents are handed out again by the broker.
@@ -469,7 +469,7 @@ liveness — the task stays alive through failures so it can recover, and report
 
 The same value backs the health server's probe, so a wedged loop both fires the
 alert and fails the pod's liveness check. See
-[Background Loop Health](../monitoring/loop_health.md).
+[Background Loop Health](../../monitoring/loop_health.md).
 
 ---
 
