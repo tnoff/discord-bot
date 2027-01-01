@@ -5,8 +5,8 @@ import signal
 import pytest
 
 # RedisManager + the health server are constructed by the shared worker-pod
-# scaffolding now (cli/_lib/worker_pod.py), so that is where they are patched.
-from discord_core.cli._lib import worker_pod
+# scaffolding now (cli/_lib/pod_setup.py), so that is where they are patched.
+from discord_core.cli._lib import pod_setup
 from discord_core.cli._lib import common as cli_common
 from discord_core.exceptions import ExitEarlyException
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth, LoopStatus
@@ -60,11 +60,11 @@ def _patch_collaborators(mocker):
     '''Patch every constructor/helper run() touches; return the mocks.'''
     return {
         'setup_observability': mocker.patch.object(downloader_cli, 'setup_observability'),
-        'RedisManager': mocker.patch.object(worker_pod, 'RedisManager'),
+        'RedisManager': mocker.patch.object(pod_setup, 'RedisManager'),
         'HttpBrokerClient': mocker.patch.object(downloader_cli, 'HttpBrokerClient'),
         'RedisDownloadWorker': mocker.patch.object(downloader_cli, 'RedisDownloadWorker'),
         'DownloadHttpServer': mocker.patch.object(downloader_cli, 'DownloadHttpServer'),
-        'RedisPingHealthServer': mocker.patch.object(worker_pod, 'RedisPingHealthServer'),
+        'RedisPingHealthServer': mocker.patch.object(pod_setup, 'RedisPingHealthServer'),
         'DownloadMetrics': mocker.patch.object(downloader_cli, 'DownloadMetrics'),
         'build_exit_probe': mocker.patch.object(downloader_cli, 'build_exit_probe'),
         'run_downloader': mocker.patch.object(downloader_cli, 'run_downloader'),

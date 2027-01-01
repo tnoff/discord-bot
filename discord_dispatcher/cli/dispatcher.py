@@ -33,8 +33,8 @@ from discord_core.cli._lib.common import (
 )
 from discord_core.cli._lib.gateway import build_bot
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
+from discord_core.cli._lib.pod_setup import build_redis_health_server, require_redis_manager, server_bind
 from discord_core.clients.redis_client import RedisManager
-from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.pod_lifecycle import PodName
 
@@ -44,7 +44,6 @@ from discord_dispatcher.workers.delete_messages import DeleteMessagesConfig, Red
 from discord_dispatcher.workers.delete_schedule import RedisDeleteSchedule
 from discord_dispatcher.workers.dispatch_metrics import (DEFAULT_POLL_INTERVAL_SECONDS, DispatchMetrics,
                                                           LOOP_DISPATCH_METRICS)
-from discord_dispatcher.servers.dispatch_health_server import DispatchHealthServer
 from discord_dispatcher.servers.dispatch_server import DispatchHttpServer
 from discord_dispatcher.workers.message_dispatcher import MessageDispatcher
 
@@ -94,9 +93,9 @@ async def main_loop(bot: Bot, token: str, redis_manager: RedisManager, dispatche
     ))
 
 
-def run_bot(general_config: GeneralConfig, bot: Bot, redis_manager: RedisManager,
-            dispatcher: MessageDispatcher, health_server=None, dispatch_http_server=None,
-            metrics: DispatchMetrics | None = None):
+def run_dispatcher(general_config: GeneralConfig, bot: Bot, redis_manager: RedisManager,
+                   dispatcher: MessageDispatcher, health_server=None, dispatch_http_server=None,
+                   metrics: DispatchMetrics | None = None):
     '''Schedule main_loop on an existing event loop or start a new one.'''
     run_loop(main_loop(bot, require_discord_token(general_config), redis_manager, dispatcher,
                        health_server=health_server,
@@ -107,10 +106,7 @@ def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the dispatcher process.'''
     setup_observability(general_config, PodName.DISPATCHER)
 
-    if not (general_config.redis_url or general_config.redis_sentinel):
-        raise DiscordBotException('Redis required for dispatcher HA mode')
-
-    redis_manager = RedisManager.from_general_config(general_config)
+    redis_manager = require_redis_manager(general_config, 'dispatcher')
 
     bundle_store = RedisBundleStore(redis_manager)
     process_id = settings.get('general', {}).get('dispatch_process_id') or str(uuid.uuid4())
@@ -126,26 +122,14 @@ def run(settings: dict, general_config: GeneralConfig):
                                    delete_schedule=delete_schedule, delete_messages=delete_messages,
                                    delete_messages_lock=RedisScanLock(redis_manager))
 
-    cfg = settings.get('general', {}).get('dispatch_server', {})
-    # bandit B104: '0.0.0.0' default is intentional — bot pods reach the dispatcher across the docker/k8s network; override via dispatch_server.host config
-    dispatch_http_server = DispatchHttpServer(
-        dispatcher, work_queue,
-        host=cfg.get('host', '0.0.0.0'),  # nosec B104
-        port=int(cfg.get('port', 8082)),
-    )
+    host, port = server_bind(settings, 'dispatch_server', 8082)
+    dispatch_http_server = DispatchHttpServer(dispatcher, work_queue, host=host, port=port)
 
-    health_server = None
-    if general_config.monitoring and general_config.monitoring.health_server \
-            and general_config.monitoring.health_server.enabled:
-        health_server = DispatchHealthServer(
-            redis_manager,
-            port=general_config.monitoring.health_server.port,
-            bind_address=general_config.monitoring.health_server.bind_address,
-        )
+    health_server = build_redis_health_server(general_config, redis_manager, PodName.DISPATCHER.value)
 
-    run_bot(general_config, bot, redis_manager, dispatcher,
-            health_server=health_server, dispatch_http_server=dispatch_http_server,
-            metrics=DispatchMetrics(work_queue, delete_schedule))
+    run_dispatcher(general_config, bot, redis_manager, dispatcher,
+                   health_server=health_server, dispatch_http_server=dispatch_http_server,
+                   metrics=DispatchMetrics(work_queue, delete_schedule))
 
 
 if __name__ == '__main__':  # pragma: no cover

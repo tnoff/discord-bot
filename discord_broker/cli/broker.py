@@ -55,9 +55,11 @@ import click
 from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
+from discord_core.cli._lib.pod_setup import build_redis_health_server, require_redis_manager, server_bind
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.music_limits import music_limits
 from discord_core.utils.pod_lifecycle import PodName
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
 from discord_core.workers.redis_queues import RedisDownloadResultQueue
@@ -68,7 +70,6 @@ from discord_core.types.video_cache import MusicCacheConfig
 from discord_broker.clients.http_history_stores import HttpHistoryPlaylistStore, HttpPlayAnalyticsStore
 from discord_broker.clients.http_result_playlist_store import HttpResultPlaylistStore
 from discord_broker.clients.http_video_cache_store import HttpVideoCacheStore
-from discord_broker.servers.broker_health_server import BrokerHealthServer
 from discord_broker.servers.broker_server import BrokerHttpServer
 from discord_broker.workers.broker_registry import RedisBrokerRegistry
 from discord_broker.workers.download_result_claims import RESULT_WAKE_KEY, DownloadResultClaims
@@ -88,11 +89,6 @@ RETIRE_DRAIN_SECONDS = 20
 # How long the background jobs (the history worker, the metrics poller) get to finish the item they
 # hold once the shutdown event is set. Waited on side by side with the clean-ups above.
 TASK_DRAIN_SECONDS = 20
-
-# Mirror of MusicGeneralConfig.message_delete_after (discord_bot/cogs/music.py).
-# Duplicated rather than imported: cogs.music drags the whole cog import chain
-# (discord.py, spotipy, yt-dlp) into this slim process.
-DEFAULT_MESSAGE_DELETE_AFTER = 300
 
 
 @click.command()
@@ -264,7 +260,7 @@ def run_broker(broker_server: BrokerHttpServer, health_server, redis_manager: Re
 def run(settings: dict, general_config: GeneralConfig):
     '''Entry point for the standalone broker process.'''
     setup_observability(general_config, PodName.BROKER)
-    redis_manager = RedisManager.from_general_config(general_config)
+    redis_manager = require_redis_manager(general_config, 'broker')
     registry = RedisBrokerRegistry(redis_manager)
 
     general_settings = settings.get('general', {})
@@ -272,7 +268,7 @@ def run(settings: dict, general_config: GeneralConfig):
     bucket_name = music_settings.get('storage', {}).get('bucket_name')
     cache_bucket_name = music_settings.get('storage', {}).get('cache_bucket_name')
     download_cfg = music_settings.get('download', {})
-    music_general_cfg = music_settings.get('general', {})
+    limits = music_limits(music_settings)
 
     database_http_url = general_settings.get('database_http_url')
     video_cache = _build_video_cache(download_cfg.get('cache', {}), database_http_url,
@@ -307,9 +303,7 @@ def run(settings: dict, general_config: GeneralConfig):
         # summary neither expires nor gets dropped from the dispatcher's store.
         # The in-process path (cogs/music.py) has always passed this; the
         # standalone broker never did, so the fix that added it was a no-op in HA.
-        message_delete_after=int(
-            music_general_cfg.get('message_delete_after', DEFAULT_MESSAGE_DELETE_AFTER)
-        ),
+        message_delete_after=limits.message_delete_after,
     )
 
     # The per-guild player queue, and the play-order message it keeps up to date through the same
@@ -325,7 +319,7 @@ def run(settings: dict, general_config: GeneralConfig):
             guild_queues,
             HttpHistoryPlaylistStore(database_http_url),
             HttpPlayAnalyticsStore(database_http_url),
-            max_size=int(music_settings.get('playlist', {}).get('server_playlist_max_size', 64)),
+            max_size=limits.server_playlist_max_size,
         )
     else:
         logger.warning(
@@ -352,27 +346,20 @@ def run(settings: dict, general_config: GeneralConfig):
         broker, guild_queue, gateway_intents,
         HttpResultPlaylistStore(database_http_url)
         if database_http_url else None,
-        queue_max_size=int(music_settings.get('player', {}).get('queue_max_size', 128)),
-        server_playlist_max_size=int(music_settings.get('playlist', {}).get('server_playlist_max_size', 64)))
+        queue_max_size=limits.queue_max_size,
+        server_playlist_max_size=limits.server_playlist_max_size)
 
-    broker_cfg = general_settings.get('broker_server', {})
+    host, port = server_bind(settings, 'broker_server', 8081)
     broker_server = BrokerHttpServer(
         broker,
-        host=broker_cfg.get('host', '0.0.0.0'),  # nosec B104
-        port=int(broker_cfg.get('port', 8081)),
+        host=host,
+        port=port,
         result_queue=result_queue,
         guild_queue=guild_queue,
         gateway_intents=gateway_intents,
     )
 
-    health_server = None
-    if (general_config.monitoring and general_config.monitoring.health_server
-            and general_config.monitoring.health_server.enabled):
-        health_server = BrokerHealthServer(
-            redis_manager,
-            port=general_config.monitoring.health_server.port,
-            bind_address=general_config.monitoring.health_server.bind_address,
-        )
+    health_server = build_redis_health_server(general_config, redis_manager, PodName.BROKER.value)
 
     run_broker(broker_server, health_server, redis_manager, broker_metrics,
                video_cache=video_cache, history_worker=history_worker, guild_queue=guild_queue,

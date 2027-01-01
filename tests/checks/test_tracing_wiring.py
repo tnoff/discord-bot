@@ -17,7 +17,7 @@ pass just as well against a toggle that is never read.
 '''
 
 
-from discord_core.cli._lib import worker_pod
+from discord_core.cli._lib import pod_setup
 from discord_core.utils.common import GeneralConfig
 
 from discord_db.cli import database as database_cli
@@ -101,8 +101,8 @@ def test_db_pod_entrypoint_defaults_to_suppressed(mocker, fake_engine):  # pylin
 def _run_downloader(mocker, general_config):
     '''Run cli.downloader with the outside world patched; return the worker kwargs.'''
     mocker.patch.object(downloader_cli, 'setup_observability')
-    mocker.patch.object(worker_pod, 'RedisManager')
-    mocker.patch.object(worker_pod, 'RedisPingHealthServer')
+    mocker.patch.object(pod_setup, 'RedisManager')
+    mocker.patch.object(pod_setup, 'RedisPingHealthServer')
     mocker.patch.object(downloader_cli, 'HttpBrokerClient')
     mocker.patch.object(downloader_cli, 'DownloadHttpServer')
     mocker.patch.object(downloader_cli, 'DownloadMetrics')

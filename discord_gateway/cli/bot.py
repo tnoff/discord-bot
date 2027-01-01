@@ -163,7 +163,7 @@ async def main_loop(bot: Bot, cog_list: list, token: str, health_server=None, cl
     ))
 
 
-def run_bot(general_config: GeneralConfig, bot: Bot, cog_list: list, health_server=None, closers=None):
+def run_gateway(general_config: GeneralConfig, bot: Bot, cog_list: list, health_server=None, closers=None):
     '''Schedule main_loop on an existing event loop or start a new one.'''
     run_loop(main_loop(bot, cog_list, require_discord_token(general_config), health_server=health_server,
                        closers=closers))
@@ -206,9 +206,9 @@ def run(settings: dict, general_config: GeneralConfig):
 
     register_on_ready(bot, general_config, logger)
     register_lifecycle_ready(bot)
-    run_bot(general_config, bot, cog_list,
-            health_server=setup_health_server(bot, general_config),
-            closers=[http_dispatcher.close, *cog_client_closers(cog_list)])
+    run_gateway(general_config, bot, cog_list,
+                health_server=setup_health_server(bot, general_config),
+                closers=[http_dispatcher.close, *cog_client_closers(cog_list)])
 
 
 if __name__ == '__main__':  # pragma: no cover

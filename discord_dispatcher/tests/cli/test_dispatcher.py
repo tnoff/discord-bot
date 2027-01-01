@@ -11,7 +11,7 @@ from yaml import dump
 from discord_dispatcher.cli.dispatcher import main as dispatcher_main
 from discord_dispatcher.cli.dispatcher import main_loop as dispatcher_main_loop
 from discord_dispatcher.cli.dispatcher import run as dispatcher_run
-from discord_dispatcher.cli.dispatcher import run_bot as dispatcher_run_bot
+from discord_dispatcher.cli.dispatcher import run_dispatcher as dispatcher_run_bot
 from discord_dispatcher.cli.dispatcher import run_loop as dispatcher_run_loop
 from discord_dispatcher.workers.delete_messages import RedisScanLock
 from discord_dispatcher.workers.dispatch_metrics import DEFAULT_POLL_INTERVAL_SECONDS, DispatchMetrics, LOOP_DISPATCH_METRICS
@@ -169,7 +169,7 @@ async def test_main_loop_walks_the_pod_lifecycle(sigterm):
 
 
 def test_dispatcher_run_bot_schedules_main_loop(mocker):
-    '''dispatcher.run_bot schedules main_loop on the event loop via run_loop().'''
+    '''dispatcher.run_dispatcher schedules main_loop on the event loop via run_loop().'''
     mock_run_loop = mocker.patch('discord_dispatcher.cli.dispatcher.run_loop')
 
     general_config = MagicMock()
@@ -188,7 +188,7 @@ def test_dispatcher_run_bot_schedules_main_loop(mocker):
 
 @pytest.mark.asyncio
 async def test_dispatcher_main_with_health_server(mocker):
-    '''DispatchHealthServer is instantiated by the dispatcher entry-point when health_server.enabled is true.'''
+    '''The health server is built by the dispatcher entry-point when health_server.enabled is true.'''
     with NamedTemporaryFile(suffix='.yml') as temp_config:
         config_data = {
             'general': {
@@ -203,8 +203,8 @@ async def test_dispatcher_main_with_health_server(mocker):
         with open(temp_config.name, 'w', encoding='utf-8') as writer:
             dump(config_data, writer)
         result = await invoke_main_with_health_server(
-            mocker, dispatcher_main, temp_config.name, 'discord_dispatcher.cli.dispatcher.DispatchHealthServer',
-            extra_patches=('discord_dispatcher.cli.dispatcher.run_bot',))
+            mocker, dispatcher_main, temp_config.name, 'discord_core.cli._lib.pod_setup.RedisPingHealthServer',
+            extra_patches=('discord_dispatcher.cli.dispatcher.run_dispatcher',))
         assert result.exception is None
 
 
@@ -216,7 +216,7 @@ def test_dispatcher_run_raises_when_redis_url_missing():
 
 def _run_with_delete_messages(mocker, section):
     '''Run the entrypoint's `run` on a config with the given delete_messages section (None: no section).'''
-    mocker.patch('discord_dispatcher.cli.dispatcher.run_bot')
+    mocker.patch('discord_dispatcher.cli.dispatcher.run_dispatcher')
     mocker.patch('discord_dispatcher.cli.dispatcher.setup_observability')
     mocker.patch('discord_core.cli._lib.gateway.Bot', side_effect=fake_bot_yielder(guilds=[]))
     message_dispatcher = mocker.patch('discord_dispatcher.cli.dispatcher.MessageDispatcher')
@@ -251,13 +251,13 @@ def test_dispatcher_run_refuses_a_delete_messages_section_without_channels(mocke
 
 def test_dispatcher_run_hands_the_pod_its_depth_poller(mocker):
     '''run() builds the metrics over the pod's own queue and delete schedule.'''
-    run_bot = mocker.patch('discord_dispatcher.cli.dispatcher.run_bot')
+    run_dispatcher = mocker.patch('discord_dispatcher.cli.dispatcher.run_dispatcher')
     mocker.patch('discord_dispatcher.cli.dispatcher.setup_observability')
     mocker.patch('discord_core.cli._lib.gateway.Bot', side_effect=fake_bot_yielder(guilds=[]))
     mocker.patch('discord_dispatcher.cli.dispatcher.MessageDispatcher')
     settings = {'general': {'discord_token': 'foo', 'redis_url': 'redis://localhost:6379/0'}}
     dispatcher_run(settings, GeneralConfig.model_validate(settings['general']))
-    assert isinstance(run_bot.call_args.kwargs['metrics'], DispatchMetrics)
+    assert isinstance(run_dispatcher.call_args.kwargs['metrics'], DispatchMetrics)
 
 
 def test_dispatcher_entrypoint_runs_its_loop_beside_the_lag_monitor():
@@ -267,7 +267,7 @@ def test_dispatcher_entrypoint_runs_its_loop_beside_the_lag_monitor():
 
 def _work_queue_call_of_run(mocker, general):
     '''Run the entrypoint's `run` with the general section and return how it built its RedisWorkQueue.'''
-    mocker.patch('discord_dispatcher.cli.dispatcher.run_bot')
+    mocker.patch('discord_dispatcher.cli.dispatcher.run_dispatcher')
     mocker.patch('discord_dispatcher.cli.dispatcher.setup_observability')
     mocker.patch('discord_core.cli._lib.gateway.Bot', side_effect=fake_bot_yielder(guilds=[]))
     mocker.patch('discord_dispatcher.cli.dispatcher.MessageDispatcher')

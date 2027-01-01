@@ -28,11 +28,12 @@ import click
 from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
-from discord_core.cli._lib.worker_pod import build_redis_health_server, require_redis_manager
+from discord_core.cli._lib.pod_setup import build_redis_health_server, require_redis_manager, server_bind
 from discord_core.clients.redis_client import RedisManager
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
+from discord_core.utils.music_limits import music_limits
 from discord_core.utils.pod_lifecycle import PodName
 from discord_core.utils.player_queue import PlayerQueue
 from discord_core.utils.track_queuer import TrackQueuer
@@ -123,6 +124,14 @@ async def main_loop(http_server: CommandsHttpServer, executor: CommandExecutor, 
     ))
 
 
+def run_commands(http_server: CommandsHttpServer, executor: CommandExecutor, teardown: GuildTeardown,
+                 redis_manager: RedisManager, metrics: CommandMetrics, health_server=None, dispatcher=None,
+                 closers=None):
+    '''Schedule main_loop on an existing event loop or start a new one.'''
+    run_loop(main_loop(http_server, executor, teardown, redis_manager, metrics, health_server=health_server,
+                       dispatcher=dispatcher, closers=closers))
+
+
 def _music_url(music: dict, client: str) -> str:
     '''The url of one of the music pod's peers, which the music commands cannot run without.'''
     url = music.get(client, {}).get('url')
@@ -157,9 +166,7 @@ def run(settings: dict, general_config: GeneralConfig):
     media_search_client = HttpMediaSearchClient(
         _music_url(music, 'media_search_client'))
 
-    message_delete_after = music.get('general', {}).get('message_delete_after', 300)
-    server_playlist_max_size = music.get('playlist', {}).get('server_playlist_max_size', 64)
-    queue_max_size = music.get('player', {}).get('queue_max_size', 128)
+    message_delete_after, server_playlist_max_size, queue_max_size = music_limits(music)
 
     player_gateway = BrokerPlayerGateway(
         broker_client, PlayerQueue(broker_client, TrackQueuer(broker_client, logger, queue_max_size)))
@@ -172,7 +179,7 @@ def run(settings: dict, general_config: GeneralConfig):
     role_commands = RoleCommands(reply, dispatcher, RoleConfig.model_validate(settings.get('role', {})).model_dump())
     # The shared 'main' logger, the one that ships to Loki: the executor's own default logger does not, and
     # its warnings about a command cut off at shutdown are the ones worth seeing.
-    redis_manager = require_redis_manager(general_config, 'the commands pod')
+    redis_manager = require_redis_manager(general_config, 'commands')
     claims = CommandClaims(redis_manager, uuid4().hex)
     metrics = CommandMetrics(claims)
 
@@ -182,20 +189,15 @@ def run(settings: dict, general_config: GeneralConfig):
     executor = CommandExecutor(build_handlers(reply, logger, markov_store, markov_reject_list,
                                               playlist, music_commands, role_commands), claims, notify, logger=logger)
     teardown = GuildTeardown(download_client, youtube_music_search_client, broker_client, enqueuer, claims, logger)
-    cfg = settings.get('general', {}).get('commands_server', {})
-    # bandit B104: '0.0.0.0' default is intentional — the gateway reaches this pod across the docker/k8s network; override via commands_server.host config
-    http_server = CommandsHttpServer(
-        executor, teardown,
-        host=cfg.get('host', '0.0.0.0'),  # nosec B104
-        port=int(cfg.get('port', 8086)),
-    )
+    host, port = server_bind(settings, 'commands_server', 8086)
+    http_server = CommandsHttpServer(executor, teardown, host=host, port=port)
 
     health_server = build_redis_health_server(general_config, redis_manager, PodName.COMMANDS.value)
 
     closers = [markov_store.close, playlist_store.close, analytics_store.close, broker_client.close,
                download_client.close, youtube_music_search_client.close, media_search_client.close]
-    run_loop(main_loop(http_server, executor, teardown, redis_manager, metrics, health_server=health_server,
-                       dispatcher=dispatcher, closers=closers))
+    run_commands(http_server, executor, teardown, redis_manager, metrics, health_server=health_server,
+                 dispatcher=dispatcher, closers=closers)
 
 
 if __name__ == '__main__':  # pragma: no cover

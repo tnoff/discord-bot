@@ -16,7 +16,7 @@ Entry point: `discord_broker/cli/broker.py`.
 | `PodSpec` field | The broker's |
 |---|---|
 | `redis_manager` | started first, closed last |
-| `health_server` | `BrokerHealthServer`, when `monitoring.health_server.enabled` |
+| `health_server` | `RedisPingHealthServer`, when `monitoring.health_server.enabled` |
 | `servers` | `BrokerHttpServer` on 8081 (`general.broker_server`) |
 | `workers` | `broker_metrics`, `history_worker` (needs the db URL) and `download_result_worker` |
 | `after_drain` | waits for queue-bucket clean-ups (20 s budget) |
@@ -50,7 +50,7 @@ The clients stay open through the drain because a finishing item reports through
 
 ## Health
 
-`BrokerHealthServer` is a `RedisPingHealthServer` ([Health server](../monitoring/health_server.md)). All three workers are
+The health server is a `RedisPingHealthServer` ([Health server](../monitoring/health_server.md)). All three workers are
 watched, so a stalled one fails `/health` and the pod is restarted; the metrics poller has a slow-cadence window.
 
 ## Configuration

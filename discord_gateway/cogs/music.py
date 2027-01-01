@@ -20,6 +20,7 @@ from discord_core.cli._lib.pod_runner import Worker
 from discord_core.exceptions import CogMissingRequiredArg, DiscordBotException, ExitEarlyException
 from discord_core.utils.common import is_peer_unavailable, rm_tree, return_loop_runner
 from discord_core.utils.discord_context import DiscordContextNaming
+from discord_core.utils.music_limits import DEFAULT_MESSAGE_DELETE_AFTER, DEFAULT_QUEUE_MAX_SIZE
 from discord_core.utils.otel import async_otel_span_wrapper, AttributeNaming, METER_PROVIDER, create_observable_gauge, publish_worker_health
 from discord_core.clients.http_broker_client import HttpBrokerClient
 from discord_core.interfaces.broker_client_protocol import BrokerClient
@@ -44,11 +45,11 @@ NUMBER_REGEX = r'.*(?P<number>[0-9]+).*'
 # Pydantic config models
 class MusicGeneralConfig(BaseModel):
     '''General music configuration'''
-    message_delete_after: int = 300
+    message_delete_after: int = DEFAULT_MESSAGE_DELETE_AFTER
 
 class MusicPlayerConfig(BaseModel):
     '''Music player configuration'''
-    queue_max_size: int = Field(default=128, ge=1)
+    queue_max_size: int = Field(default=DEFAULT_QUEUE_MAX_SIZE, ge=1)
     disconnect_timeout: int = Field(default=900, ge=1)
     inactive_voice_channel_timeout: int = Field(default=180, ge=1)
     player_dir_path: Optional[str] = None

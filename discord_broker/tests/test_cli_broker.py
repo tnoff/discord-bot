@@ -39,7 +39,7 @@ def _patch_run_deps(mocker, video_cache=None):
     '''Patch every heavy dependency cli.broker.run touches; return the mocks.'''
     return {
         'observability': mocker.patch('discord_broker.cli.broker.setup_observability'),
-        'redis_manager': mocker.patch('discord_broker.cli.broker.RedisManager', return_value=MagicMock()),
+        'redis_manager': mocker.patch('discord_core.cli._lib.pod_setup.RedisManager', return_value=MagicMock()),
         'registry': mocker.patch('discord_broker.cli.broker.RedisBrokerRegistry', return_value=MagicMock()),
         'result_queue': mocker.patch('discord_broker.cli.broker.RedisDownloadResultQueue', return_value=MagicMock()),
         'waking_queue': mocker.patch('discord_broker.cli.broker.WakingResultQueue', return_value=MagicMock()),
@@ -61,7 +61,7 @@ def _patch_run_deps(mocker, video_cache=None):
                                          return_value=MagicMock()),
         'intents': mocker.patch('discord_broker.cli.broker.GatewayIntentRegistry', return_value=MagicMock()),
         'server': mocker.patch('discord_broker.cli.broker.BrokerHttpServer', return_value=MagicMock()),
-        'health': mocker.patch('discord_broker.cli.broker.BrokerHealthServer', return_value=MagicMock()),
+        'health': mocker.patch('discord_core.cli._lib.pod_setup.RedisPingHealthServer', return_value=MagicMock()),
         'run_broker': mocker.patch('discord_broker.cli.broker.run_broker'),
     }
 

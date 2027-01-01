@@ -384,9 +384,14 @@ def _is_scaffolding(module: str) -> bool:
 #: types.media_request, types.search and utils.discord_utils left it with #1571: the db pod reached them only through
 #: the video-cache catalog (a MediaDownload in, a MediaDownload out), which is gone, so it is the one image that no
 #: longer imports them. Leaving is the good direction.
+#:
+#: cli._lib.pod_setup arrived with #1654's adoption in the pods: every pod now reads its health-server block and its
+#: bind address through it, and the seven run on one shared setup is the point. It reaches servers.redis_health_server
+#: for the Redis pod pings; redis was already in every image through the runner, so no image gains a dependency.
 ALL_IMAGES = frozenset({
     'discord_core.cli._lib.common',
     'discord_core.cli._lib.pod_runner',
+    'discord_core.cli._lib.pod_setup',
     'discord_core.clients.http_client_base',
     'discord_core.clients.redis_client',
     'discord_core.cogs.music_helpers.common',
@@ -395,6 +400,7 @@ ALL_IMAGES = frozenset({
     'discord_core.routes.route',
     'discord_core.routes.versions',
     'discord_core.servers.health_server_base',
+    'discord_core.servers.redis_health_server',
     'discord_core.utils.circuit_breaker',
     'discord_core.utils.common',
     'discord_core.utils.gc_census',

@@ -8,13 +8,10 @@ stops) is in [Pods](../pods/common.md); this page is the health server itself.
 | Pod | Class | What it checks |
 |---|---|---|
 | `discord-gateway` | `HealthServer` (`discord_gateway/servers/health_server.py`) | Discord connection (`is_ready` and not closed) + background-loop health. **No peer probes** |
-| `discord-dispatcher` | `DispatchHealthServer` (`discord_dispatcher/servers/dispatch_health_server.py`) | `RedisPingHealthServer`, named for the dispatcher |
-| `discord-broker` | `BrokerHealthServer` (`discord_broker/servers/broker_health_server.py`) | `RedisPingHealthServer`, named for the broker |
-| `discord-commands`, `discord-downloader`, `discord-search` | `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`), built by `build_redis_health_server` in `discord_core/cli/_lib/worker_pod.py` | Redis `PING` (both probes) plus background-loop health |
+| `discord-dispatcher`, `discord-broker`, `discord-commands`, `discord-downloader`, `discord-search` | `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`), built by `build_redis_health_server` in `discord_core/cli/_lib/pod_setup.py`, which names it for the pod | Redis `PING` (both probes) plus background-loop health |
 | `discord-db` | `DatabasePingHealthServer` (`discord_db/servers/database_health_server.py`) | Database `SELECT 1` (postgres or SQLite) |
 
-The dispatcher and broker classes add nothing to `RedisPingHealthServer` except the pod name, so what is said of the
-Redis-backed pods below holds for all five.
+Those five pods share one class, told only its pod name, so what is said of the Redis-backed pods below holds for all five.
 
 ## Probes
 
@@ -78,9 +75,8 @@ key, and the payload carries no per-peer keys.
 ## Redis-backed pods (`discord-dispatcher`, `discord-broker`, `discord-commands`, `discord-downloader`, `discord-search`)
 
 These five pods share `RedisPingHealthServer` (`discord_core/servers/redis_health_server.py`).
-It is identical across them and checks no Discord or HTTP-peer state; the commands, downloader and search pods build it
-via `discord_core/cli/_lib/worker_pod.py`'s `build_redis_health_server`, the
-dispatcher and broker build their one-line subclasses directly in their own `cli/*.py`. A failed ping puts
+It is identical across them and checks no Discord or HTTP-peer state; every one builds it
+via `discord_core/cli/_lib/pod_setup.py`'s `build_redis_health_server`. A failed ping puts
 `"redis": "unavailable"` in the body.
 
 ### Configuration
