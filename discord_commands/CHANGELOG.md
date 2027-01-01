@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.47] - 2027-01-01
+
+### Changed
+
+- Point the docstrings and comments at the cog docs under docs/cogs/ (the per-cog pages moved there); no behaviour change.
+
 ## [0.23.46] - 2026-12-31
 
 ### Changed

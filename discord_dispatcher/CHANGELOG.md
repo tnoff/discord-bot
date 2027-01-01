@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.26] - 2027-01-01
+
+### Changed
+
+- Point the docstrings and comments at the delete-messages page under docs/cogs/ (it moved there); no behaviour change.
+
 ## [3.5.25] - 2026-12-31
 
 ### Changed
