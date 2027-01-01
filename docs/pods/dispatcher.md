@@ -42,11 +42,11 @@ and an item a dead worker had in flight (delivery is at-least-once).
 | STARTING | Redis starts; the bot logs in; the dispatcher recovers stranded work and starts its tasks; the servers bind |
 | RUNNING | the HTTP server and the health server are accepting. There is no `on_ready`: logged in with the server up is as ready as this pod gets |
 | DRAINING | the HTTP server refuses new requests; `MessageDispatcher.start_draining` makes the workers dequeue no more, and each finishes the item it is on |
-| after the drain | `MessageDispatcher.stop` flushes the accepted-but-unqueued enqueues (5 s budget), waits for the workers (30 s, then cancels them), and cancels the sweeper and the scan |
+| after the drain | `MessageDispatcher.stop` waits for the workers (30 s, then cancels them), and cancels the sweeper and the scan |
 | CLOSING | the bot is closed, then Redis |
 
-The order is the point. A request the server accepted is a 202 for work `send_message` fires into a detached task, so
-`stop` has to flush those after the last request has landed and before Redis closes, and the bot has to stay logged in
+The order is the point. A 202 from the server means the item is already in the work queue (the handler awaits the write
+before it answers), so the drain of in-flight requests is all the flushing there is, and the bot has to stay logged in
 because the item a worker finishes sends through it. A worker cancelled at the end of its budget puts its item back
 itself. What the sweeper had claimed is picked up by the next pod when the lease runs out.
 

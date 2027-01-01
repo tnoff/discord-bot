@@ -12,6 +12,7 @@ from discord.errors import DiscordServerError, Forbidden, NotFound
 
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import CogMissingRequiredArg
+from discord_core.utils import otel
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.workers.redis_queues import RedisWorkQueue
 
@@ -186,54 +187,23 @@ async def test_stop_cancels_stuck_workers(mocker):
 
 
 # ---------------------------------------------------------------------------
-# Fire-and-forget enqueue tracking
+# A request is answered once its item is queued
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_spawn_enqueue_tracks_then_releases_the_task():
+async def test_send_message_returns_only_once_the_item_is_in_the_work_queue(fake_context):
     '''
-    Detached enqueues are held in a strong-referenced set until they finish.
+    The 202 means queued: nothing is left in flight behind it.
 
-    The event loop only weakly references a running task, so an untracked one
-    can be garbage-collected mid-flight — and stop() would have nothing to wait
-    on. The done-callback keeps the set from growing without bound.
-    '''
-    dispatcher = make_dispatcher()
-    started = asyncio.Event()
-    release = asyncio.Event()
-
-    async def _slow_enqueue():
-        started.set()
-        await release.wait()
-
-    dispatcher._spawn_enqueue(_slow_enqueue())  # pylint: disable=protected-access
-    await started.wait()
-    assert len(dispatcher._enqueue_tasks) == 1  # pylint: disable=protected-access
-
-    release.set()
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
-    assert not dispatcher._enqueue_tasks  # pylint: disable=protected-access
-
-
-@pytest.mark.asyncio
-async def test_stop_flushes_accepted_enqueues_into_the_work_queue(fake_context):
-    '''
-    Work accepted by send_message reaches the queue even if stop() lands first.
-
-    send_message returns immediately behind a 202, so an enqueue still in flight
-    at shutdown is work the caller already believes succeeded. Redis is still
-    open at this point in stop(), so flushing keeps it recoverable.
+    A caller that waits for the answer before its next call is ordered behind this one, which only holds if the
+    item already has its place in the queue when the call returns. Nothing is yielded to between the call and
+    the read.
     '''
     dispatcher = make_dispatcher()
     channel = fake_context['channel']
     guild_id = fake_context['guild'].id
 
-    dispatcher.send_message(guild_id, channel.id, 'hello')
-    # Deliberately do NOT yield here — the enqueue task has not run yet, which is
-    # exactly the race a rolling update hits. Before stop() flushed them, this
-    # item was lost when the loop tore down.
-    await dispatcher.stop()
+    await dispatcher.send_message(guild_id, channel.id, 'hello')
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
     assert not q.empty()
@@ -243,23 +213,17 @@ async def test_stop_flushes_accepted_enqueues_into_the_work_queue(fake_context):
 
 
 @pytest.mark.asyncio
-async def test_stop_warns_when_enqueue_flush_times_out(mocker):
-    '''A wedged enqueue is reported as lost rather than silently swallowed.'''
+async def test_sends_awaited_one_after_another_come_out_in_that_order(fake_context):
+    '''Each call is queued before the next begins, so the pages of one reply are served in order.'''
     dispatcher = make_dispatcher()
-    mocker.patch('discord_dispatcher.workers.message_dispatcher._ENQUEUE_DRAIN_TIMEOUT_SECONDS', 0.05)
+    channel = fake_context['channel']
+    guild_id = fake_context['guild'].id
 
-    async def _blocking():
-        await asyncio.sleep(9999)
+    for page in ('page 1', 'page 2', 'page 3'):
+        await dispatcher.send_message(guild_id, channel.id, page)
 
-    dispatcher._spawn_enqueue(_blocking())  # pylint: disable=protected-access
-    await asyncio.sleep(0)
-
-    await dispatcher.stop()
-
-    # caplog is unreliable on discord_bot.* (propagate=False), so assert the
-    # behavioural outcome: stop() returned rather than hanging on the wedged
-    # enqueue, and the task was left pending rather than awaited forever.
-    assert not dispatcher._worker_tasks  # pylint: disable=protected-access
+    served = [(await dispatcher._work_queue.dequeue(timeout=0.1))[1]['content'] for _ in range(3)]  # pylint: disable=protected-access
+    assert served == ['page 1', 'page 2', 'page 3']
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +237,7 @@ async def test_send_message_enqueues_to_work_queue(fake_context):
     channel = fake_context['channel']
     guild_id = fake_context['guild'].id
 
-    dispatcher.send_message(guild_id, channel.id, 'hello')
+    await dispatcher.send_message(guild_id, channel.id, 'hello')
     await asyncio.sleep(0)
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
@@ -292,7 +256,7 @@ async def test_delete_message_enqueues_to_work_queue(fake_context):
     channel = fake_context['channel']
     guild_id = fake_context['guild'].id
 
-    dispatcher.delete_message(guild_id, channel.id, 12345)
+    await dispatcher.delete_message(guild_id, channel.id, 12345)
     await asyncio.sleep(0)
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
@@ -310,9 +274,9 @@ async def test_delete_message_for_the_same_message_collapses_to_one_queue_entry(
     channel = fake_context['channel']
     guild_id = fake_context['guild'].id
 
-    dispatcher.delete_message(guild_id, channel.id, 12345)
-    dispatcher.delete_message(guild_id, channel.id, 12345)
-    dispatcher.delete_message(guild_id, channel.id, 54321)
+    await dispatcher.delete_message(guild_id, channel.id, 12345)
+    await dispatcher.delete_message(guild_id, channel.id, 12345)
+    await dispatcher.delete_message(guild_id, channel.id, 54321)
     await asyncio.sleep(0)
     await asyncio.sleep(0)
 
@@ -321,7 +285,7 @@ async def test_delete_message_for_the_same_message_collapses_to_one_queue_entry(
 
 
 @pytest.mark.asyncio
-async def test_spawn_enqueue_bounds_concurrent_enqueues(mocker):
+async def test_enqueue_bounds_concurrent_enqueues(mocker):
     '''Only _ENQUEUE_CONCURRENCY enqueues run at once; the rest wait for a slot.'''
     mocker.patch('discord_dispatcher.workers.message_dispatcher._ENQUEUE_CONCURRENCY', 2)
     dispatcher = make_dispatcher()
@@ -336,22 +300,20 @@ async def test_spawn_enqueue_bounds_concurrent_enqueues(mocker):
         await release.wait()
         running -= 1
 
-    for _ in range(6):
-        dispatcher._spawn_enqueue(_enqueue())  # pylint: disable=protected-access
+    calls = asyncio.gather(*(dispatcher._enqueue(_enqueue()) for _ in range(6)))  # pylint: disable=protected-access
     for _ in range(5):
         await asyncio.sleep(0)
     assert peak == 2
     release.set()
-    await dispatcher._flush_enqueue_tasks()  # pylint: disable=protected-access
+    await calls
     assert peak == 2
     assert running == 0
 
 
 @pytest.mark.asyncio
-async def test_spawn_enqueue_logs_a_failed_enqueue_and_keeps_going(mocker):
-    '''A failing enqueue (e.g. Redis MaxConnectionsError) is logged, not left as an unretrieved task error.'''
+async def test_a_failed_enqueue_is_raised_to_the_caller_and_the_next_one_still_runs():
+    '''A Redis failure is the request's 5xx (for the client to retry), not a drop behind a 202.'''
     dispatcher = make_dispatcher()
-    dispatcher.logger = mocker.MagicMock()
     done = []
 
     async def _boom():
@@ -360,13 +322,11 @@ async def test_spawn_enqueue_logs_a_failed_enqueue_and_keeps_going(mocker):
     async def _ok():
         done.append(True)
 
-    dispatcher._spawn_enqueue(_boom())  # pylint: disable=protected-access
-    dispatcher._spawn_enqueue(_ok())  # pylint: disable=protected-access
-    await dispatcher._flush_enqueue_tasks()  # pylint: disable=protected-access
+    with pytest.raises(ConnectionError):
+        await dispatcher._enqueue(_boom())  # pylint: disable=protected-access
+    await dispatcher._enqueue(_ok())  # pylint: disable=protected-access
 
-    assert dispatcher.logger.error.call_count == 1
     assert done == [True]
-    assert not dispatcher._enqueue_tasks  # pylint: disable=protected-access
 
 
 @pytest.mark.asyncio
@@ -377,7 +337,7 @@ async def test_update_mutable_enqueues_unique_high_priority(fake_context):
     guild_id = fake_context['guild'].id
     key = f'play_order-{guild_id}'
 
-    dispatcher.update_mutable(key, guild_id, ['line1'], channel.id)
+    await dispatcher.update_mutable(key, guild_id, ['line1'], channel.id)
     await asyncio.sleep(0)
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
@@ -396,9 +356,9 @@ async def test_update_mutable_dedup_same_key(fake_context):
     guild_id = fake_context['guild'].id
     key = f'play_order-{guild_id}'
 
-    dispatcher.update_mutable(key, guild_id, ['line1'], channel.id)
-    dispatcher.update_mutable(key, guild_id, ['line2'], channel.id)
-    dispatcher.update_mutable(key, guild_id, ['line3'], channel.id)
+    await dispatcher.update_mutable(key, guild_id, ['line1'], channel.id)
+    await dispatcher.update_mutable(key, guild_id, ['line2'], channel.id)
+    await dispatcher.update_mutable(key, guild_id, ['line3'], channel.id)
     await asyncio.sleep(0)
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
@@ -413,7 +373,7 @@ async def test_update_mutable_empty_content_enqueues_remove(fake_context):
     guild_id = fake_context['guild'].id
     key = f'play_order-{guild_id}'
 
-    dispatcher.update_mutable(key, guild_id, [], channel.id)
+    await dispatcher.update_mutable(key, guild_id, [], channel.id)
     await asyncio.sleep(0)
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
@@ -429,7 +389,7 @@ async def test_remove_mutable_enqueues_remove_item(fake_context):
     guild_id = fake_context['guild'].id
     key = f'play_order-{guild_id}'
 
-    dispatcher.remove_mutable(key)
+    await dispatcher.remove_mutable(key)
     await asyncio.sleep(0)
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
@@ -446,7 +406,7 @@ async def test_update_mutable_channel_enqueues_unique(fake_context):
     guild_id = fake_context['guild'].id
     key = f'key-{guild_id}'
 
-    dispatcher.update_mutable_channel(key, guild_id, 999)
+    await dispatcher.update_mutable_channel(key, guild_id, 999)
     await asyncio.sleep(0)
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
@@ -469,8 +429,8 @@ async def test_priority_ordering_high_before_normal(fake_context):
     key = f'key-{guild_id}'
 
     # NORMAL first, then HIGH
-    dispatcher.send_message(guild_id, channel.id, 'normal')
-    dispatcher.update_mutable(key, guild_id, ['high'], channel.id)
+    await dispatcher.send_message(guild_id, channel.id, 'normal')
+    await dispatcher.update_mutable(key, guild_id, ['high'], channel.id)
     await asyncio.sleep(0)
 
     q = dispatcher._work_queue._queue  # pylint: disable=protected-access
@@ -492,7 +452,7 @@ async def test_send_message_executes_via_worker(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.send_message(guild_id, channel.id, 'world')
+    await dispatcher.send_message(guild_id, channel.id, 'world')
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -510,7 +470,7 @@ async def test_delete_message_executes_via_worker(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.delete_message(guild_id, channel.id, fake_message.id)
+    await dispatcher.delete_message(guild_id, channel.id, fake_message.id)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -532,7 +492,7 @@ async def test_delete_item_not_found_silently_ignored(fake_context):
 
     dispatcher = make_dispatcher(channels=[mock_channel])
     await dispatcher.start()
-    dispatcher.delete_message(guild_id, channel.id, 99999)
+    await dispatcher.delete_message(guild_id, channel.id, 99999)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -546,7 +506,7 @@ async def test_update_mutable_dispatches_message(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.update_mutable(key, guild_id, ['hello world'], channel.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['hello world'], channel.id, sticky=False)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -563,7 +523,7 @@ async def test_long_content_truncated_to_1900(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.update_mutable(key, guild_id, ['x' * 2500], channel.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['x' * 2500], channel.id, sticky=False)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -580,7 +540,7 @@ async def test_ephemeral_bundle_removed_after_dispatch(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.update_mutable(key, guild_id, ['bye'], channel.id, sticky=False, delete_after=5)
+    await dispatcher.update_mutable(key, guild_id, ['bye'], channel.id, sticky=False, delete_after=5)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -598,11 +558,11 @@ async def test_remove_mutable_deletes_tracked_messages(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.update_mutable(key, guild_id, ['tracked message'], channel.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['tracked message'], channel.id, sticky=False)
     await drain_dispatcher(dispatcher)
     assert len(channel.messages) == 1
 
-    dispatcher.remove_mutable(key)
+    await dispatcher.remove_mutable(key)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -618,11 +578,11 @@ async def test_process_mutable_sticky_check_edits_in_place(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.update_mutable(key, guild_id, ['first'], channel.id, sticky=True)
+    await dispatcher.update_mutable(key, guild_id, ['first'], channel.id, sticky=True)
     await drain_dispatcher(dispatcher)
     assert channel.messages[0].content == 'first'
 
-    dispatcher.update_mutable(key, guild_id, ['second'], channel.id, sticky=True)
+    await dispatcher.update_mutable(key, guild_id, ['second'], channel.id, sticky=True)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -641,12 +601,12 @@ async def test_process_mutable_migrates_channel_when_payload_has_new_channel_id(
 
     await dispatcher.start()
     # Establish bundle on channel_a
-    dispatcher.update_mutable(key, guild_id, ['v1'], channel_a.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['v1'], channel_a.id, sticky=False)
     await drain_dispatcher(dispatcher)
     assert len(channel_a.messages) == 1
 
     # update_mutable with a different channel_id triggers the migration branch inside _process_mutable
-    dispatcher.update_mutable(key, guild_id, ['v2'], channel_b.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['v2'], channel_b.id, sticky=False)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -662,7 +622,7 @@ async def test_process_update_channel_no_bundle_returns_early(fake_context):
 
     await dispatcher.start()
     # Call update_mutable_channel on a key that has no bundle — should not raise
-    dispatcher.update_mutable_channel('nonexistent-key', guild_id, channel.id)
+    await dispatcher.update_mutable_channel('nonexistent-key', guild_id, channel.id)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
     # No exception and nothing was sent
@@ -680,16 +640,16 @@ async def test_update_mutable_channel_migrates_to_new_channel(fake_context):
 
     await dispatcher.start()
     # First send establishes the bundle on channel_a
-    dispatcher.update_mutable(key, guild_id, ['hello'], channel_a.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['hello'], channel_a.id, sticky=False)
     await drain_dispatcher(dispatcher)
     assert len(channel_a.messages) == 1
 
     # Now move to channel_b
-    dispatcher.update_mutable_channel(key, guild_id, channel_b.id)
+    await dispatcher.update_mutable_channel(key, guild_id, channel_b.id)
     await drain_dispatcher(dispatcher)
 
     # Send to channel_b
-    dispatcher.update_mutable(key, guild_id, ['world'], channel_b.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['world'], channel_b.id, sticky=False)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -709,7 +669,7 @@ async def test_update_mutable_saves_bundle_to_store(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.update_mutable(key, guild_id, ['hello'], channel.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['hello'], channel.id, sticky=False)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -727,10 +687,10 @@ async def test_remove_mutable_deletes_bundle_from_store(fake_context):
     dispatcher = make_dispatcher(channels=[channel])
 
     await dispatcher.start()
-    dispatcher.update_mutable(key, guild_id, ['hello'], channel.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['hello'], channel.id, sticky=False)
     await drain_dispatcher(dispatcher)
 
-    dispatcher.remove_mutable(key)
+    await dispatcher.remove_mutable(key)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -1841,7 +1801,7 @@ async def test_send_with_delete_after_is_scheduled_not_handed_to_discord(fake_co
     dispatcher, schedule, _clock = make_scheduled_dispatcher(channel)
 
     await dispatcher.start()
-    dispatcher.send_message(guild_id, channel.id, 'bye', delete_after=300)
+    await dispatcher.send_message(guild_id, channel.id, 'bye', delete_after=300)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -1856,7 +1816,7 @@ async def test_send_without_delete_after_schedules_nothing(fake_context):
     dispatcher, schedule, _clock = make_scheduled_dispatcher(channel)
 
     await dispatcher.start()
-    dispatcher.send_message(fake_context['guild'].id, channel.id, 'stays')
+    await dispatcher.send_message(fake_context['guild'].id, channel.id, 'stays')
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -1887,7 +1847,7 @@ async def test_ephemeral_bundle_messages_are_scheduled(fake_context, mocker):
     dispatcher, schedule, _clock = make_scheduled_dispatcher(channel)
 
     await dispatcher.start()
-    dispatcher.update_mutable(f'ephemeral-{guild_id}', guild_id, ['one', 'two'], channel.id,
+    await dispatcher.update_mutable(f'ephemeral-{guild_id}', guild_id, ['one', 'two'], channel.id,
                               sticky=False, delete_after=300)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
@@ -1906,13 +1866,13 @@ async def test_edit_with_delete_after_is_scheduled_not_handed_to_discord(fake_co
     dispatcher, schedule, _clock = make_scheduled_dispatcher(channel)
 
     await dispatcher.start()
-    dispatcher.update_mutable(key, guild_id, ['working'], channel.id, sticky=False)
+    await dispatcher.update_mutable(key, guild_id, ['working'], channel.id, sticky=False)
     await drain_dispatcher(dispatcher)
     message = channel.messages[0]
     assert schedule.pending() == set()
 
     message.edit = AsyncMock(wraps=message.edit)
-    dispatcher.update_mutable(key, guild_id, ['done'], channel.id, sticky=False, delete_after=300)
+    await dispatcher.update_mutable(key, guild_id, ['done'], channel.id, sticky=False, delete_after=300)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -1928,7 +1888,7 @@ async def test_pending_delete_survives_dispatcher_replacement(fake_context):
     old_pod, schedule, clock = make_scheduled_dispatcher(channel)
 
     await old_pod.start()
-    old_pod.send_message(guild_id, channel.id, 'Completed 20/20', delete_after=300)
+    await old_pod.send_message(guild_id, channel.id, 'Completed 20/20', delete_after=300)
     await drain_dispatcher(old_pod)
     await old_pod.stop()
     message = channel.messages[0]
@@ -2063,7 +2023,7 @@ async def test_explicit_delete_cancels_the_pending_delete(fake_context):
     await schedule.schedule(guild_id, channel.id, message.id, 300)
 
     await dispatcher.start()
-    dispatcher.delete_message(guild_id, channel.id, message.id)
+    await dispatcher.delete_message(guild_id, channel.id, message.id)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
 
@@ -2129,8 +2089,8 @@ async def test_delete_after_is_logged_on_enqueue(fake_context, caplog):
     dispatcher, _schedule, _clock = make_scheduled_dispatcher(channel)
 
     with caplog.at_level('DEBUG'):
-        dispatcher.update_mutable('k', guild_id, ['x'], channel.id, delete_after=42)
-        dispatcher.send_message(guild_id, channel.id, 'x', delete_after=43)
+        await dispatcher.update_mutable('k', guild_id, ['x'], channel.id, delete_after=42)
+        await dispatcher.send_message(guild_id, channel.id, 'x', delete_after=43)
         await asyncio.sleep(0)
 
     assert 'delete_after=42' in caplog.text
@@ -2200,28 +2160,27 @@ async def test_stop_cancels_the_delete_messages_loop():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('fails', [False, True], ids=['written', 'dropped'])
-async def test_an_enqueue_is_a_producer_span_of_its_own_that_is_error_when_the_item_is_dropped(mocker, fails):
-    '''The request has answered 202 and ended by the time the write runs, so a failed write shows nowhere but a
-    log line unless the write is a span: a root, linked to the request, and ERROR when it failed.'''
+@pytest.mark.parametrize('fails', [False, True], ids=['written', 'failed'])
+async def test_an_enqueue_is_a_producer_span_under_its_request_that_is_error_when_the_write_fails(mocker, fails):
+    '''The write runs inside the request, so it is a child of the request's span, and ERROR when it failed.'''
     exporter = record_spans(mocker)
-    mocker.patch('discord_dispatcher.workers.message_dispatcher.capture_span_context',
-                 return_value={'trace_id': 0x0AF7651916CD43DD8448EB211C80319C, 'span_id': 0xB7AD6B7169203331,
-                               'trace_flags': 1})
     dispatcher = make_dispatcher()
-    dispatcher.logger = mocker.MagicMock()
 
     async def _write():
         if fails:
             raise ConnectionError('Too many connections')
 
-    dispatcher._spawn_enqueue(_write())  # pylint: disable=protected-access
-    await dispatcher._flush_enqueue_tasks()  # pylint: disable=protected-access
+    with otel.TRACER.start_as_current_span('POST /v1/dispatch/send') as request_span:
+        if fails:
+            with pytest.raises(ConnectionError):
+                await dispatcher._enqueue(_write())  # pylint: disable=protected-access
+        else:
+            await dispatcher._enqueue(_write())  # pylint: disable=protected-access
     (span,) = [s for s in exporter.get_finished_spans() if s.name == 'message_dispatcher.enqueue']
     assert span.kind is SpanKind.PRODUCER
-    assert span.parent is None
+    assert span.parent.span_id == request_span.get_span_context().span_id
     assert span.attributes['queue'] == 'dispatch'
-    assert [link.context.span_id for link in span.links] == [0xB7AD6B7169203331]
+    assert not span.links
     assert (span.status.status_code is StatusCode.ERROR) is fails
 
 
@@ -2289,9 +2248,9 @@ async def test_a_guilds_requests_never_overlap_and_keep_their_order_while_other_
     dispatcher = make_redis_dispatcher([channel_a, channel_b])
     await dispatcher.start()
     for number in range(4):
-        dispatcher.send_message(guild_a.id, channel_a.id, f'a{number}')
+        await dispatcher.send_message(guild_a.id, channel_a.id, f'a{number}')
         await asyncio.sleep(0.01)  # a queue's order is by the millisecond it was queued in
-    dispatcher.send_message(guild_b.id, channel_b.id, 'b0')
+    await dispatcher.send_message(guild_b.id, channel_b.id, 'b0')
     await wait_until(lambda: len(channel_a.messages) == 4 and len(channel_b.messages) == 1)
     await dispatcher.stop()
 
@@ -2328,7 +2287,9 @@ async def test_a_retry_holds_the_guild_so_its_next_request_waits_behind_it(fake_
     dispatcher.bot.fetch_channel = flaky_fetch_channel
     await dispatcher.start()
     await dispatcher.enqueue_fetch_history('req', guild_id, channel.id, 10, None, None, True)
-    dispatcher.send_message(guild_id, channel.id, 'after')
+    # A worker has the fetch, and is backing off holding the guild, before the send is asked for.
+    await wait_until(lambda: 'fetch' in order)
+    await dispatcher.send_message(guild_id, channel.id, 'after')
     await wait_until(lambda: 'send' in order)
     await dispatcher.stop()
 
@@ -2353,9 +2314,9 @@ async def test_a_failing_item_does_not_hold_its_guild(fake_context, mocker):
     channel.send = flaky_send
     dispatcher = make_redis_dispatcher([channel], workers=1)
     await dispatcher.start()
-    dispatcher.send_message(guild_id, channel.id, 'first')
+    await dispatcher.send_message(guild_id, channel.id, 'first')
     await asyncio.sleep(0.01)  # a queue's order is by the millisecond it was queued in
-    dispatcher.send_message(guild_id, channel.id, 'second')
+    await dispatcher.send_message(guild_id, channel.id, 'second')
     await wait_until(lambda: [m.content for m in channel.messages] == ['second'])
     await dispatcher.stop()
 
@@ -2375,7 +2336,7 @@ async def test_a_worker_cancelled_at_shutdown_puts_its_item_back_and_hands_its_g
     channel.send = stuck_send
     dispatcher = make_redis_dispatcher([channel], workers=1)
     await dispatcher.start()
-    dispatcher.send_message(guild_id, channel.id, 'stuck')
+    await dispatcher.send_message(guild_id, channel.id, 'stuck')
     await started.wait()
     await dispatcher.stop()
 
@@ -2490,10 +2451,10 @@ async def test_a_delete_is_retried_on_a_5xx_and_a_404_is_still_not_retried(fake_
     channel.get_partial_message = partial_message
     dispatcher = make_dispatcher(channels=[channel])
     await dispatcher.start()
-    dispatcher.delete_message(guild_id, channel.id, 1)
+    await dispatcher.delete_message(guild_id, channel.id, 1)
     await drain_dispatcher(dispatcher)
     assert attempts['delete'] == 2
-    dispatcher.delete_message(guild_id, channel.id, 2)
+    await dispatcher.delete_message(guild_id, channel.id, 2)
     await drain_dispatcher(dispatcher)
     await dispatcher.stop()
     assert attempts['delete'] == 3
@@ -2561,7 +2522,7 @@ async def test_a_scheduled_delete_waits_behind_its_guilds_other_requests(fake_co
     await schedule.schedule(guild.id, channel.id, message.id, 0)
     clock.now += 1
     await dispatcher.start()
-    dispatcher.send_message(guild.id, channel.id, 'hello')
+    await dispatcher.send_message(guild.id, channel.id, 'hello')
     await wait_until(lambda: len(channel.messages) == 2 and not schedule.pending())
     await dispatcher.stop()
 
@@ -2618,8 +2579,8 @@ async def test_a_removal_joins_the_queue_of_the_guild_the_bundle_was_last_update
     '''Even before the bundle is stored (its update still queued), the removal lands behind that update.'''
     guild_id = fake_context['guild'].id
     dispatcher = make_dispatcher()
-    dispatcher.update_mutable('play_order-1', guild_id, ['now playing'], fake_context['channel'].id)
-    dispatcher.remove_mutable('play_order-1')
+    await dispatcher.update_mutable('play_order-1', guild_id, ['now playing'], fake_context['channel'].id)
+    await dispatcher.remove_mutable('play_order-1')
     await asyncio.sleep(0.05)
 
     queue = dispatcher._work_queue  # pylint: disable=protected-access
@@ -2675,11 +2636,6 @@ def test_the_notes_of_which_guild_a_bundle_belongs_to_stay_bounded(mocker):
 # Notes shared through the work queue (#1431): another pod's removal and update
 # ---------------------------------------------------------------------------
 
-async def drain_enqueues(dispatcher):
-    '''Wait for the fire-and-forget enqueues an update scheduled to reach the work queue.'''
-    await dispatcher._flush_enqueue_tasks()  # pylint: disable=protected-access
-
-
 @pytest.mark.asyncio
 async def test_an_update_notes_its_guild_for_the_other_pods_before_it_is_queued():
     '''The guild is noted where every pod reads it, then the update is queued, so a removal elsewhere finds the note.'''
@@ -2694,8 +2650,7 @@ async def test_an_update_notes_its_guild_for_the_other_pods_before_it_is_queued(
 
     dispatcher._work_queue.enqueue_unique = enqueue  # pylint: disable=protected-access
 
-    dispatcher.update_mutable('request_bundle-1', 77, ['hello'], 5)
-    await drain_enqueues(dispatcher)
+    await dispatcher.update_mutable('request_bundle-1', 77, ['hello'], 5)
 
     assert calls == [('note', ('request_bundle-1', 77)), ('enqueue', 'mutable:request_bundle-1')]
 
@@ -2706,9 +2661,8 @@ async def test_an_update_is_queued_even_when_its_guild_cannot_be_noted(caplog):
     dispatcher = make_dispatcher()
     dispatcher._work_queue.note_bundle_guild = AsyncMock(side_effect=redis.exceptions.ConnectionError('gone'))  # pylint: disable=protected-access
     with caplog.at_level('WARNING'):
-        dispatcher.update_mutable('request_bundle-1', 77, ['hello'], 5)
-        await drain_enqueues(dispatcher)
-    assert 'could not note the guild of bundle request_bundle-1' in caplog.text
+        await dispatcher.update_mutable('request_bundle-1', 77, ['hello'], 5)
+        assert 'could not note the guild of bundle request_bundle-1' in caplog.text
     assert (await dispatcher._work_queue.dequeue(timeout=0.1))[0] == 'mutable:request_bundle-1'  # pylint: disable=protected-access
 
 

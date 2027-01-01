@@ -656,19 +656,19 @@ class FakeDispatchServer:
         self.calls: list = []
         self._result_store = result_store if result_store is not None else {}
 
-    def send_message(self, guild_id, channel_id, content, **_):
+    async def send_message(self, guild_id, channel_id, content, **_):
         self.calls.append(('send_message', guild_id, channel_id, content))
 
-    def delete_message(self, guild_id, channel_id, message_id, **_):
+    async def delete_message(self, guild_id, channel_id, message_id, **_):
         self.calls.append(('delete_message', guild_id, channel_id, message_id))
 
-    def update_mutable(self, key, guild_id, content, channel_id, **_):
+    async def update_mutable(self, key, guild_id, content, channel_id, **_):
         self.calls.append(('update_mutable', key, guild_id, content, channel_id))
 
-    def remove_mutable(self, key):
+    async def remove_mutable(self, key):
         self.calls.append(('remove_mutable', key))
 
-    def update_mutable_channel(self, key, _guild_id, _new_channel_id):
+    async def update_mutable_channel(self, key, _guild_id, _new_channel_id):
         self.calls.append(('update_mutable_channel', key))
 
     async def enqueue_fetch_history(self, request_id, guild_id, channel_id,
