@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.53] - 2027-01-01
+
+### Changed
+
+- Pin discord_core to core-v3.111.0 (#1431).
+
 ## [0.23.52] - 2027-01-01
 
 ### Changed

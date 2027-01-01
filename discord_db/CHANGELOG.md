@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.44] - 2027-01-01
+
+### Changed
+
+- Pin discord_core to core-v3.111.0: the db answers `/v4` (`guild_id` required on the ten row-id playlist routes) beside `/v3`; every other pod calls `/v4` (#1431).
+
 ## [3.6.43] - 2027-01-01
 
 ### Changed
