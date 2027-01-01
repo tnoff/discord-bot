@@ -1,1 +1,0 @@
-Answers the ten playlist routes keyed by a row id at `/v3` as routes of their own, where `guild_id` stays optional, beside `/v4`, where it is required (core 3.111.0, #1431). A `/v3` request that names no guild is served as for a row that is not there. Tolerates the core it is still pinned to, which has no `/v3` group.
