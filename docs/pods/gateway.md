@@ -44,7 +44,7 @@ accept timeout, because a command is not idempotent. The music cog contributes t
 | STARTING | the bot connects; the cogs are added; the loops start |
 | RUNNING | moved by `on_ready`, not by the runner: `/ready` is false until the bot is connected. It advances only from STARTING, because `on_ready` fires again on every reconnect |
 | DRAINING | the loops stop first, each finishing the run it is on, with the connection still up (an intent being carried out joins a voice channel through it) |
-| after the drain | the cogs unload (players are cleaned up through the broker; at most 45 s), then the bot closes, which ends the connection |
+| after the drain | the cogs unload, then the bot closes, which ends the connection. The music cog cleans up every active guild first (it stops the state machine, sends a shutdown message and cancels the player task; each guild's play queue stays in the broker for the next gateway), cancels its own loops, and removes its temporary directories. This is at most 45 s. A cog that fails to unload is logged and does not stop the others |
 | CLOSING | the clients close |
 
 If the connection ends without being asked to, the `bot` worker raises, the pod drains and closes, and the process exits
@@ -60,14 +60,97 @@ with "Commands are unavailable right now". See [Health server](../monitoring/hea
 
 ## Configuration
 
-| Key | Meaning |
-|---|---|
-| `general.discord_token` | required |
-| `general.dispatch_http_url`, `general.commands_http_url` | required: the pod refuses to start without either |
-| `general.include` | which optional cogs load |
-| `general.intents` | extra discord.py intents beyond the defaults |
-| `general.rejectlist_guilds` | guilds the bot leaves on sight |
-| `music.*` | the music cog, see [Music](../cogs/music.md) |
+Every key the pod reads, required or optional, with its default, generated from the module docstring of `discord_gateway/cli/bot.py`. What every pod reads is in [What pods share](common.md#configuration-every-pod-reads).
+
+<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. Do not edit this block by hand.
+     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py -->
+
+```
+Configure with:
+    general.discord_token     — Discord bot token (required; see
+                                require_discord_token)
+    general.dispatch_http_url — Dispatcher pod URL; cogs route all outbound
+                                messages through it (required — raises
+                                DiscordBotException if missing)
+    general.commands_http_url — Commands pod URL; the command stubs forward to it (required —
+                                raises DiscordBotException if missing)
+    general.include           — which optional cogs to load (markov, urban, music, role;
+                                default and message_dispatcher default on) — see IncludeConfig.
+                                delete_messages has no cog here: the dispatcher runs it
+    general.intents           — extra discord.py Intents to enable beyond
+                                Intents.default()
+    general.rejectlist_guilds — guild IDs the bot leaves on sight (on_ready)
+    general.monitoring        — optional OTLP / health-server config
+    music.*                   — Music cog, see docs/cogs/music.md
+    markov.*                  — Markov cog (read by the commands pod), see docs/cogs/markov.md
+    role.*                    — RoleAssignment cog (read by the commands pod), see docs/cogs/role.md
+    urban.*                   — UrbanDictionary cog, see docs/cogs/urban.md
+    delete_messages.*         — read by the dispatcher pod, see docs/cogs/delete_messages.md
+```
+
+<!-- END GENERATED(config-reference) -->
+
+### Running it
+
+```bash
+discord-gateway /path/to/config.yml
+```
+
+`discord_token` alone is not enough to start: `run()` also requires `dispatch_http_url` and `commands_http_url` (the
+`discord-dispatcher` and `discord-commands` pods) and raises `DiscordBotException` if either is missing. There is no
+standalone mode. The gateway holds no database client, so it takes no `database_http_url`.
+
+```yaml
+general:
+  discord_token: YOUR_TOKEN_HERE
+  dispatch_http_url: "http://dispatcher:8082"
+  commands_http_url: "http://commands:8086"
+```
+
+### Include cogs
+
+The other six pods have no cogs. The "common" cog with some
+basic functions will be included by default, the rest are opt-in
+```
+---
+general:
+  discord_token: blah-blah-blah-discord-token
+  include:
+    music: true
+    markov: true
+    urban: true
+    role: true
+```
+
+### Intents
+
+Intents govern the Discord gateway connection, which only
+the bot pod opens. Certain cogs and functions will require different
+"intents" to be setup in the config, and enabled in your developer portal. You can read more about
+that [here](https://discordpy.readthedocs.io/en/stable/intents.html).
+
+You can find a list of intents
+[here](https://discordpy.readthedocs.io/en/stable/api.html?highlight=intents#discord.Intents)
+as well.
+
+You can set intents in the config like so
+
+```
+intents:
+  - members
+```
+
+### Removing the bot from a server
+
+`rejectlist_guilds` is a shared config field every pod's schema accepts, but only the gateway's connection enforces it,
+on `on_ready`. Setting it on another pod's config has no effect. Use it to remove the bot from a server if you cannot
+remove it yourself; it takes effect on the gateway's next restart.
+
+```yaml
+general:
+  rejectlist_guilds:
+    - 123450501850  # Guild ID as integer (unquoted)
+```
 
 ## Scaling
 

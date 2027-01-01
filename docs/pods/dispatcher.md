@@ -61,15 +61,32 @@ making progress, and an idle dequeue counts), so the runner starts that `Worker`
 
 ## Configuration
 
-| Key | Meaning |
-|---|---|
-| `general.discord_token` | the bot token, for outbound REST |
-| `general.redis_url` / `general.redis_sentinel` | required; the pod refuses to start without one |
-| `general.dispatch_server` | `{host, port}`; default `0.0.0.0:8082` |
-| `general.dispatch_worker_count` | queue workers per pod; default 2 |
-| `general.dispatch_shard_id`, `dispatch_shard_count` | the shard this pod serves, and how many there are; see [Sharding](message_dispatcher.md#sharding) |
-| `general.dispatch_process_id` | this process's worker id; default a random uuid |
-| `delete_messages.*` | turns on the delete-messages scan |
+Every key the pod reads, required or optional, with its default, generated from the module docstring of `discord_dispatcher/cli/dispatcher.py`. What every pod reads is in [What pods share](common.md#configuration-every-pod-reads).
+
+<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. Do not edit this block by hand.
+     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py -->
+
+```
+Configure with:
+    general.discord_token                      — Discord bot token (required for outbound REST
+                                                 auth; see require_discord_token)
+    general.redis_url / general.redis_sentinel — Redis connection (required — raises
+                                                 DiscordBotException if neither is set)
+    general.dispatch_shard_id                  — the shard this pod serves (default 0)
+    general.dispatch_shard_count               — how many shards the dispatcher is split into (default 1);
+                                                 every pod puts an item on its guild's shard, and serves only
+                                                 its own
+    general.dispatch_process_id                — this process's worker id for the sharded work
+                                                 queue (default: a random uuid4)
+    general.dispatch_server                    — {host, port} for the HTTP server
+                                                 (default 0.0.0.0:8082)
+    general.monitoring                         — optional OTLP / health-server config
+    delete_messages.*                          — discord_channels and loop_sleep_interval; the
+                                                 section's presence turns the loop on
+                                                 (see docs/cogs/delete_messages.md)
+```
+
+<!-- END GENERATED(config-reference) -->
 
 ## Scaling
 

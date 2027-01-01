@@ -55,17 +55,48 @@ watched, so a stalled one fails `/health` and the pod is restarted; the metrics 
 
 ## Configuration
 
-| Key | Meaning |
-|---|---|
-| `general.redis_url` | required |
-| `general.database_http_url` | the db pod; enables the video cache and the history worker, and the playlist add in `download_result_worker` |
-| `general.dispatch_http_url` | the dispatcher, for bundle UI edits and failure summaries |
-| `general.broker_server` | `{host, port}`; default `0.0.0.0:8081` |
-| `music.storage.bucket_name`, `cache_bucket_name` | the queue bucket, and the optional cache bucket (set, a song is cached only after it has played) |
-| `music.download.cache` | `enable_cache_files` only; eviction belongs to the db pod |
-| `music.general.message_delete_after` | seconds before the bundle and failure summaries expire (default 300) |
-| `music.playlist.server_playlist_max_size` | ceiling for a history or playlist-add target (default 64) |
-| `music.player.queue_max_size` | longest play queue a finished download joins (default 128) |
+Every key the pod reads, required or optional, with its default, generated from the module docstring of `discord_broker/cli/broker.py`. What every pod reads is in [What pods share](common.md#configuration-every-pod-reads).
+
+<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. Do not edit this block by hand.
+     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py -->
+
+```
+Configure with:
+    general.redis_url             — Redis connection URL (required)
+    general.database_http_url     — discord-db pod URL, e.g. http://discord-db:8085.
+                                    Required when music.download.cache is enabled;
+                                    without it the catalog is unreachable and the
+                                    cache is disabled with a warning. Also where the
+                                    history worker records plays; without it no play is
+                                    counted or added to a guild's history, with a warning.
+    general.broker_server         — {host, port} for the HTTP server (default 0.0.0.0:8081)
+    general.dispatch_http_url     — Dispatcher URL; the broker pushes bundle-UI
+                                    edits / failure summaries through it.  Without
+                                    it the broker tracks bundle state but cannot
+                                    update Discord messages.
+    general.monitoring            — optional OTLP / health-server config
+    music.storage.bucket_name     — S3 bucket (required for HA checkout); the queue bucket when
+                                    cache_bucket_name is set
+    music.storage.cache_bucket_name — optional S3 bucket for songs that have played. Set, the queue and
+                                    cache are split (discord-bot#1188): a song is cached only after it
+                                    has played. The video cache needs it: unset,
+                                    the broker runs with the cache off.
+    music.download.cache          — optional video-cache config. Only
+                                    enable_cache_files is read here; the eviction
+                                    policy belongs to the db pod that owns the rows.
+    music.general.message_delete_after — seconds before Discord auto-expires the
+                                    bundle summary / failure summary messages this
+                                    process sends (default 300)
+    music.playlist.server_playlist_max_size — ceiling on a guild's history playlist and on a
+                                    playlist a download is added to (default 64, same as the
+                                    gateway's setting)
+    music.player.queue_max_size   — longest play queue a finished download is added to (default 128)
+
+Finished downloads are handed on by DownloadResultWorker (#1396). Without a db pod the worker
+still queues tracks, but a playlist-add download fails with a message to the user.
+```
+
+<!-- END GENERATED(config-reference) -->
 
 ## Scaling
 

@@ -4,9 +4,7 @@ site_description: 'A Discord bot framework run as seven cooperating pods: gatewa
 nav:
   - Home: index.md
   - Setup: setup.md
-  - Configuration: configuration.md
   - Architecture: architecture.md
-  - CLI and lifecycle: cli.md
   - Cogs:
       - General: cogs/general.md
       - Music: cogs/music.md

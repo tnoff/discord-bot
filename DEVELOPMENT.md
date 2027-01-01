@@ -2,7 +2,7 @@
 
 Setup, test, lint, and conventions for working in this repo. User-facing
 configuration is in [README.md](README.md) and
-[docs/configuration.md](docs/configuration.md). Per-cog and subsystem docs
+[docs/pods/](docs/pods/common.md). Per-cog and subsystem docs
 are under [`docs/`](docs/).
 
 ## System dependencies
@@ -141,7 +141,7 @@ discord-gateway /path/to/config.yml
 `discord-gateway` (`discord_gateway.cli.bot`) is one of seven pods and will not
 start on its own — it hard-requires `general.dispatch_http_url`,
 `general.database_http_url` and `general.commands_http_url` pointing at running
-`discord-dispatcher`, `discord-db` and `discord-commands` instances (see [docs/configuration.md](docs/configuration.md#database)
+`discord-dispatcher`, `discord-db` and `discord-commands` instances (see [docs/pods/db.md](docs/pods/db.md#database)
 and [docs/architecture.md](docs/architecture.md)). `docker/docker-compose.multiprocess.yml` is the
 easiest way to bring up the other pods for local development.
 
@@ -249,11 +249,11 @@ A docs-only PR still runs the secret scan, the version and pin checks and the
 workflow-contract check, which take seconds. The image build is separately
 conditional on the images a change reaches.
 
-It is an allow-list: a path not named in the module runs everything. Three docs
+It is an allow-list: a path not named in the module runs everything. These docs
 and `docs/openapi/` are deliberately **not** on it, because tests compare them
-against the code (`docs/architecture.md`, `docs/configuration.md`,
+against the code (`docs/architecture.md`, the seven `docs/pods/<pod>.md` config blocks,
 `docs/monitoring/trace_linking.md`); editing
-one by hand can fail a test. The exception is an edit to one of those three that
+one by hand can fail a test. The exception is an edit to one of those that
 leaves every `<!-- BEGIN GENERATED(...) -->` block byte-identical: the test splices a
 regenerated body into those blocks and compares, so prose around them cannot change
 the result, and that edit skips tox. A new or deleted doc, or any change inside a
@@ -285,7 +285,7 @@ reach changed, and so does each file of the central `tests/` tree, one at a time
   `discord_x/…`) is on the always-run side. That is **derived on every run**, not a list to maintain;
   `repo_reads` in `_affected_tests.py` is the detector, and it is deliberately generous.
 - **Central inputs don't force a full run.** `docs/openapi/`, `docs/monitoring/`, `docs/architecture.md`,
-  `docs/configuration.md`, `.github/`, `docker/`, `.dockerignore`, `.pylintrc*`, `catalog-info.yaml` and the
+  `docs/pods/`, `.github/`, `docker/`, `.dockerignore`, `.pylintrc*`, `catalog-info.yaml` and the
   measured image closure are read only by those always-running files (or by nothing), so changing one
   selects no package.
   `test_no_package_test_reads_a_central_input` fails if a package's own tests start naming one;

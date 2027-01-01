@@ -33,9 +33,10 @@ the bot for its gateway connection, the dispatcher to authenticate outbound
 REST calls; the other five pods don't need one. Every pod's config supports
 [pyaml-env](https://pypi.org/project/pyaml-env/) so values can come from an
 environment variable instead of being written in plain text. See
-[docs/configuration.md](./docs/configuration.md) for the full per-pod
-configuration reference — database, logging, cog include-list, intents,
-guild-removal — and the [Monitoring Documentation](./docs/monitoring/index.md)
+each pod's page under [docs/pods/](./docs/pods/common.md) for its configuration
+reference (and [shared config](./docs/pods/common.md#configuration-every-pod-reads): file location, logging,
+health server), the [database](./docs/pods/db.md#database), and the gateway's cog include-list, intents and
+guild-removal, and the [Monitoring Documentation](./docs/monitoring/index.md)
 for OpenTelemetry setup.
 
 ## Help Page
@@ -66,9 +67,8 @@ Discord messages on the bot's behalf over HTTP. See
 ## Additional docs
 
 - [Setup](./docs/setup.md) — the Docker Compose walkthrough
-- [Configuration](./docs/configuration.md) — database, logging, cog include-list, intents, guild removal, config file/volume locations
+- [Pods](./docs/pods/common.md) — one page per pod: lifecycle, health, configuration and scaling, plus what they share (config file and volume locations, logging)
 - [HA architecture](./docs/architecture.md) — what each of the seven pods does, how they talk to each other, and container runtime details (non-root user, volume permissions, debug builds)
-- [CLI and application lifecycle](./docs/cli.md)
 - [`CogHelperBase` reference (for developers)](./DEVELOPMENT.md#cog-skeleton)
 - [Message dispatcher](./docs/pods/message_dispatcher.md)
 - [Message dispatcher](./docs/pods/message_dispatcher.md) and [download bundle messages](./docs/cogs/music/bundles.md) — the dispatcher every pod uses, and the bundle the broker builds on it

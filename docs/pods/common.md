@@ -78,11 +78,101 @@ submit, clear, block and status routes. The wire contracts are under [Architectu
 ## Configuration every pod reads
 
 All pods read the same `general` block (`GeneralConfig`): `redis_url`, `monitoring` (`health_server`, `loop_health`,
-OTLP, profiling) and logging. The keys are listed in [Configuration](../configuration.md). A pod ignores the keys it
+OTLP, profiling) and logging. Each pod's own keys are listed in its page, under Configuration. A pod ignores the keys it
 has no use for.
+
+## Config file location
+
+Every pod's container expects its YAML config mounted at
+`/opt/discord/cnf/discord.cnf`. The entrypoint script creates
+`/opt/discord/cnf` and `/opt/discord/downloads` automatically if they don't
+already exist, so an empty host directory is fine — see [Container runtime
+details](../architecture.md#container-runtime-details) for the permission requirements
+that come with that.
+
+Common mount points:
+
+| Purpose | Container path |
+|---|---|
+| Config | `/opt/discord/cnf` |
+| Downloads/data | `/opt/discord` (or a subdirectory, e.g. `/opt/discord/downloads`) |
+| Logs | `/var/log/discord` |
+
+In the multi-pod Docker Compose stack each pod mounts a different config
+file under this same path — `discord.dispatcher.cnf`, `discord.broker.cnf`,
+etc. — see [HA architecture](../architecture.md#docker-compose) for the full list and
+where they live on the host.
+
+## Logging
+
+If no log section given, logs will go to stdout by default.
+
+### File logging
+
+To write logs to rotating files:
+
+```
+---
+general:
+  discord_token: blah-blah-blah-discord-token
+  logging:
+    log_level: 20 # Log level (0=NOTSET, 10=DEBUG, 20=INFO, 30=WARNING, 40=ERROR, 50=CRITICAL)
+    log_dir: /logs/discord # Log file path
+    log_file_count: 2 # Max backup log files
+    log_file_max_bytes: 1240000 # Size to rotate log files at
+```
+
+The `log_dir`/`log_file_count`/`log_file_max_bytes` keys are read by every
+pod's config loader. Setting `log_dir` splits output into one file per
+internal logger name rather than a single stream — every pod gets at least
+`main.log` and `discord.log` from the shared startup code, and pods add more
+of their own on top: the gateway logs each loaded cog to its own file (so
+look for `music.log` for music cog logs, for example), and the downloader
+pod similarly splits `ytdlp.log`, `audio_editing.log`, and
+`download_client.log`.
+
+### OTLP-only logging
+
+If you have OTLP enabled and want logs sent exclusively via OTLP (no local
+log files), set `otlp_only: true`. The `log_dir`, `log_file_count`, and
+`log_file_max_bytes` fields are not required in this mode:
+
+```
+---
+general:
+  discord_token: blah-blah-blah-discord-token
+  logging:
+    log_level: 20
+    otlp_only: true
+  monitoring:
+    otlp:
+      enabled: true
+```
+
+## Health server config
+
+Every pod ships an image-level Docker `HEALTHCHECK`, but only the bot image's
+drives the health server (loop health and the Discord connection); the other
+six probe a bare TCP connection to their own port. Every pod serves the same `monitoring.health_server` block below for
+Kubernetes probes — see [Health server documentation](../monitoring/health_server.md#docker-integration)
+for that distinction and the full endpoint reference.
+
+```yaml
+general:
+  monitoring:
+    health_server:
+      enabled: true
+      port: 8080
+```
 
 ## Docker health checks
 
 All seven Dockerfiles carry a `HEALTHCHECK`. Only the gateway's requests `/health`; the other six open a TCP connection
 to the pod's own application port. The kubelet's liveness and readiness probes use `/health` and `/ready` on 8080, as
 described in [Health server](../monitoring/health_server.md#docker-integration).
+
+## Entrypoint and signals
+
+Every Dockerfile uses the shared `docker/entrypoint.sh` rather than a direct `CMD`, so the console script can be chosen
+with `DISCORD_BOT_CMD`. It ends by `exec`ing that command, which then runs as PID 1 and receives SIGTERM from the
+kubelet (or `docker stop`) directly. `run_pod` handles SIGTERM and SIGINT the same way: drain, close, exit.

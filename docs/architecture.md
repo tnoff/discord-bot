@@ -19,7 +19,7 @@ and no in-process fallback: `discord_gateway/cli/bot.py::run()` raises
 The gateway pod separately requires `general.commands_http_url`, pointing at the
 `discord-commands` pod — equally hard-required, equally no fallback (see [The
 commands pod](#the-commands-pod)). It takes no `database_http_url`: the gateway
-holds no database client (see [Database](./configuration.md#database)).
+holds no database client (see [Database](pods/db.md#database)).
 
 There are seven pods: `discord-gateway`, `discord-commands`,
 `discord-dispatcher`, `discord-broker`, `discord-db`, `discord-downloader`
@@ -740,7 +740,7 @@ aren't — so an empty host directory works, but it (and `/var/log/discord`)
 must be owned by UID/GID 1000 on the host (`chown -R 1000:1000`), or the
 container must be run with `--user $(id -u):$(id -g)`, which can itself
 mismatch permissions baked into the image. See [Config File
-Location](./configuration.md#config-file-location) for where each pod
+Location](pods/common.md#config-file-location) for where each pod
 expects its config mounted.
 
 ### Health checks
@@ -751,7 +751,7 @@ connection to the pod's own application port instead (the commands image
 probes 8086, the port the gateway calls, because its `/health` only says the
 process is up). See [Health server
 documentation](./monitoring/health_server.md#docker-integration) for the
-full breakdown and [Health Check](./configuration.md#health-check) for the
+full breakdown and [Health Check](pods/common.md#health-server-config) for the
 config toggle.
 
 ### No database driver outside the db image
@@ -760,6 +760,6 @@ The bot image (`docker/Dockerfile.gateway`) and the commands image
 (`docker/Dockerfile.commands`) carry no database driver
 (PostgreSQL or SQLite) — SQLAlchemy, asyncpg and aiosqlite are not among
 `discord_core`'s, `discord_gateway`'s or `discord_commands`'s dependencies, since neither pod talks to the database any other way than over HTTP (see
-[Database](./configuration.md#database)). The driver is installed only in
+[Database](pods/db.md#database)). The driver is installed only in
 the `discord-db` image (`docker/Dockerfile.db`), the sole image that opens a
 real database connection and runs the alembic migrations.

@@ -53,18 +53,38 @@ accepted it.
 
 ## Configuration
 
-| Key | Meaning |
-|---|---|
-| `general.redis_url` / `redis_sentinel` | required |
-| `music.broker_client.url` | required: the pod pushes retry and failure updates and registers search results |
-| `general.search_server` | `{host, port}`; default `0.0.0.0:8084` |
-| `music.download_client.url` | the downloader; absent means no input or track worker runs |
-| `music.download.spotify_credentials`, `youtube_api_key` | optional; absent, that provider's route answers `MISSING_CREDENTIALS` |
-| `music.download.youtube_wait_period_minimum`, `youtube_wait_period_max_variance` | the 429 backoff shape |
-| `music.download.max_youtube_music_search_retries` | per-request retry budget (default 3) |
-| `music.download.failure_tracking_max_size`, `failure_tracking_max_age_seconds` | the failure queue |
-| `music.download.server_queue_priority` | `[{server_id, priority}]`, kept when a retried request is re-enqueued |
-| `music.player.queue_max_size` | longest play queue, enforced here for `!play` (default 128; keep equal to the commands pod's) |
+Every key the pod reads, required or optional, with its default, generated from the module docstring of `discord_search/cli/search.py`. What every pod reads is in [What pods share](common.md#configuration-every-pod-reads).
+
+<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. Do not edit this block by hand.
+     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py -->
+
+```
+Configure with:
+    general.redis_url / general.redis_sentinel — Redis connection (required)
+    general.monitoring                 — optional OTLP / health-server config
+    general.search_server              — {host, port} for the HTTP server
+                                         (default 0.0.0.0:8084)
+    music.broker_client.url            — Broker pod URL (required; the pod pushes
+                                         RETRY_SEARCH / FAILED lifecycle updates
+                                         and registers search results)
+    music.download.spotify_credentials — {client_id, client_secret} for
+                                         /search/spotify (optional; absent means
+                                         that route answers MISSING_CREDENTIALS)
+    music.download.youtube_api_key     — YouTube Data API key for /search/youtube
+                                         (optional, same rule)
+    music.download.youtube_wait_period_minimum / _max_variance — 429 backoff shape
+    music.download.max_youtube_music_search_retries — per-request retry budget
+    music.download.failure_tracking_max_size / _max_age_seconds — failure queue
+    music.download.server_queue_priority — [{server_id, priority}] used when a
+                                         retried request is re-enqueued
+    music.download_client.url          — Downloader pod URL; the `!play` input and track
+                                         workers route tracks to it. Absent means the pod
+                                         runs NO workers and leaves inputs waiting
+    music.player.queue_max_size        — longest play queue, enforced here for `!play`
+                                         (default 128; keep equal to the commands pod's)
+```
+
+<!-- END GENERATED(config-reference) -->
 
 ## Scaling
 

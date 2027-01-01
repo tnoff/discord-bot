@@ -54,18 +54,45 @@ are watched; the probes are not.
 
 ## Configuration
 
-| Key | Meaning |
-|---|---|
-| `general.redis_url` / `redis_sentinel` | required |
-| `music.broker_client.url` | required: the broker the downloader reports to |
-| `general.downloader_server` | `{host, port}`; default `0.0.0.0:8083` |
-| `music.download.storage.bucket_name`, `cache_bucket_name` | the queue bucket; the cache bucket only selects the `queue/` key prefix, this pod never reads or writes it |
-| `music.download.egress_mode`, `egress_exits`, `egress_proxy`, `worker_count` | how downloads leave the cluster, and how many run at once in a pool mode |
-| `music.download.retry_cadence` | seconds a failed YouTube download is held off before each retry; default `[30, 60]` |
-| `music.download.youtube_wait_period_minimum`, `youtube_wait_period_max_variance`, `youtube_egress_key` | the shared YouTube wait window and which egress it belongs to |
-| `music.download.probe_failure_limit` | consecutive failed exit probes before an exit is held out; default 3 |
-| `music.download.shutdown_drain_seconds` | the drain budget above |
-| `music.download.download_dir_path` | scratch directory; default a temporary one |
+Every key the pod reads, required or optional, with its default, generated from the module docstring of `discord_downloader/cli/downloader.py`. What every pod reads is in [What pods share](common.md#configuration-every-pod-reads).
+
+<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. Do not edit this block by hand.
+     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py -->
+
+```
+Configure with:
+    general.redis_url / general.redis_sentinel — Redis connection (required)
+    general.monitoring                 — optional OTLP / health-server config
+    music.broker_client.url            — Broker pod URL (required; downloader posts
+                                         IN_PROGRESS / RETRY / register_download_result)
+    music.download.storage.bucket_name — S3 bucket (required for cache-mode checkout); the queue bucket when
+                                    cache_bucket_name is set
+    music.download.storage.cache_bucket_name — optional; set when the queue and cache buckets are split
+                                    (discord-bot#1188). Only selects the queue/ key prefix: this pod never
+                                    reads or writes that bucket.
+    music.download.probe_failure_limit — optional; consecutive failed exit probes after which an
+                                    exit is held out of rotation until its probes pass again
+                                    (default 3; 0 never holds one out). Needs general.redis_url.
+    music.download.download_dir_path   — scratch dir (default: a TemporaryDirectory)
+    music.download.*                   — yt-dlp + backoff config (extra_ytdlp_options,
+                                         max_video_length, banned_videos_list,
+                                         youtube_wait_period_minimum, etc.)
+    music.download.retry_cadence       — seconds a failed YouTube download is held off
+                                         before each retry, as a list: [0, 0, 0, 2, 4, 8]
+                                         is three instant retries, then 2 s, 4 s, 8 s,
+                                         and 7 attempts in all (default [30, 60]; 0
+                                         requeues at once; [] means no retries)
+    music.download.shutdown_drain_seconds
+                                       — how long a download in flight at SIGTERM gets to
+                                         finish (default 240). One still running after
+                                         that is cancelled and put back on the queue for
+                                         the next pod. Keep the preStop sleep plus this
+                                         under the pod's terminationGracePeriodSeconds
+    general.downloader_server          — {host, port} for the HTTP server
+                                         (default 0.0.0.0:8083)
+```
+
+<!-- END GENERATED(config-reference) -->
 
 ## Scaling
 

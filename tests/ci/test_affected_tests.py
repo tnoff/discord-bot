@@ -251,7 +251,7 @@ def test_central_inputs_select_no_package_and_only_the_files_that_always_run(tre
 
 @pytest.mark.parametrize('path, expected', [
     ('docs/openapi/db.yaml', True), ('docs/monitoring/metrics_reference.md', True),
-    ('docs/architecture.md', True), ('docs/configuration.md', True), ('.github/workflows/ci.yml', True),
+    ('docs/architecture.md', True), ('docs/pods/db.md', True), ('.github/workflows/ci.yml', True),
     ('docker/Dockerfile.db', True), ('catalog-info.yaml', True), ('.dockerignore', True),
     ('.pylintrc', True), ('.pylintrc.test', True), ('.pylintrc.bak', False),
     ('ci/image-closure.json', True),

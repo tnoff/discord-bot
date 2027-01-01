@@ -53,14 +53,129 @@ the backup worker does not.
 
 ## Configuration
 
-| Key | Meaning |
-|---|---|
-| `general.sql_connection_statement` | required: a `postgresql://` or `sqlite:///` DSN. No engine means no pod, so this raises |
-| `general.run_migrations` | run `alembic upgrade head` at startup |
-| `general.database_server` | `{host, port}`; default `0.0.0.0:8085` |
-| `general.include.markov`, `general.dispatch_http_url`, `markov.*` | the markov loop, and the dispatcher it needs |
-| `backup.*` | `enabled`, `bucket`, `interval_seconds`, `retry_seconds`, `staging_dir`, `key` |
-| `music.download.cache` | the video-cache catalog and its eviction policy |
+Every key the pod reads, required or optional, with its default, generated from the module docstring of `discord_db/cli/database.py`. What every pod reads is in [What pods share](common.md#configuration-every-pod-reads).
+
+<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. Do not edit this block by hand.
+     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py -->
+
+```
+Configure with:
+    general.sql_connection_statement — postgresql:// or sqlite:/// DSN (required; no
+                                       engine means no pod, so this raises
+                                       rather than warns)
+    general.database_server          — {host, port} for the HTTP server
+                                       (default 0.0.0.0:8085)
+    general.monitoring               — optional OTLP / health-server config
+    general.include.markov           — run the markov history loop in this pod
+    general.dispatch_http_url        — dispatcher URL; required when the loop is on
+    markov.*                         — loop_sleep_interval, message_check_limit,
+                                       history_retention_days (see docs/cogs/markov.md)
+    backup.*                         — enabled, bucket, interval_seconds, retry_seconds,
+                                       staging_dir, key: back the SQLite file up to object
+                                       storage on a timer (see docs/pods/db_backup.md)
+    music.download.cache             — cache link config. Disabled or
+                                       absent means the video_cache routes are
+                                       not registered at all and answer 404,
+                                       which is the server's designed behaviour
+                                       for a group with no store.
+```
+
+<!-- END GENERATED(config-reference) -->
+
+## Database
+
+Certain cogs, such as markov or music, have functions that require database
+support, but no pod except `discord-db` has a direct database connection. The
+commands pod, the broker (for the history worker and the video cache) and the
+db pod's other clients reach it over HTTP with `general.database_http_url`; the
+gateway holds no database client and takes none:
+
+```
+---
+general:
+  discord_token: blah-blah-blah-discord-token
+  dispatch_http_url: http://dispatcher:8082
+  database_http_url: http://db:8085   # the commands pod's (and the broker's), not the gateway's
+```
+
+`discord-db` is the pod that actually opens a database connection, and it
+is configured separately, in its own config file. It doesn't require a real
+Discord token — only the bot and dispatcher pods do:
+
+```
+---
+general:
+  sql_connection_statement: postgresql://user:pass@host:5432/discord_bot
+```
+
+PostgreSQL and SQLite are both supported. For SQLite, point the DSN at a file
+and nothing else needs to run:
+
+```
+---
+general:
+  sql_connection_statement: sqlite:////var/lib/discord/discord.db
+  run_migrations: true
+```
+
+`discord-db` rewrites the URL to the async driver at startup
+(`postgresql+asyncpg://` or `sqlite+aiosqlite://`), so the config uses the
+standard `postgresql://` / `sqlite:///` form. Any other backend is rejected at
+boot.
+
+SQLite notes:
+
+- **Schema.** With `run_migrations: true`, a SQLite file that has never been
+  migrated is built directly from the current models and stamped at the latest
+  revision, rather than replaying the alembic chain (which was written for
+  postgres and uses `ALTER COLUMN`, which SQLite cannot do). Later migrations
+  run against that file as usual, so they must be written to work on SQLite
+  (use `op.batch_alter_table`). `run_migrations` cannot be used with an
+  in-memory database.
+- **One pod, one file.** SQLite is a single-writer file database. Run a single
+  `discord-db` replica against a persistent volume; the file is opened in WAL
+  mode with foreign keys enforced and a 30s busy timeout.
+- **Moving from postgres to SQLite.** `discord-db <config> --copy-to-sqlite
+  <path>` copies a postgres database into a new SQLite file instead of serving.
+  The source is the config's own `sql_connection_statement`, so the password
+  stays in whatever that config already reads it from. Stop the `discord-db`
+  pod first: the copy takes no lock, and it fails if any table's row count
+  changed under it (it cannot see a row edited in place). It then:
+  - refuses to run if `<path>` already exists, and builds the copy at
+    `<path>.partial`, renaming it into place only after everything below passes;
+  - refuses if any table or column differs from the models (rows are copied
+    through the models, so a column they do not know would be lost), and if the
+    source has tables the models do not know, unless `--allow-extra-tables`;
+  - copies `alembic_version` verbatim, so the file is stamped at the revision
+    the data was written at and the next `alembic upgrade head` carries on;
+  - reads every table back from the file and compares row count and a SHA-256
+    over the rows in primary-key order with what it read from the source.
+
+  Point `sql_connection_statement` at the new file afterwards. Postgres is left
+  untouched, so keep it until the SQLite pod has served for a while. Going the
+  other way (SQLite to postgres) is not supported.
+
+The database uses [alembic](https://alembic.sqlalchemy.org/en/latest/) to run
+the migrations. To upgrade to the latest changes use:
+
+```
+$ alembic upgrade head
+```
+
+**Important**: If upgrading from version 2.4.x or earlier to 2.5.0+, a
+database migration is required to convert Discord IDs from strings to
+integers. Make sure to run the migration command above before starting the
+bot with the new version.
+
+Alembic assumes you have an environment variable with `DATABASE_URL` set
+that is an sqlalchemy driver connection string.
+
+For local dev, run the following to generate migrations after editing the
+`discord_db/database.py` schema file:
+
+```
+$ alembic revision --autogenerate -m "we changed some things, it was neat"
+```
 
 ## Scaling
 

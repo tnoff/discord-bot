@@ -2,7 +2,7 @@
 
 Guidance for AI coding agents working in this repository. For user-facing
 configuration and CLI usage see [README.md](README.md) and
-[docs/configuration.md](docs/configuration.md). For setup, tests,
+the per-pod pages in [docs/pods/](docs/pods/common.md). For setup, tests,
 linting, and how to add cogs / commands see [DEVELOPMENT.md](DEVELOPMENT.md).
 Per-cog and subsystem docs live under [`docs/`](docs/) — that's the
 authoritative reference for the message dispatcher, monitoring, music
