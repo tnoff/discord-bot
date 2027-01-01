@@ -4,10 +4,13 @@ Standalone downloader process — yt-dlp + ffmpeg + S3 upload, Redis-backed queu
 Pulls MediaRequests off a redis queue (per-guild ZSETs with round-robin
 fairness), runs yt-dlp/ffmpeg/S3, and posts results back to the broker pod via
 HttpBrokerClient.  Multiple downloader pods can run concurrently — they share the
-redis queue, the YouTube wait stamp, and the failure ZSET — but each pod drives a
-SINGLE consumer loop: most deployments tunnel through one egress IP, so parallel
-yt-dlp calls just race each other into the same rate-limit bucket.  Scale out with
-more pods (distinct egress), not more loops per pod.
+redis queue, the YouTube wait stamp, and the failure ZSET.  Parallelism is bounded
+by egress, not by the code: YouTube's rate limit is per source IP, so parallel
+yt-dlp calls from one IP just race each other into the same bucket.  With a fixed
+http proxy the pod drives a SINGLE consumer loop.  In a pool mode it drives
+``music.download.worker_count`` loops (capped at the number of ``egress_exits``),
+each leasing a distinct exit.  More pods help only when they leave from different
+IPs; the deployment raises ``worker_count`` first.
 
 The pod also runs a DownloadHttpServer so bot pods (via HttpDownloadClient) can
 submit / clear / block downloads and poll queue/backoff status over HTTP.
