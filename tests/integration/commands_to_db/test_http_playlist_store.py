@@ -328,13 +328,13 @@ async def test_a_missing_playlist_is_not_an_error(fake_engine):  #pylint:disable
         assert await client.delete_playlist(999, guild_id=GUILD_ID) is True
         assert await client.delete_item(999, guild_id=GUILD_ID) is False
         assert await client.delete_item_by_index(999, 0, guild_id=GUILD_ID) is None
-        size = await tc.post(under('discord_db', '/database/playlist/get_playlist_size'), json={'playlist_id': 999})
+        size = await tc.post(under('discord_db', '/database/playlist/get_playlist_size'), json={'playlist_id': 999, 'guild_id': GUILD_ID})
         assert (await size.json())['result'] == 0
         assert not await client.list_items(999, guild_id=GUILD_ID)
         assert not await client.list_playlists(GUILD_ID)
 
         response = await tc.post(under('discord_db', '/database/playlist/get_playlist'),
-                                 json={'playlist_id': 999})
+                                 json={'playlist_id': 999, 'guild_id': GUILD_ID})
         assert response.status == 200
         assert (await response.json())['result'] is None
 

@@ -87,7 +87,7 @@ def row(group, name: str, body: dict, sample, *extra_calls):
 
 GUILD_BODY = {'guild_id': GUILD}
 CHANNEL_BODY = {'guild_id': GUILD, 'channel_id': CHANNEL}
-PLAYLIST_BODY = {'playlist_id': 3}
+PLAYLIST_BODY = {'playlist_id': 3, 'guild_id': GUILD}
 NAME_BODY = {'guild_id': GUILD, 'name': 'mix'}
 ADD_OUTCOME = PlaylistItemAddOutcome(video_url='https://example.com/a', title='a',
                                      status=PlaylistItemAddStatus.ADDED, item_id=4)
@@ -117,7 +117,7 @@ OPERATIONS = dict([
     row(PL, 'list_items', PLAYLIST_BODY, [ITEM]),
     row(PL, 'add_items',
         {**PLAYLIST_BODY, 'items': [ITEM_WRITE], 'max_size': 64}, [ADD_OUTCOME]),
-    row(PL, 'delete_item', {'item_id': 4}, True),
+    row(PL, 'delete_item', {'item_id': 4, 'guild_id': GUILD}, True),
     row(PL, 'delete_item_by_index', {**PLAYLIST_BODY, 'index': 0}, ITEM),
     row(PL, 'record_history_item',
         {**PLAYLIST_BODY, 'item': ITEM_WRITE, 'max_size': 100}, True),
