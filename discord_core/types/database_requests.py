@@ -49,8 +49,8 @@ class GenerateWordsRequest(BaseModel):
 class PlaylistRequest(BaseModel):
     '''playlist/{get,delete}_playlist, mark_queued, get_playlist_size, list_items'''
     playlist_id: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class GuildNameRequest(BaseModel):
@@ -63,8 +63,8 @@ class RenamePlaylistRequest(BaseModel):
     '''playlist/rename_playlist'''
     playlist_id: int
     name: str
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class AddItemsRequest(BaseModel):
@@ -72,23 +72,23 @@ class AddItemsRequest(BaseModel):
     playlist_id: int
     items: list[PlaylistItemWrite]
     max_size: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class DeleteItemRequest(BaseModel):
     '''playlist/delete_item'''
     item_id: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class DeleteItemByIndexRequest(BaseModel):
     '''playlist/delete_item_by_index. Index 0 is the first item, not a missing argument.'''
     playlist_id: int
     index: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class RecordHistoryItemRequest(BaseModel):
@@ -96,8 +96,8 @@ class RecordHistoryItemRequest(BaseModel):
     playlist_id: int
     item: PlaylistItemWrite
     max_size: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class TouchLinkRequest(BaseModel):
@@ -117,6 +117,38 @@ class CacheKeysRequest(BaseModel):
     '''video_cache/links_exist and remove_links: objects by key, whichever guild links them. A shard answers for the
     links it holds, so the caller asks every shard.'''
     cache_keys: list[str]
+
+
+# The ten models /v3 took, where `guild_id` was optional (#1431). /v4 requires it; /v3 is answered until no client
+# is left on it, and these are what its documents and its 422s say. Removed with /v3.
+class PlaylistRequestV3(PlaylistRequest):
+    '''/v3 playlist/{get,delete}_playlist, mark_queued, get_playlist_size, list_items'''
+    guild_id: int | None = None
+
+
+class RenamePlaylistRequestV3(RenamePlaylistRequest):
+    '''/v3 playlist/rename_playlist'''
+    guild_id: int | None = None
+
+
+class AddItemsRequestV3(AddItemsRequest):
+    '''/v3 playlist/add_items'''
+    guild_id: int | None = None
+
+
+class DeleteItemRequestV3(DeleteItemRequest):
+    '''/v3 playlist/delete_item'''
+    guild_id: int | None = None
+
+
+class DeleteItemByIndexRequestV3(DeleteItemByIndexRequest):
+    '''/v3 playlist/delete_item_by_index'''
+    guild_id: int | None = None
+
+
+class RecordHistoryItemRequestV3(RecordHistoryItemRequest):
+    '''/v3 playlist/record_history_item'''
+    guild_id: int | None = None
 
 
 #: Every route's request model, keyed `(group, route)`; None for a route that takes no arguments.
@@ -150,4 +182,19 @@ REQUESTS: dict[tuple[str, str], type[BaseModel] | None] = {
     ('video_cache', 'evict_links'): EvictLinksRequest,
     ('video_cache', 'links_exist'): CacheKeysRequest,
     ('video_cache', 'remove_links'): CacheKeysRequest,
+}
+
+
+#: The request model of each route /v3 still answers as its own (`routes.database.PLAYLIST_V3`), keyed `(group, route)`.
+REQUESTS_V3: dict[tuple[str, str], type[BaseModel]] = {
+    ('playlist', 'get_playlist'): PlaylistRequestV3,
+    ('playlist', 'delete_playlist'): PlaylistRequestV3,
+    ('playlist', 'rename_playlist'): RenamePlaylistRequestV3,
+    ('playlist', 'mark_queued'): PlaylistRequestV3,
+    ('playlist', 'get_playlist_size'): PlaylistRequestV3,
+    ('playlist', 'list_items'): PlaylistRequestV3,
+    ('playlist', 'add_items'): AddItemsRequestV3,
+    ('playlist', 'delete_item'): DeleteItemRequestV3,
+    ('playlist', 'delete_item_by_index'): DeleteItemByIndexRequestV3,
+    ('playlist', 'record_history_item'): RecordHistoryItemRequestV3,
 }

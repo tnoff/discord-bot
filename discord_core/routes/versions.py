@@ -53,9 +53,10 @@ SERVING_PODS = (
 #: calls either, and /v3 is retired with it. The db pod is on its third: v3 drops the six `video_cache` catalog
 #: routes, since the broker finds a cached song by its manifest now (#1571), and /v2 is retired with them. The broker
 #: is on its third: v3 drops the checkout, release and remove request routes and the cache cleanup and count routes,
-#: which nothing calls, and /v2 is retired with them (#1254).
+#: which nothing calls, and /v2 is retired with them (#1254). The db pod is on its fourth: v4 requires `guild_id` on the
+#: ten playlist routes keyed by a row id, so a sharded db can find the shard (#1431).
 API_MAJOR: dict[str, int] = {pod: 1 for pod in SERVING_PODS} | {
-    'discord_db': 3, 'discord_broker': 3, 'discord_downloader': 2, 'discord_search': 4}
+    'discord_db': 4, 'discord_broker': 3, 'discord_downloader': 2, 'discord_search': 4}
 
 #: Pods whose routes are still unversioned.
 PENDING_VERSIONING: frozenset[str] = frozenset()
@@ -64,7 +65,9 @@ PENDING_VERSIONING: frozenset[str] = frozenset()
 #: the broker's, downloader's and search pod's were retired once no client called them. A pod that breaks its
 #: contract bumps `API_MAJOR` and lists the major it leaves here; clients move to the new one and the old one
 #: is then retired (below).
-OLDER_MAJORS: dict[str, tuple[int, ...]] = {}
+#: The db pod answers /v3 beside /v4 until no client is left on it: v4 makes `guild_id` required on the ten playlist
+#: routes keyed by a row id, which /v3 still answers as its own routes (#1431).
+OLDER_MAJORS: dict[str, tuple[int, ...]] = {'discord_db': (3,)}
 
 #: Majors a pod no longer serves, which a PR may therefore remove from its documents. Breaking a
 #: still-served major fails ci/_openapi_compat.py; the way through is a new major beside the old

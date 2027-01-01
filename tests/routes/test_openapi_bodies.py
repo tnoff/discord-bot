@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from discord_core.routes.route import Route
 
-from tests.routes._seam_servers import SEAMS, served
+from tests.routes._seam_servers import older_majors, SEAMS, served
 from tests.routes.specs import SURFACES
 
 CASES = [(surface, route, operation, index, call)
@@ -104,8 +104,10 @@ def test_every_declared_reply_has_a_call_and_every_call_a_reply(surface, route, 
 @pytest.mark.parametrize('surface,factory,_expected,_image', SEAMS, ids=[s[0] for s in SEAMS])
 def test_the_spec_table_is_the_served_route_set(surface, factory, _expected, _image):
     '''A route with no spec, or a spec for a route not served, is a gap in one direction or the other.'''
-    described = {(route.method, route.template) for route in SURFACES[surface].operations}
-    assert described == served(factory().build_app())
+    app = factory().build_app()
+    # An older major's spelling that changed shape has a spec of its own; the rest are documented from the newest's.
+    described = {(route.method, route.template) for route in SURFACES[surface].operations} - set(older_majors(app))
+    assert described == served(app)
 
 
 def _required(model: type[BaseModel]) -> set[str]:

@@ -170,15 +170,15 @@ composite app.
 
 | caller | peer | seam | prefix | client | routes |
 |---|---|---|---|---|---|
-| `discord-broker` | `discord-db` | database | `/v3/database/playlist` | `HttpHistoryPlaylistStore` | 16 |
-| `discord-broker` | `discord-db` | database | `/v3/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
-| `discord-broker` | `discord-db` | database | `/v3/database/playlist` | `HttpResultPlaylistStore` | 16 |
-| `discord-broker` | `discord-db` | database | `/v3/database/video_cache` | `HttpVideoCacheStore` | 4 |
+| `discord-broker` | `discord-db` | database | `/v4/database/playlist` | `HttpHistoryPlaylistStore` | 16 |
+| `discord-broker` | `discord-db` | database | `/v4/database/guild_analytics` | `HttpPlayAnalyticsStore` | 2 |
+| `discord-broker` | `discord-db` | database | `/v4/database/playlist` | `HttpResultPlaylistStore` | 16 |
+| `discord-broker` | `discord-db` | database | `/v4/database/video_cache` | `HttpVideoCacheStore` | 4 |
 | `discord-broker` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-broker` | broker | — | `HttpBrokerClient` | 35 |
-| `discord-commands` | `discord-db` | database | `/v3/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
-| `discord-commands` | `discord-db` | database | `/v3/database/markov` | `HttpMarkovStore` | 5 |
-| `discord-commands` | `discord-db` | database | `/v3/database/playlist` | `HttpPlaylistStore` | 16 |
+| `discord-commands` | `discord-db` | database | `/v4/database/guild_analytics` | `HttpGuildAnalyticsStore` | 2 |
+| `discord-commands` | `discord-db` | database | `/v4/database/markov` | `HttpMarkovStore` | 5 |
+| `discord-commands` | `discord-db` | database | `/v4/database/playlist` | `HttpPlaylistStore` | 16 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpDispatchClient` | 12 |
 | `discord-commands` | `discord-dispatcher` | dispatch | — | `HttpGuildRolesClient` | 12 |
 | `discord-commands` | `discord-search` | media_search | — | `HttpMediaSearchClient` | 1 |
@@ -215,7 +215,7 @@ are retired.
 |---|---|---|---|
 | `discord-broker` | v3 | — | — |
 | `discord-commands` | v1 | — | — |
-| `discord-db` | v3 | — | — |
+| `discord-db` | v4 | v3 | — |
 | `discord-dispatcher` | v1 | — | — |
 | `discord-downloader` | v2 | — | — |
 | `discord-search` | v4 | — | — |

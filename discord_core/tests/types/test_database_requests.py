@@ -41,7 +41,7 @@ def test_generate_words_takes_no_seed_as_none():
 
 def test_delete_by_index_accepts_the_first_position():
     '''Index 0 is the first item; a model that read it as missing would delete the wrong track.'''
-    assert requests.DeleteItemByIndexRequest(playlist_id=1, index=0).index == 0
+    assert requests.DeleteItemByIndexRequest(playlist_id=1, index=0, guild_id=7).index == 0
 
 
 def test_a_link_is_a_guild_an_object_key_and_an_optional_size():
@@ -85,10 +85,32 @@ def test_a_missing_or_malformed_body_is_refused(model, body):
     (requests.DeleteItemByIndexRequest, {'playlist_id': 1, 'index': 0}),
     (requests.RecordHistoryItemRequest, {'playlist_id': 1, 'item': {'video_url': 'u', 'title': 't'}, 'max_size': 5}),
 ])
-def test_a_row_id_request_may_name_the_guild_of_the_row(model, body):
-    '''A sharded db finds the shard by guild, which a row id cannot say; the guild is optional so a caller that does
-    not send it is read as before.'''
-    assert model.model_validate(body).guild_id is None
+def test_a_row_id_request_names_the_guild_of_the_row(model, body):
+    '''A sharded db finds the shard by guild, which a row id cannot say, so the request without one is refused.'''
+    with pytest.raises(ValidationError):
+        model.model_validate(body)
     assert model.model_validate({**body, 'guild_id': 7}).guild_id == 7
     with pytest.raises(ValidationError):
         model.model_validate({**body, 'guild_id': 'x'})
+    with pytest.raises(ValidationError):
+        model.model_validate({**body, 'guild_id': None})
+
+
+def test_the_v3_models_are_the_current_ones_with_the_guild_optional():
+    '''/v3 answers the ten row-id routes as it did before `guild_id` was required: every other field is unchanged.'''
+    assert set(requests.REQUESTS_V3) == {('playlist', name) for name in db_routes.PLAYLIST_V3.routes}
+    for key, old in requests.REQUESTS_V3.items():
+        current = requests.REQUESTS[key]
+        assert issubclass(old, current) and old is not current
+        assert set(old.model_fields) == set(current.model_fields)
+        assert not old.model_fields['guild_id'].is_required()
+        assert current.model_fields['guild_id'].is_required()
+        assert {name: field.annotation for name, field in old.model_fields.items() if name != 'guild_id'} == {
+            name: field.annotation for name, field in current.model_fields.items() if name != 'guild_id'}
+
+
+def test_a_v3_request_may_leave_the_guild_out():
+    '''The one thing that differs: the body /v3 accepted without a guild is still accepted there.'''
+    assert requests.PlaylistRequestV3(playlist_id=1).guild_id is None
+    assert requests.DeleteItemRequestV3.model_validate({'item_id': 1, 'guild_id': None}).guild_id is None
+    assert requests.AddItemsRequestV3(playlist_id=1, items=[], max_size=5).guild_id is None

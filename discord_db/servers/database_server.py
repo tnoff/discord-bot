@@ -24,23 +24,23 @@ this yet. The entrypoint that does is MR 3.
     POST /database/markov/prune_relations_before  {cutoff} -> bool
     POST /database/playlist/list_playlists        {guild_id} -> [PlaylistEntry]
     POST /database/playlist/count_playlists       {guild_id} -> int
-    POST /database/playlist/get_playlist          {playlist_id, guild_id?} -> PlaylistEntry | null
+    POST /database/playlist/get_playlist          {playlist_id, guild_id} -> PlaylistEntry | null
     POST /database/playlist/get_playlist_by_name  {guild_id, name}
                                                   -> PlaylistEntry | null
     POST /database/playlist/get_history_playlist  {guild_id} -> PlaylistEntry | null
     POST /database/playlist/ensure_history_playlist {guild_id} -> int
     POST /database/playlist/create_playlist       {guild_id, name} -> PlaylistEntry
-    POST /database/playlist/delete_playlist       {playlist_id, guild_id?} -> bool
-    POST /database/playlist/rename_playlist       {playlist_id, name, guild_id?} -> bool
-    POST /database/playlist/mark_queued           {playlist_id, guild_id?} -> bool
-    POST /database/playlist/get_playlist_size     {playlist_id, guild_id?} -> int
-    POST /database/playlist/list_items            {playlist_id, guild_id?} -> [PlaylistItemEntry]
-    POST /database/playlist/add_items             {playlist_id, items, max_size, guild_id?}
+    POST /database/playlist/delete_playlist       {playlist_id, guild_id} -> bool
+    POST /database/playlist/rename_playlist       {playlist_id, name, guild_id} -> bool
+    POST /database/playlist/mark_queued           {playlist_id, guild_id} -> bool
+    POST /database/playlist/get_playlist_size     {playlist_id, guild_id} -> int
+    POST /database/playlist/list_items            {playlist_id, guild_id} -> [PlaylistItemEntry]
+    POST /database/playlist/add_items             {playlist_id, items, max_size, guild_id}
                                                   -> [PlaylistItemAddOutcome]
-    POST /database/playlist/delete_item           {item_id, guild_id?} -> bool
-    POST /database/playlist/delete_item_by_index  {playlist_id, index, guild_id?}
+    POST /database/playlist/delete_item           {item_id, guild_id} -> bool
+    POST /database/playlist/delete_item_by_index  {playlist_id, index, guild_id}
                                                   -> PlaylistItemEntry | null
-    POST /database/playlist/record_history_item   {playlist_id, item, max_size, guild_id?} -> bool
+    POST /database/playlist/record_history_item   {playlist_id, item, max_size, guild_id} -> bool
     POST /database/video_cache/touch_link          {guild_id, cache_key, size_bytes?} -> bool
     POST /database/video_cache/evict_links         {evict_all?} -> [str]
     POST /database/video_cache/links_exist         {cache_keys} -> [str]
@@ -72,6 +72,7 @@ to.
 **No heartbeat gauge here, on purpose** -- same reason as media_search_server.
 Whoever owns the composite that fronts these routes owns the listener heartbeat.
 '''
+import contextvars
 import functools
 import logging
 from typing import Callable
@@ -102,6 +103,12 @@ from discord_core.types.database_requests import (
 # after this module never reached Loki, including the 'database tier failed serving ...' exception line below.
 logger = logging.getLogger('main')
 DEFAULT_PORT = 8085
+
+# Set while a /v3 spelling of a row-id playlist route is being answered, and the guild such a request that names none is
+# read as: one no Discord guild has, so the store answers as for a row that is not there. A context variable, because
+# an aiohttp request takes no new keys, and reset when the request is done because a connection's requests share a task.
+GUILD_OPTIONAL = contextvars.ContextVar('database_v3_guild_optional', default=False)
+NO_GUILD = 0
 
 
 class DatabaseHttpServer(AiohttpServerBase):
@@ -182,6 +189,12 @@ class DatabaseHttpServer(AiohttpServerBase):
                 'delete_item_by_index': self._handle_delete_item_by_index,
                 'record_history_item': self._handle_record_history_item,
             }))
+            # The ten routes keyed by a row id are still answered at /v3, where `guild_id` was optional (#1431). An
+            # older core, which this pod can still be pinned to, has no such group and nothing to add.
+            legacy = getattr(database_routes, 'PLAYLIST_V3', None)
+            legacy_routes = legacy.routes if legacy else {}
+            handlers.update(database_routes.DatabaseGroup('playlist', legacy_routes).bind({
+                name: self._legacy_guild(getattr(self, f'_handle_{name}')) for name in legacy_routes}))
             served.append(database_routes.PLAYLIST.name)
         if self._video_cache_store is not None:
             video_cache_handlers = {
@@ -196,6 +209,32 @@ class DatabaseHttpServer(AiohttpServerBase):
         logger.info('database server serving route groups: %s',
                     ', '.join(sorted(served)) or 'none')
         return app
+
+    @staticmethod
+    async def _read_body(request: web.Request) -> tuple:
+        '''
+        The base's read, except that a /v3 request for a row-id route that names no guild names `NO_GUILD`.
+
+        The store needs a guild now, and a guild no row belongs to makes it answer as for a row that is not there (None,
+        False, 0 or nothing) and read and write nothing. `guild_id` is required at /v4 and still optional at /v3.
+        '''
+        ctx, body = await AiohttpServerBase._read_body(request)
+        if GUILD_OPTIONAL.get() and isinstance(body, dict) and body.get('guild_id') is None:
+            body = {**body, 'guild_id': NO_GUILD}
+        return ctx, body
+
+    @staticmethod
+    def _legacy_guild(handler):
+        '''`handler`, answering a /v3 request, where a row-id route's `guild_id` may be left out (see `_read_body`).'''
+        @functools.wraps(handler)
+        async def legacy(request):
+            token = GUILD_OPTIONAL.set(True)
+            try:
+                return await handler(request)
+            finally:
+                # A connection's requests share a task, so the next one must not inherit this.
+                GUILD_OPTIONAL.reset(token)
+        return legacy
 
     def _shard_guarded(self, handler):
         '''
