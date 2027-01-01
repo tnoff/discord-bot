@@ -1,5 +1,13 @@
 FROM python:3.15-slim-bookworm
 
+# Pull in the Debian security updates published since the base tag was built.
+# Renovate's digest pin rebuilds this image when the base is refreshed; this
+# covers the gap where the tag itself lags the Debian repos. Own layer, ahead of
+# every COPY, so it is cached until the base changes.
+RUN apt-get update && \
+    apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
+
 
 # Setup venv
 ENV APPDIR="/opt/packages/discord-bot"
