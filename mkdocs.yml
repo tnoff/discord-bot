@@ -50,7 +50,12 @@ nav:
       - Db: pods/db.md
       - Db backup: pods/db_backup.md
       - Gateway: pods/gateway.md
-  - Development: DEVELOPMENT.md
+  - Development:
+      - Development: DEVELOPMENT.md
+      - Testing: testing.md
+      - CI: ci.md
+      - API versions: api_versions.md
+      - Writing a cog: cogs/writing_a_cog.md
   - Agents/Conventions: AGENTS.md
   - Contributing: CONTRIBUTING.md
 

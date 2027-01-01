@@ -23,7 +23,7 @@ assumptions about this repo, it's stale; check the current tree instead.
 | Bot (gateway) entry-point — the `discord-gateway` process: gateway connection + cogs, HTTP client of every other pod | `discord_gateway/cli/bot.py` (registered as `discord-gateway`) |
 | Dispatcher entry-point — the `discord-dispatcher` process | `discord_dispatcher/cli/dispatcher.py` (registered as `discord-dispatcher`, a separate package, not a sibling module) |
 | `POSSIBLE_COGS` registry | `discord_gateway/cli/_lib/cog_registry.py` |
-| `CogHelperBase` + dispatch helpers | `discord_gateway/cogs/common.py` (see `DEVELOPMENT.md`'s Cog skeleton / Dispatch helpers sections). There is no separate `CogHelper` class with DB-session helpers — that was retired along with the bot's direct database connection; `CogHelperBase` takes an injected `dispatcher` and holds no database handle at all. |
+| `CogHelperBase` + dispatch helpers | `discord_gateway/cogs/common.py` (see `docs/cogs/writing_a_cog.md`'s Cog skeleton / Dispatch helpers sections). There is no separate `CogHelper` class with DB-session helpers — that was retired along with the bot's direct database connection; `CogHelperBase` takes an injected `dispatcher` and holds no database handle at all. |
 | `MessageDispatcher` worker | `discord_dispatcher/workers/message_dispatcher.py` (see `docs/pods/message_dispatcher.md`) — its own package, not a module under the bot's |
 | Dispatch protocols / interfaces | `discord_core/interfaces/dispatch_protocols.py` |
 | Music subsystem (cog + gateway-side helpers) | `discord_gateway/cogs/music.py` + `discord_gateway/cogs/music_helpers/` (see `docs/cogs/music/`) — download/search/broker/db-side pieces live in their own pods, see the project layout below |
@@ -45,7 +45,7 @@ through the project venv. Same goes for pylint.
 ### Keep the root `conftest.py` and `testing/helpers.py` light
 
 CI narrows pytest to the packages a PR can reach through imports (`ci/_affected_tests.py`,
-run by `ci/_run_tests.py`; see DEVELOPMENT.md's "Which tests CI runs"). Anything imported
+run by `ci/_run_tests.py`; see docs/ci.md's "Which tests CI runs"). Anything imported
 by the root `conftest.py` or `testing/helpers.py` is on every test's path, so importing a pod there,
 or reading a repo file there (`REPO_ROOT`, `__file__`, a `docs/…` path), turns every PR back into a full run. Fixtures that need a pod go in their own module
 (`testing/db_helpers.py`, `testing/fakes/in_process_stack.py`). `test_root_conftest_reaches_no_pod`

@@ -227,6 +227,54 @@ The bot image (`docker/Dockerfile.gateway`) and the commands image
 the `discord-db` image (`docker/Dockerfile.db`), the sole image that opens a
 real database connection and runs the alembic migrations.
 
+## Writing code in the db pod
+
+No cog in `discord_gateway` holds a database session or a database client: that pod has no DB
+engine and does not call the db pod at all. The commands pod reaches data through the HTTP store
+wrappers in `discord_commands/clients/` (`HttpMarkovStore`, `HttpPlaylistStore`,
+`HttpGuildAnalyticsStore`), and the broker through its own narrower ones, all of which call the
+`discord-db` pod over HTTP.
+
+The only package with a real SQLAlchemy engine is `discord_db` itself.
+SQLAlchemy 2.x, fully async (`AsyncEngine`; asyncpg or aiosqlite). PostgreSQL
+and SQLite are both supported backends, so anything written inside `discord_db`
+has to behave the same on both: no `FOR UPDATE` for correctness (SQLite drops
+it; use an atomic `UPDATE`), no dialect-specific SQL, and use `UTCDateTime`
+(not `DateTime`) for timestamps so SQLite reads back aware UTC like postgres. Code that runs inside `discord_db` opens a session via
+`with_db_session()` (`discord_db/cli/database.py`):
+
+```python
+from sqlalchemy import select, delete
+
+async with with_db_session() as db:
+    row  = (await db.execute(select(Model).where(Model.id == x))).scalars().first()
+    rows = (await db.execute(select(Model).where(...))).scalars().all()
+    n    = (await db.execute(select(func.count()).select_from(Model).where(...))).scalar()
+    await db.execute(delete(Model).where(Model.id == x))
+    await db.commit()
+```
+
+`session.query()` is **not** supported on `AsyncSession`.
+
+### Retrying a command
+
+`async_retry_database_commands` (`discord_db/utils/sql_retry.py`) retries on
+`OperationalError` (rollback + sleep) and `PendingRollbackError` (rollback),
+up to 3 attempts:
+
+```python
+from discord_db.utils.sql_retry import async_retry_database_commands
+
+result = await async_retry_database_commands(
+    db_session,
+    lambda: database_functions.get_x(db_session, ...),
+)
+await async_retry_database_commands(db_session, db_session.commit)
+```
+
+This helper, like the session it wraps, is `discord_db`-internal — nothing
+outside that pod opens a database connection to retry against.
+
 ## Scaling
 
 **Today:** one replica, on SQLite (`/data/discord.db` on a single `ReadWriteOnce` volume). Raising the replica count is not

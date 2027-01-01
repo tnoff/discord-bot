@@ -69,8 +69,7 @@ Discord messages on the bot's behalf over HTTP. See
 - [Setup](./docs/setup.md) — the Docker Compose walkthrough
 - [Pods](./docs/pods/common.md) — one page per pod: lifecycle, health, configuration and scaling, plus what they share (config file and volume locations, logging)
 - [HA architecture](./docs/architecture.md) — what each of the seven pods does and how they talk to each other
-- [`CogHelperBase` reference (for developers)](./DEVELOPMENT.md#cog-skeleton)
-- [Message dispatcher](./docs/pods/message_dispatcher.md)
+- [`CogHelperBase` reference (for developers)](./docs/cogs/writing_a_cog.md#cog-skeleton)
 - [Message dispatcher](./docs/pods/message_dispatcher.md) and [download bundle messages](./docs/cogs/music/bundles.md) — the dispatcher every pod uses, and the bundle the broker builds on it
 - [Monitoring and observability](./docs/monitoring/)
 - Music deep-dives: [overview](./docs/cogs/music.md), [media broker](./docs/cogs/music/media_broker.md), [flow](./docs/cogs/music/flow.md)

@@ -191,7 +191,7 @@ A cog never calls the Public API above directly — `CogHelperBase` wraps it
 in `dispatch_message`/`dispatch_delete`/
 `dispatch_channel_history`/`dispatch_guild_emojis`, so individual cogs stay
 free of direct `async_retry_discord_message_command` imports. See
-[Dispatch helpers](../DEVELOPMENT.md#dispatch-helpers) for the method
+[Dispatch helpers](../cogs/writing_a_cog.md#dispatch-helpers) for the method
 signatures and examples.
 
 ## Observability
