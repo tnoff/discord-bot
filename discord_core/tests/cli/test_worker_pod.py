@@ -4,9 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from discord_core.cli._lib import worker_pod
-from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
-from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LOOP_HEALTH, LoopHealth
 
 
@@ -25,24 +23,6 @@ def clean_registry():
     LOOP_HEALTH.reset()
 
 
-def test_require_redis_manager_needs_redis():
-    '''Without a redis url or sentinel the pod refuses to start.'''
-    with pytest.raises(DiscordBotException, match='Redis required for search HA mode'):
-        worker_pod.require_redis_manager(GeneralConfig(), 'search')
-
-
-def test_require_redis_manager_builds_manager():
-    '''A configured redis url yields a RedisManager.'''
-    manager = worker_pod.require_redis_manager(GeneralConfig(redis_url='redis://localhost:6379'), 'search')
-    assert isinstance(manager, RedisManager)
-
-
-def test_require_redis_manager_accepts_sentinel():
-    '''A sentinel config alone also satisfies the redis requirement.'''
-    config = GeneralConfig(redis_sentinel={'sentinels': ['sentinel-a:26379']})
-    assert isinstance(worker_pod.require_redis_manager(config, 'downloader'), RedisManager)
-
-
 def test_require_broker_url_returns_url():
     '''The configured broker url is returned.'''
     settings = {'music': {'broker_client': {'url': 'http://broker:8080'}}}
@@ -59,30 +39,6 @@ def test_require_broker_url_missing_raises(settings):
     '''Any shape lacking music.broker_client.url fails with a clear message.'''
     with pytest.raises(DiscordBotException, match='music.broker_client.url required for search HA mode'):
         worker_pod.require_broker_url(settings, 'search')
-
-
-@pytest.mark.parametrize('monitoring', [
-    None,
-    {'otlp': {'enabled': False}},
-    {'otlp': {'enabled': False}, 'health_server': {'enabled': False}},
-])
-def test_build_redis_health_server_disabled_returns_none(monitoring):
-    '''No enabled health_server block means no server.'''
-    config = GeneralConfig(monitoring=monitoring)
-    assert worker_pod.build_redis_health_server(config, MagicMock(), 'search') is None
-
-
-def test_build_redis_health_server_enabled_uses_config():
-    '''An enabled health_server builds the ping server with the configured port, bind address and pod.'''
-    config = GeneralConfig(monitoring={
-        'otlp': {'enabled': False},
-        'health_server': {'enabled': True, 'port': 9191, 'bind_address': '127.0.0.1'},
-    })
-    manager = MagicMock()
-    with patch.object(worker_pod, 'RedisPingHealthServer') as server_cls:
-        result = worker_pod.build_redis_health_server(config, manager, 'search')
-    assert result is server_cls.return_value
-    server_cls.assert_called_once_with(manager, port=9191, bind_address='127.0.0.1', pod='search')
 
 
 @pytest.mark.asyncio

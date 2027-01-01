@@ -155,5 +155,5 @@ def dirs_for(repo_root: Path, kind: str, name: str | None = None) -> list:
 # module, which is the signal to delete it from this set: it is a queue of contracts waiting for a
 # second consumer, not a place for anything to live.
 #
-# Nothing is queued today: the claims of #1609 were the last, and the search and downloader pods now use them.
-SHIPS_AHEAD_OF_CONSUMER = frozenset()
+# Queued: the music limits (#1654), until the pods adopt them in the pin-bump PR that follows.
+SHIPS_AHEAD_OF_CONSUMER = frozenset({'discord_core.utils.music_limits'})
