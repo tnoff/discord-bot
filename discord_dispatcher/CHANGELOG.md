@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.32] - 2027-01-01
+
+### Changed
+
+- `/dispatch/send`, `delete`, `update_mutable`, `remove_mutable` and `update_mutable_channel` answer 202 only once the item is in the work queue, instead of handing the write to a detached task first. A caller that waits for the answer before its next call is now ordered behind it, and a Redis failure is a 5xx the client retries rather than an item dropped behind a 202 already sent. The `message_dispatcher.enqueue` span is a child of its request now, not a linked root. `MessageDispatcher.stop` no longer has enqueues to flush.
+
 ## [3.5.31] - 2027-01-01
 
 ### Changed
