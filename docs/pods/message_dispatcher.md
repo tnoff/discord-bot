@@ -239,10 +239,11 @@ work from a shared Redis sorted-set queue.
 Cog pod(s)                          Dispatcher pod(s)
 ──────────────────────────          ──────────────────────────────────────
 HttpDispatchClient                  DispatchHttpServer (port 8082)
-  .send_message()  ──POST──►  /dispatch/send        ──► enqueue to Redis
-  .update_mutable()──POST──►  /dispatch/update_mutable──► enqueue to Redis
+  .send_message()  ──POST──►  /dispatch/send        ──► push onto the guild's lane in Redis
+  .update_mutable()──POST──►  /dispatch/update_mutable──► push onto the guild's lane in Redis
                                          │
-                                         │  _redis_worker (×N, BZPOPMIN)
+                                         │  worker (×dispatch_worker_count) is given a guild:
+                                         │  BZPOPMIN on ready:{shard}, takes the lane's most urgent item
                                          ▼
                                MessageDispatcher._process_*_redis()
                                     executes Discord API call
@@ -269,8 +270,8 @@ in Redis and the poll returns 200.
 | Field | Default | Description |
 |-------|---------|-------------|
 | `general.dispatch_server.host` | `0.0.0.0` | Bind address for the HTTP server |
-| `general.dispatch_server.port` | (required) | Port for the HTTP server (typically 8082) |
-| `general.redis_url` | (required) | Redis connection URL |
+| `general.dispatch_server.port` | `8082` | Port for the HTTP server |
+| `general.redis_url` / `general.redis_sentinel` | (one required) | Redis connection |
 | `general.dispatch_process_id` | auto UUID | Pod identifier used in Redis lock keys |
 | `general.dispatch_shard_id` | `0` | The shard this pod serves. Must be below `dispatch_shard_count` |
 | `general.dispatch_shard_count` | `1` | How many shards the dispatcher is split into. See [Sharding](#sharding) |
@@ -373,10 +374,11 @@ role of its own. It is what `discord_gateway/cli/bot.py::run()` injects into eve
 2. `self.dispatcher` (injected as an `HttpDispatchClient`) creates an async task
    that POSTs `{"guild_id": ..., "channel_id": ..., "content": ...}` to
    `POST /dispatch/send` on the dispatcher pod.
-3. `DispatchHttpServer` extracts W3C traceparent from headers, enqueues the
-   payload to the Redis sorted set, and returns 202.
-4. A Redis worker (`_redis_worker`) on the dispatcher pod pops the item via
-   `BZPOPMIN`, routes by member prefix, and calls the appropriate
+3. `DispatchHttpServer` extracts W3C traceparent from headers, pushes the
+   payload onto the guild's lane in Redis (and marks the guild ready), and returns 202.
+4. A worker on the dispatcher pod is given that guild (`BZPOPMIN` on the shard's
+   `ready` set; see [How a worker is given a guild](#how-a-worker-is-given-a-guild)),
+   takes the lane's most urgent item, routes it by member prefix, and calls the appropriate
    `MessageDispatcher` method, which issues the Discord API call with retry.
 
 The cog does not wait for the Discord call to complete.

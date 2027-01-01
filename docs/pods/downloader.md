@@ -109,8 +109,7 @@ helps only if it leaves from a different IP, and the wait window is keyed by `yo
 egress should share the key, and a pod with its own exit should have its own. In a pool mode, raising `worker_count`
 (up to the number of exits) is the cheaper step.
 
-The module docstring recommends scaling out with more pods, and the deployment's comment prefers `worker_count`. The
-code supports both; the deployment's choice stands for as long as the exits are in one VPN pod.
+The module docstring and the deployment's comment agree: raise `worker_count` first, and add pods only for a different egress IP.
 
 Queue gauges are polled from shared Redis by every replica; aggregate them with `max`, not `sum`
 ([More than one replica](../monitoring/metrics_reference.md#more-than-one-replica)). Some downloader panels still use `sum`.
