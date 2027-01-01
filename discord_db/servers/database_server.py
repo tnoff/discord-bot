@@ -72,6 +72,7 @@ to.
 **No heartbeat gauge here, on purpose** -- same reason as media_search_server.
 Whoever owns the composite that fronts these routes owns the listener heartbeat.
 '''
+import functools
 import logging
 from typing import Callable
 
@@ -81,6 +82,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from discord_core.servers.base import AiohttpServerBase
+from discord_core.utils.sharding import shard_of
 
 from discord_core.interfaces.database_protocols import (
     DbGuildAnalyticsStore,
@@ -116,7 +118,9 @@ class DatabaseHttpServer(AiohttpServerBase):
                  playlist_store: DbPlaylistStore | None = None,
                  video_cache_store: VideoCacheStore | None = None,
                  host: str = '0.0.0.0',  # nosec B104
-                 port: int = DEFAULT_PORT):
+                 port: int = DEFAULT_PORT,
+                 shard_index: int = 0,
+                 shard_count: int = 1):
         '''
         guild_analytics_store : Serves the guild-analytics routes, or None to omit them
         markov_store : Serves the markov routes, or None to omit them
@@ -125,8 +129,12 @@ class DatabaseHttpServer(AiohttpServerBase):
         host : Bind address; 0.0.0.0 because bot and broker pods reach this
                across the network
         port : Bind port
+        shard_index : Which shard of a sharded db this pod is (see ``database_shard_id``)
+        shard_count : How many shards the db has; above 1, a request naming a guild of another shard is refused
         '''
         super().__init__()
+        self._shard_index = shard_index
+        self._shard_count = shard_count
         self._guild_analytics_store = guild_analytics_store
         self._markov_store = markov_store
         self._playlist_store = playlist_store
@@ -184,10 +192,40 @@ class DatabaseHttpServer(AiohttpServerBase):
             }
             handlers.update(database_routes.VIDEO_CACHE.bind(video_cache_handlers))
             served.append(database_routes.VIDEO_CACHE.name)
-        self.register_seam_routes(app, handlers)
+        self.register_seam_routes(app, {route: self._shard_guarded(handler) for route, handler in handlers.items()})
         logger.info('database server serving route groups: %s',
                     ', '.join(sorted(served)) or 'none')
         return app
+
+    def _shard_guarded(self, handler):
+        '''
+        `handler`, but a request for a guild that belongs to another shard is answered in the envelope instead.
+
+        Only a request whose body names a ``guild_id`` can be judged; the row-id routes that still omit it pass, and
+        the fan-out routes name none. The answer is a 200 carrying ``wrong_shard``, for the reason the envelope
+        exists: the client discards the body of a non-2xx. It is also marked on the request's span as an error,
+        since a guild routed here by the wrong count is a misconfiguration somebody has to see. It wraps the
+        handler, not the app, so that the span exists to be marked.
+        '''
+        @functools.wraps(handler)
+        async def guarded(request):
+            if self._shard_count > 1:
+                try:
+                    body = await request.json()
+                    guild_id = int(body['guild_id']) if isinstance(body, dict) and body.get('guild_id') is not None \
+                        else None
+                except (ValueError, TypeError):
+                    # Not JSON, or a guild id that is no number: the handler answers 422 as it always has.
+                    guild_id = None
+                if guild_id is not None and shard_of(guild_id, self._shard_count) != self._shard_index:
+                    logger.warning('database shard %s of %s refused guild %s, which belongs to shard %s',
+                                   self._shard_index, self._shard_count, guild_id,
+                                   shard_of(guild_id, self._shard_count))
+                    trace.get_current_span().set_status(trace.StatusCode.ERROR)
+                    return web.json_response(DatabaseResponse(error=DatabaseErrorBody.for_wrong_shard(
+                        guild_id, self._shard_index, self._shard_count)).model_dump(mode='json'))
+            return await handler(request)
+        return guarded
 
     @staticmethod
     def _parse(model, body):

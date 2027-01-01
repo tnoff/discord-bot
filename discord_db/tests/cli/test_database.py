@@ -55,13 +55,16 @@ class _Monitoring:
 class _GeneralConfig:
     '''Stand-in for GeneralConfig with the fields run() reads.'''
     def __init__(self, *, monitoring=None, run_migrations=False,
-                 sql_connection_statement='postgresql://u:p@db:5432/discord'):
+                 sql_connection_statement='postgresql://u:p@db:5432/discord',
+                 database_shard_id=0, database_shard_count=1):
         self.monitoring = monitoring
         # Defaults to off, like the real model. run() calls the migration runner
         # before it builds anything, so a stand-in missing these attributes
         # fails every test in this file rather than the one that added them.
         self.run_migrations = run_migrations
         self.sql_connection_statement = sql_connection_statement
+        self.database_shard_id = database_shard_id
+        self.database_shard_count = database_shard_count
 
 
 def _settings(*, cache=None, server=None):
@@ -205,6 +208,21 @@ def test_run_binds_the_configured_host_port(mocker, fake_engine):  # pylint: dis
     assert server._port == 9999  # pylint: disable=protected-access
 
 
+def test_a_shard_of_a_sharded_db_is_told_which_one_and_checks_its_guilds_at_start(mocker, fake_engine):  # pylint: disable=redefined-outer-name
+    '''The server guards its shard, and the start check refuses another shard's guilds before anything is served.'''
+    run_database = _patch_process_collaborators(mocker, fake_engine)
+    refuse = mocker.patch.object(database_cli, 'refuse_foreign_guilds', new=mocker.AsyncMock())
+
+    database_cli.run(_settings(), _GeneralConfig(database_shard_id=1, database_shard_count=3))
+
+    server = run_database.call_args.args[0]
+    assert (server._shard_index, server._shard_count) == (1, 3)  # pylint: disable=protected-access
+    (check,) = run_database.call_args.kwargs['start_checks']
+    await_result = check()
+    assert refuse.call_args.args[1:] == (1, 3)
+    await_result.close()
+
+
 def test_default_port_is_the_servers_own(mocker, fake_engine):  # pylint: disable=redefined-outer-name
     '''The default comes from database_server.DEFAULT_PORT, not a second copy.'''
     run_database = _patch_process_collaborators(mocker, fake_engine)
@@ -319,7 +337,7 @@ def test_run_database_schedules_the_loop(mocker):
 
     database_cli.run_database('server', 'health')
 
-    main_loop.assert_called_once_with('server', 'health', None, None, None, None)
+    main_loop.assert_called_once_with('server', 'health', None, None, None, None, None)
     run_loop.assert_called_once_with(main_loop.return_value)
 
 

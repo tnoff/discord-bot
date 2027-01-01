@@ -19,7 +19,7 @@ from typing import List
 
 from discord_core.types.database_requests import CacheKeysRequest, EvictLinksRequest, TouchLinkRequest
 
-from discord_core.clients.http_store_base import HttpStoreBase
+from discord_core.clients.http_store_base import HttpStoreBase, merge_unique
 from discord_core.routes import database as database_routes
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,8 @@ class HttpVideoCacheStore(HttpStoreBase):
 
     SPAN_PREFIX = 'video_cache_store'
     GROUP = database_routes.VIDEO_CACHE
+    # These name a cache key, not a guild, and a link to it may sit on any shard of a sharded db: ask them all.
+    FAN_OUT = {'evict_links': merge_unique, 'links_exist': merge_unique, 'remove_links': sum}
 
     async def touch_link(self, guild_id: int, cache_key: str, size_bytes: int | None = None) -> bool:
         '''

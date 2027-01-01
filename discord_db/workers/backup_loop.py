@@ -33,6 +33,7 @@ from discord_core.utils.otel import publish_worker_health
 
 from discord_db.clients.loop_lease_client import LoopLeaseClient
 from discord_db.loop_logic.backup import LOOP_BACKUP, BackupError, SqliteBackupLoop
+from discord_db.sharding import backup_key_prefix
 from discord_db.types.loop_config import BackupConfig
 
 # The lease every replica contends for; one name, so one backup per interval across replicas.
@@ -117,5 +118,7 @@ def build_backup_worker(settings: dict, general_config: GeneralConfig, lease: Lo
                             config.retry_seconds, upload_to_store,
                             # Held for the interval and left to expire, so one replica backs up per interval.
                             lambda: lease.acquire(LEASE_BACKUP, config.interval_seconds),
-                            staging_dir=config.staging_dir, key=config.key)
+                            staging_dir=config.staging_dir, key=config.key,
+                            key_prefix=backup_key_prefix(general_config.database_shard_id,
+                                                         general_config.database_shard_count))
     return BackupWorker(logger, loop)

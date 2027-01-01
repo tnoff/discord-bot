@@ -140,7 +140,7 @@ def test_run_honours_configured_message_delete_after(mocker):
 def test_build_video_cache_returns_http_store_when_configured():
     '''Cache enabled + a db pod url + a bucket yields the HTTP store, pointed at the pod.'''
     store = broker_cli._build_video_cache(  # pylint: disable=protected-access
-        {'enable_cache_files': True}, 'http://discord-db:8085', 'media-bucket')
+        {'enable_cache_files': True}, ['http://discord-db:8085'], 'media-bucket')
     assert isinstance(store, HttpVideoCacheStore)
     assert store._base_url == 'http://discord-db:8085'  # pylint: disable=protected-access
 

@@ -19,6 +19,7 @@ logs:
     fields: {}
     levels:
     - ERROR
+    - WARNING
 metrics:
   event_loop_lag_seconds:
     description: Max event-loop wake-up lag since the last export
@@ -792,7 +793,8 @@ spans:
         values:
         - 'False'
         - 'True'
-    description: Read a backup back after uploading it, to check an object of the size uploaded is there (the s3_client library's own span)
+    description: Read a backup back after uploading it, to check an object of the
+      size uploaded is there (the s3_client library's own span)
     kind: client
   s3_client.upload_file_async:
     attributes:
@@ -801,7 +803,8 @@ spans:
         - discord_database_backups
       bytes:
         unbounded: the size of one object; span attribute only, never a metric label
-    description: Upload the compressed SQLite snapshot to the backup bucket (the s3_client library's own span)
+    description: Upload the compressed SQLite snapshot to the backup bucket (the s3_client
+      library's own span)
     kind: client
   sql_retry.retry_db_command:
     attributes:

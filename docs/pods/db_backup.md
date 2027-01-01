@@ -19,6 +19,8 @@ It is off unless `backup.enabled` is set, and it needs `general.sql_connection_s
 3. Gzips it and uploads it as `<UTC timestamp>.sqlite.gz` (`%Y-%m-%d-%H-%M-%S`), the key the CronJob used,
    so restores and the bucket's lifecycle rule are unchanged. New keys are never overwrites. With
    `backup.key` set, every backup goes to that one key instead (see [One object, many versions](#one-object-many-versions)).
+   A shard of a sharded db ([db pod](db.md)) puts `shard-<id>-of-<count>-` before either kind of key, so shards
+   sharing a bucket never write the same one.
 4. Removes its staging directory, whether or not the upload worked.
 
 A failed backup raises inside the loop runner, which records the error and retries with backoff. It never

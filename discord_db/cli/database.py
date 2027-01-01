@@ -40,6 +40,7 @@ Configure with:
                                        rather than warns)
     general.database_server          — {host, port} for the HTTP server
                                        (default 0.0.0.0:8085)
+    general.database_shard_id/_count — this pod's shard of a sharded db (default 0 of 1: unsharded); see docs/pods/db.md
     general.monitoring               — optional OTLP / health-server config
     general.include.markov           — run the markov history loop in this pod
     general.dispatch_http_url        — dispatcher URL; required when the loop is on
@@ -81,6 +82,7 @@ from discord_db.clients.playlist_client import PlaylistClient
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
 from discord_db.servers.database_health_server import DatabasePingHealthServer
 from discord_db.servers.database_server import DEFAULT_PORT, DatabaseHttpServer
+from discord_db.sharding import refuse_foreign_guilds
 from discord_db.utils.write_gate import WriteGate
 from discord_db.workers.backup_loop import LOOP_BACKUP, BackupWorker, build_backup_worker
 from discord_db.workers.dispatch_loops import DispatchLoopPair, build_dispatch_loops
@@ -196,7 +198,8 @@ def _owning_its_tasks(name: str, job) -> Worker:
 
 async def main_loop(database_server: DatabaseHttpServer, health_server,
                     dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None,
-                    backup_worker: BackupWorker | None = None, db_engine=None):
+                    backup_worker: BackupWorker | None = None, db_engine=None,
+                    start_checks: list | None = None):
     '''
     Run the persistence pod until SIGTERM/SIGINT, then drain the loops and the HTTP server.
 
@@ -207,6 +210,8 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
     db_engine : the database engine, disposed in CLOSING after the dispatcher client, on the event loop that owns
         its pooled connections, so they close cleanly. ``managed_db`` disposes it again once the loop has returned,
         which is then a no-op on an empty pool; it stays for a start that fails before the runner gets this far.
+    start_checks : awaited, in order, before the HTTP server accepts a request; one that raises stops the pod
+        (a shard refuses a database that holds another shard's guilds).
     backup_worker : the SQLite backup loop (``backup.enabled``), if on. Registered as a non-gating loop: it
         has its heartbeat gauge and shows in the probe payload, but never fails a probe, since a bucket that is
         down is an alert, not a reason to drop the database.
@@ -226,15 +231,17 @@ async def main_loop(database_server: DatabaseHttpServer, health_server,
         health_server=health_server,
         servers=[database_server],
         workers=workers,
+        on_start=list(start_checks or []),
         closers=[*([dispatcher.close] if dispatcher else []), *([db_engine.dispose] if db_engine else [])],
     ))
 
 
 def run_database(database_server: DatabaseHttpServer, health_server,
                  dispatch_loops: list[DispatchLoopPair] | None = None, dispatcher=None,
-                 backup_worker: BackupWorker | None = None, db_engine=None):
+                 backup_worker: BackupWorker | None = None, db_engine=None, start_checks: list | None = None):
     '''Schedule main_loop on an event loop.'''
-    run_loop(main_loop(database_server, health_server, dispatch_loops, dispatcher, backup_worker, db_engine))
+    run_loop(main_loop(database_server, health_server, dispatch_loops, dispatcher, backup_worker, db_engine,
+                       start_checks))
 
 
 def run(settings: dict, general_config: GeneralConfig):
@@ -274,6 +281,8 @@ def run(settings: dict, general_config: GeneralConfig):
                 download_cfg.get('cache', {}), session_generator, write_gate),
             host=host,
             port=port,
+            shard_index=general_config.database_shard_id,
+            shard_count=general_config.database_shard_count,
         )
 
         health_server = None
@@ -291,7 +300,9 @@ def run(settings: dict, general_config: GeneralConfig):
 
         backup_worker = build_backup_worker(settings, general_config, LoopLeaseClient(session_generator), logger)
 
-        run_database(database_server, health_server, dispatch_loops, dispatcher, backup_worker, db_engine=db_engine)
+        run_database(database_server, health_server, dispatch_loops, dispatcher, backup_worker, db_engine=db_engine,
+                     start_checks=[partial(refuse_foreign_guilds, session_generator,
+                                           general_config.database_shard_id, general_config.database_shard_count)])
 
 
 if __name__ == '__main__':  # pragma: no cover
