@@ -48,6 +48,7 @@ nav:
       - Search: pods/search.md
       - Commands: pods/commands.md
       - Db: pods/db.md
+      - Db backup: pods/db_backup.md
       - Gateway: pods/gateway.md
   - Development: DEVELOPMENT.md
   - Agents/Conventions: AGENTS.md

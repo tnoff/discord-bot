@@ -13,7 +13,7 @@ class MarkovConfig(BaseModel):
 
 class BackupConfig(BaseModel):
     '''
-    The db pod's SQLite backup worker (docs/db_backup.md). Off unless ``enabled``.
+    The db pod's SQLite backup worker (docs/pods/db_backup.md). Off unless ``enabled``.
 
     The object store itself is chosen by the environment, through the s3-client package
     (``S3_BACKEND=oci`` and the ``OCI_*`` variables, or the ``AWS_*`` ones), so no credential or

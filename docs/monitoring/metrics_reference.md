@@ -87,7 +87,7 @@ probes, so this metric and the pod's readiness can never disagree. Every worker 
 | `markov_check` | db pod | Markov producer loop (submits Discord fetch requests) |
 | `markov_result` | db pod | Markov dispatch-result consumer |
 | `delete_message_check` | dispatcher pod | Message-deletion scan loop; ran in the commands pod (with a `delete_message_result` consumer and its result-queue-depth series) until #1351 |
-| `db_backup` | db pod | SQLite backup worker (`backup.enabled`, [db_backup.md](../db_backup.md)): 0 once it has gone three intervals with no completed iteration. Its own report, not proof the object landed; see the doc |
+| `db_backup` | db pod | SQLite backup worker (`backup.enabled`, [db_backup.md](../pods/db_backup.md)): 0 once it has gone three intervals with no completed iteration. Its own report, not proof the object landed; see the doc |
 | `cleanup_players` | gateway | Inactive music player cleanup (Music) |
 | `download_result_worker` | broker pod | Download result routing (Music); ran in the commands pod as `process_download_results` until #1396 |
 | `process_gateway_intents` | gateway | Gateway intent inbox consumer: acts on what other pods ask the gateway to do, e.g. join voice (Music) |
