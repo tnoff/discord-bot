@@ -1,0 +1,1 @@
+Fix messages from one command reaching Discord out of order (a long `!playlist show` came out last page first): `HttpDispatchClient` now posts the sends and deletes of one guild, and the calls on one mutable bundle key, one after another instead of as racing tasks, and the dispatch queue's score no longer ties within a millisecond (a tie was ordered by a random uuid).

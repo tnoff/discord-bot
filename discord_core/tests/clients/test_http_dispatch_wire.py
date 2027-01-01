@@ -130,6 +130,105 @@ async def test_send_message_posts_the_full_body(spawned):
                             'allow_404': True, 'span_context': {'k': 'v'}}
 
 
+class _SlowFirstPost:
+    '''A `_post` stand-in that records when each call starts and ends, and holds the first one up.'''
+
+    def __init__(self):
+        self.started = []
+        self.finished = []
+        self.running = {}
+        self.most_at_once = {}
+
+    async def __call__(self, route, body):
+        guild = body['guild_id']
+        self.started.append(body['content'])
+        self.running[guild] = self.running.get(guild, 0) + 1
+        self.most_at_once[guild] = max(self.most_at_once.get(guild, 0), self.running[guild])
+        await asyncio.sleep(0.02 if body['content'] == 'one' else 0)
+        self.running[guild] -= 1
+        self.finished.append(body['content'])
+
+
+@pytest.mark.asyncio
+async def test_sends_of_one_guild_are_posted_one_after_another_in_call_order():
+    '''Three sends in a row (the pages of a long table) are never on the wire together, so they cannot swap.'''
+    client = HttpDispatchClient('http://dispatcher')
+    post = _SlowFirstPost()
+    client._post = post  # pylint:disable=protected-access
+    for content in ('one', 'two', 'three'):
+        client.send_message(1, 2, content)
+    await client.close()
+    assert post.started == ['one', 'two', 'three']
+    assert post.finished == ['one', 'two', 'three']
+    assert post.most_at_once == {1: 1}
+
+
+@pytest.mark.asyncio
+async def test_a_slow_guild_does_not_hold_up_another_one():
+    '''Lanes are per guild: the second guild's send goes out while the first guild's is still being answered.'''
+    client = HttpDispatchClient('http://dispatcher')
+    post = _SlowFirstPost()
+    client._post = post  # pylint:disable=protected-access
+    client.send_message(1, 2, 'one')
+    client.send_message(9, 2, 'other')
+    await client.close()
+    assert post.finished == ['other', 'one']
+
+
+@pytest.mark.asyncio
+async def test_deletes_and_mutable_calls_keep_their_order_too():
+    '''A delete queues behind the guild's sends; the bundle calls for one key queue behind each other.'''
+    client = HttpDispatchClient('http://dispatcher')
+    routes = []
+
+    async def record(route, _body):
+        await asyncio.sleep(0.01 if not routes else 0)
+        routes.append(route)
+
+    client._post = record  # pylint:disable=protected-access
+    client.send_message(1, 2, 'hello')
+    client.delete_message(1, 2, 77)
+    client.update_mutable('bundle', 1, ['a'], 2)
+    client.update_mutable_channel('bundle', 1, 3)
+    client.remove_mutable('bundle')
+    await client.close()
+    assert [route for route in routes if route in (D.SEND, D.DELETE)] == [D.SEND, D.DELETE]
+    assert [route for route in routes if route not in (D.SEND, D.DELETE)] == [
+        D.UPDATE_MUTABLE, D.UPDATE_MUTABLE_CHANNEL, D.REMOVE_MUTABLE]
+
+
+@pytest.mark.asyncio
+async def test_a_call_cancelled_ahead_does_not_cancel_the_ones_behind_it():
+    '''Shutdown cancels stragglers; what was queued behind one still gets its turn.'''
+    client = HttpDispatchClient('http://dispatcher')
+    posted = []
+
+    async def record(_route, body):
+        await asyncio.sleep(60 if body['content'] == 'stuck' else 0)
+        posted.append(body['content'])
+
+    client._post = record  # pylint:disable=protected-access
+    client.send_message(1, 2, 'stuck')
+    client.send_message(1, 2, 'behind')
+    await asyncio.sleep(0.01)
+    stuck = min(client._background, key=lambda task: task is client._lanes[('guild', 1)])  # pylint:disable=protected-access
+    stuck.cancel()
+    await client.close()
+    assert posted == ['behind']
+
+
+@pytest.mark.asyncio
+async def test_an_idle_lane_is_forgotten():
+    '''A guild that has gone quiet holds no entry, so lanes do not pile up over a long run.'''
+    client = HttpDispatchClient('http://dispatcher')
+    client._post = AsyncMock()  # pylint:disable=protected-access
+    client.send_message(1, 2, 'hello')
+    client.send_message(3, 2, 'hello')
+    assert len(client._lanes) == 2  # pylint:disable=protected-access
+    await client.close()
+    assert not client._lanes  # pylint:disable=protected-access
+
+
 @pytest.mark.asyncio
 async def test_delete_message_posts_the_target(spawned):
     '''delete_message POSTs the guild, channel and message id.'''

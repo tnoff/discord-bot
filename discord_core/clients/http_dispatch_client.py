@@ -1,6 +1,7 @@
 '''HTTP client for cross-process dispatch via DispatchHttpServer (HA mode).'''
 import asyncio
 import logging
+from functools import partial
 
 import aiohttp
 
@@ -69,6 +70,8 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         self._session = session
         self._cog_queues: dict[str, asyncio.Queue] = {}
         self._background: set[asyncio.Task] = set()
+        # lane -> the last fire-and-forget call queued on it; see _spawn_ordered
+        self._lanes: dict[tuple, asyncio.Task] = {}
 
     async def start(self) -> None:
         '''No-op — no background poller needed (polling happens per-request).'''
@@ -83,6 +86,40 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         await super().close()
 
     # ------------------------------------------------------------------
+    # Ordering
+    # ------------------------------------------------------------------
+
+    def _spawn_ordered(self, lane: tuple, route: Route, body: dict) -> None:
+        '''Fire-and-forget POST, sent only after every earlier call on the same lane has been answered.
+
+        Each call is a task of its own so the caller never waits, but tasks racing each other over separate
+        connections reach the dispatcher in any order, and the dispatcher delivers in the order it is asked: a
+        command that said three things in a row (a long table is one send per page) saw them posted reversed.
+        So calls that must keep their order share a lane and go one after another. A lane is a guild for the
+        messages in it, and a bundle key for the mutable bundle calls; calls on different lanes still overlap,
+        so a dispatcher that answers one guild slowly holds up nothing else.
+        '''
+        behind = self._lanes.get(lane)
+        task = self._spawn(self._after(behind, partial(self._post, route, body)))
+        self._lanes[lane] = task
+        task.add_done_callback(partial(self._release_lane, lane))
+
+    def _release_lane(self, lane: tuple, task: asyncio.Task) -> None:
+        '''Forget a lane once its last call is done, so an idle guild holds nothing.'''
+        if self._lanes.get(lane) is task:
+            del self._lanes[lane]
+
+    @staticmethod
+    async def _after(behind: asyncio.Task | None, post) -> None:
+        '''Run `post` once the call ahead of it has finished, however it finished.
+
+        `wait`, not `await`: a call cancelled at shutdown must not cancel the ones queued behind it, and
+        `_post` swallows its own errors, so there is nothing to re-raise either way.'''
+        if behind is not None:
+            await asyncio.wait({behind})
+        await post()
+
+    # ------------------------------------------------------------------
     # DispatchClientBase transport hooks
     # ------------------------------------------------------------------
 
@@ -94,17 +131,17 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
         # False anyway. Sending it explicitly is the same behaviour and one body
         # shape instead of two. It is the only deliberate byte change in this
         # seam; see projects/seam-body-typing.
-        self._spawn(self._post(dispatch_routes.SEND, SendRequestBody(
+        self._spawn_ordered(('guild', request.guild_id), dispatch_routes.SEND, SendRequestBody(
             guild_id=request.guild_id, channel_id=request.channel_id,
             content=request.content, delete_after=request.delete_after,
             span_context=request.span_context,
-        ).model_dump()))
+        ).model_dump())
 
     def _handle_delete(self, request: DeleteRequest) -> None:
-        self._spawn(self._post(dispatch_routes.DELETE, DeleteRequestBody(
+        self._spawn_ordered(('guild', request.guild_id), dispatch_routes.DELETE, DeleteRequestBody(
             guild_id=request.guild_id, channel_id=request.channel_id,
             message_id=request.message_id, span_context=request.span_context,
-        ).model_dump()))
+        ).model_dump())
 
     # ------------------------------------------------------------------
     # Fire-and-forget methods
@@ -118,41 +155,40 @@ class HttpDispatchClient(HttpClientMixin, DispatchClientBase):
             return self.remove_mutable(key)
         req_id = dispatch_request_id({'key': key, 'guild_id': guild_id, 't': str(asyncio.get_running_loop().time())})
         logger.debug('update_mutable: key=%s dispatch.request_id=%s', key, req_id)
-        self._spawn(self._post(dispatch_routes.UPDATE_MUTABLE, UpdateMutableRequestBody(
+        self._spawn_ordered(('key', key), dispatch_routes.UPDATE_MUTABLE, UpdateMutableRequestBody(
             key=key, guild_id=guild_id, content=content,
             channel_id=channel_id, sticky=sticky, delete_after=delete_after,
-        ).model_dump()))
+        ).model_dump())
         return req_id
 
     def remove_mutable(self, key: str):
         '''Fire-and-forget: POST /dispatch/remove_mutable.'''
         logger.debug('remove_mutable: key=%s', key)
-        self._spawn(self._post(dispatch_routes.REMOVE_MUTABLE,
-                                       RemoveMutableRequestBody(key=key).model_dump()))
+        self._spawn_ordered(('key', key), dispatch_routes.REMOVE_MUTABLE,
+                            RemoveMutableRequestBody(key=key).model_dump())
 
     def update_mutable_channel(self, key: str, guild_id: int, new_channel_id: int):
         '''Fire-and-forget: POST /dispatch/update_mutable_channel.'''
-        self._spawn(self._post(
-            dispatch_routes.UPDATE_MUTABLE_CHANNEL, UpdateMutableChannelRequestBody(
-                key=key, guild_id=guild_id, new_channel_id=new_channel_id,
-            ).model_dump()))
+        self._spawn_ordered(('key', key), dispatch_routes.UPDATE_MUTABLE_CHANNEL, UpdateMutableChannelRequestBody(
+            key=key, guild_id=guild_id, new_channel_id=new_channel_id,
+        ).model_dump())
 
     def send_message(self, guild_id: int, channel_id: int, content: str,
                      delete_after: int | None = None, allow_404: bool = False,
                      span_context: dict | None = None):
         '''Fire-and-forget: POST /dispatch/send.'''
-        self._spawn(self._post(dispatch_routes.SEND, SendRequestBody(
+        self._spawn_ordered(('guild', guild_id), dispatch_routes.SEND, SendRequestBody(
             guild_id=guild_id, channel_id=channel_id, content=content,
             delete_after=delete_after, allow_404=allow_404, span_context=span_context,
-        ).model_dump()))
+        ).model_dump())
 
     def delete_message(self, guild_id: int, channel_id: int, message_id: int,
                        span_context: dict | None = None):
         '''Fire-and-forget: POST /dispatch/delete.'''
-        self._spawn(self._post(dispatch_routes.DELETE, DeleteRequestBody(
+        self._spawn_ordered(('guild', guild_id), dispatch_routes.DELETE, DeleteRequestBody(
             guild_id=guild_id, channel_id=channel_id,
             message_id=message_id, span_context=span_context,
-        ).model_dump()))
+        ).model_dump())
 
     # ------------------------------------------------------------------
     # Transport implementations for DispatchClientBase

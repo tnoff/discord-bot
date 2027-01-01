@@ -271,6 +271,7 @@ class RedisDispatchQueue:
         self._ready_key = f'{_PREFIX}:ready:{shard_id}'
         self._poison_key = f'{_PREFIX}:poison:{shard_id}'
         self._pod_id = pod_id
+        self._last_tick = 0.0  # the last millisecond tick _score handed out
 
     def _new_token(self) -> str:
         '''A hold token no other take, in this pod or another, will repeat. The pod id is only there to read.'''
@@ -308,8 +309,14 @@ class RedisDispatchQueue:
         return f'{_PREFIX}:inflight:{self._shard_id}:{lane}'
 
     def _score(self, priority: int) -> float:
-        '''Lower score = processed sooner. Ties broken by millisecond timestamp.'''
-        return priority * 10 ** 12 + int(time.time() * 1000)
+        '''Lower score = processed sooner; within a priority, the order this queue was asked in.
+
+        A millisecond timestamp, pushed forward by a thousandth of one when the clock has not moved since the last
+        score: two sends a command made inside one millisecond would otherwise tie, and a tie is ordered by the
+        member name, which for a send is a random uuid -- the second message could be delivered first.'''
+        now = int(time.time() * 1000)
+        self._last_tick = max(now, self._last_tick + 0.001)
+        return priority * 10 ** 12 + self._last_tick
 
     # ------------------------------------------------------------------
     # Enqueueing
