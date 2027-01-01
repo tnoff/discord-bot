@@ -538,7 +538,7 @@ def test_run_downloader_delegates_to_run_loop(mocker):
 
 def test_main_parses_config_and_runs(mocker):
     '''main() parses the config file then calls run().'''
-    parse = mocker.patch.object(downloader_cli, 'parse_and_validate_config',
+    parse = mocker.patch.object(pod_setup, 'parse_and_validate_config',
                                 return_value=({'k': 'v'}, 'general'))
     run = mocker.patch.object(downloader_cli, 'run')
     downloader_cli.main.callback('cfg.yml')

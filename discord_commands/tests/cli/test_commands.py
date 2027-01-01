@@ -7,7 +7,7 @@ import pytest
 from click.testing import CliRunner
 from pydantic import ValidationError
 
-from discord_core.cli._lib import pod_runner
+from discord_core.cli._lib import pod_runner, pod_setup
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -299,7 +299,7 @@ async def test_main_loop_runs_without_a_health_server(mocker):
 
 
 def test_main_reads_the_config_file_and_runs(mocker):
-    parse = mocker.patch.object(commands_cli, 'parse_and_validate_config', return_value=({'general': {}}, 'cfg'))
+    parse = mocker.patch.object(pod_setup, 'parse_and_validate_config', return_value=({'general': {}}, 'cfg'))
     run = mocker.patch.object(commands_cli, 'run')
     result = CliRunner().invoke(commands_cli.main, ['/tmp/discord.cnf'])
     assert result.exit_code == 0
