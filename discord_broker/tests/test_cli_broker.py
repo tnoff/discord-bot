@@ -109,8 +109,8 @@ def test_run_builds_the_history_worker_over_the_db_pod(mocker):
     general_config = _general_config(health_enabled=False)
     broker_cli.run(_settings(database_url='http://discord-db:8085'), general_config)
 
-    m['history_playlists'].assert_called_once_with('http://discord-db:8085')
-    m['history_analytics'].assert_called_once_with('http://discord-db:8085')
+    m['history_playlists'].assert_called_once_with(['http://discord-db:8085'])
+    m['history_analytics'].assert_called_once_with(['http://discord-db:8085'])
     m['history_worker'].assert_called_once_with(
         m['guild_queue_registry'].return_value, m['history_playlists'].return_value,
         m['history_analytics'].return_value, max_size=64)
@@ -123,7 +123,7 @@ def test_run_builds_the_result_worker_over_the_broker_and_the_db_pod(mocker):
     general_config = _general_config(health_enabled=False)
     broker_cli.run(_settings(database_url='http://discord-db:8085'), general_config)
 
-    m['result_playlists'].assert_called_once_with('http://discord-db:8085')
+    m['result_playlists'].assert_called_once_with(['http://discord-db:8085'])
     m['result_worker'].assert_called_once_with(
         m['claims'].return_value, m['broker'].return_value, m['guild_queue'].return_value,
         m['intents'].return_value, m['result_playlists'].return_value,
@@ -173,9 +173,9 @@ def test_run_without_a_db_pod_records_nothing_and_says_so(mocker, caplog):
 def test_build_video_cache_returns_none_when_disabled(caplog):
     '''Cache off, no db pod, or no bucket each yield no catalog client.'''
     with caplog.at_level('WARNING'):
-        assert broker_cli._build_video_cache({}, 'http://discord-db:8085', 'b') is None  # pylint: disable=protected-access
-        assert broker_cli._build_video_cache({'enable_cache_files': True}, None, 'b') is None  # pylint: disable=protected-access
-        assert broker_cli._build_video_cache({'enable_cache_files': True}, 'http://d:8085', None) is None  # pylint: disable=protected-access
+        assert broker_cli._build_video_cache({}, ['http://discord-db:8085'], 'b') is None  # pylint: disable=protected-access
+        assert broker_cli._build_video_cache({'enable_cache_files': True}, [], 'b') is None  # pylint: disable=protected-access
+        assert broker_cli._build_video_cache({'enable_cache_files': True}, ['http://d:8085'], None) is None  # pylint: disable=protected-access
 
 
 def test_build_video_cache_constructs_the_http_store():
@@ -188,7 +188,7 @@ def test_build_video_cache_constructs_the_http_store():
     '''
     result = broker_cli._build_video_cache(  # pylint: disable=protected-access
         {'enable_cache_files': True, 'max_cache_files': 10, 'max_cache_size_mb': 5},
-        'http://discord-db:8085', 'bucket',
+        ['http://discord-db:8085'], 'bucket',
     )
     assert isinstance(result, HttpVideoCacheStore)
     assert result._base_url == 'http://discord-db:8085'  # pylint: disable=protected-access
@@ -280,3 +280,23 @@ def test_main_parses_config_and_runs(mocker):
     mock_run = mocker.patch('discord_broker.cli.broker.run')
     broker_cli.main.callback('config.cnf', flush_cache=False, yes=False)
     mock_run.assert_called_once_with({'k': 'v'}, 'gc')
+
+
+def test_a_sharded_db_is_a_list_of_urls_in_every_store_the_broker_builds(mocker):
+    '''general.database_http_urls reaches the history stores, the result store and the video cache as a list.'''
+    m = _patch_run_deps(mocker, video_cache=None)
+    settings = _settings(database_url=None)
+    settings['general']['database_http_urls'] = ['http://db-0:8085', 'http://db-1:8085']
+    broker_cli.run(settings, _general_config(health_enabled=False))
+
+    both = ['http://db-0:8085', 'http://db-1:8085']
+    m['history_playlists'].assert_called_once_with(both)
+    m['history_analytics'].assert_called_once_with(both)
+    m['result_playlists'].assert_called_once_with(both)
+    assert m['video_cache'].call_args.args[1] == both
+
+
+def test_the_video_cache_is_built_over_every_shard():
+    store = broker_cli._build_video_cache(  # pylint: disable=protected-access
+        {'enable_cache_files': True}, ['http://db-0:8085', 'http://db-1:8085/'], 'bucket')
+    assert store._base_urls == ['http://db-0:8085', 'http://db-1:8085']  # pylint: disable=protected-access

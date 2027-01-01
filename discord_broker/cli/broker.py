@@ -13,7 +13,8 @@ side -- MediaBroker still checks media out of S3 -- so this pod keeps [storage].
 
 Configure with:
     general.redis_url             — Redis connection URL (required)
-    general.database_http_url     — discord-db pod URL, e.g. http://discord-db:8085.
+    general.database_http_url     — discord-db pod URL, e.g. http://discord-db:8085. A sharded db lists its pods,
+                                    in shard order, as general.database_http_urls instead (not both).
                                     Required when music.download.cache is enabled;
                                     without it the catalog is unreachable and the
                                     cache is disabled with a warning. Also where the
@@ -55,7 +56,7 @@ import click
 from discord_core.cli._lib.common import run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.cli._lib.pod_setup import (
-    build_redis_health_server, load_pod_config, require_redis_manager, server_bind,
+    build_redis_health_server, database_http_urls, load_pod_config, require_redis_manager, server_bind,
 )
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
@@ -108,7 +109,7 @@ def main(config_file, flush_cache, yes):
     run(settings, general_config)
 
 
-def _build_video_cache(cache_cfg: dict, database_http_url: str | None,
+def _build_video_cache(cache_cfg: dict, database_urls: list[str],
                        bucket_name: str | None):
     '''Construct an HttpVideoCacheStore if caching is enabled and a db pod + bucket exist.
 
@@ -126,17 +127,17 @@ def _build_video_cache(cache_cfg: dict, database_http_url: str | None,
     cache = MusicCacheConfig(**cache_cfg)
     if not cache.enable_cache_files:
         return None
-    if not (database_http_url and bucket_name):
+    if not (database_urls and bucket_name):
         # Loud, because the config asked for a cache and will not get one. Under
         # the in-process client a missing engine failed the same way and just as
         # quietly; with the catalog behind a URL there is one more way to
         # fat-finger it, so the silence is no longer affordable.
         logger.warning(
             'music.download.cache is enabled but %s is missing — video cache disabled.',
-            'general.database_http_url' if not database_http_url else 'music.storage.bucket_name',
+            'general.database_http_url' if not database_urls else 'music.storage.bucket_name',
         )
         return None
-    return HttpVideoCacheStore(database_http_url)
+    return HttpVideoCacheStore(database_urls)
 
 
 async def flush_cache_entries(settings: dict, general_config: GeneralConfig,
@@ -167,7 +168,7 @@ async def flush_cache_entries(settings: dict, general_config: GeneralConfig,
     bucket_name = storage_settings.get('bucket_name')
     cache_bucket_name = storage_settings.get('cache_bucket_name')
     video_cache = _build_video_cache(music_settings.get('download', {}).get('cache', {}),
-                                     general_settings.get('database_http_url'),
+                                     database_http_urls(general_settings),
                                      cache_bucket_name or bucket_name)
     if video_cache is None:
         raise DiscordBotException('Video cache is not enabled on this pod, nothing to flush')
@@ -270,8 +271,8 @@ def run(settings: dict, general_config: GeneralConfig):
     download_cfg = music_settings.get('download', {})
     limits = music_limits(music_settings)
 
-    database_http_url = general_settings.get('database_http_url')
-    video_cache = _build_video_cache(download_cfg.get('cache', {}), database_http_url,
+    database_urls = database_http_urls(general_settings)
+    video_cache = _build_video_cache(download_cfg.get('cache', {}), database_urls,
                                      cache_bucket_name or bucket_name)
 
     dispatch_http_url = general_settings.get('dispatch_http_url')
@@ -314,11 +315,11 @@ def run(settings: dict, general_config: GeneralConfig):
     # what `finish` queues. It needs the db pod; without one, nothing would drain the records, so
     # none are queued.
     history_worker = None
-    if database_http_url:
+    if database_urls:
         history_worker = HistoryWorker(
             guild_queues,
-            HttpHistoryPlaylistStore(database_http_url),
-            HttpPlayAnalyticsStore(database_http_url),
+            HttpHistoryPlaylistStore(database_urls),
+            HttpPlayAnalyticsStore(database_urls),
             max_size=limits.server_playlist_max_size,
         )
     else:
@@ -344,8 +345,8 @@ def run(settings: dict, general_config: GeneralConfig):
     result_worker = DownloadResultWorker(
         DownloadResultClaims(redis_manager, f'{os.environ.get("HOSTNAME", "broker")}-{uuid4().hex[:8]}'),
         broker, guild_queue, gateway_intents,
-        HttpResultPlaylistStore(database_http_url)
-        if database_http_url else None,
+        HttpResultPlaylistStore(database_urls)
+        if database_urls else None,
         queue_max_size=limits.queue_max_size,
         server_playlist_max_size=limits.server_playlist_max_size)
 

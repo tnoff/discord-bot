@@ -22,8 +22,8 @@ from discord_db.workers.backup_loop import (
 LOGGER = getLogger('test')
 
 
-def general(dsn='sqlite:////data/discord.db'):
-    return MagicMock(sql_connection_statement=dsn)
+def general(dsn='sqlite:////data/discord.db', shard=(0, 1)):
+    return MagicMock(sql_connection_statement=dsn, database_shard_id=shard[0], database_shard_count=shard[1])
 
 
 def test_config_defaults_to_off_every_few_hours():
@@ -230,3 +230,16 @@ async def test_is_closed_follows_the_stop_event():
 @pytest.mark.asyncio
 async def test_stop_before_start_is_harmless():
     await make_worker(AsyncMock()).stop()
+
+
+def test_an_unsharded_db_keeps_its_backup_keys_as_they_were():
+    worker = build_backup_worker({'backup': {'enabled': True, 'bucket': 'b'}}, general(), MagicMock(), LOGGER)
+    assert worker.loop.key_prefix == ''
+
+
+def test_each_shard_of_a_sharded_db_backs_up_under_its_own_prefix():
+    '''Two shards sharing a bucket, and a fixed key in a shared config, would otherwise overwrite each other.'''
+    prefixes = {build_backup_worker({'backup': {'enabled': True, 'bucket': 'b', 'key': 'discord.sqlite.gz'}},
+                                    general(shard=(index, 2)), MagicMock(), LOGGER).loop.key_prefix
+                for index in range(2)}
+    assert prefixes == {'shard-0-of-2-', 'shard-1-of-2-'}

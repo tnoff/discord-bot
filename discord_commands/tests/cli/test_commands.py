@@ -101,6 +101,17 @@ def test_run_requires_a_dispatcher_url(run_loop):
     run_loop.assert_not_called()
 
 
+def test_a_sharded_db_is_a_list_of_urls_in_the_three_stores(run_loop):
+    '''general.database_http_urls is the db pods in shard order, and the markov, playlist and analytics stores all get it.'''
+    settings = settings_with()
+    settings['general'] = {'dispatch_http_url': DISPATCH_URL,
+                           'database_http_urls': ['http://db-0:8085', 'http://db-1:8085']}
+    commands_cli.run(settings, general_config())
+    _, kwargs = run_loop.call_args.args[0]
+    stores = [closer.__self__ for closer in kwargs['closers'][:3]]
+    assert [store._base_urls for store in stores] == [['http://db-0:8085', 'http://db-1:8085']] * 3  # pylint: disable=protected-access
+
+
 def test_run_requires_a_database_url(run_loop):
     with pytest.raises(DiscordBotException, match='database_http_url'):
         commands_cli.run({'general': {'dispatch_http_url': DISPATCH_URL}}, general_config())

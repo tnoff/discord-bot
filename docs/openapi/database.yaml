@@ -574,6 +574,10 @@ components:
         detail:
           title: Detail
           type: string
+        wrong_shard:
+          default: false
+          title: Wrong Shard
+          type: boolean
       required:
       - detail
       title: DatabaseErrorBody

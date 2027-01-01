@@ -215,3 +215,14 @@ async def test_a_backup_is_one_span_with_the_snapshot_and_upload_under_it_and_er
     assert span.attributes['worker'] == LOOP_BACKUP
     assert seen['span_id'] == span.context.span_id
     assert (span.status.status_code is StatusCode.ERROR) is upload_fails
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fixed', ['discord.sqlite.gz', None])
+async def test_the_key_prefix_goes_before_a_fixed_and_a_timestamped_key(tmp_path, fixed):
+    '''What keeps two shards sharing a bucket apart, whichever way the key is named.'''
+    source = make_database(tmp_path / 'discord.db')
+    upload = AsyncMock()
+    loop = SqliteBackupLoop(LOGGER, str(source), 'bucket', 0, 0, upload, key=fixed, clock=lambda: NOW,
+                            key_prefix='shard-1-of-2-')
+    assert await loop.backup_once() == f'shard-1-of-2-{fixed or "2026-12-16-11-30-05.sqlite.gz"}'

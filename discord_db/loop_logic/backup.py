@@ -111,7 +111,7 @@ class SqliteBackupLoop:
     def __init__(self, logger: Logger, source_path: str, bucket: str, interval_seconds: float,
                  retry_seconds: float, upload: Upload, take_lease: TakeLease | None = None,
                  staging_dir: str | None = None, clock: Callable[[], datetime] | None = None,
-                 key: str | None = None):
+                 key: str | None = None, key_prefix: str = ''):
         self.logger = logger
         self.source_path = source_path
         self.bucket = bucket
@@ -122,12 +122,14 @@ class SqliteBackupLoop:
         self.staging_dir = staging_dir
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.key = key
+        # Put before every key, fixed or timestamped: what keeps two shards sharing a bucket apart.
+        self.key_prefix = key_prefix
 
     async def backup_once(self) -> str:
         '''Take one backup, upload it, and return its key. Nothing is left on disk afterwards.'''
         # A fixed key overwrites the last backup in place (the bucket's versioning keeps the history);
         # without one, every backup is a new object and nothing is ever overwritten.
-        key = self.key or backup_key(self.clock())
+        key = self.key_prefix + (self.key or backup_key(self.clock()))
         async with async_otel_span_wrapper(f'{OTEL_SPAN_PREFIX}.run', kind=SpanKind.INTERNAL,
                                            attributes={AttributeNaming.WORKER.value: LOOP_BACKUP}):
             # A directory per run, so two runs (the surge pod of a rollout) cannot clobber each other.

@@ -6,7 +6,8 @@ Configure with:
     general.dispatch_http_url — Dispatcher pod URL; every reply goes through it (required —
                                 raises DiscordBotException if missing)
     general.database_http_url — discord-db pod URL; the markov and playlist commands read and write
-                                through it (required — raises DiscordBotException if missing)
+                                through it (required — raises DiscordBotException if missing). A sharded db
+                                lists its pods in shard order as general.database_http_urls instead, not both
     markov.server_reject_list — optional guild ids markov refuses to run for (the history loop runs in the db pod, #1358)
     role.*                    — per-guild role rules for the role commands, see docs/cogs/role.md (optional)
     music.playlist.server_playlist_max_size — most items a playlist holds (default 64; merge and save honour it)
@@ -28,7 +29,7 @@ import click
 from discord_core.cli._lib.common import run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
 from discord_core.cli._lib.pod_setup import (
-    build_redis_health_server, load_pod_config, require_redis_manager, server_bind,
+    build_redis_health_server, database_http_urls, load_pod_config, require_redis_manager, server_bind,
 )
 from discord_core.clients.redis_client import RedisManager
 from discord_core.clients.http_broker_client import HttpBrokerClient
@@ -148,12 +149,12 @@ def run(settings: dict, general_config: GeneralConfig):
     if not dispatch_http_url:
         raise DiscordBotException('dispatch_http_url required for the commands pod')
     dispatcher = HttpGuildRolesClient(dispatch_http_url)
-    database_http_url = settings.get('general', {}).get('database_http_url')
-    if not database_http_url:
+    database_urls = database_http_urls(settings.get('general', {}))
+    if not database_urls:
         raise DiscordBotException('database_http_url required for the commands pod')
-    markov_store = HttpMarkovStore(database_http_url)
-    playlist_store = HttpPlaylistStore(database_http_url)
-    analytics_store = HttpGuildAnalyticsStore(database_http_url)
+    markov_store = HttpMarkovStore(database_urls)
+    playlist_store = HttpPlaylistStore(database_urls)
+    analytics_store = HttpGuildAnalyticsStore(database_urls)
     markov_reject_list = settings.get('markov', {}).get('server_reject_list', [])
     music = settings.get('music', {})
     reply = dispatcher_reply(dispatcher)

@@ -65,6 +65,7 @@ Configure with:
                                        rather than warns)
     general.database_server          — {host, port} for the HTTP server
                                        (default 0.0.0.0:8085)
+    general.database_shard_id/_count — this pod's shard of a sharded db (default 0 of 1: unsharded); see docs/pods/db.md
     general.monitoring               — optional OTLP / health-server config
     general.include.markov           — run the markov history loop in this pod
     general.dispatch_http_url        — dispatcher URL; required when the loop is on
@@ -291,15 +292,27 @@ because each takes a lease row first.
 pod crash-loops rather than serving a schema it cannot verify. Revert-pinning this image after a schema change is not a
 safe rollback.
 
-**Sharding by guild** is the plan for going wide, and it is a **work in progress**: each guild's rows live on one shard,
-found by `(guild_id >> 22) % count` (the same function as the dispatcher), with one pod and one database per shard. What is
-in the code today:
-- Every playlist call keyed by a row id names its guild, and the db treats a row of another guild as not there. This is
-  the check a shard guard builds on.
+**Sharding by guild.** Each guild's rows live on one shard, found by `(guild_id >> 22) % count` (the same function as the
+dispatcher), with one pod and one database per shard. It is built and not in use: production runs one shard. How it works:
+- **Config.** A shard pod sets `general.database_shard_id` and `general.database_shard_count` (default 0 of 1). The callers
+  list the pods, in shard order, as `general.database_http_urls` instead of `general.database_http_url` (setting both is
+  refused); the position of a URL is its shard, and the count is the length of the list.
+- **Routing.** A store client sends each call to the pod holding its guild. A route whose body names no guild is refused,
+  except the video-cache routes keyed by a cache key (`evict_links`, `links_exist`, `remove_links`), which go to every
+  shard and are merged. With one URL nothing is routed.
+- **The guard.** A pod of a sharded db answers a request for a guild of another shard with a 200 whose envelope carries
+  `wrong_shard`, which the client raises as `WrongDatabaseShard` (not an outage, and not retried). It is a 200 for the same
+  reason every answer is: the client discards the body of any other status. The request span is marked as an error, since it
+  means the caller's list of pods differs from the one the pods were started for. The row-id routes that still make `guild_id`
+  optional pass the guard, because they name no guild to judge.
+- **Start-up.** A shard refuses to start on a database holding a guild of another shard, so a shard cannot be started from a
+  copy of the whole unsharded database. Give each shard a database of its own.
+- **Backups.** Each backup key, fixed or timestamped, starts with `shard-<id>-of-<count>-`, so shards sharing a bucket never
+  write the same key. An unsharded db's keys are unchanged.
 
-What is not built yet, and is described in [#1431](https://github.com/tnoff/discord-bot/issues/1431): client routing across a
-list of db URLs, a server guard that answers 421 for a guild that is not its own, a per-shard backup key, and a refusal to
-start with a cache from an unsharded database. Resharding (changing the count) is out of scope.
+Not built yet ([#1431](https://github.com/tnoff/discord-bot/issues/1431)): making `guild_id` required on the row-id routes
+(until then a sharded db rejects a call that omits it, on the client), and the per-shard layout in the deployment. Resharding
+(changing the count) is out of scope.
 
 ## Telemetry
 

@@ -73,3 +73,23 @@ async def test_a_failure_is_unavailable_and_asked_once():
         with pytest.raises(DatabaseUnavailable, match='OperationalError'):
             await _client(tc).links_exist(['cache/a/a.mp3'])
     assert len(stub.calls_to(ROUTES['links_exist'])) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_key_routes_are_asked_of_every_shard_of_a_sharded_db(mocker):
+    '''A cache key names no guild and any shard may link it: each is asked, and the answers are merged.'''
+    calls = []
+
+    async def answer(_self, route, _body=None, base_url=None, **_params):
+        calls.append((route.template.rsplit('/', 1)[1], base_url))
+        first = base_url.endswith('-0')
+        return {'result': {'evict_links': ['k1', 'k2'] if first else ['k2', 'k3'],
+                           'links_exist': ['k2'] if first else ['k2', 'k4'],
+                           'remove_links': 3 if first else 2}[calls[-1][0]]}
+
+    mocker.patch.object(HttpVideoCacheStore, '_call_route', new=answer)
+    store = HttpVideoCacheStore(['http://db-0', 'http://db-1'])
+    assert await store.evict_links() == ['k1', 'k2', 'k3']
+    assert await store.links_exist(['k2', 'k4']) == ['k2', 'k4']
+    assert await store.remove_links(['k1']) == 5
+    assert sorted({base_url for _route, base_url in calls}) == ['http://db-0', 'http://db-1']

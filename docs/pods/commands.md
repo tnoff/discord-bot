@@ -60,7 +60,8 @@ Configure with:
     general.dispatch_http_url — Dispatcher pod URL; every reply goes through it (required —
                                 raises DiscordBotException if missing)
     general.database_http_url — discord-db pod URL; the markov and playlist commands read and write
-                                through it (required — raises DiscordBotException if missing)
+                                through it (required — raises DiscordBotException if missing). A sharded db
+                                lists its pods in shard order as general.database_http_urls instead, not both
     markov.server_reject_list — optional guild ids markov refuses to run for (the history loop runs in the db pod, #1358)
     role.*                    — per-guild role rules for the role commands, see docs/cogs/role.md (optional)
     music.playlist.server_playlist_max_size — most items a playlist holds (default 64; merge and save honour it)

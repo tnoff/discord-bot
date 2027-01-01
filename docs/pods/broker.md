@@ -63,7 +63,8 @@ Every key the pod reads, required or optional, with its default, generated from 
 ```
 Configure with:
     general.redis_url             — Redis connection URL (required)
-    general.database_http_url     — discord-db pod URL, e.g. http://discord-db:8085.
+    general.database_http_url     — discord-db pod URL, e.g. http://discord-db:8085. A sharded db lists its pods,
+                                    in shard order, as general.database_http_urls instead (not both).
                                     Required when music.download.cache is enabled;
                                     without it the catalog is unreachable and the
                                     cache is disabled with a warning. Also where the
