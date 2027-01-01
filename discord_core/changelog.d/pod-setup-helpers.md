@@ -1,0 +1,1 @@
+Add shared pod setup helpers (require_redis_manager and build_redis_health_server move to cli/_lib/pod_setup.py beside enabled_health_server_config and server_bind), music_limits for the three limits several pods read, and drop the unused general.dispatch_gateway field (a config that still sets it loads). Correct the database_wire docstring: a 4xx is not retried.

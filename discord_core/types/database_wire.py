@@ -7,11 +7,14 @@ lesson applied to a second seam, and here it is also the answer to "which layer
 owns retrying".
 
 `HttpClientMixin._http` calls `raise_for_status()` inside
-`async_retry_broker_command`, so any non-2xx is retried three times with 1, 2 and
-4 second backoff *and* its body is discarded. Two things follow:
+`async_retry_broker_command`, so any non-2xx loses its body, and a 5xx, a timeout or
+a refused connection is retried three times with 1, 2 and 4 second backoff. A 4xx is
+not retried (the wrapper re-raises it at once, since it will not change), but the
+caller still never sees the typed body that came with it. Two things follow:
 
-  A "no such row" encoded as 404 would be re-run three times to be told the same
-  thing, and the caller would never see the typed body that said so.
+  A "no such row" encoded as 404 would fail the call instead of returning the typed
+  body that said so, and the caller could not tell "missing" from "the pod is
+  broken".
 
   A database fault encoded as 5xx would be retried by the client on top of the
   three retries the pod already ran against its own engine -- nine attempts and
@@ -20,7 +23,10 @@ owns retrying".
 
 So non-2xx stays reserved for the pod itself being broken or absent -- a
 connection error, or a genuine 500 out of aiohttp -- which is the one failure
-class the client is nearest to and the only one worth a client-side ladder.
+class the client is nearest to and the only one worth a client-side ladder. A
+route that wants a typed answer to a request the pod will not serve (a guild that
+belongs to another shard) has to put it in the envelope too, or the client raises
+without it.
 
 `result` is deliberately untyped here. Thirty-odd routes returning thirty-odd
 shapes would mean thirty-odd response models whose only job is to name a field;
