@@ -2,7 +2,8 @@
 HTTP server exposing MessageDispatcher over aiohttp for cross-process dispatch.
 Schedule with asyncio.create_task(server.serve()).
 
-Fire-and-forget endpoints (POST → 202):
+Endpoints the caller does not wait on Discord for (POST → 202 once the item is in the work queue, so a caller
+that waits for the answer before its next call is ordered behind this one; a failed write is a 5xx, not a drop):
     /dispatch/send
     /dispatch/delete
     /dispatch/update_mutable
@@ -83,7 +84,7 @@ class DispatchHttpServer(GuildRolesHandlersMixin, AiohttpServerBase):
         return app
 
     # ------------------------------------------------------------------
-    # Fire-and-forget handlers
+    # Send, delete and mutable bundle handlers
     # ------------------------------------------------------------------
 
     @staticmethod
@@ -105,31 +106,31 @@ class DispatchHttpServer(GuildRolesHandlersMixin, AiohttpServerBase):
 
     async def _handle_send(self, request: web.Request) -> web.Response:
         body = await self._body(request, dispatch_requests.SendRequestBody)
-        self._dispatcher.send_message(body.guild_id, body.channel_id, body.content,
+        await self._dispatcher.send_message(body.guild_id, body.channel_id, body.content,
                                       delete_after=body.delete_after, allow_404=body.allow_404,
                                       span_context=body.span_context)
         return web.json_response(dispatch_responses.SendResponse().model_dump(), status=202)
 
     async def _handle_delete(self, request: web.Request) -> web.Response:
         body = await self._body(request, dispatch_requests.DeleteRequestBody)
-        self._dispatcher.delete_message(body.guild_id, body.channel_id, body.message_id,
+        await self._dispatcher.delete_message(body.guild_id, body.channel_id, body.message_id,
                                         span_context=body.span_context)
         return web.json_response(dispatch_responses.DeleteResponse().model_dump(), status=202)
 
     async def _handle_update_mutable(self, request: web.Request) -> web.Response:
         body = await self._body(request, dispatch_requests.UpdateMutableRequestBody)
-        self._dispatcher.update_mutable(body.key, body.guild_id, body.content, body.channel_id,
+        await self._dispatcher.update_mutable(body.key, body.guild_id, body.content, body.channel_id,
                                         sticky=body.sticky, delete_after=body.delete_after)
         return web.json_response(dispatch_responses.UpdateMutableResponse().model_dump(), status=202)
 
     async def _handle_remove_mutable(self, request: web.Request) -> web.Response:
         body = await self._body(request, dispatch_requests.RemoveMutableRequestBody)
-        self._dispatcher.remove_mutable(body.key)
+        await self._dispatcher.remove_mutable(body.key)
         return web.json_response(dispatch_responses.RemoveMutableResponse().model_dump(), status=202)
 
     async def _handle_update_mutable_channel(self, request: web.Request) -> web.Response:
         body = await self._body(request, dispatch_requests.UpdateMutableChannelRequestBody)
-        self._dispatcher.update_mutable_channel(body.key, body.guild_id, body.new_channel_id)
+        await self._dispatcher.update_mutable_channel(body.key, body.guild_id, body.new_channel_id)
         return web.json_response(
             dispatch_responses.UpdateMutableChannelResponse().model_dump(), status=202)
 

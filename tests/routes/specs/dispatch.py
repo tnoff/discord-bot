@@ -1,7 +1,7 @@
 '''
 The dispatch seam: sending and editing Discord messages, and fetches whose answer is polled for.
 
-Everything but ``GET /dispatch/results/{request_id}`` is accepted with a 202 and carried out later.
+Everything but ``GET /dispatch/results/{request_id}`` is accepted with a 202, once it is queued, and carried out later.
 The fetch routes answer with a ``request_id``; the result route answers 202 until the worker has
 stored a result, then 200 with that result as stored: a history, an emoji list, a guild-roles
 answer, or the error that stopped the call.
@@ -34,7 +34,8 @@ REQUEST_ID = 'req-1'
 def environment():
     '''A dispatcher pod over a recording dispatcher and a real result queue on fakeredis.'''
     dispatcher = MagicMock()
-    for name in ('enqueue_fetch_history', 'enqueue_fetch_emojis', 'enqueue_guild_roles_call'):
+    for name in ('send_message', 'delete_message', 'update_mutable', 'remove_mutable', 'update_mutable_channel',
+                 'enqueue_fetch_history', 'enqueue_fetch_emojis', 'enqueue_guild_roles_call'):
         setattr(dispatcher, name, AsyncMock())
     queue = RedisDispatchQueue(fakeredis.aioredis.FakeRedis(decode_responses=True), shard_id=0,
                                pod_id='spec')
