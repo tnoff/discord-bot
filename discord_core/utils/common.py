@@ -235,6 +235,11 @@ class GeneralConfig(BaseModel):
     dispatch_process_id: Optional[str] = None
     dispatch_shard_id: int = 0
     dispatch_shard_count: int = Field(default=1, ge=1)
+    # The db pod's own shard, by the same rule as the dispatcher's (`utils.sharding.shard_of`): a pod of a sharded db
+    # holds the guilds whose shard_of(guild, database_shard_count) is database_shard_id and refuses the rest.
+    # Read only by the db entrypoint. The clients take their shard count from the length of their URL list.
+    database_shard_id: int = 0
+    database_shard_count: int = Field(default=1, ge=1)
     # Run `alembic upgrade head` at startup. Read only by the db entrypoint --
     # it is the only process that holds an engine, and the only image that ships
     # the migrations. Defaults False so the runner lands inert and the ConfigMap
@@ -242,11 +247,14 @@ class GeneralConfig(BaseModel):
     run_migrations: bool = False
 
     @model_validator(mode='after')
-    def require_dispatch_shard_in_range(self):
-        '''A dispatcher pod's shard must be one of the shards the dispatcher is split into.'''
+    def require_shards_in_range(self):
+        '''A dispatcher or db pod's shard must be one of the shards its tier is split into.'''
         if not 0 <= self.dispatch_shard_id < self.dispatch_shard_count:
             raise ValueError(f'dispatch_shard_id {self.dispatch_shard_id} is outside 0..{self.dispatch_shard_count - 1} '
                              f'(dispatch_shard_count {self.dispatch_shard_count})')
+        if not 0 <= self.database_shard_id < self.database_shard_count:
+            raise ValueError(f'database_shard_id {self.database_shard_id} is outside 0..{self.database_shard_count - 1} '
+                             f'(database_shard_count {self.database_shard_count})')
         return self
 
 def get_logger(logger_name, logging_config: Optional[LoggingConfig], otlp_logger=None):

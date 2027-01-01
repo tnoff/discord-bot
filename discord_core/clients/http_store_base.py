@@ -19,15 +19,28 @@ the pod being absent or restarting. A DatabaseUnavailable inside the envelope
 means the pod was reachable and its store had already exhausted its own retries
 against the engine; re-running it from here turns one query into nine attempts.
 See types/database_wire for the full split.
-'''
-import logging
 
+**Sharded db.** Given several URLs, a store sends each call to the db pod whose shard holds the request's guild
+(``shard_of(guild_id, len(urls))``, the URL's position being its shard). A route whose body names no guild is
+either one the subclass lists in ``FAN_OUT`` (asked of every shard, the answers merged) or an error: there is no
+shard to pick, and quietly using the first would be right only until the second exists. With one URL nothing
+changes: every call goes to it, guild or not.
+'''
+import asyncio
+import logging
+from typing import Callable, Sequence
 
 from discord_core.clients.http_client_base import HttpClientMixin
-
+from discord_core.exceptions import DiscordBotException
 from discord_core.types.database_wire import DatabaseResponse
+from discord_core.utils.sharding import shard_of
 
 logger = logging.getLogger(__name__)
+
+
+def merge_unique(answers: list) -> list:
+    '''Every shard's list of keys as one, each key once, in the order first seen.'''
+    return list(dict.fromkeys(key for answer in answers for key in answer))
 
 
 class HttpStoreBase(HttpClientMixin):
@@ -40,6 +53,9 @@ class HttpStoreBase(HttpClientMixin):
     #: the identical string was generated server-side.
     GROUP = None
     ROUTE_PREFIX = ''
+    #: Routes that name no guild and are asked of every shard: route name -> how to merge the shards' answers
+    #: (given a list of them, in shard order). Set by a subclass; a route not listed here is sent to one shard.
+    FAN_OUT: dict[str, Callable[[list], object]] = {}
     #: Every store client speaks this seam.
     SEAM = 'database'
 
@@ -61,13 +77,37 @@ class HttpStoreBase(HttpClientMixin):
             cls.ROUTE_PREFIX = cls.GROUP.prefix
             cls.ROUTES_CALLED = cls.GROUP.all
 
-    def __init__(self, base_url: str, session=None):
+    def __init__(self, base_url: str | Sequence[str], session=None):
         '''
-        base_url : Root URL of the db pod, e.g. http://discord-db:8085
+        base_url : Root URL of the db pod, e.g. http://discord-db:8085; or the URLs of a sharded db's pods, in
+                   shard order (the first is shard 0)
         session : Pre-built aiohttp session; the mixin makes one lazily otherwise
         '''
-        self._base_url = base_url.rstrip('/')
+        urls = [base_url] if isinstance(base_url, str) else list(base_url)
+        if not urls:
+            raise ValueError('a store needs at least one db pod URL')
+        self._base_urls = [url.rstrip('/') for url in urls]
+        self._base_url = self._base_urls[0]
         self._session = session
+
+    def _shard_url(self, route: str, body: dict) -> str:
+        '''The db pod holding the guild this request names.'''
+        if len(self._base_urls) == 1:
+            return self._base_url
+        guild_id = body.get('guild_id')
+        if guild_id is None:
+            raise DiscordBotException(
+                f'{self.GROUP.prefix}/{route} names no guild, so it cannot be routed across '
+                f'{len(self._base_urls)} database shards')
+        return self._base_urls[shard_of(guild_id, len(self._base_urls))]
+
+    async def _call_shard(self, route: str, body: dict, base_url: str):
+        '''POST one route to one db pod and return its result, or raise its failure.'''
+        payload = await self._call_route(self.GROUP.routes[route], body, base_url=base_url)
+        response = self._validate(DatabaseResponse, payload)
+        if response.error is not None:
+            raise response.error.to_exception()
+        return response.result
 
     async def _call(self, route: str, body: dict = None):
         '''
@@ -80,12 +120,12 @@ class HttpStoreBase(HttpClientMixin):
                 "that store is not configured on this pod".
         body : Request body; {} for the routes that take no arguments
         '''
-        payload = await self._call_route(self.GROUP.routes[route],
-                                        body if body is not None else {})
-        response = self._validate(DatabaseResponse, payload)
-        if response.error is not None:
-            raise response.error.to_exception()
-        return response.result
+        body = body if body is not None else {}
+        merge = self.FAN_OUT.get(route)
+        if merge is not None and len(self._base_urls) > 1:
+            return merge(list(await asyncio.gather(
+                *(self._call_shard(route, body, url) for url in self._base_urls))))
+        return await self._call_shard(route, body, self._shard_url(route, body))
 
     def _span(self, route: str, attributes: dict = None):
         '''

@@ -87,6 +87,16 @@ class MediaSearchError(Exception):
         super().__init__(message)
 
 
+class WrongDatabaseShard(Exception):
+    '''
+    A db pod was asked about a guild that belongs to another shard.
+
+    Not "the database is down": the pod is healthy and answered, and re-asking it will not change the answer. It
+    means the caller's list of db pods is not the one this pod was started for (a count or an order that differs),
+    so it is a configuration error to surface, never a failure to retry or to report as an outage.
+    '''
+
+
 class DatabaseUnavailable(Exception):
     '''
     The persistence tier could not answer -- not that the answer was "nothing".

@@ -64,6 +64,21 @@ def build_redis_health_server(general_config: GeneralConfig,
     return RedisPingHealthServer(redis_manager, port=health.port, bind_address=health.bind_address, pod=pod)
 
 
+def database_http_urls(general_settings: dict) -> list[str]:
+    '''The db pod URLs a pod's stores talk to, in shard order: ``database_http_urls``, or the one ``database_http_url``.
+
+    Empty when neither is set (a pod that can run without a db). Setting both is refused: one of them would be
+    ignored, and which one is not something a config should leave to the reader.
+    '''
+    urls = general_settings.get('database_http_urls')
+    url = general_settings.get('database_http_url')
+    if urls and url:
+        raise DiscordBotException('set general.database_http_urls or general.database_http_url, not both')
+    if urls:
+        return list(urls)
+    return [url] if url else []
+
+
 def server_bind(settings: dict, key: str, default_port: int) -> tuple[str, int]:
     '''The (host, port) a pod's HTTP server binds, from ``general.<key>`` (``{host, port}``).
 
