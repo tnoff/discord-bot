@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.110.0] - 2027-01-01
+
+### Changed
+
+- Sharded db, client half (#1431): an HttpStoreBase takes the URL of one db pod or the URLs of a sharded db in shard order, and sends each call to the pod holding its guild (shard_of(guild_id, number of URLs)); a route naming no guild is asked of every shard when the store lists it in FAN_OUT (merge_unique for key lists) and refused otherwise. A db pod that is asked for another shard's guild answers in the envelope with wrong_shard, which the client raises as WrongDatabaseShard. GeneralConfig gains database_shard_id and database_shard_count (default 0 and 1), checked like the dispatcher's. pod_setup.database_http_urls reads database_http_urls or database_http_url.
+
 ## [3.109.0] - 2027-01-01
 
 ### Changed
