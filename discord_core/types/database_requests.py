@@ -49,8 +49,8 @@ class GenerateWordsRequest(BaseModel):
 class PlaylistRequest(BaseModel):
     '''playlist/{get,delete}_playlist, mark_queued, get_playlist_size, list_items'''
     playlist_id: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class GuildNameRequest(BaseModel):
@@ -63,8 +63,8 @@ class RenamePlaylistRequest(BaseModel):
     '''playlist/rename_playlist'''
     playlist_id: int
     name: str
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class AddItemsRequest(BaseModel):
@@ -72,23 +72,23 @@ class AddItemsRequest(BaseModel):
     playlist_id: int
     items: list[PlaylistItemWrite]
     max_size: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class DeleteItemRequest(BaseModel):
     '''playlist/delete_item'''
     item_id: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class DeleteItemByIndexRequest(BaseModel):
     '''playlist/delete_item_by_index. Index 0 is the first item, not a missing argument.'''
     playlist_id: int
     index: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class RecordHistoryItemRequest(BaseModel):
@@ -96,8 +96,8 @@ class RecordHistoryItemRequest(BaseModel):
     playlist_id: int
     item: PlaylistItemWrite
     max_size: int
-    # The guild the row belongs to, when the caller knows it: a sharded db finds the shard by it (PlaylistStore).
-    guild_id: int | None = None
+    # The guild the row belongs to: a sharded db finds the shard by it, and a row of another guild is not there.
+    guild_id: int
 
 
 class TouchLinkRequest(BaseModel):

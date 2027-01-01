@@ -286,10 +286,10 @@ class PlaylistStore(Protocol):
     matched the first, on one measurement of an empty database, reversed the
     numbering for every guild with more than one playlist.
 
-    The calls keyed by a row id (a playlist's or an item's) take an optional `guild_id`. A deployment split into
-    shards finds the shard by guild, which a row id alone cannot say, so a caller that knows the guild sends it, and
-    the store then treats a row of any other guild as not there: the same answer as for an id that does not exist
-    (None, False, 0, or nothing), and nothing is read or written. Left out, the call is as it always was.
+    The calls keyed by a row id (a playlist's or an item's) take the `guild_id` the row belongs to. A deployment split
+    into shards finds the shard by guild, which a row id alone cannot say, so the caller names it, and the store treats
+    a row of any other guild as not there: the same answer as for an id that does not exist (None, False, 0, or
+    nothing), and nothing is read or written.
     '''
 
     async def list_playlists(self, guild_id: int) -> List[PlaylistEntry]:
@@ -310,7 +310,7 @@ class PlaylistStore(Protocol):
         guild_id : Discord guild id
         '''
 
-    async def get_playlist(self, playlist_id: int, guild_id: int | None = None) -> PlaylistEntry | None:
+    async def get_playlist(self, playlist_id: int, guild_id: int) -> PlaylistEntry | None:
         '''
         Return one playlist by row id, or None.
 
@@ -352,14 +352,14 @@ class PlaylistStore(Protocol):
         name : Playlist name
         '''
 
-    async def delete_playlist(self, playlist_id: int, guild_id: int | None = None) -> bool:
+    async def delete_playlist(self, playlist_id: int, guild_id: int) -> bool:
         '''
         Delete a playlist and every item in it.
 
         playlist_id : Playlist row id
         '''
 
-    async def rename_playlist(self, playlist_id: int, name: str, guild_id: int | None = None) -> bool:
+    async def rename_playlist(self, playlist_id: int, name: str, guild_id: int) -> bool:
         '''
         Rename a playlist. False when there is no such playlist.
 
@@ -367,14 +367,14 @@ class PlaylistStore(Protocol):
         name : New name
         '''
 
-    async def mark_queued(self, playlist_id: int, guild_id: int | None = None) -> bool:
+    async def mark_queued(self, playlist_id: int, guild_id: int) -> bool:
         '''
         Record that a playlist was just queued.
 
         playlist_id : Playlist row id
         '''
 
-    async def list_items(self, playlist_id: int, guild_id: int | None = None) -> List[PlaylistItemEntry]:
+    async def list_items(self, playlist_id: int, guild_id: int) -> List[PlaylistItemEntry]:
         '''
         Return a playlist's items, oldest first.
 
@@ -386,7 +386,7 @@ class PlaylistStore(Protocol):
         '''
 
     async def add_items(self, playlist_id: int, items: List[PlaylistItemWrite],
-                        max_size: int, guild_id: int | None = None) -> List[PlaylistItemAddOutcome]:
+                        max_size: int, guild_id: int) -> List[PlaylistItemAddOutcome]:
         '''
         Add items to a playlist, stopping when it is full.
 
@@ -404,7 +404,7 @@ class PlaylistStore(Protocol):
         max_size : Ceiling on the playlist's item count
         '''
 
-    async def delete_item(self, item_id: int, guild_id: int | None = None) -> bool:
+    async def delete_item(self, item_id: int, guild_id: int) -> bool:
         '''
         Delete one item by row id. False when it is already gone.
 
@@ -416,7 +416,7 @@ class PlaylistStore(Protocol):
         '''
 
     async def delete_item_by_index(self, playlist_id: int, index: int,
-                                   guild_id: int | None = None) -> PlaylistItemEntry | None:
+                                   guild_id: int) -> PlaylistItemEntry | None:
         '''
         Delete the item at a zero-based position, returning what was deleted.
 
@@ -479,7 +479,7 @@ class DbPlaylistStore(PlaylistStore, Protocol):
     against this class, so the route table and its Protocol method names still agree.
     '''
 
-    async def get_playlist_size(self, playlist_id: int, guild_id: int | None = None) -> int:
+    async def get_playlist_size(self, playlist_id: int, guild_id: int) -> int:
         '''
         Return how many items a playlist holds.
 
@@ -487,7 +487,7 @@ class DbPlaylistStore(PlaylistStore, Protocol):
         '''
 
     async def record_history_item(self, playlist_id: int, item: PlaylistItemWrite,
-                                  max_size: int, guild_id: int | None = None) -> bool:
+                                  max_size: int, guild_id: int) -> bool:
         '''
         Write one played track to the history playlist, evicting to make room.
 
