@@ -55,6 +55,22 @@ def test_score_higher_urgency_yields_lower_score(dispatch_queue):
     assert dispatch_queue._score(0) < dispatch_queue._score(1)  # pylint: disable=protected-access
 
 
+def test_scores_within_one_millisecond_still_keep_the_order_they_were_asked_in(dispatch_queue, mocker):
+    '''Two sends in one millisecond must not tie: a tie is ordered by the member's random uuid.'''
+    mocker.patch('discord_core.utils.dispatch_queue.time.time', return_value=1_800_000_000.5)
+    scores = [dispatch_queue._score(1) for _ in range(5)]  # pylint: disable=protected-access
+    assert scores == sorted(set(scores))
+    assert scores[0] < dispatch_queue._score(2)  # pylint: disable=protected-access
+
+
+def test_a_clock_that_steps_back_does_not_reorder_the_scores(dispatch_queue, mocker):
+    '''The tick never goes backwards, so a clock correction cannot put a later message ahead of an earlier one.'''
+    clock = mocker.patch('discord_core.utils.dispatch_queue.time.time', return_value=1_800_000_000.5)
+    first = dispatch_queue._score(1)  # pylint: disable=protected-access
+    clock.return_value = 1_799_999_999.0
+    assert dispatch_queue._score(1) > first  # pylint: disable=protected-access
+
+
 # ---------------------------------------------------------------------------
 # enqueue_unique (lines 80-83)
 # ---------------------------------------------------------------------------
