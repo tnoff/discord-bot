@@ -147,18 +147,18 @@ async def test_playlist_lifecycle_over_the_wire(fake_engine):  #pylint:disable=r
         assert isinstance(created, PlaylistEntry)
         assert created.server_id == GUILD_ID
 
-        assert (await client.get_playlist(created.id)).name == 'road trip'
+        assert (await client.get_playlist(created.id, guild_id=GUILD_ID)).name == 'road trip'
         assert (await client.get_playlist_by_name(GUILD_ID, 'road trip')).id == created.id
         assert await client.count_playlists(GUILD_ID) == 1
 
-        assert await client.rename_playlist(created.id, 'commute') is True
-        assert (await client.get_playlist(created.id)).name == 'commute'
+        assert await client.rename_playlist(created.id, 'commute', guild_id=GUILD_ID) is True
+        assert (await client.get_playlist(created.id, guild_id=GUILD_ID)).name == 'commute'
 
-        assert await client.mark_queued(created.id) is True
-        assert (await client.get_playlist(created.id)).last_queued is not None
+        assert await client.mark_queued(created.id, guild_id=GUILD_ID) is True
+        assert (await client.get_playlist(created.id, guild_id=GUILD_ID)).last_queued is not None
 
-        assert await client.delete_playlist(created.id) is True
-        assert await client.get_playlist(created.id) is None
+        assert await client.delete_playlist(created.id, guild_id=GUILD_ID) is True
+        assert await client.get_playlist(created.id, guild_id=GUILD_ID) is None
         assert await client.count_playlists(GUILD_ID) == 0
 
 
@@ -187,10 +187,10 @@ async def test_items_come_back_oldest_first(fake_engine):  #pylint:disable=redef
     async with TestClient(TestServer(server.build_app())) as tc:
         client = HttpPlaylistStore(str(tc.make_url('')), session=tc.session)
         playlist = await client.create_playlist(GUILD_ID, 'ordered')
-        await client.add_items(playlist.id, _writes('a', 'b', 'c'), 10)
-        items = await client.list_items(playlist.id)
+        await client.add_items(playlist.id, _writes('a', 'b', 'c'), 10, guild_id=GUILD_ID)
+        items = await client.list_items(playlist.id, guild_id=GUILD_ID)
         # No client calls get_playlist_size any more; the route is served for the db pod's contract.
-        size = await tc.post(under('discord_db', '/database/playlist/get_playlist_size'), json={'playlist_id': playlist.id})
+        size = await tc.post(under('discord_db', '/database/playlist/get_playlist_size'), json={'playlist_id': playlist.id, 'guild_id': GUILD_ID})
         assert (await size.json())['result'] == 3
 
     assert [item.video_url for item in items] == ['a', 'b', 'c']
@@ -212,8 +212,8 @@ async def test_a_full_playlist_stops_the_batch(fake_engine):  #pylint:disable=re
         client = HttpPlaylistStore(str(tc.make_url('')), session=tc.session)
         playlist = await client.create_playlist(GUILD_ID, 'small')
         outcomes = await client.add_items(
-            playlist.id, _writes('a', 'b', 'a', 'c', 'd'), MAX_SIZE)
-        stored = [item.video_url for item in await client.list_items(playlist.id)]
+            playlist.id, _writes('a', 'b', 'a', 'c', 'd'), MAX_SIZE, guild_id=GUILD_ID)
+        stored = [item.video_url for item in await client.list_items(playlist.id, guild_id=GUILD_ID)]
 
     assert [outcome.status for outcome in outcomes] == [
         PlaylistItemAddStatus.ADDED,
@@ -239,16 +239,16 @@ async def test_index_zero_is_a_real_position(fake_engine):  #pylint:disable=rede
     async with TestClient(TestServer(server.build_app())) as tc:
         client = HttpPlaylistStore(str(tc.make_url('')), session=tc.session)
         playlist = await client.create_playlist(GUILD_ID, 'indexed')
-        await client.add_items(playlist.id, _writes('a', 'b'), 10)
+        await client.add_items(playlist.id, _writes('a', 'b'), 10, guild_id=GUILD_ID)
 
-        deleted = await client.delete_item_by_index(playlist.id, 0)
+        deleted = await client.delete_item_by_index(playlist.id, 0, guild_id=GUILD_ID)
         assert deleted.video_url == 'a'
-        assert [item.video_url for item in await client.list_items(playlist.id)] == ['b']
+        assert [item.video_url for item in await client.list_items(playlist.id, guild_id=GUILD_ID)] == ['b']
 
-        assert await client.delete_item_by_index(playlist.id, 9) is None
-        remaining = await client.list_items(playlist.id)
-        assert await client.delete_item(remaining[0].id) is True
-        assert await client.delete_item(remaining[0].id) is False
+        assert await client.delete_item_by_index(playlist.id, 9, guild_id=GUILD_ID) is None
+        remaining = await client.list_items(playlist.id, guild_id=GUILD_ID)
+        assert await client.delete_item(remaining[0].id, guild_id=GUILD_ID) is True
+        assert await client.delete_item(remaining[0].id, guild_id=GUILD_ID) is False
 
 
 @pytest.mark.asyncio
@@ -291,13 +291,13 @@ async def test_history_eviction_survives_the_wire(fake_engine):  #pylint:disable
         playlist_id = await client.ensure_history_playlist(GUILD_ID)
         for url in ('a', 'b', 'c'):
             assert await writer.record_history_item(
-                playlist_id, _writes(url)[0], MAX_SIZE) is True
+                playlist_id, _writes(url)[0], MAX_SIZE, guild_id=GUILD_ID) is True
         # Replaying an existing track moves it to the end rather than duplicating.
-        await writer.record_history_item(playlist_id, _writes('a')[0], MAX_SIZE)
+        await writer.record_history_item(playlist_id, _writes('a')[0], MAX_SIZE, guild_id=GUILD_ID)
         # And the fifth track evicts the oldest survivor.
-        await writer.record_history_item(playlist_id, _writes('d')[0], MAX_SIZE)
-        stored = [item.video_url for item in await client.list_items(playlist_id)]
-        missing = await writer.record_history_item(999, _writes('e')[0], MAX_SIZE)
+        await writer.record_history_item(playlist_id, _writes('d')[0], MAX_SIZE, guild_id=GUILD_ID)
+        stored = [item.video_url for item in await client.list_items(playlist_id, guild_id=GUILD_ID)]
+        missing = await writer.record_history_item(999, _writes('e')[0], MAX_SIZE, guild_id=GUILD_ID)
 
     assert stored == ['c', 'a', 'd']
     assert missing is False
@@ -314,10 +314,10 @@ async def test_a_missing_playlist_is_not_an_error(fake_engine):  #pylint:disable
     server = DatabaseHttpServer(playlist_store=_live_store(fake_engine))
     async with TestClient(TestServer(server.build_app())) as tc:
         client = HttpPlaylistStore(str(tc.make_url('')), session=tc.session)
-        assert await client.get_playlist(999) is None
+        assert await client.get_playlist(999, guild_id=GUILD_ID) is None
         assert await client.get_playlist_by_name(GUILD_ID, 'nope') is None
-        assert await client.rename_playlist(999, 'nope') is False
-        assert await client.mark_queued(999) is False
+        assert await client.rename_playlist(999, 'nope', guild_id=GUILD_ID) is False
+        assert await client.mark_queued(999, guild_id=GUILD_ID) is False
         # delete_playlist reports True for a playlist that was never there, unlike
         # rename_playlist and delete_item beside it. That asymmetry predates the
         # wire -- the in-process store deletes the items, checks for the row and
@@ -325,12 +325,12 @@ async def test_a_missing_playlist_is_not_an_error(fake_engine):  #pylint:disable
         # as it stands rather than quietly changed here: this slice is meant to be
         # inert, and a store whose answer differs by implementation would be a
         # worse bug than an uninformative one.
-        assert await client.delete_playlist(999) is True
-        assert await client.delete_item(999) is False
-        assert await client.delete_item_by_index(999, 0) is None
+        assert await client.delete_playlist(999, guild_id=GUILD_ID) is True
+        assert await client.delete_item(999, guild_id=GUILD_ID) is False
+        assert await client.delete_item_by_index(999, 0, guild_id=GUILD_ID) is None
         size = await tc.post(under('discord_db', '/database/playlist/get_playlist_size'), json={'playlist_id': 999})
         assert (await size.json())['result'] == 0
-        assert not await client.list_items(999)
+        assert not await client.list_items(999, guild_id=GUILD_ID)
         assert not await client.list_playlists(GUILD_ID)
 
         response = await tc.post(under('discord_db', '/database/playlist/get_playlist'),

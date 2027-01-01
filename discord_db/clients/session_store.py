@@ -52,7 +52,7 @@ class SessionStoreBase():
                 db_session, lambda: db_session.execute(statement))
             return [build(row) for row in rows.scalars().all()]
 
-    async def _delete_row(self, model, row_id: int, scope: Callable | None = None) -> bool:
+    async def _delete_row(self, model, row_id: int, scope: Callable) -> bool:
         '''
         Delete one row by primary key. False when it was already gone.
 
@@ -62,11 +62,8 @@ class SessionStoreBase():
         '''
         async with self.session_generator() as db_session:
             async def delete_record():
-                if scope is None:
-                    row = await db_session.get(model, row_id)
-                else:
-                    row = (await db_session.execute(
-                        scope(select(model).where(model.id == row_id)))).scalars().first()
+                row = (await db_session.execute(
+                    scope(select(model).where(model.id == row_id)))).scalars().first()
                 if not row:
                     return False
                 await db_session.delete(row)

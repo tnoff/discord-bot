@@ -1,0 +1,1 @@
+The playlist calls keyed by a row id (`get_playlist`, `delete_playlist`, `rename_playlist`, `mark_queued`, `get_playlist_size`, `list_items`, `add_items`, `delete_item`, `delete_item_by_index`, `record_history_item`) now require `guild_id`: the store treats a row of another guild as not there, and a call that names no guild is no longer served (#1431).

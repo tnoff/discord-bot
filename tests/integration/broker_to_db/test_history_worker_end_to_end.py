@@ -81,7 +81,7 @@ class _Stack:
 
     async def history_titles(self) -> list[str]:
         playlist = await self.playlist_db.get_history_playlist(GUILD)
-        return [item.title for item in await self.playlist_db.list_items(playlist.id)]
+        return [item.title for item in await self.playlist_db.list_items(playlist.id, guild_id=GUILD)]
 
 
 async def _stack(engine):

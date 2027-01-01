@@ -29,7 +29,7 @@ async def _playlist(fake_stores, env, *urls):  #pylint:disable=redefined-outer-n
     playlist = await fake_stores.playlist.create_playlist(env.guild_id, 'mine')
     await fake_stores.playlist.add_items(
         playlist.id, [PlaylistItemWrite(video_url=url, title=f't{index}', uploader='up')
-                      for index, url in enumerate(urls)], 64)
+                      for index, url in enumerate(urls)], 64, guild_id=env.guild_id)
     return playlist.id
 
 
@@ -75,7 +75,7 @@ async def test_item_add_to_a_playlist_that_is_not_there(reply, sent, fake_stores
 async def test_queue_items_builds_a_request_per_item(reply, fake_stores, envelope):  #pylint:disable=redefined-outer-name
     logic, _, enqueuer = _logic(reply, fake_stores)
     playlist_id = await _playlist(fake_stores, envelope, YOUTUBE_URL, DIRECT_URL)
-    items = await fake_stores.playlist.list_items(playlist_id)
+    items = await fake_stores.playlist.list_items(playlist_id, guild_id=envelope.guild_id)
 
     await logic.queue_items(envelope, playlist_id, False, None)
 
@@ -93,9 +93,9 @@ async def test_queue_items_builds_a_request_per_item(reply, fake_stores, envelop
 async def test_queue_items_marks_the_playlist_queued(reply, fake_stores, envelope):  #pylint:disable=redefined-outer-name
     logic, _, _ = _logic(reply, fake_stores)
     playlist_id = await _playlist(fake_stores, envelope, YOUTUBE_URL)
-    assert (await fake_stores.playlist.get_playlist(playlist_id)).last_queued is None
+    assert (await fake_stores.playlist.get_playlist(playlist_id, guild_id=envelope.guild_id)).last_queued is None
     await logic.queue_items(envelope, playlist_id, False, None)
-    assert (await fake_stores.playlist.get_playlist(playlist_id)).last_queued is not None
+    assert (await fake_stores.playlist.get_playlist(playlist_id, guild_id=envelope.guild_id)).last_queued is not None
 
 
 @pytest.mark.asyncio
@@ -144,7 +144,7 @@ async def test_queue_items_of_the_history_playlist_uses_its_display_name(reply, 
     await logic.queue_items(envelope, history_id, False, None, is_history=True)
     assert sent == [(11, 22, 'Playlist "Channel History" contains no items to queue')]
 
-    await fake_stores.playlist.record_history_item(history_id, PlaylistItemWrite(video_url=YOUTUBE_URL, title='t', uploader='up'), 64)
+    await fake_stores.playlist.record_history_item(history_id, PlaylistItemWrite(video_url=YOUTUBE_URL, title='t', uploader='up'), 64, guild_id=envelope.guild_id)
     await logic.queue_items(envelope, history_id, False, None, is_history=True)
     assert enqueuer.queue_tracks.await_args.args[2] == 'Channel History'
     assert all(request.added_from_history for request in _queued(enqueuer))

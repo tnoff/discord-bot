@@ -32,7 +32,7 @@ async def _make_playlist(fake_stores, env, name, *item_names):  #pylint:disable=
     '''Create a playlist and put the named items in it, returning its db id.'''
     playlist = await fake_stores.playlist.create_playlist(env.guild_id, name)
     if item_names:
-        await fake_stores.playlist.add_items(playlist.id, [_item(item) for item in item_names], MAX_SIZE)
+        await fake_stores.playlist.add_items(playlist.id, [_item(item) for item in item_names], MAX_SIZE, guild_id=env.guild_id)
     return playlist.id
 
 
@@ -116,7 +116,7 @@ async def test_show(reply, sent, fake_stores, envelope):  #pylint:disable=redefi
     await fake_stores.playlist.create_playlist(envelope.guild_id, 'new-playlist')
     playlist = (await fake_stores.playlist.list_playlists(envelope.guild_id))[0]
     await fake_stores.playlist.add_items(
-        playlist.id, [PlaylistItemWrite(video_url='https://foo.example', title='foo', uploader='foobar')], MAX_SIZE)
+        playlist.id, [PlaylistItemWrite(video_url='https://foo.example', title='foo', uploader='foobar')], MAX_SIZE, guild_id=envelope.guild_id)
     await _logic(reply, fake_stores).show(envelope, 1)
     assert sent[0][2] == ('Playlist 1 Items\n```Pos|| Title                           || Uploader\n'
                           '-------------------------------------------------\n'
@@ -281,8 +281,8 @@ async def test_merge_into_a_full_playlist_keeps_the_source(reply, sent, fake_eng
     '''A merge that could not take every item must not then delete the source.'''
     target = await fake_stores.playlist.create_playlist(envelope.guild_id, 'p1')
     source = await fake_stores.playlist.create_playlist(envelope.guild_id, 'p2')
-    await fake_stores.playlist.add_items(target.id, [_item('a')], 1)
-    await fake_stores.playlist.add_items(source.id, [_item('b')], 1)
+    await fake_stores.playlist.add_items(target.id, [_item('a')], 1, guild_id=envelope.guild_id)
+    await fake_stores.playlist.add_items(source.id, [_item('b')], 1, guild_id=envelope.guild_id)
     # Newest first: p2 is index 1, p1 index 2.
     await _logic(reply, fake_stores, max_size=1).merge(envelope, '2', '1')
     assert any('already max size' in content for _, _, content in sent)

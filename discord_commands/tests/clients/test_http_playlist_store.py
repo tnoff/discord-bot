@@ -66,8 +66,8 @@ async def test_playlist_routes_send_the_playlist_and_read_the_reply(method, rout
     '''The routes keyed by playlist row id: the id in the body, a null reply read as "none".'''
     stub = answering(ROUTES[route], result)
     async with serving(stub) as tc:
-        assert await getattr(_client(tc), method)(3) == expected
-    assert stub.calls_to(ROUTES[route]) == [{'playlist_id': 3, 'guild_id': None}]
+        assert await getattr(_client(tc), method)(3, GUILD) == expected
+    assert stub.calls_to(ROUTES[route]) == [{'playlist_id': 3, 'guild_id': GUILD}]
 
 
 @pytest.mark.asyncio
@@ -104,8 +104,8 @@ async def test_a_rename_sends_the_playlist_and_the_new_name():
     '''Both fields cross, and the pod's yes/no is returned.'''
     stub = answering(ROUTES['rename_playlist'], True)
     async with serving(stub) as tc:
-        assert await _client(tc).rename_playlist(3, 'new') is True
-    assert stub.calls_to(ROUTES['rename_playlist']) == [{'playlist_id': 3, 'name': 'new', 'guild_id': None}]
+        assert await _client(tc).rename_playlist(3, 'new', guild_id=GUILD) is True
+    assert stub.calls_to(ROUTES['rename_playlist']) == [{'playlist_id': 3, 'name': 'new', 'guild_id': GUILD}]
 
 
 @pytest.mark.asyncio
@@ -117,7 +117,7 @@ async def test_a_batch_of_items_is_one_request_with_its_ceiling():
                 for index, name in enumerate('ab', start=1)]
     stub = answering(ROUTES['add_items'], outcomes)
     async with serving(stub) as tc:
-        assert await _client(tc).add_items(3, [_write('a'), _write('b')], 64) == outcomes
+        assert await _client(tc).add_items(3, [_write('a'), _write('b')], 64, guild_id=GUILD) == outcomes
     (sent,) = stub.calls_to(ROUTES['add_items'])
     assert [item['video_url'] for item in sent['items']] == ['https://example.com/a', 'https://example.com/b']
     assert (sent['playlist_id'], sent['max_size']) == (3, 64)
@@ -129,8 +129,8 @@ async def test_index_zero_is_sent_as_a_real_position():
     route = ROUTES['delete_item_by_index']
     stub = answering(route, ITEM)
     async with serving(stub) as tc:
-        assert await _client(tc).delete_item_by_index(3, 0) == ITEM
-    assert stub.calls_to(route) == [{'playlist_id': 3, 'index': 0, 'guild_id': None}]
+        assert await _client(tc).delete_item_by_index(3, 0, guild_id=GUILD) == ITEM
+    assert stub.calls_to(route) == [{'playlist_id': 3, 'index': 0, 'guild_id': GUILD}]
 
 
 @pytest.mark.asyncio
@@ -138,7 +138,7 @@ async def test_deleting_past_the_end_is_none_not_an_error():
     '''An index with no item is a null result.'''
     stub = answering(ROUTES['delete_item_by_index'], None)
     async with serving(stub) as tc:
-        assert await _client(tc).delete_item_by_index(3, 9) is None
+        assert await _client(tc).delete_item_by_index(3, 9, guild_id=GUILD) is None
 
 
 @pytest.mark.asyncio
@@ -146,8 +146,8 @@ async def test_an_item_is_deleted_by_its_row_id():
     '''The row id crosses and whether it was there comes back.'''
     stub = answering(ROUTES['delete_item'], False)
     async with serving(stub) as tc:
-        assert await _client(tc).delete_item(4) is False
-    assert stub.calls_to(ROUTES['delete_item']) == [{'item_id': 4, 'guild_id': None}]
+        assert await _client(tc).delete_item(4, guild_id=GUILD) is False
+    assert stub.calls_to(ROUTES['delete_item']) == [{'item_id': 4, 'guild_id': GUILD}]
 
 
 @pytest.mark.asyncio

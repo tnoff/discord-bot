@@ -40,9 +40,9 @@ async def test_a_played_track_crosses_with_its_ceiling(reply):
     stub = answering(route, reply)
     async with serving(stub) as tc:
         client = HttpHistoryPlaylistStore(str(tc.make_url('')), session=tc.session)
-        assert await client.record_history_item(3, ITEM, 100) is reply
+        assert await client.record_history_item(3, ITEM, 100, guild_id=9) is reply
     assert stub.calls_to(route) == [
-        {'playlist_id': 3, 'item': ITEM.model_dump(mode='json'), 'max_size': 100, 'guild_id': None}]
+        {'playlist_id': 3, 'item': ITEM.model_dump(mode='json'), 'max_size': 100, 'guild_id': 9}]
 
 
 @pytest.mark.asyncio
