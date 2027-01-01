@@ -460,7 +460,7 @@ def test_main_flush_cache_flag_flushes_instead_of_serving(mocker, tmp_path):
     config_file = tmp_path / 'discord.cnf'
     config_file.write_text('general: {}\n')
     general_config = _GeneralConfig()
-    mocker.patch.object(broker_cli, 'parse_and_validate_config', return_value=(FLUSH_SETTINGS, general_config))
+    mocker.patch.object(pod_setup, 'parse_and_validate_config', return_value=(FLUSH_SETTINGS, general_config))
     flush = mocker.patch.object(broker_cli, 'flush_cache_entries', new=mocker.AsyncMock(return_value=0))
     run = mocker.patch.object(broker_cli, 'run')
 
@@ -476,7 +476,7 @@ def test_main_without_flag_still_serves(mocker, tmp_path):
     config_file = tmp_path / 'discord.cnf'
     config_file.write_text('general: {}\n')
     general_config = _GeneralConfig()
-    mocker.patch.object(broker_cli, 'parse_and_validate_config', return_value=(FLUSH_SETTINGS, general_config))
+    mocker.patch.object(pod_setup, 'parse_and_validate_config', return_value=(FLUSH_SETTINGS, general_config))
     flush = mocker.patch.object(broker_cli, 'flush_cache_entries', new=mocker.AsyncMock())
     run = mocker.patch.object(broker_cli, 'run')
 

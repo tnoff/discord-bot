@@ -35,13 +35,10 @@ import logging
 import click
 from discord.ext.commands import Bot
 
-from discord_core.clients.http_client_base import enable_request_spans
-from discord_core.cli._lib.common import (
-    run_loop, setup_observability,
-    parse_and_validate_config, require_discord_token,
-)
+from discord_core.cli._lib.common import run_loop, setup_observability, require_discord_token
 from discord_core.cli._lib.gateway import build_bot, register_on_ready, unload_cogs
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
+from discord_core.cli._lib.pod_setup import load_pod_config
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodName
@@ -62,8 +59,7 @@ POD_NAME = PodName.GATEWAY.value
 @click.argument('config_file', type=click.Path(dir_okay=False))
 def main(config_file):
     '''Run the Discord bot process (gateway, all cogs; dispatch goes to the dispatcher pod).'''
-    enable_request_spans()
-    settings, general_config = parse_and_validate_config(config_file)
+    settings, general_config = load_pod_config(config_file)
     run(settings, general_config)
 
 

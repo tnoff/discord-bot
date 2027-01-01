@@ -19,6 +19,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from click.testing import CliRunner
 from sqlalchemy import text
 
+from discord_core.cli._lib import pod_setup
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
@@ -324,7 +325,7 @@ def test_run_database_schedules_the_loop(mocker):
 
 def test_main_reads_config_then_runs(mocker):
     '''The click command parses the config file and hands both halves to run().'''
-    parse = mocker.patch.object(database_cli, 'parse_and_validate_config',
+    parse = mocker.patch.object(pod_setup, 'parse_and_validate_config',
                                 return_value=({'general': {}}, 'general-config'))
     run = mocker.patch.object(database_cli, 'run')
 
@@ -384,7 +385,7 @@ def test_migration_failure_stops_the_pod_starting(mocker, fake_engine):  # pylin
 
 def test_copy_to_sqlite_replaces_serving(mocker):
     '''--copy-to-sqlite runs the copy and never starts the server.'''
-    mocker.patch.object(database_cli, 'parse_and_validate_config',
+    mocker.patch.object(pod_setup, 'parse_and_validate_config',
                         return_value=({'general': {}}, 'general-config'))
     run = mocker.patch.object(database_cli, 'run')
     copy = mocker.patch.object(database_cli, 'copy_from_config',
@@ -400,7 +401,7 @@ def test_copy_to_sqlite_replaces_serving(mocker):
 
 def test_copy_to_sqlite_failure_is_a_clean_error(mocker):
     '''A refusal prints one line and exits non-zero instead of a traceback.'''
-    mocker.patch.object(database_cli, 'parse_and_validate_config',
+    mocker.patch.object(pod_setup, 'parse_and_validate_config',
                         return_value=({'general': {}}, 'general-config'))
     mocker.patch.object(database_cli, 'copy_from_config',
                         side_effect=DiscordBotException('/data/discord.db already exists'))
@@ -413,7 +414,7 @@ def test_copy_to_sqlite_failure_is_a_clean_error(mocker):
 
 def test_allow_extra_tables_needs_the_copy_flag(mocker):
     '''The modifier alone is a usage error, so it cannot be mistaken for doing something.'''
-    parse = mocker.patch.object(database_cli, 'parse_and_validate_config')
+    parse = mocker.patch.object(pod_setup, 'parse_and_validate_config')
     result = CliRunner().invoke(database_cli.main, ['/etc/discord.cnf', '--allow-extra-tables'])
     assert result.exit_code == 2
     assert 'only applies with --copy-to-sqlite' in result.output

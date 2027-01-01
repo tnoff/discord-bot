@@ -52,10 +52,11 @@ from uuid import uuid4
 
 import click
 
-from discord_core.clients.http_client_base import enable_request_spans
-from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
+from discord_core.cli._lib.common import run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
-from discord_core.cli._lib.pod_setup import build_redis_health_server, require_redis_manager, server_bind
+from discord_core.cli._lib.pod_setup import (
+    build_redis_health_server, load_pod_config, require_redis_manager, server_bind,
+)
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig
@@ -99,8 +100,7 @@ TASK_DRAIN_SECONDS = 20
 @click.option('--yes', is_flag=True, help='With --flush-cache, do not ask for confirmation.')
 def main(config_file, flush_cache, yes):
     '''Run the standalone media broker process (HTTP, Redis state, remote DB).'''
-    enable_request_spans()
-    settings, general_config = parse_and_validate_config(config_file)
+    settings, general_config = load_pod_config(config_file)
     if flush_cache:
         logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
         asyncio.run(flush_cache_entries(settings, general_config, assume_yes=yes))

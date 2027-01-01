@@ -275,7 +275,7 @@ def test_run_broker_invokes_run_loop(mocker):
 
 
 def test_main_parses_config_and_runs(mocker):
-    mocker.patch('discord_broker.cli.broker.parse_and_validate_config',
+    mocker.patch('discord_core.cli._lib.pod_setup.parse_and_validate_config',
                  return_value=({'k': 'v'}, 'gc'))
     mock_run = mocker.patch('discord_broker.cli.broker.run')
     broker_cli.main.callback('config.cnf', flush_cache=False, yes=False)
