@@ -5,7 +5,7 @@ are reached over HTTP by the other pods (`HttpDatabaseClient` and the stores bui
 asyncpg and alembic are installed in this image and no other. It has **no Redis**, and its stores have no consumer loop: a
 store call is request and response.
 
-The markov history loop it can run is described in [Architecture: the db pod's markov loop](../architecture.md#the-db-pods-markov-loop)
+The markov history loop it can run is described in [The markov loop](#the-markov-loop)
 and [Markov](../cogs/markov.md), and the backup worker in [Database backup](db_backup.md). What every pod shares is in
 [What pods share](common.md).
 
@@ -81,6 +81,23 @@ Configure with:
 ```
 
 <!-- END GENERATED(config-reference) -->
+
+### Example
+
+```yaml
+general:
+  sql_connection_statement: "postgresql://..."
+  include:
+    markov: true                                # run the markov history loop here
+  dispatch_http_url: "http://dispatcher:8082"   # required only with include.markov
+markov:
+  loop_sleep_interval: 300
+  message_check_limit: 16
+  history_retention_days: 365
+```
+
+Without `general.include.markov` the pod starts and serves exactly as before and needs no
+dispatcher URL.
 
 ## Database
 
@@ -176,6 +193,39 @@ For local dev, run the following to generate migrations after editing the
 ```
 $ alembic revision --autogenerate -m "we changed some things, it was neat"
 ```
+
+## The markov loop
+
+With `general.include.markov` set, the db pod runs the markov history loop
+(`discord_db/workers/dispatch_loops.py`, logic in `discord_db/loop_logic/markov.py`),
+moved from the commands pod by #1358. It is a producer that asks the dispatcher for
+channel history and guild emojis on a timer, and a consumer of the per-cog result queue
+the dispatch client keeps; it writes the messages through the pod's own `MarkovClient`,
+with no HTTP hop to itself. `general.dispatch_http_url` is required in the db pod only
+when the loop is on.
+
+- **One scan at a time.** The pod has no Redis, so before each scan a replica takes a
+  `loop_lease` row (`LoopLeaseClient`) that expires after about the sleep interval. It
+  saves several replicas fetching the same history; it does not guard correctness.
+- **It never fails the pod's probes.** Commands and the broker depend on this pod. The
+  loop's `worker_healthy` and queue-depth series go through `LOOP_HEALTH`, which this pod's health
+  server does not read, and a dispatcher that cannot be reached counts as a peer outage, not
+  an error. On SIGTERM the producer is cancelled, the consumer finishes the result it holds
+  within its budget, and the loop stops before the HTTP server drains.
+- **Run it in one pod only.** Two loops fetching after the same `last_message_id` would
+  both write relations and count the same words twice. To move it: turn it off where it
+  runs, then on in the new place; a gap is fine, the next scan resumes from
+  `last_message_id`.
+
+## No database driver outside the db image
+
+The bot image (`docker/Dockerfile.gateway`) and the commands image
+(`docker/Dockerfile.commands`) carry no database driver
+(PostgreSQL or SQLite) — SQLAlchemy, asyncpg and aiosqlite are not among
+`discord_core`'s, `discord_gateway`'s or `discord_commands`'s dependencies, since neither pod talks to the database any other way than over HTTP (see
+[Database](db.md#database)). The driver is installed only in
+the `discord-db` image (`docker/Dockerfile.db`), the sole image that opens a
+real database connection and runs the alembic migrations.
 
 ## Scaling
 

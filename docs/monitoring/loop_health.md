@@ -139,7 +139,7 @@ Size it to comfortably clear the transients a restart cannot fix:
 
 The 300 s default leaves generous headroom over the first two. The Redis-facing pods
 (dispatcher, broker, downloader, search) do not ping Redis from their liveness probe
-(see [Health Server](health_server.md#redis-backed-pods-discord-dispatcher-discord-broker-discord-downloader-discord-search)),
+(see [Health Server](health_server.md#redis-backed-pods-discord-dispatcher-discord-broker-discord-commands-discord-downloader-discord-search)),
 so a Redis reschedule that finishes inside the window restarts none of them. One that
 outlasts it does: their loops go stale, and the probe's own `failureThreshold × periodSeconds`
 (3 × 30 s) stacks on top, which is why 6.5 minutes was close. Widening it makes the

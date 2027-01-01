@@ -306,8 +306,8 @@ general:
 
 The bot pod's full config (`dispatch_http_url` alongside `database_http_url` and `commands_http_url`,
 the cog `include` list, etc.) isn't repeated here — see [HA
-architecture](../architecture.md#bot--cog-pod) for the complete example and
-[HA architecture](../architecture.md#docker-compose) for the full multi-pod setup.
+architecture](gateway.md#example) for the complete example and
+[Setup](../setup.md#docker-compose) for the full multi-pod setup.
 
 ### Sharding
 
@@ -364,6 +364,70 @@ role of its own. It is what `discord_gateway/cli/bot.py::run()` injects into eve
 | `register_cog_queue(cog_name)` | Returns an `asyncio.Queue` for result delivery |
 
 `start()` and `stop()` are no-ops (no background poller — polling is per-request).
+
+## Request flow
+
+### Fire-and-forget (send, delete, mutable updates)
+
+1. Cog calls e.g. `self.dispatch_message(guild_id, channel_id, 'text')`.
+2. `self.dispatcher` (injected as an `HttpDispatchClient`) creates an async task
+   that POSTs `{"guild_id": ..., "channel_id": ..., "content": ...}` to
+   `POST /dispatch/send` on the dispatcher pod.
+3. `DispatchHttpServer` extracts W3C traceparent from headers, enqueues the
+   payload to the Redis sorted set, and returns 202.
+4. A Redis worker (`_redis_worker`) on the dispatcher pod pops the item via
+   `BZPOPMIN`, routes by member prefix, and calls the appropriate
+   `MessageDispatcher` method, which issues the Discord API call with retry.
+
+The cog does not wait for the Discord call to complete.
+
+### Awaitable fetches (channel history, guild emojis, guild roles)
+
+1. A cog, or one of the commands pod's loops, submits a `FetchChannelHistoryRequest`
+   via `submit_request`.
+2. `HttpDispatchClient` POSTs to `POST /dispatch/fetch_history`.
+3. The server computes a stable `request_id` (SHA-256 of params), enqueues the
+   fetch, and returns `{"request_id": "<hex>"}` with 202.
+4. `HttpDispatchClient._poll_result()` polls
+   `GET /dispatch/results/{request_id}` with exponential backoff
+   (0.5 s base, 10 s max, 300 s timeout).
+5. A Redis worker executes the history fetch, stores the result in Redis
+   under `discord_bot:dispatch:result:{request_id}` (TTL 1 day), and the next
+   poll returns 200 with the result body.
+6. `HttpDispatchClient` decodes the result and delivers it to the cog's result
+   queue (registered via `register_cog_queue`).
+
+The `role` commands use the same submit-and-poll shape for four more fetches —
+`fetch_roles`, `fetch_member`, `fetch_role_members` and `change_member_role` —
+through `HttpGuildRolesClient`, which awaits the polled result instead of
+queueing it. Because `request_id` is a hash of the body and a result is kept for a
+day, each of these requests carries a fresh `call_id` that goes into the hash:
+without it a second `role add` for the same member and role would be answered
+with the first one's stored outcome and never reach Discord. Listing a role's
+members pages the guild's members over REST, which needs `members` in the
+dispatcher's `general.intents` (the dispatcher opens no gateway connection, so
+this costs nothing there).
+
+### Mutable bundle deduplication across pods
+
+Mutable bundles (e.g. the music queue display) must not be updated concurrently
+by two workers on different pods. The dispatcher uses a per-bundle Redis lock:
+
+```
+acquire SET NX discord_bot:dispatch:executing:{bundle_key} = token  (TTL 30 s)
+    ↓ acquired
+execute bundle flush
+    ↓
+release DEL discord_bot:dispatch:executing:{bundle_key}  only if it still holds token
+```
+
+If the lock is already held, the worker re-enqueues the sentinel at HIGH
+priority and moves on. The lock TTL of 30 s is a safety net — if a pod dies
+mid-execution, the lock expires and another pod can proceed within 30 s.
+
+Bundle state is persisted to Redis (`discord_bot:bundle:{bundle_key}`, TTL 1 day)
+after each flush, and loaded back on dispatcher startup so mutable messages
+survive pod restarts.
 
 ## Architecture notes
 

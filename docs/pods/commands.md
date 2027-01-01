@@ -6,7 +6,7 @@ through the [dispatcher](dispatcher.md). It answers `POST /commands/{command}` w
 queued, not once it has run.
 
 The request flow, the command queue, the table of which command groups run here, and the teardown job are in
-[Architecture: the commands pod](../architecture.md#the-commands-pod). This page is the process around them. What every
+[Commands: flow and queue](command_queue.md). This page is the process around them. What every
 pod shares is in [What pods share](common.md).
 
 ## What it runs
@@ -78,6 +78,39 @@ Configure with:
 <!-- END GENERATED(config-reference) -->
 
 A missing required URL raises at startup rather than coming up and answering every command with "unavailable".
+
+### Example
+
+```yaml
+general:
+  dispatch_http_url: "http://dispatcher:8082"   # every reply goes through it
+  database_http_url: "http://db:8085"           # markov and playlist commands read and write here
+  commands_server:
+    host: 0.0.0.0
+    port: 8086
+markov:
+  server_reject_list: []                        # guild ids markov refuses to run for
+role: {}                                        # per-guild role rules, see cogs/role.md
+music:
+  general:
+    message_delete_after: 300                   # seconds before playlist replies are removed
+  playlist:
+    server_playlist_max_size: 64                # most items a playlist holds; merge honours it
+  player:
+    queue_max_size: 128
+  broker_client: {url: "http://broker:8081"}                 # all four urls are required
+  download_client: {url: "http://downloader-host:8083"}
+  youtube_music_search_client: {url: "http://search:8084"}
+  media_search_client: {url: "http://search:8084"}
+```
+
+No `discord_token`, no `redis_url`. `discord_commands/cli/commands.py::run()`
+raises `DiscordBotException` at startup if `dispatch_http_url`,
+`database_http_url` or one of the four `music.*_client.url` keys is missing, and
+a `role` section that does not validate stops it too. The `music.*` settings,
+`markov.server_reject_list` and `role.*` are read from this pod's config,
+since those commands run here (the pod has no cogs; it only reads these keys).
+The markov loop's settings are the db pod's.
 
 ## Scaling
 

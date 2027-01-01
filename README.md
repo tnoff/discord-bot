@@ -55,7 +55,7 @@ To check the available functions, use `!help` command.
 | `UrbanDictionary` | `urban` | `!urban <term>` | [docs/cogs/urban.md](./docs/cogs/urban.md) |
 
 The gateway only parses commands. Every command is forwarded to the `discord-commands` pod, which runs it
-and replies through the dispatcher (see [HA architecture](./docs/architecture.md#the-commands-pod)). The
+and replies through the dispatcher (see [HA architecture](./docs/pods/command_queue.md)). The
 markov and delete-messages background loops run there too.
 
 `CommandErrorHandler` loads unconditionally and has no user-facing commands.
@@ -68,7 +68,7 @@ Discord messages on the bot's behalf over HTTP. See
 
 - [Setup](./docs/setup.md) — the Docker Compose walkthrough
 - [Pods](./docs/pods/common.md) — one page per pod: lifecycle, health, configuration and scaling, plus what they share (config file and volume locations, logging)
-- [HA architecture](./docs/architecture.md) — what each of the seven pods does, how they talk to each other, and container runtime details (non-root user, volume permissions, debug builds)
+- [HA architecture](./docs/architecture.md) — what each of the seven pods does and how they talk to each other
 - [`CogHelperBase` reference (for developers)](./DEVELOPMENT.md#cog-skeleton)
 - [Message dispatcher](./docs/pods/message_dispatcher.md)
 - [Message dispatcher](./docs/pods/message_dispatcher.md) and [download bundle messages](./docs/cogs/music/bundles.md) — the dispatcher every pod uses, and the bundle the broker builds on it

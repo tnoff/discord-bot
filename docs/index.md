@@ -8,7 +8,7 @@ It runs as **seven pods** that work together (gateway, dispatcher, broker, downl
 
 - [Setup](setup.md): the Docker Compose walkthrough that stands up the whole stack
 - [Pods](pods/common.md): one page per pod (lifecycle, health, configuration, scaling) and what they share: config file location, logging, the health server
-- [Architecture](architecture.md): what each pod does, how they talk to each other, and container runtime details
+- [Architecture](architecture.md): how the seven pods talk to each other (the generated call graph and seams)
 - [Message dispatcher](pods/message_dispatcher.md) and [download bundle messages](cogs/music/bundles.md): the dispatcher every pod uses
 - [Monitoring and observability](monitoring/index.md)
 

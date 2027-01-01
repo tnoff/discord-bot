@@ -81,13 +81,39 @@ All pods read the same `general` block (`GeneralConfig`): `redis_url`, `monitori
 OTLP, profiling) and logging. Each pod's own keys are listed in its page, under Configuration. A pod ignores the keys it
 has no use for.
 
+## Redis connection: direct URL or Sentinel
+
+`redis_url` connects to a single fixed endpoint. It is what production uses: one
+Valkey pod behind the `redis-primary` Service, with an append-only file on a
+persistent volume, so a restart or a reschedule to another node keeps the queues
+and the saved player sessions but is an outage while the pod comes back (6.5
+minutes on 2026-10-28, when it sat unschedulable during a node roll). Production
+ran Valkey + Sentinel (three nodes, one primary) until 2026-07-20.
+
+For a deployment that does run Sentinel, where the primary role floats across pods
+on failover, set `redis_sentinel` instead so the client discovers the current
+primary via Sentinel on every connection — a promotion is then transparent to the
+app:
+
+```yaml
+general:
+  # redis_sentinel takes precedence over redis_url when both are set.
+  redis_sentinel:
+    sentinels:
+      - "redis-sentinel:26379"     # the redis-sentinel Service (one entry is enough; more sentinels are auto-discovered)
+    service_name: "mymaster"       # the monitored primary's name (Sentinel's `mymaster`)
+```
+
+The same `redis_sentinel` block applies to the dispatcher, the broker, and any
+process that opens Redis.
+
 ## Config file location
 
 Every pod's container expects its YAML config mounted at
 `/opt/discord/cnf/discord.cnf`. The entrypoint script creates
 `/opt/discord/cnf` and `/opt/discord/downloads` automatically if they don't
 already exist, so an empty host directory is fine — see [Container runtime
-details](../architecture.md#container-runtime-details) for the permission requirements
+details](../setup.md#container-runtime-details) for the permission requirements
 that come with that.
 
 Common mount points:
@@ -100,7 +126,7 @@ Common mount points:
 
 In the multi-pod Docker Compose stack each pod mounts a different config
 file under this same path — `discord.dispatcher.cnf`, `discord.broker.cnf`,
-etc. — see [HA architecture](../architecture.md#docker-compose) for the full list and
+etc. — see [HA architecture](../setup.md#docker-compose) for the full list and
 where they live on the host.
 
 ## Logging

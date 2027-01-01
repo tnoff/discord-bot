@@ -45,6 +45,7 @@ nav:
       - Downloader: pods/downloader.md
       - Search: pods/search.md
       - Commands: pods/commands.md
+      - Command flow and queue: pods/command_queue.md
       - Db: pods/db.md
       - Db backup: pods/db_backup.md
       - Gateway: pods/gateway.md

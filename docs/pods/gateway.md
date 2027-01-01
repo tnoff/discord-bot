@@ -90,6 +90,37 @@ Configure with:
 
 <!-- END GENERATED(config-reference) -->
 
+### Example
+
+```yaml
+general:
+  discord_token: "YOUR_TOKEN"      # gateway connection
+  dispatch_http_url: "http://dispatcher:8082"   # all dispatch calls go here
+  commands_http_url: "http://commands:8086"     # forwarded commands go here
+  include:
+    default: true
+    markov: true
+    music: true
+    role: true
+music:
+  broker_client: {url: "http://broker:8081"}    # the only music client the gateway holds
+```
+
+The gateway's `include` decides which command stubs it loads; the commands pod's
+`include` decides which loops run. `delete_messages` is not a cog any more, and
+not a commands-pod loop either: the dispatcher runs it, switched on by its own
+`delete_messages` section.
+
+`dispatch_http_url` activates `HttpDispatchClient`, and `discord_gateway/cli/bot.py`
+refuses to start without it — equally for `commands_http_url`, which
+activates `HttpCommandsClient`. The gateway takes no `database_http_url`. There is no longer an
+in-process fallback to fall back *to*: the single-process entrypoint that
+built a local `MessageDispatcher` was retired, and the bot's own database
+engine went with the same migration, so a missing URL is a startup
+error rather than a quiet mode switch. `message_dispatcher` is not a valid
+`include` key on this pod — `MessageDispatcher` is the separate dispatcher
+pod's own worker, not one of `POSSIBLE_COGS`.
+
 ### Running it
 
 ```bash
