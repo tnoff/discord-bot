@@ -83,3 +83,15 @@ def test_server_bind_reads_host_and_port_from_the_named_block():
 def test_server_bind_treats_an_empty_block_as_absent():
     '''`search_server:` with nothing under it is None in YAML, and still means the defaults.'''
     assert pod_setup.server_bind({'general': {'search_server': None}}, 'search_server', 8084) == ('0.0.0.0', 8084)
+
+
+def test_load_pod_config_enables_request_spans_before_it_reads_the_config():
+    '''The spans are switched on first, so a client built while the config loads is already traced by route.'''
+    order = []
+    with patch.object(pod_setup, 'enable_request_spans', side_effect=lambda: order.append('spans')), \
+            patch.object(pod_setup, 'parse_and_validate_config',
+                         side_effect=lambda path: order.append(path) or ({'general': {}}, 'general-config')) as parse:
+        result = pod_setup.load_pod_config('pod.yml')
+    assert order == ['spans', 'pod.yml']
+    parse.assert_called_once_with('pod.yml')
+    assert result == ({'general': {}}, 'general-config')
