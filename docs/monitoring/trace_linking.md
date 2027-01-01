@@ -273,7 +273,7 @@ W3C `traceparent` headers flow from cog pod → dispatcher pod → Redis payload
 
 These block the caller on a result, so they stay on the header-propagation
 path throughout instead of detaching into a link: `dispatch_client.fetch_history`
-/ `fetch_emojis` (CLIENT, bot pod, `discord_core/clients/dispatch_client_base.py`)
+/ `fetch_emojis` (CLIENT, `discord_core/clients/dispatch_client_base.py`)
 open while the traceparent header is in flight; the dispatcher's matching
 `dispatch.fetch_history` / `fetch_emojis` (SERVER) handler spans extract it
 the same way as the fire-and-forget handlers, and the eventual Redis-worker
@@ -285,8 +285,8 @@ handler.
 Every dispatcher span, with its kind, attributes and what it covers, is on the generated
 [Dispatcher telemetry](telemetry/dispatcher.md) page, checked against the pod's tests (see
 [Telemetry contract](telemetry.md)). `dispatch_client.*` lives in `discord_core` (`DispatchClientBase`) and is
-reachable from any pod that constructs an `HttpDispatchClient`; in practice only the bot pod's cogs call the
-history/emoji fetch path today (the commands pod only sends).
+reachable from any pod that constructs an `HttpDispatchClient` (the gateway, the broker and the db pod do). In practice
+only the db pod's markov loop calls the history/emoji fetch path today; the gateway's cogs and the broker only send.
 
 Redis commands issued by the dispatcher (and by the broker, downloader, and
 search pods) are traced automatically by `RedisInstrumentor`, one CLIENT

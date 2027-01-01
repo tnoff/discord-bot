@@ -1,6 +1,6 @@
 # Memory Profiling
 
-The Discord bot includes a built-in memory profiler (`discord_core/utils/memory_profiler.py`, `MemoryProfiler`) that periodically logs snapshots of memory allocations by source location. This is useful for identifying memory leaks and understanding memory consumption patterns.
+Every pod can run a built-in memory profiler (`discord_core/utils/memory_profiler.py`, `MemoryProfiler`) that periodically logs snapshots of memory allocations by source location. This is useful for identifying memory leaks and understanding memory consumption patterns. Two companions cover what it cannot see: [process metrics](process_metrics.md) (RSS, USS, the glibc allocator) and the [GC object census](gc_census.md) (which Python types are accumulating).
 
 ## Overview
 
@@ -39,12 +39,19 @@ general:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | boolean | `false` | Enable/disable memory profiling |
-| `interval_seconds` | integer | `60` | Interval between snapshots in seconds (minimum: 10) |
+| `interval_seconds` | integer | `60` | Interval between snapshots in seconds (minimum: 1) |
 | `top_n_lines` | integer | `25` | Number of top allocation lines to include in each snapshot (minimum: 1) |
+
+## Where the output goes
+
+The profilers log through their own module loggers (`discord_core.utils.memory_profiler`), not through `main`, and at INFO. Those
+loggers take the root logger's level, which `logging.third_party_log_level` sets (default 30, WARNING), so **set it to
+20 or lower or the snapshots are dropped**. They are handled by the root logger, so with OTLP enabled they ship to the
+log exporter; no per-logger log file is written for them.
 
 ## Log Output
 
-Memory snapshots are logged to the `memory_profiler` logger with INFO level:
+Memory snapshots are logged by the `discord_core.utils.memory_profiler` logger at INFO, as `Memory snapshot:` followed by the summary:
 
 ```
 **Memory Snapshot (tracemalloc)**

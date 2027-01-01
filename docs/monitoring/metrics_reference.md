@@ -29,9 +29,7 @@ the pod started, since a restart forgets it.
 
 Both are single instruments per process whose callbacks walk the queues registered through
 `discord_core.utils.queue_depth.publish_queue_depth`; a queue that is not registered in a process leaves no series, so
-absence means "not held here". The per-queue gauges that predate them (`result_queue_depth`,
-`history_event_queue_depth`, `command_queue_depth`, `command_queue_held`, `search_expansion_queue_depth`) are emitted
-beside them until their consumers have moved.
+absence means "not held here".
 
 ### More than one replica
 
@@ -50,14 +48,10 @@ One replica makes `max` and `sum` agree, so a panel or alert written with `max` 
 
 ## Broker result queue
 
-`result_queue_depth{result_type="download"}` is the number of completed download results sitting on the broker's
-result list, waiting for its own download-result worker. A sustained non-zero value means that worker
-(`download_result_worker`) is falling behind or has stalled; under normal load it drains to zero after each download.
-
-The bot pod used to publish this same metric with `background_job="process_download_results"`, reading a queue that
-only ever existed in single-process mode, so under HA that series was a permanent, confident `0` next to the broker's
-real one. It was removed with the broker dual-path collapse. **Scope any query for this metric to
-`job="discord-broker"` or to `background_job="broker"`**, not to the bare metric name.
+`queue_depth{queue="download_result"}` is the number of completed download results sitting on the broker's result list,
+waiting for its own download-result worker. A sustained non-zero value means that worker (`download_result_worker`) is
+falling behind or has stalled; under normal load it drains to zero after each download. The broker's history events
+are `queue="history_event"`. The old `result_queue_depth{result_type="download"}` series no longer exists.
 
 ## Worker and Server Health Metrics
 
@@ -115,6 +109,18 @@ steady queue.
 than a permanent `0`. Absence of a series means "not running here"; a `0` always
 means "running here, and wedged". Write alerts against the series that exist
 rather than asserting a label set.
+
+### `event_loop_lag_seconds`
+
+**Type**: Observable Gauge
+**Unit**: seconds
+**Labels**: none
+
+Every pod reports it. A small task sleeps half a second and measures how late the event loop wakes it
+(`discord_core/utils/loop_lag.py`, started by `run_loop`). The gauge is the **maximum** lag seen since the last export,
+and reading it resets the maximum, so a stall of a few hundred milliseconds shows even though an average would hide it.
+`worker_healthy` only notices a loop that has gone a whole staleness window without finishing; this notices sync I/O,
+a long CPU burst or a thread holding the GIL.
 
 ### `server_up`
 

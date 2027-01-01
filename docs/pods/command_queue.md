@@ -51,7 +51,7 @@ not lose them. The shape is the one the broker's download-result worker uses:
   more than three times is dropped.
 - Guild teardowns are recorded in a Redis set until they finish, so a restarted
   pod redoes the ones it was in the middle of.
-- `command_queue_depth` and `command_queue_held` (gauges) say how much is waiting and
+- `queue_depth{queue="commands", state="waiting"|"held"}` says how much is waiting and
   held; see the [metrics reference](../monitoring/metrics_reference.md). What the
   executor decides is on the `commands.run` span: `command.delivery` (`rerun` for a
   repeat that was safe to run again) and, for a command it did not run,

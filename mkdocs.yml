@@ -37,6 +37,7 @@ nav:
       - Loop health: monitoring/loop_health.md
       - Process metrics: monitoring/process_metrics.md
       - Memory profiling: monitoring/memory_profiling.md
+      - GC object census: monitoring/gc_census.md
   - Pods:
       - What pods share: pods/common.md
       - Dispatcher: pods/dispatcher.md

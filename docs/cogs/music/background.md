@@ -107,8 +107,8 @@ an expired lease goes back to the line).
   An error goes to the channel through the bundle; an input delivered more than three times fails it.
 - **Track worker** (lease 60 s): registers the track, then routes it: a search to the YouTube Music search queue
   below, a link to the player on a cache hit or to the downloader. A full queue stops the bundle and discards the track.
-- Both run only when `music.download_client.url` is set. Gauges: `search_expansion_queue_depth` and
-  `search_expansion_oldest_waiting_seconds` (see the metrics reference).
+- Both run only when `music.download_client.url` is set. Gauges: `queue_depth` and `queue_oldest_wait_seconds`
+  with `queue="search_input"` and `queue="search_track"` (see the metrics reference).
 
 ---
 
@@ -317,7 +317,7 @@ record still unfinished after that is put back on the list.
 
 **Conditional**: Only runs in the broker pod, with a db pod configured
 
-**Heartbeat**: `history_worker`; queue depth is reported as `history_event_queue_depth`
+**Heartbeat**: `history_worker`; queue depth is reported as `queue_depth{queue="history_event"}`
 
 ---
 
