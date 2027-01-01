@@ -59,7 +59,7 @@ async def test_create_and_get_playlist_round_trip(fake_engine):  #pylint:disable
     assert created.is_history is False
     assert created.created_at is not None, 'created_at should be stamped by the model default'
 
-    assert await store.get_playlist(created.id) == created
+    assert await store.get_playlist(created.id, guild_id=GUILD_ID) == created
     assert await store.get_playlist_by_name(GUILD_ID, 'mixtape') == created
     assert PlaylistEntry.model_validate(created.model_dump(mode='json')) == created
 
@@ -68,7 +68,7 @@ async def test_create_and_get_playlist_round_trip(fake_engine):  #pylint:disable
 async def test_missing_playlists_are_none_not_errors(fake_engine):  #pylint:disable=redefined-outer-name
     '''No such playlist is an answer'''
     store = build_store(fake_engine)
-    assert await store.get_playlist(9999) is None
+    assert await store.get_playlist(9999, guild_id=GUILD_ID) is None
     assert await store.get_playlist_by_name(GUILD_ID, 'nope') is None
     assert await store.get_history_playlist(GUILD_ID) is None
     assert await store.count_playlists(GUILD_ID) == 0
@@ -146,12 +146,12 @@ async def test_add_items_reports_added_duplicate_and_full_in_order(fake_engine):
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'mixtape')
 
-    first = await store.add_items(playlist.id, writes('a', 'b'), MAX_SIZE)
+    first = await store.add_items(playlist.id, writes('a', 'b'), MAX_SIZE, guild_id=GUILD_ID)
     assert [outcome.status for outcome in first] == [
         PlaylistItemAddStatus.ADDED, PlaylistItemAddStatus.ADDED]
     assert all(outcome.item_id is not None for outcome in first)
 
-    second = await store.add_items(playlist.id, writes('a', 'c'), MAX_SIZE)
+    second = await store.add_items(playlist.id, writes('a', 'c'), MAX_SIZE, guild_id=GUILD_ID)
     assert [outcome.status for outcome in second] == [
         PlaylistItemAddStatus.DUPLICATE, PlaylistItemAddStatus.ADDED]
     assert second[0].item_id is None
@@ -167,13 +167,13 @@ async def test_add_items_stops_at_the_ceiling_and_reports_nothing_after(fake_eng
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'small')
 
-    outcomes = await store.add_items(playlist.id, writes('a', 'b', 'c', 'd'), 2)
+    outcomes = await store.add_items(playlist.id, writes('a', 'b', 'c', 'd'), 2, guild_id=GUILD_ID)
 
     assert [outcome.status for outcome in outcomes] == [
         PlaylistItemAddStatus.ADDED, PlaylistItemAddStatus.ADDED,
         PlaylistItemAddStatus.PLAYLIST_FULL]
     assert len(outcomes) == 3, 'items after the ceiling should not be attempted'
-    assert await store.get_playlist_size(playlist.id) == 2
+    assert await store.get_playlist_size(playlist.id, guild_id=GUILD_ID) == 2
 
 
 @pytest.mark.asyncio
@@ -185,9 +185,9 @@ async def test_add_items_truncates_to_the_column_width(fake_engine):  #pylint:di
     await store.add_items(playlist.id, [PlaylistItemWrite(
         video_url='https://ex.com/' + 'u' * 400,
         title='t' * 400,
-        uploader='p' * 400)], MAX_SIZE)
+        uploader='p' * 400)], MAX_SIZE, guild_id=GUILD_ID)
 
-    items = await store.list_items(playlist.id)
+    items = await store.list_items(playlist.id, guild_id=GUILD_ID)
     assert len(items[0].title) <= 256
     assert len(items[0].video_url) <= 256
     assert len(items[0].uploader) <= 256
@@ -198,9 +198,9 @@ async def test_list_items_returns_entries_in_position_order(fake_engine):  #pyli
     '''Items come back detached, in the order the shown position means'''
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'ordered')
-    await store.add_items(playlist.id, writes('a', 'b', 'c'), MAX_SIZE)
+    await store.add_items(playlist.id, writes('a', 'b', 'c'), MAX_SIZE, guild_id=GUILD_ID)
 
-    items = await store.list_items(playlist.id)
+    items = await store.list_items(playlist.id, guild_id=GUILD_ID)
 
     assert [item.video_url for item in items] == ['a', 'b', 'c']
     assert all(isinstance(item, PlaylistItemEntry) for item in items)
@@ -215,13 +215,13 @@ async def test_delete_item_by_index_returns_what_it_deleted(fake_engine):  #pyli
     '''
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'removable')
-    await store.add_items(playlist.id, writes('a', 'b', 'c'), MAX_SIZE)
+    await store.add_items(playlist.id, writes('a', 'b', 'c'), MAX_SIZE, guild_id=GUILD_ID)
 
-    removed = await store.delete_item_by_index(playlist.id, 1)
+    removed = await store.delete_item_by_index(playlist.id, 1, guild_id=GUILD_ID)
 
     assert removed.video_url == 'b'
     assert removed.title == 'B'
-    assert [item.video_url for item in await store.list_items(playlist.id)] == ['a', 'c']
+    assert [item.video_url for item in await store.list_items(playlist.id, guild_id=GUILD_ID)] == ['a', 'c']
 
 
 @pytest.mark.asyncio
@@ -229,11 +229,11 @@ async def test_delete_item_by_index_out_of_range_is_none(fake_engine):  #pylint:
     '''An index past the end is an answer, and deletes nothing'''
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'short')
-    await store.add_items(playlist.id, writes('a'), MAX_SIZE)
+    await store.add_items(playlist.id, writes('a'), MAX_SIZE, guild_id=GUILD_ID)
 
-    assert await store.delete_item_by_index(playlist.id, 5) is None
-    assert await store.delete_item_by_index(playlist.id, -1) is None
-    assert await store.get_playlist_size(playlist.id) == 1
+    assert await store.delete_item_by_index(playlist.id, 5, guild_id=GUILD_ID) is None
+    assert await store.delete_item_by_index(playlist.id, -1, guild_id=GUILD_ID) is None
+    assert await store.get_playlist_size(playlist.id, guild_id=GUILD_ID) == 1
 
 
 @pytest.mark.asyncio
@@ -241,11 +241,11 @@ async def test_delete_item_reports_whether_it_was_there(fake_engine):  #pylint:d
     '''Deleting a row that is already gone is False, not an error'''
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'orphans')
-    outcomes = await store.add_items(playlist.id, writes('a'), MAX_SIZE)
+    outcomes = await store.add_items(playlist.id, writes('a'), MAX_SIZE, guild_id=GUILD_ID)
     item_id = outcomes[0].item_id
 
-    assert await store.delete_item(item_id) is True
-    assert await store.delete_item(item_id) is False
+    assert await store.delete_item(item_id, guild_id=GUILD_ID) is True
+    assert await store.delete_item(item_id, guild_id=GUILD_ID) is False
 
 
 @pytest.mark.asyncio
@@ -253,9 +253,9 @@ async def test_delete_playlist_takes_its_items(fake_engine):  #pylint:disable=re
     '''Deleting a playlist leaves no orphaned items'''
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'doomed')
-    await store.add_items(playlist.id, writes('a', 'b'), MAX_SIZE)
+    await store.add_items(playlist.id, writes('a', 'b'), MAX_SIZE, guild_id=GUILD_ID)
 
-    assert await store.delete_playlist(playlist.id) is True
+    assert await store.delete_playlist(playlist.id, guild_id=GUILD_ID) is True
 
     async with async_mock_session(fake_engine) as session:
         playlists = (await session.execute(select(sql_count()).select_from(Playlist))).scalar()
@@ -270,9 +270,9 @@ async def test_rename_playlist_reports_a_missing_row(fake_engine):  #pylint:disa
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'before')
 
-    assert await store.rename_playlist(playlist.id, 'after') is True
-    assert (await store.get_playlist(playlist.id)).name == 'after'
-    assert await store.rename_playlist(9999, 'ghost') is False
+    assert await store.rename_playlist(playlist.id, 'after', guild_id=GUILD_ID) is True
+    assert (await store.get_playlist(playlist.id, guild_id=GUILD_ID)).name == 'after'
+    assert await store.rename_playlist(9999, 'ghost', guild_id=GUILD_ID) is False
 
 
 @pytest.mark.asyncio
@@ -285,11 +285,11 @@ async def test_mark_queued_persists_last_queued(fake_engine):  #pylint:disable=r
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'queued')
 
-    assert await store.mark_queued(playlist.id) is True
+    assert await store.mark_queued(playlist.id, guild_id=GUILD_ID) is True
 
-    stored = await store.get_playlist(playlist.id)
+    stored = await store.get_playlist(playlist.id, guild_id=GUILD_ID)
     assert stored.last_queued is not None
-    assert await store.mark_queued(9999) is False
+    assert await store.mark_queued(9999, guild_id=GUILD_ID) is False
 
 
 @pytest.mark.asyncio
@@ -310,9 +310,9 @@ async def test_record_history_item_evicts_the_oldest_to_make_room(fake_engine): 
         await session.commit()
 
     assert await store.record_history_item(
-        playlist_id, PlaylistItemWrite(video_url='fresh', title='Fresh'), 3) is True
+        playlist_id, PlaylistItemWrite(video_url='fresh', title='Fresh'), 3, guild_id=GUILD_ID) is True
 
-    assert [item.video_url for item in await store.list_items(playlist_id)] == [
+    assert [item.video_url for item in await store.list_items(playlist_id, guild_id=GUILD_ID)] == [
         'middle', 'newest', 'fresh']
 
 
@@ -322,11 +322,11 @@ async def test_record_history_item_moves_a_repeat_to_the_end(fake_engine):  #pyl
     store = build_store(fake_engine)
     playlist_id = await store.ensure_history_playlist(GUILD_ID)
     for url in ('a', 'b'):
-        await store.record_history_item(playlist_id, PlaylistItemWrite(video_url=url, title=url), 8)
+        await store.record_history_item(playlist_id, PlaylistItemWrite(video_url=url, title=url), 8, guild_id=GUILD_ID)
 
-    await store.record_history_item(playlist_id, PlaylistItemWrite(video_url='a', title='a'), 8)
+    await store.record_history_item(playlist_id, PlaylistItemWrite(video_url='a', title='a'), 8, guild_id=GUILD_ID)
 
-    items = await store.list_items(playlist_id)
+    items = await store.list_items(playlist_id, guild_id=GUILD_ID)
     assert [item.video_url for item in items] == ['b', 'a']
     assert len(items) == 2, 'a repeat should not leave two rows for the same url'
 
@@ -340,7 +340,7 @@ async def test_record_history_item_reports_a_missing_playlist(fake_engine):  #py
     '''
     store = build_store(fake_engine)
     assert await store.record_history_item(
-        9999, PlaylistItemWrite(video_url='a', title='a'), 8) is False
+        9999, PlaylistItemWrite(video_url='a', title='a'), 8, guild_id=GUILD_ID) is False
 
 
 @pytest.mark.asyncio
@@ -348,12 +348,12 @@ async def test_adds_at_once_never_pass_the_ceiling(fake_engine):  #pylint:disabl
     '''Twenty players saving to one playlist cap at its size: the check and the insert are one turn.'''
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'busy')
-    outcomes = await asyncio.gather(*(store.add_items(playlist.id, writes(f'u{number}'), MAX_SIZE)
+    outcomes = await asyncio.gather(*(store.add_items(playlist.id, writes(f'u{number}'), MAX_SIZE, guild_id=GUILD_ID)
                                       for number in range(20)))
     statuses = [outcome[0].status for outcome in outcomes]
     assert statuses.count(PlaylistItemAddStatus.ADDED) == MAX_SIZE
     assert statuses.count(PlaylistItemAddStatus.PLAYLIST_FULL) == 20 - MAX_SIZE
-    assert await store.get_playlist_size(playlist.id) == MAX_SIZE
+    assert await store.get_playlist_size(playlist.id, guild_id=GUILD_ID) == MAX_SIZE
 
 
 @pytest.mark.asyncio
@@ -361,7 +361,7 @@ async def test_the_same_track_added_at_once_is_one_item_and_the_rest_are_duplica
     '''Duplicates are reported as duplicates, not raised as a constraint error.'''
     store = build_store(fake_engine)
     playlist = await store.create_playlist(GUILD_ID, 'same')
-    outcomes = await asyncio.gather(*(store.add_items(playlist.id, writes('same-url'), 50) for _ in range(20)))
+    outcomes = await asyncio.gather(*(store.add_items(playlist.id, writes('same-url'), 50, guild_id=GUILD_ID) for _ in range(20)))
     statuses = [outcome[0].status for outcome in outcomes]
     assert statuses.count(PlaylistItemAddStatus.ADDED) == 1
     assert statuses.count(PlaylistItemAddStatus.DUPLICATE) == 19
@@ -386,8 +386,8 @@ OTHER_GUILD = 777
 async def _playlist_with_items(store, *urls):
     '''A playlist of GUILD_ID holding the urls; returns its entry and its items.'''
     playlist = await store.create_playlist(GUILD_ID, 'mixtape')
-    await store.add_items(playlist.id, writes(*urls), MAX_SIZE)
-    return playlist, await store.list_items(playlist.id)
+    await store.add_items(playlist.id, writes(*urls), MAX_SIZE, guild_id=GUILD_ID)
+    return playlist, await store.list_items(playlist.id, guild_id=GUILD_ID)
 
 
 @pytest.mark.asyncio
@@ -413,7 +413,7 @@ async def test_another_guilds_playlist_reads_as_not_there(fake_engine):  #pylint
     assert await store.get_playlist_size(playlist.id, guild_id=OTHER_GUILD) == 0
     assert await store.list_items(playlist.id, guild_id=OTHER_GUILD) == []
     # ...and nothing was touched: the owner still sees it all.
-    assert await store.get_playlist_size(playlist.id) == 2
+    assert await store.get_playlist_size(playlist.id, guild_id=GUILD_ID) == 2
 
 
 @pytest.mark.asyncio
@@ -428,9 +428,9 @@ async def test_another_guilds_playlist_is_not_written(fake_engine):  #pylint:dis
     assert await store.delete_item(items[0].id, guild_id=OTHER_GUILD) is False
     assert await store.delete_item_by_index(playlist.id, 0, guild_id=OTHER_GUILD) is None
     assert await store.delete_playlist(playlist.id, guild_id=OTHER_GUILD) is True
-    kept = await store.get_playlist(playlist.id)
+    kept = await store.get_playlist(playlist.id, guild_id=GUILD_ID)
     assert kept.name == 'mixtape' and kept.last_queued is None
-    assert [i.video_url for i in await store.list_items(playlist.id)] == ['a', 'b']
+    assert [i.video_url for i in await store.list_items(playlist.id, guild_id=GUILD_ID)] == ['a', 'b']
 
 
 @pytest.mark.asyncio
@@ -439,5 +439,5 @@ async def test_the_owning_guild_can_delete_its_playlist_and_items(fake_engine): 
     store = build_store(fake_engine)
     playlist, _ = await _playlist_with_items(store, 'a')
     assert await store.delete_playlist(playlist.id, guild_id=GUILD_ID) is True
-    assert await store.get_playlist(playlist.id) is None
-    assert await store.list_items(playlist.id) == []
+    assert await store.get_playlist(playlist.id, guild_id=GUILD_ID) is None
+    assert await store.list_items(playlist.id, guild_id=GUILD_ID) == []

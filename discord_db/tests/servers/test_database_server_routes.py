@@ -181,5 +181,3 @@ async def test_a_row_id_route_given_the_wrong_guild_answers_as_for_a_missing_row
         assert await post('list_items', playlist_id=playlist['id'], guild_id=GUILD + 1) == []
         assert await post('rename_playlist', playlist_id=playlist['id'], name='x', guild_id=GUILD + 1) is False
         assert await post('add_items', playlist_id=playlist['id'], items=[ITEM], max_size=5, guild_id=GUILD + 1) == []
-        # Without a guild the call is as it was: the row is served.
-        assert await post('get_playlist_size', playlist_id=playlist['id']) == 1

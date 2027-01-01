@@ -30,9 +30,9 @@ async def test_a_playlist_is_asked_for_by_id_and_may_be_missing(reply, expected)
     '''A miss is None, not an error.'''
     stub = answering(ROUTES['get_playlist'], reply)
     async with serving(stub) as tc:
-        playlist = await HttpResultPlaylistStore(str(tc.make_url('')), session=tc.session).get_playlist(3)
+        playlist = await HttpResultPlaylistStore(str(tc.make_url('')), session=tc.session).get_playlist(3, guild_id=9)
     assert (playlist.id if playlist else None) == expected
-    assert stub.calls_to(ROUTES['get_playlist']) == [{'playlist_id': 3, 'guild_id': None}]
+    assert stub.calls_to(ROUTES['get_playlist']) == [{'playlist_id': 3, 'guild_id': 9}]
 
 
 @pytest.mark.asyncio
@@ -40,10 +40,10 @@ async def test_items_cross_with_their_ceiling_and_outcomes_come_back_typed():
     '''One request for the batch, and the outcome statuses are parsed.'''
     stub = answering(ROUTES['add_items'], [{'video_url': ITEM.video_url, 'status': 'added', 'item_id': 9}])
     async with serving(stub) as tc:
-        outcomes = await HttpResultPlaylistStore(str(tc.make_url('')), session=tc.session).add_items(3, [ITEM], 64)
+        outcomes = await HttpResultPlaylistStore(str(tc.make_url('')), session=tc.session).add_items(3, [ITEM], 64, guild_id=9)
     assert [outcome.status for outcome in outcomes] == [PlaylistItemAddStatus.ADDED]
     assert stub.calls_to(ROUTES['add_items']) == [
-        {'playlist_id': 3, 'items': [ITEM.model_dump(mode='json')], 'max_size': 64, 'guild_id': None}]
+        {'playlist_id': 3, 'items': [ITEM.model_dump(mode='json')], 'max_size': 64, 'guild_id': 9}]
 
 
 @pytest.mark.asyncio
@@ -52,8 +52,8 @@ async def test_an_item_is_deleted_by_row_id(reply):
     '''False (already gone) is passed back, not raised.'''
     stub = answering(ROUTES['delete_item'], reply)
     async with serving(stub) as tc:
-        assert await HttpResultPlaylistStore(str(tc.make_url('')), session=tc.session).delete_item(8) is reply
-    assert stub.calls_to(ROUTES['delete_item']) == [{'item_id': 8, 'guild_id': None}]
+        assert await HttpResultPlaylistStore(str(tc.make_url('')), session=tc.session).delete_item(8, guild_id=9) is reply
+    assert stub.calls_to(ROUTES['delete_item']) == [{'item_id': 8, 'guild_id': 9}]
 
 
 @pytest.mark.asyncio
