@@ -56,9 +56,8 @@ import click
 from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
-from discord_core.cli._lib.worker_pod import (
-    build_redis_health_server, drive_loop, require_broker_url, require_redis_manager, stale_block_sweep,
-)
+from discord_core.cli._lib.pod_setup import build_redis_health_server, require_redis_manager, server_bind
+from discord_core.cli._lib.worker_pod import drive_loop, require_broker_url, stale_block_sweep
 from discord_core.clients.redis_client import RedisManager
 from discord_core.utils.common import GeneralConfig, resolve_tracing_config
 from discord_core.utils.loop_health import LoopHealth
@@ -282,13 +281,8 @@ def run(settings: dict, general_config: GeneralConfig):
             tracing_config.suppress_download_readiness_auto_instrumentation),
     )
 
-    server_cfg = settings.get('general', {}).get('downloader_server', {})
-    # bandit B104: '0.0.0.0' default is intentional — bot pods reach the downloader across the docker/k8s network; override via general.downloader_server.host
-    download_http_server = DownloadHttpServer(
-        worker,
-        host=server_cfg.get('host', '0.0.0.0'),  # nosec B104
-        port=int(server_cfg.get('port', 8083)),
-    )
+    host, port = server_bind(settings, 'downloader_server', 8083)
+    download_http_server = DownloadHttpServer(worker, host=host, port=port)
 
     health_server = build_redis_health_server(general_config, redis_manager, PodName.DOWNLOADER.value)
 

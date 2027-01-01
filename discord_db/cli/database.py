@@ -64,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
+from discord_core.cli._lib.pod_setup import enabled_health_server_config, server_bind
 from discord_core.clients.http_dispatch_client import HttpDispatchClient
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.common import GeneralConfig, resolve_tracing_config
@@ -262,10 +263,7 @@ def run(settings: dict, general_config: GeneralConfig):
         session_generator = build_session_generator(db_engine)
         download_cfg = settings.get('music', {}).get('download', {})
 
-        server_cfg = settings.get('general', {}).get('database_server', {})
-        # bandit B104: '0.0.0.0' default is intentional — bot and broker pods reach this across the k8s network; override via general.database_server.host
-        host = server_cfg.get('host', '0.0.0.0')  # nosec B104
-        port = int(server_cfg.get('port', DEFAULT_PORT))
+        host, port = server_bind(settings, 'database_server', DEFAULT_PORT)
 
         # One gate for every store: the pod's writes take turns, whichever store they come through.
         write_gate = WriteGate()
@@ -281,12 +279,12 @@ def run(settings: dict, general_config: GeneralConfig):
         )
 
         health_server = None
-        if (general_config.monitoring and general_config.monitoring.health_server
-                and general_config.monitoring.health_server.enabled):
+        health_config = enabled_health_server_config(general_config)
+        if health_config is not None:
             health_server = DatabasePingHealthServer(
                 db_engine,
-                port=general_config.monitoring.health_server.port,
-                bind_address=general_config.monitoring.health_server.bind_address,
+                port=health_config.port,
+                bind_address=health_config.bind_address,
                 suppress_db_probe_auto_instrumentation=resolve_tracing_config(
                     general_config).suppress_db_probe_auto_instrumentation,
             )

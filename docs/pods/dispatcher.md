@@ -16,7 +16,7 @@ Entry point: `discord_dispatcher/cli/dispatcher.py`. It builds a `PodSpec` with:
 | `PodSpec` field | The dispatcher's |
 |---|---|
 | `redis_manager` | started first, closed last |
-| `health_server` | `DispatchHealthServer`, when `monitoring.health_server.enabled` |
+| `health_server` | `RedisPingHealthServer`, when `monitoring.health_server.enabled` |
 | `servers` | `DispatchHttpServer` on 8082 (`general.dispatch_server`) |
 | `contexts` | the discord.py `Bot`, entered so its loop exists and closed when the pod closes |
 | `on_start` | `bot.login(token)`, then `MessageDispatcher.start` |
@@ -52,7 +52,7 @@ itself. What the sweeper had claimed is picked up by the next pod when the lease
 
 ## Health
 
-`DispatchHealthServer` is a `RedisPingHealthServer`: `/health` fails while Redis does not answer in 0.8 s or a loop has
+The health server is a `RedisPingHealthServer`: `/health` fails while Redis does not answer in 0.8 s or a loop has
 stalled, and `/ready` also needs the pod RUNNING and the HTTP server bound ([Health server](../monitoring/health_server.md)).
 
 Loop health: the dispatcher registers its worker pool as `message_dispatcher` (the pool is healthy while any worker is

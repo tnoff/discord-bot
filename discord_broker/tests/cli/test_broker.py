@@ -6,8 +6,10 @@ import click
 import pytest
 from click.testing import CliRunner
 
+from discord_core.cli._lib import pod_setup
 from discord_core.exceptions import DiscordBotException
 from discord_core.utils.loop_health import LOOP_HEALTH
+from discord_core.utils.music_limits import DEFAULT_MESSAGE_DELETE_AFTER
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase
 
 from discord_broker.cli import broker as broker_cli
@@ -42,13 +44,15 @@ class _GeneralConfig:
     '''Stand-in for GeneralConfig with the fields run() reads.'''
     def __init__(self, *, monitoring=None):
         self.monitoring = monitoring
+        self.redis_url = 'redis://redis:6379/0'
+        self.redis_sentinel = None
 
 
 def _patch_collaborators(mocker):
     '''Patch every constructor/helper run() touches; return the mocks.'''
     return {
         'setup_observability': mocker.patch.object(broker_cli, 'setup_observability'),
-        'RedisManager': mocker.patch.object(broker_cli, 'RedisManager'),
+        'RedisManager': mocker.patch.object(pod_setup, 'RedisManager'),
         'RedisBrokerRegistry': mocker.patch.object(broker_cli, 'RedisBrokerRegistry'),
         '_build_video_cache': mocker.patch.object(broker_cli, '_build_video_cache', return_value=None),
         'HttpDispatchClient': mocker.patch.object(broker_cli, 'HttpDispatchClient'),
@@ -56,7 +60,7 @@ def _patch_collaborators(mocker):
         'RedisDownloadResultQueue': mocker.patch.object(broker_cli, 'RedisDownloadResultQueue'),
         'BrokerMetrics': mocker.patch.object(broker_cli, 'BrokerMetrics'),
         'BrokerHttpServer': mocker.patch.object(broker_cli, 'BrokerHttpServer'),
-        'BrokerHealthServer': mocker.patch.object(broker_cli, 'BrokerHealthServer'),
+        'RedisPingHealthServer': mocker.patch.object(pod_setup, 'RedisPingHealthServer'),
         'run_broker': mocker.patch.object(broker_cli, 'run_broker'),
     }
 
@@ -73,6 +77,17 @@ def test_run_wires_dispatcher_when_configured(mocker):
         'http://dispatcher:8082')
     _, broker_kwargs = mocks['RedisBroker'].call_args
     assert broker_kwargs['dispatcher'] is mocks['HttpDispatchClient'].return_value
+
+
+def test_run_without_redis_fails_with_a_clear_message(mocker):
+    '''The broker, like every other Redis pod, says so when neither redis_url nor redis_sentinel is set, instead of
+    failing later inside RedisManager.'''
+    _patch_collaborators(mocker)
+    general_config = _GeneralConfig()
+    general_config.redis_url = None
+
+    with pytest.raises(DiscordBotException, match='Redis required for broker HA mode'):
+        broker_cli.run(_settings(), general_config)
 
 
 def test_run_warns_and_skips_dispatcher_when_unset(mocker):
@@ -105,7 +120,7 @@ def test_run_passes_default_message_delete_after(mocker):
     broker_cli.run(_settings(), _GeneralConfig())
 
     _, broker_kwargs = mocks['RedisBroker'].call_args
-    assert broker_kwargs['message_delete_after'] == broker_cli.DEFAULT_MESSAGE_DELETE_AFTER
+    assert broker_kwargs['message_delete_after'] == DEFAULT_MESSAGE_DELETE_AFTER
     assert broker_kwargs['message_delete_after'] is not None
 
 

@@ -54,14 +54,14 @@ import click
 from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.cli._lib.common import parse_and_validate_config, run_loop, setup_observability
 from discord_core.cli._lib.pod_runner import PodSpec, Worker, run_pod
-from discord_core.cli._lib.worker_pod import (
-    build_redis_health_server, drive_loop, require_broker_url, require_redis_manager, stale_block_sweep,
-)
+from discord_core.cli._lib.pod_setup import build_redis_health_server, require_redis_manager, server_bind
+from discord_core.cli._lib.worker_pod import drive_loop, require_broker_url, stale_block_sweep
 from discord_core.clients.redis_client import RedisManager
 from discord_core.servers.base import AiohttpServerBase
 from discord_core.utils.common import GeneralConfig
 from discord_core.utils.loop_health import LoopHealth
 from discord_core.utils.pod_lifecycle import PodName
+from discord_core.utils.music_limits import music_limits
 from discord_core.workers.queue_metrics import DEFAULT_POLL_INTERVAL_SECONDS
 
 from discord_core.clients.http_broker_client import HttpBrokerClient
@@ -243,7 +243,7 @@ def build_expansion_driver(settings: dict, broker_client: HttpBrokerClient,
     if not download_url:
         logger.warning('Search :: music.download_client.url not set, not consuming !play inputs')
         return None
-    queue_max_size = music.get('player', {}).get('queue_max_size', 128)
+    queue_max_size = music_limits(music).queue_max_size
     download_client = HttpDownloadClient(download_url)
     queuer = TrackQueuer(broker_client, logger, queue_max_size, span_prefix='search')
     input_worker = SearchInputWorker(input_queue, track_queue, broker_client, SearchClient(media_search_client),
@@ -299,10 +299,7 @@ def run(settings: dict, general_config: GeneralConfig):
         idle_wait=worker.wait_for_work,
     )
 
-    server_cfg = settings.get('general', {}).get('search_server', {})
-    # bandit B104: '0.0.0.0' default is intentional — bot pods reach the search pod across the docker/k8s network; override via general.search_server.host
-    host = server_cfg.get('host', '0.0.0.0')  # nosec B104
-    port = int(server_cfg.get('port', DEFAULT_SEARCH_SERVER_PORT))
+    host, port = server_bind(settings, 'search_server', DEFAULT_SEARCH_SERVER_PORT)
 
     # Source expansion for Spotify and YouTube-playlist URLs, done in process by the `!play` input worker.
     # Credentials are optional on purpose: an absent one yields a None provider client, which answers

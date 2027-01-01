@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 # RedisManager + the health server are constructed by the shared worker-pod
-# scaffolding now (cli/_lib/worker_pod.py), so that is where they are patched.
-from discord_core.cli._lib import pod_runner, worker_pod
+# scaffolding now (cli/_lib/pod_setup.py), so that is where they are patched.
+from discord_core.cli._lib import pod_runner, pod_setup
 from discord_core.utils import otel
 from discord_core.utils.loop_health import LOOP_HEALTH
 from discord_core.utils.pod_lifecycle import POD_LIFECYCLE, Phase, PodName
@@ -45,7 +45,7 @@ def _patch_collaborators(mocker):
     '''Patch every constructor/helper run() touches; return the mocks.'''
     return {
         'setup_observability': mocker.patch.object(search_cli, 'setup_observability'),
-        'RedisManager': mocker.patch.object(worker_pod, 'RedisManager'),
+        'RedisManager': mocker.patch.object(pod_setup, 'RedisManager'),
         'HttpBrokerClient': mocker.patch.object(search_cli, 'HttpBrokerClient'),
         'YoutubeMusicClient': mocker.patch.object(search_cli, 'YoutubeMusicClient'),
         'RedisYoutubeMusicSearchWorker': mocker.patch.object(
@@ -53,7 +53,7 @@ def _patch_collaborators(mocker):
         'YoutubeMusicSearchHttpServer': mocker.patch.object(
             search_cli, 'YoutubeMusicSearchHttpServer'),
         'MediaSearchHttpServer': mocker.patch.object(search_cli, 'MediaSearchHttpServer'),
-        'RedisPingHealthServer': mocker.patch.object(worker_pod, 'RedisPingHealthServer'),
+        'RedisPingHealthServer': mocker.patch.object(pod_setup, 'RedisPingHealthServer'),
         'SearchMetrics': mocker.patch.object(search_cli, 'SearchMetrics'),
         'ExpansionMetrics': mocker.patch.object(search_cli, 'ExpansionMetrics'),
         'YoutubeMusicSearchDriver': mocker.patch.object(search_cli, 'YoutubeMusicSearchDriver'),
