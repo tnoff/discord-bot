@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.49] - 2027-01-01
+
+### Changed
+
+- Pin core 3.109.0. main() calls load_pod_config instead of repeating enable_request_spans and parse_and_validate_config.
+
 ## [3.7.48] - 2027-01-01
 
 ### Changed
