@@ -64,6 +64,18 @@ async def fake_engine(fake_db_dsn) -> AsyncGenerator[AsyncEngine, None]:
         await engine.dispose()
 
 
+@pytest_asyncio.fixture(scope="function")
+async def second_fake_engine(tmp_path) -> AsyncGenerator[AsyncEngine, None]:
+    '''A second, empty SQLite engine with the bot schema, for a test of two db shards.'''
+    path = tmp_path / 'second.db'
+    shutil.copyfile(_schema_template(), path)
+    engine = setup_db(GeneralConfig(sql_connection_statement=f'{_SQLITE_PREFIX}{path}'))
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
 @dataclass(frozen=True)
 class FakeStores:
     '''The stores a test hands to the commands logic; only the playlist store is used.'''
@@ -108,4 +120,4 @@ async def async_mock_session(engine: AsyncEngine) -> AsyncGenerator[AsyncSession
 # The row models are re-exported so a pod's tests can read rows back through the shared test
 # infrastructure instead of importing `discord_db` themselves (tests/checks/test_package_test_imports.py).
 __all__ = ['FakeStores', 'MarkovChannel', 'MarkovRelation', 'Playlist', 'PlaylistItem',
-           'async_mock_session', 'fake_engine', 'fake_markov_store', 'fake_stores']
+           'async_mock_session', 'fake_engine', 'fake_markov_store', 'fake_stores', 'second_fake_engine']
