@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.52] - 2027-01-01
+
+### Changed
+
+- The playlist store calls keyed by a row id now require `guild_id` and always send it (#1431).
+
 ## [0.23.51] - 2027-01-01
 
 ### Changed
