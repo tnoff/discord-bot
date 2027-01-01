@@ -2,9 +2,8 @@
 Shared health endpoint for the Redis-backed subprocesses (dispatcher, broker,
 downloader, search, commands).
 
-Both probes ask Redis, and housing them in one class means the pods cannot drift apart, and
-neither DispatchHealthServer nor BrokerHealthServer carries a duplicate copy
-(pylint's duplicate-code check compares those modules pairwise).  Kept apart from
+Both probes ask Redis, and housing them in one class means the pods cannot drift apart: every pod builds this one
+class through ``cli._lib.pod_setup.build_redis_health_server``, told only its pod name. Kept apart from
 health_server.py so it stays free of the sqlalchemy import the slim dispatcher
 and broker images don't want on the health path.
 '''

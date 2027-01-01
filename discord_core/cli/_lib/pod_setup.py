@@ -8,10 +8,22 @@ others', and the broker had none). The pods that only differ in what they build 
 '''
 from typing import Optional
 
+from discord_core.cli._lib.common import parse_and_validate_config
+from discord_core.clients.http_client_base import enable_request_spans
 from discord_core.clients.redis_client import RedisManager
 from discord_core.exceptions import DiscordBotException
 from discord_core.servers.redis_health_server import RedisPingHealthServer
 from discord_core.utils.common import GeneralConfig, MonitoringHealthServerConfig
+
+
+def load_pod_config(config_file: str) -> tuple[dict, GeneralConfig]:
+    '''What every pod's ``main`` does first: turn on the per-call request spans, then read and validate the config.
+
+    Spans go first so that a client built while the config is still being read already names its CLIENT span by
+    route. Returns the raw settings and the validated ``GeneralConfig``, as ``parse_and_validate_config`` does.
+    '''
+    enable_request_spans()
+    return parse_and_validate_config(config_file)
 
 
 def require_redis_manager(general_config: GeneralConfig, mode_label: str) -> RedisManager:

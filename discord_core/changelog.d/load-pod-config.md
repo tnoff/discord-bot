@@ -1,0 +1,1 @@
+Add load_pod_config (enable_request_spans plus parse_and_validate_config, the first lines of every pod's main) to cli/_lib/pod_setup.py. Drop the re-export of require_redis_manager and build_redis_health_server from worker_pod (the pods import them from pod_setup). Correct the redis_health_server docstring, which still named the two deleted per-pod subclasses.
