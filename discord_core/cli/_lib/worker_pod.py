@@ -16,10 +16,16 @@ import asyncio
 import logging
 from typing import Awaitable, Callable
 
+from discord_core.cli._lib.pod_setup import build_redis_health_server, require_redis_manager
 from discord_core.exceptions import DiscordBotException, ExitEarlyException
 from discord_core.utils.loop_health import LoopHealth
 
 logger = logging.getLogger(__name__)
+
+# The helpers moved to ``pod_setup``. The pods still import them from here until they re-pin past this
+# release, so keep the names importable.
+__all__ = ['build_redis_health_server', 'drive_loop', 'require_broker_url', 'require_redis_manager',
+           'stale_block_sweep']
 
 
 def require_broker_url(settings: dict, mode_label: str) -> str:
