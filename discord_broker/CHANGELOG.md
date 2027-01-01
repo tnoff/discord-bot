@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.52] - 2027-01-01
+
+### Changed
+
+- Correct the history worker's docstring: play records are claimed, so delivery is at-least-once.
+
 ## [3.14.51] - 2026-12-31
 
 ### Changed

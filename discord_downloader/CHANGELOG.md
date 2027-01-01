@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.20.46] - 2027-01-01
+
+### Changed
+
+- Correct the module docstring on scaling: a pool mode drives worker_count loops, and more pods help only with a different egress IP.
+
 ## [3.20.45] - 2026-12-31
 
 ### Changed

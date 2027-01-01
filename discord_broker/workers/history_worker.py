@@ -8,9 +8,11 @@ track plays out (skipped tracks are never recorded, as before) and this drains i
 
 Playback never waits on this.  A db that is slow or down delays the history, not the music:
 records wait in Redis and are retried.  That is better than what it replaces, where a failure lost
-the record outright.  Delivery is still at-most-once across a crash between taking a record and
-finishing it, which costs one play count at worst; making that exact would need an ack list for
-the sake of a counter. A shutdown is not a crash: a record cut off by the pod's drain budget is put
+the record outright.  The worker claims a record rather than popping it (``history_event_claims``):
+it is moved onto the process's own processing list and stays there until it is written, and another
+pod's reaper puts a dead process's list back.  Delivery is therefore at-least-once: a worker that is
+slow past its lease can have a record written a second time by another pod, which costs one extra
+play count at worst.  A shutdown is not a crash: a record cut off by the pod's drain budget is put
 back on the list.
 
 A record that can never succeed (no URL to store, say) would block everything behind it if it were
