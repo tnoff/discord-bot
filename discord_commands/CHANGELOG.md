@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.50] - 2027-01-01
+
+### Changed
+
+- Run `apt-get upgrade` in the image so Debian security fixes published after the base tag was built are included.
+
 ## [0.23.49] - 2027-01-01
 
 ### Changed
