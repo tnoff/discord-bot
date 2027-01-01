@@ -50,6 +50,7 @@ spec:
   lifecycle: production
   system: discord
   dependsOn:
+    - component:default/rpst-sidecar
     - component:default/discord-broker
     - component:default/discord-commands
     - component:default/discord-dispatcher
@@ -98,6 +99,7 @@ spec:
   lifecycle: production
   system: discord
   dependsOn:
+    - component:default/rpst-sidecar
     - component:default/discord-db
     - component:default/discord-dispatcher
     - component:default/otel-contract
@@ -125,6 +127,7 @@ spec:
   lifecycle: production
   system: discord
   dependsOn:
+    - component:default/rpst-sidecar
     - component:default/discord-broker
     - component:default/otel-contract
     - resource:default/discord-data-cache-bucket
@@ -180,6 +183,7 @@ spec:
   lifecycle: production
   system: discord
   dependsOn:
+    - component:default/rpst-sidecar
     - component:default/discord-dispatcher
     - component:default/otel-contract
     - resource:default/discord-sqlite
