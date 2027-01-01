@@ -120,19 +120,22 @@ class HttpClientMixin:
         '''`{METHOD} {route template}` when requests are traced by route, else None (the default name).'''
         return f'{route.method} {route.template}' if self.TRACE_REQUESTS else None
 
-    def _route_url(self, route: Route, **params: object) -> str:
+    def _route_url(self, route: Route, base_url: str | None = None, **params: object) -> str:
         '''Absolute URL for one call on `route`, with path parameters filled in.
 
         The only place a client turns a route into a URL. Callers name the
         shared `routes/<seam>.py` symbol, never a path literal, so the string
         the client requests and the string the server registered come from one
         definition.
+
+        `base_url` names another peer of the same kind than `_base_url` (a client that talks to one of several
+        shards); left out, the call goes to `_base_url`.
         '''
-        return f'{self._base_url}{route.path(**params)}'
+        return f'{base_url or self._base_url}{route.path(**params)}'
 
     async def _call_route(self, route: Route, body: dict | None = None,
                           patient: bool = True, idle: Callable[[int, object], bool] | None = None,
-                          want_status: bool = False, **params: object):
+                          want_status: bool = False, base_url: str | None = None, **params: object):
         '''Execute `route` against this client's peer; returns parsed JSON or None.
 
         Named `_call_route`, not `_call`: `HttpStoreBase._call` already exists on
@@ -143,9 +146,10 @@ class HttpClientMixin:
         Takes the method from the route rather than a separate argument — the
         verb was the second thing written twice on every seam, and it drifts the
         same way a path does. `**params` fills the route template, so a template
-        placeholder may not be named `body`, `patient`, `idle` or `want_status`; none is.
+        placeholder may not be named `body`, `patient`, `idle`, `want_status` or `base_url`; none is.
         '''
-        return await self._http(route.method, self._route_url(route, **params), body, patient=patient,
+        return await self._http(route.method, self._route_url(route, base_url=base_url, **params), body,
+                                patient=patient,
                                 api_version=template_version(route.template), route=route, idle=idle,
                                 want_status=want_status)
 

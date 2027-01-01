@@ -62,3 +62,14 @@ def test_general_config_refuses_a_shard_outside_the_count():
         GeneralConfig(dispatch_shard_id=2, dispatch_shard_count=2)
     with pytest.raises(ValidationError):
         GeneralConfig(dispatch_shard_count=0)
+
+
+def test_general_config_refuses_a_database_shard_outside_the_count():
+    '''The db pod's shard is checked the way the dispatcher's is, and defaults to the one shard there is today.'''
+    config = GeneralConfig()
+    assert (config.database_shard_id, config.database_shard_count) == (0, 1)
+    assert GeneralConfig(database_shard_id=1, database_shard_count=2).database_shard_id == 1
+    with pytest.raises(ValidationError, match='database_shard_id 2'):
+        GeneralConfig(database_shard_id=2, database_shard_count=2)
+    with pytest.raises(ValidationError):
+        GeneralConfig(database_shard_count=0)

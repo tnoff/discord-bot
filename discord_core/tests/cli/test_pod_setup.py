@@ -95,3 +95,17 @@ def test_load_pod_config_enables_request_spans_before_it_reads_the_config():
     assert order == ['spans', 'pod.yml']
     parse.assert_called_once_with('pod.yml')
     assert result == ({'general': {}}, 'general-config')
+
+
+def test_database_http_urls_reads_the_list_or_the_single_url():
+    '''One URL is a one-shard db; a list is a sharded one, in shard order.'''
+    assert pod_setup.database_http_urls({'database_http_urls': ['http://a', 'http://b']}) == ['http://a', 'http://b']
+    assert pod_setup.database_http_urls({'database_http_url': 'http://a'}) == ['http://a']
+    assert not pod_setup.database_http_urls({})
+    assert not pod_setup.database_http_urls({'database_http_urls': [], 'database_http_url': None})
+
+
+def test_database_http_urls_refuses_both_settings():
+    '''Two ways to say the same thing would leave one of them silently ignored.'''
+    with pytest.raises(DiscordBotException, match='not both'):
+        pod_setup.database_http_urls({'database_http_urls': ['http://a'], 'database_http_url': 'http://b'})

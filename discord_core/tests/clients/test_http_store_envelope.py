@@ -5,10 +5,11 @@ import aiohttp
 import pytest
 
 from discord_core.clients.http_client_base import SeamResponseInvalid
-from discord_core.clients.http_store_base import HttpStoreBase
-from discord_core.exceptions import DatabaseUnavailable
+from discord_core.clients.http_store_base import HttpStoreBase, merge_unique
+from discord_core.exceptions import DatabaseUnavailable, DiscordBotException, WrongDatabaseShard
 from discord_core.routes import database as database_routes
 from discord_core.tests.clients.stub_broker import serve
+from discord_core.types.database_wire import DatabaseErrorBody
 from discord_core.tests.clients.stub_http import ScriptedServer, ok, plain, recording_tracer
 from testing.api_paths import under
 
@@ -175,3 +176,104 @@ async def test_the_span_is_named_for_the_prefix_and_route(mocker):
     assert span.name == 'markov_store.get_channel'
     assert span.attributes['discord.guild'] == 5
     assert span.kind.name == 'CLIENT'
+
+
+# Guilds whose shard is 0 and 1 of a two-shard db: the shard is (guild_id >> 22) % count.
+GUILD_ON_SHARD_0 = 2 << 22
+GUILD_ON_SHARD_1 = 3 << 22
+SHARD_URLS = ['http://db-0:8085', 'http://db-1:8085/']
+
+
+class _Sharded(HttpStoreBase):
+    '''A markov store over several db pods, with one route that names no guild and is asked of every shard.'''
+    GROUP = database_routes.MARKOV
+    SPAN_PREFIX = 'markov_store'
+    FAN_OUT = {'list_guild_channel_ids': merge_unique}
+
+    async def run(self, route, body=None):
+        '''Forward to the base class call.'''
+        return await self._call(route, body)
+
+
+@pytest.fixture(name='shard_calls')
+def fixture_shard_calls(mocker):
+    '''Replace the wire: record (route name, body, base_url) of each call and answer with the shard's own list.'''
+    calls = []
+
+    async def fake_call_route(_self, route, body=None, base_url=None, **_params):
+        calls.append((route.template.rsplit('/', 1)[1], body, base_url))
+        return {'result': [len(calls)]}
+
+    mocker.patch.object(HttpStoreBase, '_call_route', new=fake_call_route)
+    return calls
+
+
+def test_one_url_is_still_a_string_and_a_list_of_urls_keeps_its_order():
+    '''The first URL is shard 0 and stays `_base_url`, so a single-pod deployment reads as it always did.'''
+    single = _Sharded('http://db:8085/')
+    assert single._base_url == 'http://db:8085'  # pylint: disable=protected-access
+    many = _Sharded(SHARD_URLS)
+    assert many._base_urls == ['http://db-0:8085', 'http://db-1:8085']  # pylint: disable=protected-access
+    assert many._base_url == 'http://db-0:8085'  # pylint: disable=protected-access
+    with pytest.raises(ValueError, match='at least one'):
+        _Sharded([])
+
+
+@pytest.mark.asyncio
+async def test_each_call_goes_to_the_shard_holding_its_guild(shard_calls):
+    '''shard_of(guild, number of URLs) picks the URL, so the client and the dispatcher agree on where a guild is.'''
+    store = _Sharded(SHARD_URLS)
+    await store.run('get_channel', {'guild_id': GUILD_ON_SHARD_0, 'channel_id': 1})
+    await store.run('get_channel', {'guild_id': GUILD_ON_SHARD_1, 'channel_id': 1})
+    assert [call[2] for call in shard_calls] == ['http://db-0:8085', 'http://db-1:8085']
+
+
+@pytest.mark.asyncio
+async def test_with_one_url_every_call_goes_to_it_guild_or_not(shard_calls):
+    '''No change for an unsharded db: a route that names no guild is not an error there.'''
+    store = _Sharded('http://db:8085')
+    await store.run('add_channel', {'guild_id': GUILD_ON_SHARD_1, 'channel_id': 1})
+    await store.run('add_channel', {})
+    await store.run('list_guild_channel_ids', {})
+    assert [call[2] for call in shard_calls] == ['http://db:8085'] * 3
+
+
+@pytest.mark.asyncio
+async def test_a_route_with_no_guild_is_refused_across_shards_rather_than_sent_to_the_first(shard_calls):
+    '''Sending it to shard 0 would work until the second shard held the row.'''
+    store = _Sharded(SHARD_URLS)
+    with pytest.raises(DiscordBotException, match='names no guild'):
+        await store.run('get_channel', {'channel_id': 1})
+    with pytest.raises(DiscordBotException, match='2 database shards'):
+        await store.run('get_channel', {'guild_id': None, 'channel_id': 1})
+    assert not shard_calls
+
+
+@pytest.mark.asyncio
+async def test_a_fan_out_route_asks_every_shard_and_merges_the_answers(shard_calls):
+    '''The keys of every shard, each once, in shard order.'''
+    store = _Sharded(SHARD_URLS)
+    assert await store.run('list_guild_channel_ids', {}) == [1, 2]
+    assert sorted(call[2] for call in shard_calls) == ['http://db-0:8085', 'http://db-1:8085']
+
+
+def test_merge_unique_keeps_first_seen_order_and_drops_repeats():
+    '''Two shards can both link one cache key; the caller wants it once.'''
+    assert merge_unique([['a', 'b'], ['b', 'c'], []]) == ['a', 'b', 'c']
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_shard_answer_raises_wrong_database_shard(mocker):
+    '''The pod answered, so it is neither retried nor read as an outage.'''
+    body = DatabaseErrorBody.for_wrong_shard(GUILD_ON_SHARD_1, 0, 2).model_dump(mode='json')
+    mocker.patch.object(HttpStoreBase, '_call_route', new=AsyncMock(return_value={'error': body}))
+    with pytest.raises(WrongDatabaseShard, match='shard 0 of 2'):
+        await _Sharded(SHARD_URLS).run('get_channel', {'guild_id': GUILD_ON_SHARD_1, 'channel_id': 1})
+
+
+def test_a_route_url_can_name_another_peer():
+    '''`base_url` overrides the client's own, which is how one store reaches each of its shards.'''
+    store = _Sharded('http://db:8085')
+    route = database_routes.MARKOV.routes['get_channel']
+    assert store._route_url(route, base_url='http://db-1:8085').startswith('http://db-1:8085/')  # pylint: disable=protected-access
+    assert store._route_url(route).startswith('http://db:8085/')  # pylint: disable=protected-access

@@ -2,7 +2,7 @@
 import pytest
 from pydantic import ValidationError
 
-from discord_core.exceptions import DatabaseUnavailable
+from discord_core.exceptions import DatabaseUnavailable, WrongDatabaseShard
 from discord_core.types.clear_guild_result import ClearGuildResult
 from discord_core.types.database_wire import DatabaseErrorBody, DatabaseResponse
 from discord_core.types.queue_worker_responses import (
@@ -45,6 +45,21 @@ def test_database_error_body_rebuilds_database_unavailable():
     assert isinstance(error, DatabaseUnavailable)
     assert error.detail == 'OperationalError: down'
     assert str(error) == 'database tier unavailable: OperationalError: down'
+
+
+def test_a_wrong_shard_answer_rebuilds_as_wrong_database_shard_and_not_as_an_outage():
+    '''A guild on another shard is a configuration error, so it must not read as DatabaseUnavailable.'''
+    body = DatabaseErrorBody.for_wrong_shard(guild_id=42, shard_index=1, shard_count=3)
+    assert body.wrong_shard is True
+    assert 'guild 42' in body.detail and 'shard 1 of 3' in body.detail
+    error = DatabaseErrorBody.model_validate(body.model_dump(mode='json')).to_exception()
+    assert isinstance(error, WrongDatabaseShard)
+    assert not isinstance(error, DatabaseUnavailable)
+
+
+def test_an_error_body_without_the_flag_is_an_outage():
+    '''A pod that predates the flag sends none; that is the old meaning.'''
+    assert isinstance(DatabaseErrorBody.model_validate({'detail': 'x'}).to_exception(), DatabaseUnavailable)
 
 
 def test_database_response_holds_any_result_and_defaults_to_none():

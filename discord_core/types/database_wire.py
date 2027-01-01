@@ -37,12 +37,14 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from discord_core.exceptions import DatabaseUnavailable
+from discord_core.exceptions import DatabaseUnavailable, WrongDatabaseShard
 
 
 class DatabaseErrorBody(BaseModel):
     '''A persistence-tier failure, flattened for the wire.'''
     detail: str
+    #: True when the pod is healthy and refused the request because the guild belongs to another shard.
+    wrong_shard: bool = False
 
     @classmethod
     def from_exception(cls, error: Exception) -> 'DatabaseErrorBody':
@@ -60,8 +62,16 @@ class DatabaseErrorBody(BaseModel):
         '''
         return cls(detail=f'{error.__class__.__name__}: {error}')
 
-    def to_exception(self) -> DatabaseUnavailable:
+    @classmethod
+    def for_wrong_shard(cls, guild_id: int, shard_index: int, shard_count: int) -> 'DatabaseErrorBody':
+        '''The answer to a request for a guild this pod's shard does not hold.'''
+        return cls(detail=f'guild {guild_id} does not belong to database shard {shard_index} of {shard_count}',
+                   wrong_shard=True)
+
+    def to_exception(self) -> DatabaseUnavailable | WrongDatabaseShard:
         '''Rebuild the exception the caller sees on the bot side.'''
+        if self.wrong_shard:
+            return WrongDatabaseShard(self.detail)
         return DatabaseUnavailable(self.detail)
 
 

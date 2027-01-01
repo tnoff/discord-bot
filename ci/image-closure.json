@@ -274,6 +274,7 @@
         "discord_core.utils.process_metrics",
         "discord_core.utils.queue_depth",
         "discord_core.utils.retry",
+        "discord_core.utils.sharding",
         "discord_core.utils.track_queuer",
         "discord_core.workers",
         "discord_core.workers.drain",
