@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.41] - 2027-01-01
+
+### Changed
+
+- Pin core 3.110.0. general.database_shard_id and database_shard_count make the pod one shard of a sharded db: it answers a request for another shard's guild with a typed wrong-shard error, refuses to start on a database that holds another shard's guilds, and prefixes its backup keys with its shard. Unchanged at the default of one shard.
+
 ## [3.6.40] - 2027-01-01
 
 ### Changed

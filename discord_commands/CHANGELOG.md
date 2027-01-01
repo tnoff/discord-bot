@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.51] - 2027-01-01
+
+### Changed
+
+- Pin core 3.110.0. general.database_http_urls names the pods of a sharded db in shard order (instead of database_http_url).
+
 ## [0.23.50] - 2027-01-01
 
 ### Changed

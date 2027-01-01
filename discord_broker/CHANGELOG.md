@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.14.56] - 2027-01-01
+
+### Changed
+
+- Pin core 3.110.0. general.database_http_urls names the pods of a sharded db in shard order (instead of database_http_url); the video-cache store asks every shard for the routes that name a cache key, not a guild.
+
 ## [3.14.55] - 2027-01-01
 
 ### Changed
