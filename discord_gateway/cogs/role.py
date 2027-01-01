@@ -11,7 +11,7 @@ from discord_gateway.utils.otel_command import command_wrapper
 class RoleAssignment(CogHelperBase):
     '''
     The ``!role`` commands. They run in the commands pod, which reads the role config and asks Discord
-    through the dispatcher; this cog parses the command and forwards it (docs/role.md).
+    through the dispatcher; this cog parses the command and forwards it (docs/cogs/role.md).
     '''
     def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase):
         if not settings.get('general', {}).get('include', {}).get('role', False):

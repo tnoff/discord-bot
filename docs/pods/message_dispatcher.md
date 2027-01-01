@@ -7,9 +7,9 @@ guild, applies retry logic, and deduplicates rapid-fire mutable message
 updates, all for the gateway, the commands pod and the broker reaching it over HTTP via
 `HttpDispatchClient`.
 
-This page is the full reference for the worker itself. For the higher-level
-messaging/bundle model built on top of it (message types, bundle updates,
-priority queue), see [docs/messaging.md](./messaging.md).
+This page is the full reference for the worker itself. For the download bundle the
+broker builds on top of it (its rows, pagination and lifecycle), see
+[Download bundle messages](../cogs/music/bundles.md).
 
 ## Why it exists
 
@@ -17,7 +17,7 @@ Discord rate-limits API calls per guild. Without coordination, cogs compete for
 the same rate-limit buckets:
 
 - Music sends/edits progress messages at high frequency during downloads.
-- Markov issues channel history reads. The delete-messages loop runs in the dispatcher itself (see [delete_messages.md](delete_messages.md)).
+- Markov issues channel history reads. The delete-messages loop runs in the dispatcher itself (see [delete_messages.md](../cogs/delete_messages.md)).
 
 `MessageDispatcher` solves this with **one Redis-backed priority work queue per
 guild** (a lane: a sorted set, scored by priority and timestamp). A guild's lane is
@@ -140,6 +140,21 @@ On each flush the dispatcher:
 Bundles are created lazily on the first `update_mutable` call for a key and live
 until `remove_mutable` is called (or the bundle has `delete_after` set).
 
+### Minimizing API calls
+
+The diff is what keeps a bundle that changes often from costing a send and a delete per change
+(`MessageMutableBundle.get_message_dispatch`, in `discord_dispatcher/workers/message_dispatcher.py`):
+
+- **Edit, do not resend.** New content is matched against the messages the bundle already holds
+  (`_match_existing_message_content`). A message whose content and `delete_after` are unchanged costs no call. A changed one is
+  one edit, where delete-and-send would be two.
+- **Delete only the surplus.** When the new content has fewer messages than the bundle holds, the unmatched messages at the end
+  are deleted and the rest are edited to the new content. A bundle that shrinks from five messages to three costs two
+  deletes and the edits, not five deletes and three sends. When it grows, the extra messages are sent.
+- **Resend only when pushed up.** A sticky bundle (`sticky=True`) is meant to stay at the bottom of the channel. Before a flush,
+  `should_clear_messages` compares the bundle's last message ids with the channel's recent history, and only when something else
+  has been posted below it does the bundle delete and resend itself. Otherwise it edits in place.
+
 ## Delayed deletes (`delete_after`)
 
 `delete_after` is never passed to discord.py. discord.py implements it as an
@@ -176,7 +191,7 @@ A cog never calls the Public API above directly — `CogHelperBase` wraps it
 in `dispatch_message`/`dispatch_delete`/
 `dispatch_channel_history`/`dispatch_guild_emojis`, so individual cogs stay
 free of direct `async_retry_discord_message_command` imports. See
-[Dispatch helpers](../DEVELOPMENT.md#dispatch-helpers) for the method
+[Dispatch helpers](../cogs/writing_a_cog.md#dispatch-helpers) for the method
 signatures and examples.
 
 ## Observability
@@ -196,7 +211,7 @@ Each dispatch type emits an OpenTelemetry span:
 
 | Metric | Description |
 |--------|-------------|
-| `heartbeat{background_job="message_dispatcher"}` | `1` while the worker pool is completing dequeue cycles ([loop health](monitoring/loop_health.md)) |
+| `heartbeat{background_job="message_dispatcher"}` | `1` while the worker pool is completing dequeue cycles ([loop health](../monitoring/loop_health.md)) |
 | `queue_depth{queue="dispatch", state="waiting"}` | Work items stored in the guild queues and not yet taken |
 | `queue_depth{queue="dispatch", state="held"}` | Guilds a worker is serving (one item in flight each) |
 | `queue_oldest_wait_seconds{queue="dispatch"}` | How long the longest-waiting item has waited. One stuck guild shows here while the depth stays small |
@@ -291,8 +306,8 @@ general:
 
 The bot pod's full config (`dispatch_http_url` alongside `database_http_url` and `commands_http_url`,
 the cog `include` list, etc.) isn't repeated here — see [HA
-architecture](./architecture.md#bot--cog-pod) for the complete example and
-[HA architecture](./architecture.md#docker-compose) for the full multi-pod setup.
+architecture](gateway.md#example) for the complete example and
+[Setup](../setup.md#docker-compose) for the full multi-pod setup.
 
 ### Sharding
 
@@ -349,6 +364,70 @@ role of its own. It is what `discord_gateway/cli/bot.py::run()` injects into eve
 | `register_cog_queue(cog_name)` | Returns an `asyncio.Queue` for result delivery |
 
 `start()` and `stop()` are no-ops (no background poller — polling is per-request).
+
+## Request flow
+
+### Fire-and-forget (send, delete, mutable updates)
+
+1. Cog calls e.g. `self.dispatch_message(guild_id, channel_id, 'text')`.
+2. `self.dispatcher` (injected as an `HttpDispatchClient`) creates an async task
+   that POSTs `{"guild_id": ..., "channel_id": ..., "content": ...}` to
+   `POST /dispatch/send` on the dispatcher pod.
+3. `DispatchHttpServer` extracts W3C traceparent from headers, enqueues the
+   payload to the Redis sorted set, and returns 202.
+4. A Redis worker (`_redis_worker`) on the dispatcher pod pops the item via
+   `BZPOPMIN`, routes by member prefix, and calls the appropriate
+   `MessageDispatcher` method, which issues the Discord API call with retry.
+
+The cog does not wait for the Discord call to complete.
+
+### Awaitable fetches (channel history, guild emojis, guild roles)
+
+1. A cog, or one of the commands pod's loops, submits a `FetchChannelHistoryRequest`
+   via `submit_request`.
+2. `HttpDispatchClient` POSTs to `POST /dispatch/fetch_history`.
+3. The server computes a stable `request_id` (SHA-256 of params), enqueues the
+   fetch, and returns `{"request_id": "<hex>"}` with 202.
+4. `HttpDispatchClient._poll_result()` polls
+   `GET /dispatch/results/{request_id}` with exponential backoff
+   (0.5 s base, 10 s max, 300 s timeout).
+5. A Redis worker executes the history fetch, stores the result in Redis
+   under `discord_bot:dispatch:result:{request_id}` (TTL 1 day), and the next
+   poll returns 200 with the result body.
+6. `HttpDispatchClient` decodes the result and delivers it to the cog's result
+   queue (registered via `register_cog_queue`).
+
+The `role` commands use the same submit-and-poll shape for four more fetches —
+`fetch_roles`, `fetch_member`, `fetch_role_members` and `change_member_role` —
+through `HttpGuildRolesClient`, which awaits the polled result instead of
+queueing it. Because `request_id` is a hash of the body and a result is kept for a
+day, each of these requests carries a fresh `call_id` that goes into the hash:
+without it a second `role add` for the same member and role would be answered
+with the first one's stored outcome and never reach Discord. Listing a role's
+members pages the guild's members over REST, which needs `members` in the
+dispatcher's `general.intents` (the dispatcher opens no gateway connection, so
+this costs nothing there).
+
+### Mutable bundle deduplication across pods
+
+Mutable bundles (e.g. the music queue display) must not be updated concurrently
+by two workers on different pods. The dispatcher uses a per-bundle Redis lock:
+
+```
+acquire SET NX discord_bot:dispatch:executing:{bundle_key} = token  (TTL 30 s)
+    ↓ acquired
+execute bundle flush
+    ↓
+release DEL discord_bot:dispatch:executing:{bundle_key}  only if it still holds token
+```
+
+If the lock is already held, the worker re-enqueues the sentinel at HIGH
+priority and moves on. The lock TTL of 30 s is a safety net — if a pod dies
+mid-execution, the lock expires and another pod can proceed within 30 s.
+
+Bundle state is persisted to Redis (`discord_bot:bundle:{bundle_key}`, TTL 1 day)
+after each flush, and loaded back on dispatcher startup so mutable messages
+survive pod restarts.
 
 ## Architecture notes
 

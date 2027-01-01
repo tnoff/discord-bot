@@ -19,4 +19,4 @@ Arguments:
 ```
 
 Example: 
-![urban dictionary example with "foo"](./images/urban.png)
+![urban dictionary example with "foo"](../images/urban.png)

@@ -33,9 +33,10 @@ the bot for its gateway connection, the dispatcher to authenticate outbound
 REST calls; the other five pods don't need one. Every pod's config supports
 [pyaml-env](https://pypi.org/project/pyaml-env/) so values can come from an
 environment variable instead of being written in plain text. See
-[docs/configuration.md](./docs/configuration.md) for the full per-pod
-configuration reference — database, logging, cog include-list, intents,
-guild-removal — and the [Monitoring Documentation](./docs/monitoring/index.md)
+each pod's page under [docs/pods/](./docs/pods/common.md) for its configuration
+reference (and [shared config](./docs/pods/common.md#configuration-every-pod-reads): file location, logging,
+health server), the [database](./docs/pods/db.md#database), and the gateway's cog include-list, intents and
+guild-removal, and the [Monitoring Documentation](./docs/monitoring/index.md)
 for OpenTelemetry setup.
 
 ## Help Page
@@ -46,33 +47,31 @@ To check the available functions, use `!help` command.
 
 | Cog | Config key | Example commands | Docs |
 |-----|------------|------------------|------|
-| `General` | (always loaded) | `!hello`, `!roll <dice>`, `!meta` | [docs/general.md](./docs/general.md) |
-| delete messages | `delete_messages` | (none — a background loop in the dispatcher pod) | [docs/delete_messages.md](./docs/delete_messages.md) |
-| `Markov` | `markov` | `!markov speak`, `!markov on/off` | [docs/markov.md](./docs/markov.md) |
-| `Music` | `music` | `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [docs/music.md](./docs/music.md) |
-| `RoleAssignment` | `role` | `!role add/remove/list/users/available` | [docs/role.md](./docs/role.md) |
-| `UrbanDictionary` | `urban` | `!urban <term>` | [docs/urban.md](./docs/urban.md) |
+| `General` | (always loaded) | `!hello`, `!roll <dice>`, `!meta` | [docs/cogs/general.md](./docs/cogs/general.md) |
+| delete messages | `delete_messages` | (none — a background loop in the dispatcher pod) | [docs/cogs/delete_messages.md](./docs/cogs/delete_messages.md) |
+| `Markov` | `markov` | `!markov speak`, `!markov on/off` | [docs/cogs/markov.md](./docs/cogs/markov.md) |
+| `Music` | `music` | `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [docs/cogs/music.md](./docs/cogs/music.md) |
+| `RoleAssignment` | `role` | `!role add/remove/list/users/available` | [docs/cogs/role.md](./docs/cogs/role.md) |
+| `UrbanDictionary` | `urban` | `!urban <term>` | [docs/cogs/urban.md](./docs/cogs/urban.md) |
 
 The gateway only parses commands. Every command is forwarded to the `discord-commands` pod, which runs it
-and replies through the dispatcher (see [HA architecture](./docs/architecture.md#the-commands-pod)). The
+and replies through the dispatcher (see [HA architecture](./docs/pods/command_queue.md)). The
 markov and delete-messages background loops run there too.
 
 `CommandErrorHandler` loads unconditionally and has no user-facing commands.
 `MessageDispatcher` is not one of the bot's cogs at all — it is the sole
 worker of the separate `discord-dispatcher` pod, which sends and edits
 Discord messages on the bot's behalf over HTTP. See
-[Message dispatcher](./docs/message_dispatcher.md).
+[Message dispatcher](./docs/pods/message_dispatcher.md).
 
 ## Additional docs
 
 - [Setup](./docs/setup.md) — the Docker Compose walkthrough
-- [Configuration](./docs/configuration.md) — database, logging, cog include-list, intents, guild removal, config file/volume locations
-- [HA architecture](./docs/architecture.md) — what each of the seven pods does, how they talk to each other, and container runtime details (non-root user, volume permissions, debug builds)
-- [CLI and application lifecycle](./docs/cli.md)
-- [`CogHelperBase` reference (for developers)](./DEVELOPMENT.md#cog-skeleton)
-- [Message dispatcher](./docs/message_dispatcher.md)
-- [Messaging system](./docs/messaging.md) — the dispatcher/bundle model used by every pod
+- [Pods](./docs/pods/common.md) — one page per pod: lifecycle, health, configuration and scaling, plus what they share (config file and volume locations, logging)
+- [HA architecture](./docs/architecture.md) — what each of the seven pods does and how they talk to each other
+- [`CogHelperBase` reference (for developers)](./docs/cogs/writing_a_cog.md#cog-skeleton)
+- [Message dispatcher](./docs/pods/message_dispatcher.md) and [download bundle messages](./docs/cogs/music/bundles.md) — the dispatcher every pod uses, and the bundle the broker builds on it
 - [Monitoring and observability](./docs/monitoring/)
-- Music deep-dives: [overview](./docs/music.md), [media broker](./docs/music/media_broker.md), [flow](./docs/music/flow.md)
+- Music deep-dives: [overview](./docs/cogs/music.md), [media broker](./docs/cogs/music/media_broker.md), [flow](./docs/cogs/music/flow.md)
 - For setup, tests, and contributing: [DEVELOPMENT.md](./DEVELOPMENT.md)
 - For agent-specific guidance: [AGENTS.md](./AGENTS.md)

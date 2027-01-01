@@ -6,7 +6,7 @@ connection (the [gateway](common.md) pod holds that), and it has no database. Wh
 restart or a second pod loses nothing.
 
 How a request becomes a Discord call, the priority levels, mutable bundles and delayed deletes are in
-[MessageDispatcher](../message_dispatcher.md). This page is the process around it. What every pod shares is in
+[MessageDispatcher](message_dispatcher.md). This page is the process around it. What every pod shares is in
 [What pods share](common.md).
 
 ## What it runs
@@ -30,7 +30,7 @@ Entry point: `discord_dispatcher/cli/dispatcher.py`. It builds a `PodSpec` with:
 - **The delete sweeper**, which every 5 seconds claims due `delete_after` deletes and runs them. A claim is leased for
   60 seconds, so a pod that dies mid-delete has it retried.
 - **The delete-messages scan**, only when the `delete_messages` section is configured (see
-  [Delete Messages](../delete_messages.md)).
+  [Delete Messages](../cogs/delete_messages.md)).
 
 Before the workers start, and then every 30 seconds, a worker runs `recover()`: it puts back a guild whose worker died
 and an item a dead worker had in flight (delivery is at-least-once).
@@ -61,15 +61,32 @@ making progress, and an idle dequeue counts), so the runner starts that `Worker`
 
 ## Configuration
 
-| Key | Meaning |
-|---|---|
-| `general.discord_token` | the bot token, for outbound REST |
-| `general.redis_url` / `general.redis_sentinel` | required; the pod refuses to start without one |
-| `general.dispatch_server` | `{host, port}`; default `0.0.0.0:8082` |
-| `general.dispatch_worker_count` | queue workers per pod; default 2 |
-| `general.dispatch_shard_id`, `dispatch_shard_count` | the shard this pod serves, and how many there are; see [Sharding](../message_dispatcher.md#sharding) |
-| `general.dispatch_process_id` | this process's worker id; default a random uuid |
-| `delete_messages.*` | turns on the delete-messages scan |
+Every key the pod reads, required or optional, with its default, generated from the module docstring of `discord_dispatcher/cli/dispatcher.py`. What every pod reads is in [What pods share](common.md#configuration-every-pod-reads).
+
+<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. Do not edit this block by hand.
+     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py -->
+
+```
+Configure with:
+    general.discord_token                      — Discord bot token (required for outbound REST
+                                                 auth; see require_discord_token)
+    general.redis_url / general.redis_sentinel — Redis connection (required — raises
+                                                 DiscordBotException if neither is set)
+    general.dispatch_shard_id                  — the shard this pod serves (default 0)
+    general.dispatch_shard_count               — how many shards the dispatcher is split into (default 1);
+                                                 every pod puts an item on its guild's shard, and serves only
+                                                 its own
+    general.dispatch_process_id                — this process's worker id for the sharded work
+                                                 queue (default: a random uuid4)
+    general.dispatch_server                    — {host, port} for the HTTP server
+                                                 (default 0.0.0.0:8082)
+    general.monitoring                         — optional OTLP / health-server config
+    delete_messages.*                          — discord_channels and loop_sleep_interval; the
+                                                 section's presence turns the loop on
+                                                 (see docs/cogs/delete_messages.md)
+```
+
+<!-- END GENERATED(config-reference) -->
 
 ## Scaling
 
@@ -95,7 +112,7 @@ them with `max`, not `sum` ([More than one replica](../monitoring/metrics_refere
 **Sharding by guild.** For scale and isolation, set `dispatch_shard_count` above 1 and run one Deployment per shard, each
 with its own `dispatch_shard_id`. A guild's shard is `(guild_id >> 22) % count`, Discord's own function, and any pod
 accepts any request and puts the item on that guild's shard. The rules (and why to change the count only while the
-queues are empty) are in [Sharding](../message_dispatcher.md#sharding). The per-shard Deployments are not in the
+queues are empty) are in [Sharding](message_dispatcher.md#sharding). The per-shard Deployments are not in the
 deployment repo yet: they wait until a second shard is wanted.
 
 ## Telemetry

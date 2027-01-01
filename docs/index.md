@@ -7,21 +7,20 @@ It runs as **seven pods** that work together (gateway, dispatcher, broker, downl
 ## Start here
 
 - [Setup](setup.md): the Docker Compose walkthrough that stands up the whole stack
-- [Configuration](configuration.md): per-pod config files, database, logging, the cog include-list, intents and guild removal
-- [Architecture](architecture.md): what each pod does, how they talk to each other, and container runtime details
-- [CLI and application lifecycle](cli.md)
-- [Messaging system](messaging.md) and [message dispatcher](message_dispatcher.md): the dispatcher/bundle model every pod uses
+- [Pods](pods/common.md): one page per pod (lifecycle, health, configuration, scaling) and what they share: config file location, logging, the health server
+- [Architecture](architecture.md): how the seven pods talk to each other (the generated call graph and seams)
+- [Message dispatcher](pods/message_dispatcher.md) and [download bundle messages](cogs/music/bundles.md): the dispatcher every pod uses
 - [Monitoring and observability](monitoring/index.md)
 
 ## Cogs
 
 | Cog | Docs |
 |---|---|
-| General (always loaded): `!hello`, `!roll <dice>`, `!meta` | [General](general.md) |
-| Delete messages: a background loop in the dispatcher pod | [Delete messages](delete_messages.md) |
-| Markov: `!markov speak`, `!markov on/off` | [Markov](markov.md) |
-| Music: `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [Music](music.md), with deep-dives on the [media broker](music/media_broker.md) and [flow](music/flow.md) |
-| Role assignment: `!role add/remove/list/users/available` | [Role assignment](role.md) |
-| Urban Dictionary: `!urban <term>` | [Urban Dictionary](urban.md) |
+| General (always loaded): `!hello`, `!roll <dice>`, `!meta` | [General](cogs/general.md) |
+| Delete messages: a background loop in the dispatcher pod | [Delete messages](cogs/delete_messages.md) |
+| Markov: `!markov speak`, `!markov on/off` | [Markov](cogs/markov.md) |
+| Music: `!play`, `!skip`, `!stop`, `!history`, `!playlist ...` | [Music](cogs/music.md), with deep-dives on the [media broker](cogs/music/media_broker.md) and [flow](cogs/music/flow.md) |
+| Role assignment: `!role add/remove/list/users/available` | [Role assignment](cogs/role.md) |
+| Urban Dictionary: `!urban <term>` | [Urban Dictionary](cogs/urban.md) |
 
 The repository README has the quick start; contributor material is under Development, Agents/Conventions and Contributing in the navigation.

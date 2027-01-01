@@ -14,7 +14,7 @@ from discord_gateway.utils.otel_command import command_wrapper
 class Markov(CogHelperBase):
     '''
     The ``!markov`` commands. They run in the commands pod, which also runs the loops that gather the
-    messages (docs/markov.md); this cog parses a command and forwards it.
+    messages (docs/cogs/markov.md); this cog parses a command and forwards it.
     '''
     def __init__(self, bot: Bot, settings: dict, dispatcher: DispatchClientBase):
         if not settings.get('general', {}).get('include', {}).get('markov', False):

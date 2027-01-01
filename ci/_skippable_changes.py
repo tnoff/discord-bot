@@ -68,7 +68,13 @@ METADATA_ONLY = frozenset({'renovate.json'})
 # Documentation a test reads. These are inputs, not prose.
 DOCS_READ_BY_TESTS = frozenset({
     'docs/architecture.md',                    # ci/_seam_topology.py
-    'docs/configuration.md',                   # ci/_config_reference.py
+    'docs/pods/broker.md',                     # ci/_config_reference.py: each pod's page
+    'docs/pods/commands.md',
+    'docs/pods/db.md',
+    'docs/pods/dispatcher.md',
+    'docs/pods/downloader.md',
+    'docs/pods/gateway.md',
+    'docs/pods/search.md',
     'docs/monitoring/trace_linking.md',        # ci/_span_census.py
 })
 # Whole directories a test reads: docs/openapi/*.yaml is generated and compared.

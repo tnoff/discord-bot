@@ -2,7 +2,7 @@
 
 Guidance for AI coding agents working in this repository. For user-facing
 configuration and CLI usage see [README.md](README.md) and
-[docs/configuration.md](docs/configuration.md). For setup, tests,
+the per-pod pages in [docs/pods/](docs/pods/common.md). For setup, tests,
 linting, and how to add cogs / commands see [DEVELOPMENT.md](DEVELOPMENT.md).
 Per-cog and subsystem docs live under [`docs/`](docs/) — that's the
 authoritative reference for the message dispatcher, monitoring, music
@@ -23,10 +23,10 @@ assumptions about this repo, it's stale; check the current tree instead.
 | Bot (gateway) entry-point — the `discord-gateway` process: gateway connection + cogs, HTTP client of every other pod | `discord_gateway/cli/bot.py` (registered as `discord-gateway`) |
 | Dispatcher entry-point — the `discord-dispatcher` process | `discord_dispatcher/cli/dispatcher.py` (registered as `discord-dispatcher`, a separate package, not a sibling module) |
 | `POSSIBLE_COGS` registry | `discord_gateway/cli/_lib/cog_registry.py` |
-| `CogHelperBase` + dispatch helpers | `discord_gateway/cogs/common.py` (see `DEVELOPMENT.md`'s Cog skeleton / Dispatch helpers sections). There is no separate `CogHelper` class with DB-session helpers — that was retired along with the bot's direct database connection; `CogHelperBase` takes an injected `dispatcher` and holds no database handle at all. |
-| `MessageDispatcher` worker | `discord_dispatcher/workers/message_dispatcher.py` (see `docs/message_dispatcher.md`) — its own package, not a module under the bot's |
+| `CogHelperBase` + dispatch helpers | `discord_gateway/cogs/common.py` (see `docs/cogs/writing_a_cog.md`'s Cog skeleton / Dispatch helpers sections). There is no separate `CogHelper` class with DB-session helpers — that was retired along with the bot's direct database connection; `CogHelperBase` takes an injected `dispatcher` and holds no database handle at all. |
+| `MessageDispatcher` worker | `discord_dispatcher/workers/message_dispatcher.py` (see `docs/pods/message_dispatcher.md`) — its own package, not a module under the bot's |
 | Dispatch protocols / interfaces | `discord_core/interfaces/dispatch_protocols.py` |
-| Music subsystem (cog + gateway-side helpers) | `discord_gateway/cogs/music.py` + `discord_gateway/cogs/music_helpers/` (see `docs/music/`) — download/search/broker/db-side pieces live in their own pods, see the project layout below |
+| Music subsystem (cog + gateway-side helpers) | `discord_gateway/cogs/music.py` + `discord_gateway/cogs/music_helpers/` (see `docs/cogs/music/`) — download/search/broker/db-side pieces live in their own pods, see the project layout below |
 | Config models (`GeneralConfig`, `IncludeConfig`, …) | `discord_core/utils/common.py` |
 | OTel naming enums, span/metric wrappers | `discord_core/utils/otel.py` (see `docs/monitoring/`) |
 | DB models (`BASE`-inheriting) | `discord_db/database.py` |
@@ -45,7 +45,7 @@ through the project venv. Same goes for pylint.
 ### Keep the root `conftest.py` and `testing/helpers.py` light
 
 CI narrows pytest to the packages a PR can reach through imports (`ci/_affected_tests.py`,
-run by `ci/_run_tests.py`; see DEVELOPMENT.md's "Which tests CI runs"). Anything imported
+run by `ci/_run_tests.py`; see docs/ci.md's "Which tests CI runs"). Anything imported
 by the root `conftest.py` or `testing/helpers.py` is on every test's path, so importing a pod there,
 or reading a repo file there (`REPO_ROOT`, `__file__`, a `docs/…` path), turns every PR back into a full run. Fixtures that need a pod go in their own module
 (`testing/db_helpers.py`, `testing/fakes/in_process_stack.py`). `test_root_conftest_reaches_no_pod`
@@ -147,7 +147,7 @@ every other pod over HTTP via `HttpBrokerClient`
 (`can_evict_base`, `can_evict_request`, on `RedisBroker`) must succeed
 before you delete the underlying file — otherwise an in-flight or
 checked-out copy gets pulled out from under a consumer. Full design in
-`docs/music/media_broker.md`.
+`docs/cogs/music/media_broker.md`.
 
 ### Heartbeat gauge pattern
 
@@ -197,7 +197,7 @@ hand-maintained list here):
   `cli/_lib/migrations.py` runs alembic; `clients/` and `cogs/music_helpers/`
   hold the store implementations the other pods reach over HTTP. It also runs the markov
   history loop (#1358, `workers/dispatch_loops.py`, off unless `general.include.markov`),
-  its main background task; it takes a `loop_lease` row per scan and never gates the probes. The other is the SQLite backup worker (#1321, `workers/backup_loop.py`, off unless `backup.enabled`, see `docs/db_backup.md`), the only code in this pod that touches an object store.
+  its main background task; it takes a `loop_lease` row per scan and never gates the probes. The other is the SQLite backup worker (#1321, `workers/backup_loop.py`, off unless `backup.enabled`, see `docs/pods/db_backup.md`), the only code in this pod that touches an object store.
 - **`discord_downloader/`** — the `discord-downloader` pod: yt-dlp downloads.
   `workers/redis_download_worker.py` is the HA worker;
   `interfaces/download_protocols.py` defines the shared download protocol.
@@ -226,7 +226,7 @@ packages at the repo root, shared across all of them.
   `self.dispatch_delete(...)` instead of calling
   `async_retry_discord_message_command` directly. See
   `discord_gateway/cogs/common.py` for the full helper set and
-  `docs/message_dispatcher.md` for the underlying mechanism. There is no helper
+  `docs/pods/message_dispatcher.md` for the underlying mechanism. There is no helper
   that fetches an arbitrary Discord object: a callable cannot go through a
   guild's queue, so a fetch is a typed request such as `dispatch_channel_history`.
 - No cog in `discord_gateway` holds a database session or client — that pod has no DB

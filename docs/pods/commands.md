@@ -6,7 +6,7 @@ through the [dispatcher](dispatcher.md). It answers `POST /commands/{command}` w
 queued, not once it has run.
 
 The request flow, the command queue, the table of which command groups run here, and the teardown job are in
-[Architecture: the commands pod](../architecture.md#the-commands-pod). This page is the process around them. What every
+[Commands: flow and queue](command_queue.md). This page is the process around them. What every
 pod shares is in [What pods share](common.md).
 
 ## What it runs
@@ -50,18 +50,67 @@ are watched; `guild_teardown` is not.
 
 ## Configuration
 
-| Key | Meaning |
-|---|---|
-| `general.redis_url` / `redis_sentinel` | required |
-| `general.dispatch_http_url` | required: every reply goes through the dispatcher |
-| `general.database_http_url` | required: markov, playlist and analytics read and write through the db pod |
-| `music.broker_client.url`, `download_client.url`, `youtube_music_search_client.url`, `media_search_client.url` | required: the pod refuses to start without them |
-| `general.commands_server` | `{host, port}`; default `0.0.0.0:8086` |
-| `markov.server_reject_list` | guild ids markov refuses to run for |
-| `role.*` | per-guild role rules ([Role](../role.md)) |
-| `music.playlist.server_playlist_max_size`, `music.player.queue_max_size`, `music.general.message_delete_after` | playlist and queue ceilings (64 and 128) and how long replies stay (300 s) |
+Every key the pod reads, required or optional, with its default, generated from the module docstring of `discord_commands/cli/commands.py`. What every pod reads is in [What pods share](common.md#configuration-every-pod-reads).
+
+<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. Do not edit this block by hand.
+     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py -->
+
+```
+Configure with:
+    general.dispatch_http_url — Dispatcher pod URL; every reply goes through it (required —
+                                raises DiscordBotException if missing)
+    general.database_http_url — discord-db pod URL; the markov and playlist commands read and write
+                                through it (required — raises DiscordBotException if missing)
+    markov.server_reject_list — optional guild ids markov refuses to run for (the history loop runs in the db pod, #1358)
+    role.*                    — per-guild role rules for the role commands, see docs/cogs/role.md (optional)
+    music.playlist.server_playlist_max_size — most items a playlist holds (default 64; merge and save honour it)
+    music.general.message_delete_after — seconds before music and playlist replies are removed (default 300)
+    music.broker_client.url — broker pod URL: the play queue and history, gateway intents (required)
+    music.download_client.url — downloader pod URL (required)
+    music.youtube_music_search_client.url — search pod URL, for the search queue (required)
+    music.media_search_client.url — search pod URL, where `!play` inputs are posted (required)
+    music.player.queue_max_size — longest play queue (default 128)
+    general.commands_server   — {host, port} for the HTTP server (default 0.0.0.0:8086)
+    general.redis_url / general.redis_sentinel — Redis connection: accepted commands wait there until run (required)
+    general.monitoring        — optional OTLP / health-server config
+```
+
+<!-- END GENERATED(config-reference) -->
 
 A missing required URL raises at startup rather than coming up and answering every command with "unavailable".
+
+### Example
+
+```yaml
+general:
+  dispatch_http_url: "http://dispatcher:8082"   # every reply goes through it
+  database_http_url: "http://db:8085"           # markov and playlist commands read and write here
+  commands_server:
+    host: 0.0.0.0
+    port: 8086
+markov:
+  server_reject_list: []                        # guild ids markov refuses to run for
+role: {}                                        # per-guild role rules, see cogs/role.md
+music:
+  general:
+    message_delete_after: 300                   # seconds before playlist replies are removed
+  playlist:
+    server_playlist_max_size: 64                # most items a playlist holds; merge honours it
+  player:
+    queue_max_size: 128
+  broker_client: {url: "http://broker:8081"}                 # all four urls are required
+  download_client: {url: "http://downloader-host:8083"}
+  youtube_music_search_client: {url: "http://search:8084"}
+  media_search_client: {url: "http://search:8084"}
+```
+
+No `discord_token`, no `redis_url`. `discord_commands/cli/commands.py::run()`
+raises `DiscordBotException` at startup if `dispatch_http_url`,
+`database_http_url` or one of the four `music.*_client.url` keys is missing, and
+a `role` section that does not validate stops it too. The `music.*` settings,
+`markov.server_reject_list` and `role.*` are read from this pod's config,
+since those commands run here (the pod has no cogs; it only reads these keys).
+The markov loop's settings are the db pod's.
 
 ## Scaling
 

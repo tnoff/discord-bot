@@ -6,8 +6,8 @@ This guide covers how to configure OpenTelemetry for the Discord bot to export m
 
 The bot uses OpenTelemetry to instrument and export observability data. When enabled, it exports:
 
-- **Traces** - Distributed traces for command execution, database queries, API calls
-- **Metrics** - System and application metrics (player stats, memory usage, etc.)
+- **Traces** - Distributed traces for command execution, queue work, database queries, API calls
+- **Metrics** - Queue depth, loop and server health, pod lifecycle and event-loop lag, plus pod-specific gauges
 - **Logs** - Structured logs forwarded to OTLP collectors
 
 ## Configuration File
@@ -43,7 +43,8 @@ general:
 | `log_file_max_bytes` | int | Yes (unless `otlp_only`) | N/A | Max log file size in bytes before rotation |
 | `logging_format` | string | No | `%(asctime)s - %(levelname)s - %(message)s` | Python logging format string |
 | `logging_date_format` | string | No | `%Y-%m-%dT%H-%M-%S` | Date format for log timestamps |
-| `third_party_log_level` | int | No | `30` (WARNING) | Log level applied to third-party loggers (discord.py, etc.) |
+| `third_party_log_level` | int | No | `30` (WARNING) | Log level applied to the root logger, so to third-party loggers and any module logger outside `main` (including the profilers) |
+| `discord_gateway_log_level` | int | No | `20` (INFO) | Level for discord.py's gateway and voice loggers, so websocket close codes and reconnects ship despite the WARNING gate above |
 
 ##### OTLP-Only Logging
 
@@ -155,7 +156,9 @@ The bot uses standard OpenTelemetry environment variables for endpoint configura
 ### Required Variables
 
 ```bash
-# OTLP Endpoint (gRPC)
+# OTLP Endpoint. Metrics and logs go out over gRPC (4317 by convention); traces go out over
+# HTTP/protobuf, which appends /v1/traces (4318 by convention). A collector that serves both
+# needs both ports, and a single shared endpoint variable has to suit both.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 
 # Service Name
@@ -165,14 +168,15 @@ export OTEL_SERVICE_NAME=discord-gateway
 ### Optional Variables
 
 ```bash
-# OTLP Protocol (default: grpc)
+# OTLP Protocol. Not used by the trace exporter, which is always HTTP/protobuf in this codebase.
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 
 # Resource Attributes
 export OTEL_RESOURCE_ATTRIBUTES="service.version=1.0.0,deployment.environment=production"
 
 # Specific Endpoint Overrides
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://tempo:4317
+# The traces endpoint is read by the HTTP exporter, so it must be an HTTP URL (e.g. http://tempo:4318/v1/traces)
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://tempo:4318/v1/traces
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://mimir:4317
 export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://loki:4317
 ```
@@ -183,6 +187,6 @@ export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://loki:4317
 
 The bot automatically instruments:
 
-- **SQLAlchemy** - Database query traces with SQL comments
-- **Requests** - HTTP client request traces
-- **Discord.py** - Custom instrumentation for Discord API calls
+- **Requests** - HTTP client request traces (every pod)
+- **Redis** - one CLIENT span per command (every pod; see above for how the collector filters them)
+- **SQLAlchemy** - database query traces (the db pod only)

@@ -9,14 +9,14 @@ safe while that stays true. The guard reads every test source, finds each path
 built from REPO_ROOT, and fails if one of them is a file the list would skip.
 '''
 import ast
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 
 import pytest
 
 import ci._git_diff as git_diff
 import ci._span_census as span_census
-from ci._config_reference import render_configuration_doc
+from ci._config_reference import POD_ORDER, render_pod_doc
 from ci._scratch_repo import commit, git, head_sha, init_scratch_repo
 from ci._seam_topology import render_architecture_doc
 from ci._skippable_changes import (DOC_DIRS_READ_BY_TESTS, DOCS_READ_BY_TESTS, METADATA_ONLY, OBSERVABILITY_DIR,
@@ -35,7 +35,7 @@ from ci._skippable_changes import (DOC_DIRS_READ_BY_TESTS, DOCS_READ_BY_TESTS, M
     # Prose no test reads skips tox, but not the cheap checks.
     (['docs/guide.md'], Skippable(everything=False, tests=True)),
     (['docs/images/basic_play.png'], Skippable(everything=False, tests=True)),
-    (['docs/music/media_broker.md', 'docs/monitoring/loop_health.md'], Skippable(everything=False, tests=True)),
+    (['docs/cogs/music/media_broker.md', 'docs/monitoring/loop_health.md'], Skippable(everything=False, tests=True)),
     (['README.md', 'AGENTS.md', 'LICENSE'], Skippable(everything=False, tests=True)),
     (['docs/guide.md', 'renovate.json'], Skippable(everything=False, tests=True)),
     # No generated block any more, so it is prose like the rest.
@@ -50,7 +50,7 @@ from ci._skippable_changes import (DOC_DIRS_READ_BY_TESTS, DOCS_READ_BY_TESTS, M
     (['observability.md'], Skippable(everything=False, tests=False)),
     # Docs a test compares against the code are inputs, not prose.
     (['docs/architecture.md'], Skippable(everything=False, tests=False)),
-    (['docs/configuration.md'], Skippable(everything=False, tests=False)),
+    (['docs/pods/db.md'], Skippable(everything=False, tests=False)),
     (['docs/monitoring/trace_linking.md'], Skippable(everything=False, tests=False)),
     (['docs/openapi/broker.yaml'], Skippable(everything=False, tests=False)),
     # One real change in the set is enough to run everything.
@@ -255,7 +255,7 @@ def _render_spans(text):
 
 _RENDERERS = {
     'docs/architecture.md': render_architecture_doc,
-    'docs/configuration.md': render_configuration_doc,
+    **{f'docs/pods/{pod}.md': partial(render_pod_doc, pod) for pod in POD_ORDER},
     'docs/monitoring/trace_linking.md': _render_spans,
 }
 

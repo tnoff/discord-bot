@@ -18,7 +18,7 @@ Configure with:
     general.monitoring                         — optional OTLP / health-server config
     delete_messages.*                          — discord_channels and loop_sleep_interval; the
                                                  section's presence turns the loop on
-                                                 (see docs/delete_messages.md)
+                                                 (see docs/cogs/delete_messages.md)
 '''
 import asyncio
 import uuid

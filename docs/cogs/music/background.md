@@ -20,7 +20,7 @@ All loops run asynchronously and are managed by the Discord bot's event loop. Th
     on its own once a failing dependency comes back
   - Health reporting via `LoopHealth`, which drives both the loop's heartbeat
     gauge and the process's health-server probe — see
-    [Background Loop Health](../monitoring/loop_health.md)
+    [Background Loop Health](../../monitoring/loop_health.md)
   - Graceful shutdown handling
   - OpenTelemetry integration
 
@@ -36,7 +36,7 @@ All loops run asynchronously and are managed by the Discord bot's event loop. Th
 
 All Discord API calls are handled by `MessageDispatcher`, the sole worker of the separate `discord-dispatcher` pod (`discord_dispatcher/workers/message_dispatcher.py`) — not a cog loaded alongside Music. It is Redis-backed (one sorted-set queue per guild, drained by `BZPOPMIN` workers) rather than an in-process `asyncio.PriorityQueue`, and the bot reaches it over HTTP via `HttpDispatchClient` (`discord_core/clients/http_dispatch_client.py`); `dispatch_http_url` is a required config value, with no in-process fallback. No dedicated send-messages background loop runs inside the Music cog.
 
-See [messaging.md](../messaging.md) and [AGENTS.md](../../AGENTS.md#messagedispatcher-is-a-separate-pod-not-a-cog) for details.
+See [Download bundle messages](bundles.md) and [AGENTS.md](../../AGENTS.md#messagedispatcher-is-a-separate-pod-not-a-cog) for details.
 
 ---
 
@@ -107,8 +107,8 @@ an expired lease goes back to the line).
   An error goes to the channel through the bundle; an input delivered more than three times fails it.
 - **Track worker** (lease 60 s): registers the track, then routes it: a search to the YouTube Music search queue
   below, a link to the player on a cache hit or to the downloader. A full queue stops the bundle and discards the track.
-- Both run only when `music.download_client.url` is set. Gauges: `search_expansion_queue_depth` and
-  `search_expansion_oldest_waiting_seconds` (see the metrics reference).
+- Both run only when `music.download_client.url` is set. Gauges: `queue_depth` and `queue_oldest_wait_seconds`
+  with `queue="search_input"` and `queue="search_track"` (see the metrics reference).
 
 ---
 
@@ -141,7 +141,7 @@ an expired lease goes back to the line).
   window — under the Redis-backed worker the pop DELetes the request, so a
   restart mid-wait would lose it outright.
 - Slicing keeps each iteration short enough to re-arm
-  [loop health](../monitoring/loop_health.md); the full window outgrows the
+  [loop health](../../monitoring/loop_health.md); the full window outgrows the
   staleness default after four failures, and a loop that never returns inside
   its window fails the livenessProbe — restarting the pod over a rate limit that
   a restart cannot fix (and which, under Redis, is shared with every other
@@ -278,7 +278,7 @@ here is not run a second time.
 
 **Peer outages**: it polls the broker, so it passes `peer_unavailable` to the loop
 runner — a broker outage re-arms the health window instead of restarting the
-gateway. See [Background Loop Health](../monitoring/loop_health.md#peer-outages).
+gateway. See [Background Loop Health](../../monitoring/loop_health.md#peer-outages).
 
 **Shutdown Behavior**: Exits early when the shutdown event is set; unfinished
 intents are handed out again by the broker.
@@ -317,7 +317,7 @@ record still unfinished after that is put back on the list.
 
 **Conditional**: Only runs in the broker pod, with a db pod configured
 
-**Heartbeat**: `history_worker`; queue depth is reported as `history_event_queue_depth`
+**Heartbeat**: `history_worker`; queue depth is reported as `queue_depth{queue="history_event"}`
 
 ---
 
@@ -469,7 +469,7 @@ liveness — the task stays alive through failures so it can recover, and report
 
 The same value backs the health server's probe, so a wedged loop both fires the
 alert and fails the pod's liveness check. See
-[Background Loop Health](../monitoring/loop_health.md).
+[Background Loop Health](../../monitoring/loop_health.md).
 
 ---
 

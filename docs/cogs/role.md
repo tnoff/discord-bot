@@ -2,12 +2,12 @@
 
 A bot to help with discord role management. All discord roles are set in a hierarchical order, shown in a top to bottom view in the UI. Each role has a corresponding "rank" that matches with their position.
 
-![](./images/role_order.png)
+![](../images/role_order.png)
 
 
 If one of these roles is given the "Manage Roles" command, then any user with that role can add/remove users to roles for all roles with a lower rank.
 
-![](./images/manage_roles.png)
+![](../images/manage_roles.png)
 
 For most servers this probably isn't a real problem, but for some larger server setups this can become problematic. If you want to give certain roles permissions to *only* control certain roles "below" their rank this becomes not possible.
 

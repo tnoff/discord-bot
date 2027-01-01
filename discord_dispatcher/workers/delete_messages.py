@@ -1,5 +1,5 @@
 '''
-The delete-messages loop (docs/delete_messages.md), run by the dispatcher (#1351).
+The delete-messages loop (docs/cogs/delete_messages.md), run by the dispatcher (#1351).
 
 On a timer, read each configured channel's history and schedule every message past its cutoff for
 immediate deletion in the ``DeleteSchedule``. The dispatcher's delete sweeper, which runs in every

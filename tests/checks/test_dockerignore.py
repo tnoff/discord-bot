@@ -64,7 +64,7 @@ def rules_fixture():
     # `*` stops at a slash and `tests` must be a whole segment.
     ('discord_gateway/cogs/tests', False), ('discord_gateway/testsuite.py', False),
     ('docker/Dockerfile.db', True), ('docker/entrypoint.sh', False),
-    ('docs/music.md', True), ('README.md', False), ('CHANGELOG.md', True),
+    ('docs/cogs/music.md', True), ('README.md', False), ('CHANGELOG.md', True),
 ])
 def test_is_ignored_against_the_real_rules(rules, path, expected):  # pylint: disable=redefined-outer-name
     '''The evaluator agrees with what Docker is documented to do with these rules.'''

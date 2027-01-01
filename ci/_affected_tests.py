@@ -134,7 +134,7 @@ CENTRAL_INPUTS = (
     'docs/openapi/',
     'docs/monitoring/',
     'docs/architecture.md',
-    'docs/configuration.md',
+    'docs/pods/',
     '.github/',
     'docker/',
     'catalog-info.yaml',

@@ -1,7 +1,7 @@
 '''
 Per-pod configuration reference, rendered from each pod's own CLI entrypoint
-docstring and spliced into docs/configuration.md's ``## Per-pod configuration
-reference`` section.
+docstring and spliced into that pod's page, ``docs/pods/<pod>.md``, between one
+pair of markers under its ``## Configuration`` heading.
 
 Four of the six pods' entrypoints (``discord_db/cli/database.py``,
 ``discord_broker/cli/broker.py``, ``discord_downloader/cli/downloader.py``,
@@ -37,7 +37,19 @@ from ci._doc_blocks import replace_block
 from ci._image_deps import IMAGE_NAMES, REPO_ROOT, declared_scripts
 from ci._roots import SERVICE_ROOTS
 
-CONFIGURATION_DOC = REPO_ROOT / 'docs' / 'configuration.md'
+#: Spelled out one literal path each, not built from a directory and the pod name: the tests' own guard
+#: (tests/ci/test_skippable_changes.py) reads `REPO_ROOT / 'docs' / 'pods' / <f-string>` as a read of the
+#: whole directory, which would stop a prose edit to any pod page from skipping the tests. test_pod_docs_cover_the_pods
+#: keeps this in step with SERVICE_ROOTS.
+POD_DOCS = {
+    'broker': REPO_ROOT / 'docs' / 'pods' / 'broker.md',
+    'commands': REPO_ROOT / 'docs' / 'pods' / 'commands.md',
+    'db': REPO_ROOT / 'docs' / 'pods' / 'db.md',
+    'dispatcher': REPO_ROOT / 'docs' / 'pods' / 'dispatcher.md',
+    'downloader': REPO_ROOT / 'docs' / 'pods' / 'downloader.md',
+    'gateway': REPO_ROOT / 'docs' / 'pods' / 'gateway.md',
+    'search': REPO_ROOT / 'docs' / 'pods' / 'search.md',
+}
 
 _BEGIN = (
     '<!-- BEGIN GENERATED(config-reference) by tests/checks/test_config_reference.py. '
@@ -89,42 +101,32 @@ def configure_with_block(module: str) -> str:
         raise AssertionError(
             f'{path} has no "Configure with:" block in its module docstring. '
             'Add one (see discord_db/cli/database.py for the shape) before '
-            'regenerating docs/configuration.md.'
+            'regenerating the pod pages.'
         )
     return doc[doc.index(_MARKER):].rstrip('\n')
 
 
-def render_block() -> str:
-    '''Render the generated per-pod config reference content from a live read
-    of each pod's own entrypoint docstring.
+def pod_doc_path(pod: str) -> Path:
+    '''The page that carries `pod`'s generated block: docs/pods/<pod>.md.'''
+    return POD_DOCS[pod]
 
-    No top-level heading and no GENERATED markers of its own -- this is the
-    BODY spliced between the paired markers already sitting in
-    docs/configuration.md's ``## Per-pod configuration reference`` section, by
-    `render_configuration_doc`, the same shape as `_seam_topology.render_block`.
+
+def render_block(pod: str) -> str:
+    '''Render `pod`'s config reference from a live read of its own entrypoint
+    docstring.
+
+    No heading and no GENERATED markers of its own -- this is the BODY spliced
+    between the paired markers already sitting in the pod's page, by
+    `render_pod_doc`, the same shape as `_seam_topology.render_block`.
     '''
-    lines = [
-        'Generated from each pod\'s own `cli/<entrypoint>.py` module docstring --',
-        'nothing here is retyped by hand, so it cannot drift from the code the way a',
-        'hand-copied reference has before. Per-cog config (`music.*`, `markov.*`,',
-        '`role.*`, `urban.*`, `delete_messages.*`) is named in the bot pod\'s block only',
-        'as a pointer; each has its own page (docs/music.md, docs/markov.md, etc.).',
-    ]
-    for pod in POD_ORDER:
-        root = SERVICE_ROOTS[pod]
-        module = entrypoint_module(root)
-        image = IMAGE_NAMES[module]
-        block = configure_with_block(module)
-        lines += ['', f'### {image}', '', '```', block, '```']
-    return '\n'.join(lines)
+    block = configure_with_block(entrypoint_module(SERVICE_ROOTS[pod]))
+    return '\n'.join(['```', block, '```'])
 
 
-def render_configuration_doc(original: str) -> str:
-    '''Splice the generated config-reference block into `original` (the full
-    current content of docs/configuration.md), following the same
-    paired-marker pattern as `_seam_topology.render_architecture_doc`.
-    Everything outside the markers -- the hand-written sections around it --
-    passes through untouched.
+def render_pod_doc(pod: str, original: str) -> str:
+    '''Splice `pod`'s generated config block into `original` (the full current
+    content of its page), following the same paired-marker pattern as
+    `_seam_topology.render_architecture_doc`. Everything outside the markers --
+    the hand-written text around it -- passes through untouched.
     '''
-
-    return replace_block(original, _BEGIN, _END, render_block(), 'configuration.md')
+    return replace_block(original, _BEGIN, _END, render_block(pod), f'pods/{pod}.md')

@@ -1,10 +1,10 @@
 # Monitoring and Observability
 
-This directory contains documentation for monitoring the Discord bot using OpenTelemetry (OTLP).
+This directory contains documentation for monitoring the bot's seven pods using OpenTelemetry (OTLP).
 
 ## Overview
 
-The Discord bot includes comprehensive monitoring capabilities using OpenTelemetry to export **metrics**, **logs**, and **traces** to any OTLP-compatible collector. This provides full observability into the bot's runtime behavior, performance, and issues.
+Every pod includes comprehensive monitoring capabilities using OpenTelemetry to export **metrics**, **logs**, and **traces** to any OTLP-compatible collector. This provides full observability into the bot's runtime behavior, performance, and issues.
 
 ## Documentation
 
@@ -13,8 +13,10 @@ The Discord bot includes comprehensive monitoring capabilities using OpenTelemet
 - **[OTLP Configuration](otlp_configuration.md)** - How to configure OpenTelemetry for the bot
 - **[Metrics Reference](metrics_reference.md)** - Complete list of available metrics and queries
 - **[Trace Linking](trace_linking.md)** - How span links connect the music request lifecycle across async task boundaries
+- **[Telemetry Contract](telemetry.md)** - The generated list of every span, metric and log each pod emits
 - **[Memory Profiling](memory_profiling.md)** - Guide to using the built-in memory profiler
 - **[Process Metrics](process_metrics.md)** - Guide to using the built-in process profiler
+- **[GC Object Census](gc_census.md)** - Which Python object types are accumulating
 - **[Health Server](health_server.md)** - HTTP liveness/readiness endpoints for Docker/Kubernetes probes
 - **[Background Loop Health](loop_health.md)** - How loop health is measured, and how it drives both the `worker_healthy` gauge and the probes
 
@@ -22,16 +24,21 @@ The Discord bot includes comprehensive monitoring capabilities using OpenTelemet
 
 ### Metrics
 
-The bot exports OpenTelemetry metrics to track runtime state and performance:
+Every pod exports OpenTelemetry metrics to the OTLP collector when OTLP is enabled:
 
-- **Music Cog Metrics** - Active players per guild, multirequest bundles, cache usage
-- **Memory Metrics** - Top memory allocations by file and line (see [Memory Profiling](memory_profiling.md))
-- **Heartbeat Metrics** - Background loop health indicators (see [Background Loop Health](loop_health.md))
-- **System Metrics** - Filesystem usage, database connections
+- **Queue depth and wait** - `queue_depth` and `queue_oldest_wait_seconds` for every queue a pod holds work in
+- **Loop and server health** - `worker_healthy` and `server_up` (see [Background Loop Health](loop_health.md))
+- **Pod lifecycle** - `pod_lifecycle_phase`, 0 starting through 4 stopped
+- **Event-loop lag** - `event_loop_lag_seconds`, the worst wake-up delay since the last export
+- **Pod-specific gauges** - voice sessions on the gateway, bundles and registry entries on the broker, and so on; the
+  per-pod pages under [Telemetry contract](telemetry.md) list every metric, its labels and what each may hold
 
 **Implementation**: Metrics are implemented using OpenTelemetry's `create_observable_gauge()` with callback functions. The MeterProvider is initialized when OTLP is enabled and metrics are exported to the configured OTLP endpoint.
 
-See [Metrics Reference](metrics_reference.md) for the complete list of available metrics.
+Three opt-in profilers write their findings to the logs instead: [Memory Profiling](memory_profiling.md),
+[Process Metrics](process_metrics.md) and the [GC Object Census](gc_census.md).
+
+See [Metrics Reference](metrics_reference.md) for how to read the metrics.
 
 ### Logs
 
@@ -49,20 +56,25 @@ Structured logs are exported to the OTLP collector when enabled:
 
 Distributed traces track request flow and timing:
 
-- **Command Execution** - Traces for Discord commands with duration and status
-- **Database Queries** - SQLAlchemy operations with SQL comments
-- **HTTP Requests** - Outbound API calls (YouTube, Spotify, etc.)
-- **Background Jobs** - Async task execution
-- **Retry Logic** - Automatic instrumentation of retry attempts
+- **Command Execution** - the gateway forwards each command, and the commands pod runs it as a traced span
+- **HTTP** - every pod's server request spans, and the outbound calls between pods and to YouTube, Spotify and the like
+- **Queue work** - one span per item a worker takes off a queue, linked back to the request that queued it
+  ([Trace Linking](trace_linking.md))
+- **Background jobs** - a timer-driven pass of a loop is its own span, carrying a `worker` attribute
+- **Redis and database calls** - from the instrumentors (Redis everywhere, SQLAlchemy in the db pod)
+- **Retry Logic** - spans for the retrying helpers
 
-**Implementation**: Traces use OpenTelemetry's `TracerProvider` with automatic instrumentation for SQLAlchemy and Requests libraries. Custom spans are created using the `@otel_span_wrapper` decorator. All traces include contextual attributes like `guild_id`, `user_id`, and `retry_count`.
+**Implementation**: Traces use OpenTelemetry's `TracerProvider`. Requests and Redis are instrumented automatically in
+every pod, SQLAlchemy in the db pod. Custom spans are created with `otel_span_wrapper` and `async_otel_span_wrapper`
+(`discord_core/utils/otel.py`). Spans carry contextual attributes such as `guild_id` and `retry_count`; each pod's
+[telemetry page](telemetry.md) lists them.
 
 ## Architecture
 
 ### OTLP Export Flow
 
 ```
-Bot Runtime
+Pod process (any of the seven)
     │
     ├─> Metrics (Observable Gauges)
     │       └─> PeriodicExportingMetricReader
@@ -77,18 +89,20 @@ Bot Runtime
                     └─> OTLPSpanExporter (HTTP)
                             │
                             ▼
-                    OTLP Collector (localhost:4317)
+                    OTLP Collector
+                    (metrics and logs over gRPC, traces over HTTP)
 ```
 
 ### Instrumentation
 
-The bot uses both **automatic** and **manual** instrumentation:
+Every pod uses both **automatic** and **manual** instrumentation:
 
 **Automatic Instrumentation:**
-- SQLAlchemy - All database queries
-- Requests - All HTTP client requests
+- Requests - all outbound HTTP calls
+- Redis - every command (the collector drops the noisy ones, see [OTLP Configuration](otlp_configuration.md#high-volume-span-filtering))
+- SQLAlchemy - the db pod's queries
 
 **Manual Instrumentation:**
-- Discord.py commands - Custom spans via decorators
-- Background jobs - Heartbeat metrics and trace attributes
-- Music player operations - Domain-specific metrics
+- Span wrappers around commands, server requests and queue work
+- Loop health - `worker_healthy`, and the pod runner's lifecycle gauge
+- Pod-specific gauges, such as the gateway's voice sessions

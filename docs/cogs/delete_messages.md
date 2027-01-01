@@ -42,5 +42,5 @@ With several dispatcher replicas only one scans per interval: a short Redis lock
 needed for correctness. Scheduling a message twice replaces its entry, and deleting one that is already gone
 (404) counts as done.
 
-Health: the `delete_message_check` heartbeat (see [metrics reference](monitoring/metrics_reference.md)) is
+Health: the `delete_message_check` heartbeat (see [metrics reference](../monitoring/metrics_reference.md)) is
 published by the dispatcher.

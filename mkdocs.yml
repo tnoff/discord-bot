@@ -4,25 +4,21 @@ site_description: 'A Discord bot framework run as seven cooperating pods: gatewa
 nav:
   - Home: index.md
   - Setup: setup.md
-  - Configuration: configuration.md
   - Architecture: architecture.md
-  - CLI and lifecycle: cli.md
-  - Messaging:
-      - Messaging system: messaging.md
-      - Message dispatcher: message_dispatcher.md
   - Cogs:
-      - General: general.md
-      - Music: music.md
-      - Markov: markov.md
-      - Role assignment: role.md
-      - Urban Dictionary: urban.md
-      - Delete messages: delete_messages.md
+      - General: cogs/general.md
+      - Music: cogs/music.md
+      - Markov: cogs/markov.md
+      - Role assignment: cogs/role.md
+      - Urban Dictionary: cogs/urban.md
+      - Delete messages: cogs/delete_messages.md
   - Music internals:
-      - Background: music/background.md
-      - Terminology: music/terminology.md
-      - Flow: music/flow.md
-      - Media broker: music/media_broker.md
-      - Retry and backoff: music/retry_backoff.md
+      - Background: cogs/music/background.md
+      - Terminology: cogs/music/terminology.md
+      - Flow: cogs/music/flow.md
+      - Media broker: cogs/music/media_broker.md
+      - Download bundle messages: cogs/music/bundles.md
+      - Retry and backoff: cogs/music/retry_backoff.md
   - Monitoring:
       - Overview: monitoring/index.md
       - OTLP configuration: monitoring/otlp_configuration.md
@@ -41,16 +37,25 @@ nav:
       - Loop health: monitoring/loop_health.md
       - Process metrics: monitoring/process_metrics.md
       - Memory profiling: monitoring/memory_profiling.md
+      - GC object census: monitoring/gc_census.md
   - Pods:
       - What pods share: pods/common.md
       - Dispatcher: pods/dispatcher.md
+      - Message dispatcher: pods/message_dispatcher.md
       - Broker: pods/broker.md
       - Downloader: pods/downloader.md
       - Search: pods/search.md
       - Commands: pods/commands.md
+      - Command flow and queue: pods/command_queue.md
       - Db: pods/db.md
+      - Db backup: pods/db_backup.md
       - Gateway: pods/gateway.md
-  - Development: DEVELOPMENT.md
+  - Development:
+      - Development: DEVELOPMENT.md
+      - Testing: testing.md
+      - CI: ci.md
+      - API versions: api_versions.md
+      - Writing a cog: cogs/writing_a_cog.md
   - Agents/Conventions: AGENTS.md
   - Contributing: CONTRIBUTING.md
 

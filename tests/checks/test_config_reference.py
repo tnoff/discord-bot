@@ -1,5 +1,5 @@
 '''
-The per-pod "Configure with:" reference spliced into docs/configuration.md,
+The per-pod "Configure with:" reference spliced into each pod's docs/pods/<pod>.md,
 and the assertions that keep it honest.
 
 Generated straight from each pod's own `cli/<entrypoint>.py` module docstring
@@ -13,8 +13,7 @@ import pytest
 
 import ci._config_reference as config_reference
 from ci._config_reference import (
-    CONFIGURATION_DOC, POD_ORDER, configure_with_block, entrypoint_module,
-    render_configuration_doc,
+    POD_DOCS, POD_ORDER, configure_with_block, entrypoint_module, pod_doc_path, render_pod_doc,
 )
 from ci._image_deps import IMAGE_NAMES
 from ci._roots import SERVICE_ROOTS
@@ -28,6 +27,13 @@ def test_pod_order_covers_exactly_the_six_pods():
     '''
     assert set(POD_ORDER) == set(SERVICE_ROOTS)
     assert len(POD_ORDER) == len(set(POD_ORDER))
+
+
+def test_pod_docs_cover_the_pods():
+    '''Every pod has its page in POD_DOCS, and the page exists.'''
+    assert set(POD_DOCS) == set(SERVICE_ROOTS)
+    for pod, path in POD_DOCS.items():
+        assert path.name == f'{pod}.md' and path.is_file()
 
 
 def test_every_pod_resolves_to_an_entrypoint_module():
@@ -47,7 +53,7 @@ def test_every_entrypoint_has_a_configure_with_block():
 
     Guards the failure mode the task that added this generator called out by
     name: a pod whose docstring loses the block should fail loudly here, not
-    silently render an empty section in docs/configuration.md.
+    silently render an empty section in the pod's page.
     '''
     for module in IMAGE_NAMES:
         block = configure_with_block(module)
@@ -76,18 +82,20 @@ def test_entrypoint_module_missing_script_raises():
         entrypoint_module('not_a_real_package')
 
 
-def test_config_reference_doc_is_current():
-    '''The generated per-pod block in docs/configuration.md matches a live
-    read of every entrypoint's own docstring.
+@pytest.mark.parametrize('pod', POD_ORDER)
+def test_config_reference_doc_is_current(pod):
+    '''The generated block in docs/pods/<pod>.md matches a live read of that
+    pod's own entrypoint docstring.
 
     Regenerate with: UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py
     '''
-    original = CONFIGURATION_DOC.read_text(encoding='utf-8')
-    rendered = render_configuration_doc(original)
+    path = pod_doc_path(pod)
+    original = path.read_text(encoding='utf-8')
+    rendered = render_pod_doc(pod, original)
     if os.environ.get('UPDATE_CONFIG_REFERENCE'):
-        CONFIGURATION_DOC.write_text(rendered, encoding='utf-8')
+        path.write_text(rendered, encoding='utf-8')
         original = rendered
     assert original == rendered, (
-        'docs/configuration.md\'s per-pod config reference is out of date. Regenerate with:\n'
+        f'docs/pods/{pod}.md\'s config reference is out of date. Regenerate with:\n'
         '    UPDATE_CONFIG_REFERENCE=1 pytest tests/checks/test_config_reference.py'
     )
