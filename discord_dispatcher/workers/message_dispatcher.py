@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import logging
-from contextvars import Context
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from enum import IntEnum
@@ -21,8 +20,8 @@ from opentelemetry.trace.status import StatusCode
 from discord_core.exceptions import CogMissingRequiredArg
 from discord_core.utils.discord_context import DiscordContextNaming
 from discord_core.utils.loop_health import LOOP_HEALTH
-from discord_core.utils.otel import (AttributeNaming, DispatchNaming, async_otel_span_wrapper, capture_span_context,
-                                     consumer_span, publish_worker_health, span_links_from_context)
+from discord_core.utils.otel import (AttributeNaming, DispatchNaming, async_otel_span_wrapper, consumer_span,
+                                     publish_worker_health)
 
 from discord_core.interfaces.dispatch_protocols import BundleStore, WorkQueue
 from discord_core.types.dispatch_result import encode_error, is_not_found_error
@@ -43,11 +42,6 @@ DISPATCH_QUEUE = 'dispatch'
 DELETE_SCHEDULE_QUEUE = 'delete_schedule'
 
 _DRAIN_TIMEOUT_SECONDS = 30
-
-# Budget for flushing already-accepted fire-and-forget enqueues at shutdown.
-# A single Redis push, so this is generous; kept well under the worker drain so
-# the two together still fit inside the pod's termination grace period.
-_ENQUEUE_DRAIN_TIMEOUT_SECONDS = 5
 
 # Backoff after a transient worker-loop error (e.g. a Redis/Valkey blip) before
 # retrying, so a persistent failure does not hot-spin the loop.
@@ -101,9 +95,9 @@ _MEMBER_FETCH_EMOJIS = 'fetch_emojis:'
 _MEMBER_GUILD_ROLES = 'guild_roles:'
 _MEMBER_SCHEDULED_DELETE = 'scheduled_delete:'
 
-# Most fire-and-forget enqueues allowed to talk to Redis at once. Each one holds a pooled
+# Most enqueues allowed to talk to Redis at once. Each one holds a pooled
 # connection for its pipeline, and the Redis pool is finite (RedisManager max_connections, shared
-# with the workers' blocking dequeues), so a burst of submissions (a backlog sweep) must queue up
+# with the workers' blocking dequeues), so a burst of requests (a backlog sweep) must queue up
 # here instead of all grabbing a connection at the same time and losing with MaxConnectionsError.
 _ENQUEUE_CONCURRENCY = 16
 
@@ -387,13 +381,6 @@ class MessageDispatcher:
             self._delete_messages_loop = DeleteMessagesLoop(
                 self.logger, delete_messages, self._fetch_history_queued, delete_schedule,
                 delete_messages_lock)
-        # The fire-and-forget entry points (send/delete/mutable) are sync methods
-        # that schedule their enqueue as a detached task, so HTTP callers get a
-        # 202 without awaiting Redis. Hold a strong reference until each finishes:
-        # the event loop only weakly references a running task, so an untracked
-        # one can be garbage-collected mid-flight, and stop() would have nothing
-        # to wait on — dropping work the caller already believes succeeded.
-        self._enqueue_tasks: set[asyncio.Task] = set()
         self._enqueue_semaphore = asyncio.Semaphore(_ENQUEUE_CONCURRENCY)
         # Set in start(); shared by every worker in the pool.
         self._worker_health = None
@@ -426,51 +413,23 @@ class MessageDispatcher:
         if self._delete_messages_loop:
             self._delete_messages_task = asyncio.create_task(self._delete_messages_loop.run())
 
-    def _spawn_enqueue(self, coro) -> None:
-        '''Schedule a fire-and-forget enqueue, tracked so stop() can flush it.'''
-        # An empty context, and a link in place of it: the caller is a request that has answered 202 and ended, and
-        # this task runs after it (and after however long the semaphore holds it), so it is a span of its own.
-        task = asyncio.create_task(self._bounded_enqueue(coro, capture_span_context()), context=Context())
-        self._enqueue_tasks.add(task)
-        task.add_done_callback(self._enqueue_tasks.discard)
-
-    async def _bounded_enqueue(self, coro, requested_by: dict | None = None) -> None:
+    async def _enqueue(self, coro) -> None:
         '''
-        Run one enqueue under the concurrency bound, logging instead of dying unobserved.
+        Run one write to the work queue, under the concurrency bound, as a span of its own.
 
-        The task is detached, so an exception here would only ever surface as asyncio's
-        "Task exception was never retrieved" with no hint of which work was dropped.
-
-        The write is a PRODUCER span linked to the request that asked for it: the request has already been
-        answered 202, so a write that fails would otherwise leave nothing but a log line, and its span
-        ERROR is the only place a dropped item shows in the traces. The wait for the bound is inside it.
+        The caller awaits it, and answers its request only afterwards: a 202 means the item is queued, with its
+        place in the queue fixed, so a caller that waits for the answer before its next call is ordered behind
+        this one. A write that fails raises to the request, which answers 5xx for the client to retry, rather
+        than being logged and dropped behind a 202 already sent.
         '''
         try:
             async with async_otel_span_wrapper('message_dispatcher.enqueue', kind=SpanKind.PRODUCER,
-                                               attributes={AttributeNaming.QUEUE.value: DISPATCH_QUEUE},
-                                               links=span_links_from_context(requested_by)):
+                                               attributes={AttributeNaming.QUEUE.value: DISPATCH_QUEUE}):
                 async with self._enqueue_semaphore:
                     await coro
-        except Exception as exc:  # pylint: disable=broad-except
-            self.logger.error('MessageDispatcher :: enqueue failed, work item dropped: %s', exc, exc_info=True)
         finally:
             # No-op once awaited; closes it cleanly if cancelled while waiting on the semaphore.
             coro.close()
-
-    async def _flush_enqueue_tasks(self) -> None:
-        '''Wait for accepted fire-and-forget enqueues to reach the work queue.'''
-        pending = [task for task in self._enqueue_tasks if not task.done()]
-        if not pending:
-            return
-        self.logger.info('MessageDispatcher :: flushing %d pending enqueue(s)', len(pending))
-        try:
-            await asyncio.wait_for(
-                asyncio.gather(*pending, return_exceptions=True),
-                timeout=_ENQUEUE_DRAIN_TIMEOUT_SECONDS,
-            )
-        except asyncio.TimeoutError:
-            self.logger.warning('MessageDispatcher :: enqueue flush timeout, %d enqueue(s) lost',
-                                sum(1 for task in pending if not task.done()))
 
     def start_draining(self) -> None:
         '''
@@ -484,10 +443,6 @@ class MessageDispatcher:
     async def stop(self):
         '''Gracefully drain in-flight work and shut down.'''
         self.logger.info('MessageDispatcher :: stop called, draining...')
-        # Flush accepted-but-unqueued work FIRST. These sit behind a 202 the
-        # caller has already seen, and Redis is still open at this point, so
-        # landing them keeps the work recoverable by this pool or the next pod.
-        await self._flush_enqueue_tasks()
         self._shutdown.set()
         if self._worker_tasks:
             try:
@@ -529,20 +484,20 @@ class MessageDispatcher:
         return int(self.settings.get('general', {}).get('dispatch_worker_count', 2))
 
     # ------------------------------------------------------------------
-    # Public API — fire-and-forget (routes to work_queue)
+    # Public API — send, delete and mutable bundle calls (routes to work_queue; answered once queued)
     # ------------------------------------------------------------------
 
-    def update_mutable(self, key: str, guild_id: int, content: List[str],
+    async def update_mutable(self, key: str, guild_id: int, content: List[str],
                        channel_id: int | None, sticky: bool = True, delete_after: int | None = None):
         '''Enqueue a mutable bundle update at HIGH priority.'''
         if not content:
             self.logger.debug('update_mutable: empty content for key=%s, routing to remove_mutable', key)
-            return self.remove_mutable(key)
+            return await self.remove_mutable(key)
         request_uuid = uuid.uuid4()
         trace.get_current_span().set_attribute(DispatchNaming.REQUEST_ID.value, str(request_uuid))
         self.logger.debug('update_mutable: key=%s dispatch.request_id=%s delete_after=%s', key, request_uuid, delete_after)
         self._remember_bundle_guild(key, guild_id)
-        self._spawn_enqueue(self._enqueue_update(
+        await self._enqueue(self._enqueue_update(
             key, guild_id,
             {'key': key, 'guild_id': guild_id, 'content': content,
              'channel_id': channel_id, 'sticky': sticky, 'delete_after': delete_after},
@@ -563,10 +518,10 @@ class MessageDispatcher:
             self.logger.warning('MessageDispatcher :: could not note the guild of bundle %s: %s', key, exc)
         await self._work_queue.enqueue_unique(f'{_MEMBER_MUTABLE}{key}', payload, DispatchPriority.HIGH)
 
-    def remove_mutable(self, key: str):
+    async def remove_mutable(self, key: str):
         '''Enqueue a mutable bundle removal at HIGH priority.'''
         self.logger.debug('remove_mutable: key=%s', key)
-        self._spawn_enqueue(self._enqueue_remove(key))
+        await self._enqueue(self._enqueue_remove(key))
 
     def _remember_bundle_guild(self, key: str, guild_id: int) -> None:
         '''Note the guild a bundle belongs to, dropping the oldest notes once there are too many.'''
@@ -600,27 +555,27 @@ class MessageDispatcher:
         payload = {'key': key} if guild_id is None else {'key': key, 'guild_id': guild_id}
         await self._work_queue.enqueue_unique(f'{_MEMBER_REMOVE}{key}', payload, DispatchPriority.HIGH)
 
-    def send_message(self, guild_id: int, channel_id: int, content: str,
+    async def send_message(self, guild_id: int, channel_id: int, content: str,
                      delete_after: int | None = None, allow_404: bool = False,
                      span_context: dict | None = None):
         '''Enqueue a text message send at NORMAL priority.'''
         self.logger.debug('send_message: guild=%s channel=%s delete_after=%s', guild_id, channel_id, delete_after)
-        self._spawn_enqueue(self._work_queue.enqueue(
+        await self._enqueue(self._work_queue.enqueue(
             f'{_MEMBER_SEND}{uuid.uuid4()}',
             {'guild_id': guild_id, 'channel_id': channel_id, 'content': content,
              'delete_after': delete_after, 'allow_404': allow_404, 'span_context': span_context},
             DispatchPriority.NORMAL,
         ))
 
-    def delete_message(self, guild_id: int, channel_id: int, message_id: int,
-                       span_context: dict | None = None):
+    async def delete_message(self, guild_id: int, channel_id: int, message_id: int,
+                             span_context: dict | None = None):
         '''
         Enqueue a message deletion at NORMAL priority.
 
         The member is keyed on the message, so asking again while a delete is still queued
         (a backlog sweep re-submitting every loop) collapses to the one entry.
         '''
-        self._spawn_enqueue(self._work_queue.enqueue_unique(
+        await self._enqueue(self._work_queue.enqueue_unique(
             f'{_MEMBER_DELETE}{channel_id}:{message_id}',
             {'guild_id': guild_id, 'channel_id': channel_id,
              'message_id': message_id, 'span_context': span_context},
@@ -657,9 +612,9 @@ class MessageDispatcher:
             DispatchPriority.LOW,
         )
 
-    def update_mutable_channel(self, key: str, guild_id: int, new_channel_id: int):
+    async def update_mutable_channel(self, key: str, guild_id: int, new_channel_id: int):
         '''Enqueue a mutable bundle channel move at HIGH priority.'''
-        self._spawn_enqueue(self._work_queue.enqueue_unique(
+        await self._enqueue(self._work_queue.enqueue_unique(
             f'{_MEMBER_UPDATE_CHANNEL}{key}',
             {'key': key, 'guild_id': guild_id, 'new_channel_id': new_channel_id},
             DispatchPriority.HIGH,

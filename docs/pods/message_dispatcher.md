@@ -256,8 +256,10 @@ HttpDispatchClient                  DispatchHttpServer
   [polls with exponential backoff, 0.5s–10s, 300s timeout]
 ```
 
-Fire-and-forget calls (`send_message`, `update_mutable`, etc.) POST and return
-immediately. The server enqueues to Redis and returns 202.
+Fire-and-forget calls (`send_message`, `update_mutable`, etc.) POST and do not wait for Discord. The server
+enqueues to Redis and returns 202 only once the item is queued, so a caller that waits for the answer before its
+next call is ordered behind this one (`HttpDispatchClient` does that per guild). A write that fails is a 5xx, which
+the client retries; it is not dropped behind a 202.
 
 Fetch calls (`fetch_history`, `fetch_emojis`) POST to receive a `request_id`,
 then poll `GET /dispatch/results/{request_id}` until the worker stores the result

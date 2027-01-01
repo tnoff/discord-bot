@@ -2,12 +2,14 @@
 Tests for DispatchHttpServer — the aiohttp HTTP server wrapping MessageDispatcher.
 '''
 import asyncio
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from discord_core.servers.base import AiohttpServerBase
+from discord_core.types.requests import SendRequestBody
 
 from discord_dispatcher.servers.dispatch_server import DispatchHttpServer
 
@@ -96,6 +98,19 @@ class TestSend:
             })
             assert resp.status == 202
         assert any(c[0] == 'send_message' for c in dispatcher.calls)
+
+    async def test_a_failed_enqueue_is_raised_not_answered_with_a_202(self, mocker):
+        '''The 202 means queued: a write that fails leaves the handler as an error (a 5xx), never as a 202.'''
+        dispatcher, server = _make_server()
+
+        async def _refuse(*_args, **_kwargs):
+            raise ConnectionError('Too many connections')
+
+        dispatcher.send_message = _refuse
+        mocker.patch.object(server, '_body', AsyncMock(return_value=SendRequestBody(
+            guild_id=1, channel_id=2, content='hello')))
+        with pytest.raises(ConnectionError):
+            await server._handle_send(MagicMock())  # pylint: disable=protected-access
 
     async def test_missing_required_field_returns_422(self):
         _, server = _make_server()

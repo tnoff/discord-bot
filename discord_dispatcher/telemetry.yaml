@@ -342,9 +342,8 @@ spans:
       queue:
         values:
         - dispatch
-    description: Write one accepted work item to the dispatch queue, after its request
-      has answered 202; linked to that request, ERROR when the write failed and the
-      item was dropped
+    description: Write one work item to the dispatch queue, inside its request, which
+      answers 202 only once it is queued; ERROR when the write failed (the request answers 5xx)
     kind: producer
   message_dispatcher.fetch_emojis:
     attributes:
