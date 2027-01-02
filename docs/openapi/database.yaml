@@ -8,6 +8,522 @@ info:
     by tests/routes/test_openapi_docs.py. Do not edit by hand. Every request and response body here is
     exercised against the real handler by tests/routes/test_openapi_bodies.py.
 paths:
+  /v3/database/guild_analytics/get_analytics:
+    post:
+      operationId: post-v3-database-guild_analytics-get_analytics
+      summary: A guild's play totals.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuildAnalyticsGetAnalyticsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/guild_analytics/record_play:
+    post:
+      operationId: post-v3-database-guild_analytics-record_play
+      summary: Add one play to the totals.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordPlayRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuildAnalyticsRecordPlayResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/add_channel:
+    post:
+      operationId: post-v3-database-markov-add_channel
+      summary: Start tracking a channel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildChannelRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovAddChannelResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/generate_words:
+    post:
+      operationId: post-v3-database-markov-generate_words
+      summary: Walk the chain for up to `count` words.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateWordsRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovGenerateWordsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/get_channel:
+    post:
+      operationId: post-v3-database-markov-get_channel
+      summary: One tracked channel, or null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildChannelRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovGetChannelResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/list_guild_channel_ids:
+    post:
+      operationId: post-v3-database-markov-list_guild_channel_ids
+      summary: A guild's tracked channel ids.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovListGuildChannelIdsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/markov/remove_channel:
+    post:
+      operationId: post-v3-database-markov-remove_channel
+      summary: Stop tracking a channel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildChannelRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkovRemoveChannelResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/add_items:
+    post:
+      operationId: post-v3-database-playlist-add_items
+      summary: Add items, stopping when the playlist is full. One outcome per item attempted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddItemsRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistAddItemsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/count_playlists:
+    post:
+      operationId: post-v3-database-playlist-count_playlists
+      summary: How many playlists a guild has.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistCountPlaylistsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/create_playlist:
+    post:
+      operationId: post-v3-database-playlist-create_playlist
+      summary: Make a playlist and return it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildNameRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistCreatePlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+        '409':
+          description: A playlist with that name already exists in the guild. Not retried, and not an
+            error span.
+  /v3/database/playlist/delete_item:
+    post:
+      operationId: post-v3-database-playlist-delete_item
+      summary: Drop one item by id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteItemRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDeleteItemResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/delete_item_by_index:
+    post:
+      operationId: post-v3-database-playlist-delete_item_by_index
+      summary: Drop the item at a zero-based position and return it, or null if out of range.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteItemByIndexRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDeleteItemByIndexResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/delete_playlist:
+    post:
+      operationId: post-v3-database-playlist-delete_playlist
+      summary: Drop a playlist and its items.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDeletePlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/ensure_history_playlist:
+    post:
+      operationId: post-v3-database-playlist-ensure_history_playlist
+      summary: The id of a guild's history playlist, creating it if absent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistEnsureHistoryPlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/get_history_playlist:
+    post:
+      operationId: post-v3-database-playlist-get_history_playlist
+      summary: A guild's history playlist, or null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistGetHistoryPlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/get_playlist:
+    post:
+      operationId: post-v3-database-playlist-get_playlist
+      summary: One playlist by id, or null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistGetPlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/get_playlist_by_name:
+    post:
+      operationId: post-v3-database-playlist-get_playlist_by_name
+      summary: One playlist by name, or null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildNameRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistGetPlaylistByNameResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/get_playlist_size:
+    post:
+      operationId: post-v3-database-playlist-get_playlist_size
+      summary: How many items a playlist holds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistGetPlaylistSizeResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/list_items:
+    post:
+      operationId: post-v3-database-playlist-list_items
+      summary: A playlist's items, oldest first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistListItemsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/list_playlists:
+    post:
+      operationId: post-v3-database-playlist-list_playlists
+      summary: A guild's playlists, newest first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuildRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistListPlaylistsResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/mark_queued:
+    post:
+      operationId: post-v3-database-playlist-mark_queued
+      summary: Stamp when a playlist was last queued.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistMarkQueuedResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/record_history_item:
+    post:
+      operationId: post-v3-database-playlist-record_history_item
+      summary: Write one played track to the history playlist, evicting the oldest to make room.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordHistoryItemRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistRecordHistoryItemResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/playlist/rename_playlist:
+    post:
+      operationId: post-v3-database-playlist-rename_playlist
+      summary: Rename a playlist.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenamePlaylistRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistRenamePlaylistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/video_cache/evict_links:
+    post:
+      operationId: post-v3-database-video_cache-evict_links
+      summary: Drop the links over each guild's limits, or all of them, and return the keys dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvictLinksRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheEvictLinksResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/video_cache/links_exist:
+    post:
+      operationId: post-v3-database-video_cache-links_exist
+      summary: Which of the given object keys this store still holds a link to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheKeysRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheLinksExistResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/video_cache/remove_links:
+    post:
+      operationId: post-v3-database-video_cache-remove_links
+      summary: Drop every link to the given objects and return how many were dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheKeysRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheRemoveLinksResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
+  /v3/database/video_cache/touch_link:
+    post:
+      operationId: post-v3-database-video_cache-touch_link
+      summary: 'Record that a guild used a cached object: create its link or bump it.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TouchLinkRequest'
+      responses:
+        '200':
+          description: The `result`, or an `error` when the store failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCacheTouchLinkResponse'
+        '422':
+          description: A required field is missing or has the wrong shape.
   /v4/database/guild_analytics/get_analytics:
     post:
       operationId: post-v4-database-guild_analytics-get_analytics
