@@ -184,11 +184,10 @@ async def test_a_row_id_route_given_the_wrong_guild_answers_as_for_a_missing_row
 
 
 @pytest.mark.asyncio
-async def test_a_row_id_route_requires_the_guild_and_v3_is_no_longer_served(fake_engine):  #pylint:disable=redefined-outer-name
-    '''/v4 takes no body without a guild (a 422), and nothing answers the /v3 spelling any more (a 404).'''
+async def test_a_row_id_route_requires_the_guild(fake_engine):  #pylint:disable=redefined-outer-name
+    '''/v4 takes no body without a guild (a 422).'''
     server = await _server(fake_engine)
     async with TestClient(TestServer(server.build_app())) as client:
         current = database_routes.PLAYLIST.routes['get_playlist']
         assert (await client.post(current.template, json={'playlist_id': 1})).status == 422
         assert (await client.post(current.template, json={'playlist_id': 1, 'guild_id': GUILD})).status == 200
-        assert (await client.post('/v3/database/playlist/get_playlist', json={'playlist_id': 1})).status == 404

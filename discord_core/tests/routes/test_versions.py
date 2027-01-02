@@ -222,3 +222,10 @@ def test_an_older_major_is_below_the_current_one_and_not_also_retired():
         assert list(majors) == sorted(set(majors))
         assert all(major < versions.API_MAJOR[pod] for major in majors), pod
         assert not set(majors) & versions.RETIRED_MAJORS.get(pod, frozenset()), pod
+
+
+def test_the_db_retired_v3_and_serves_no_older_major():
+    '''The db's /v3 spelled guild_id as optional on ten routes; a sharded db cannot serve that (#1431).'''
+    assert versions.API_MAJOR['discord_db'] == 4
+    assert {1, 2, 3} <= versions.RETIRED_MAJORS['discord_db']
+    assert 'discord_db' not in versions.OLDER_MAJORS
