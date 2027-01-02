@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.6.47] - 2027-01-02
+
+### Changed
+
+- Stop answering `/v3/database/playlist/...`: the `_legacy_guild` wrapper and the `_read_body` override that read a missing `guild_id` as guild 0 are removed. A row-id playlist route needs `guild_id` at `/v4`, the only spelling left (#1431).
+
 ## [3.6.46] - 2027-01-02
 
 ### Changed
