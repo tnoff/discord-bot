@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.125] - 2027-01-02
+
+### Changed
+
+- Pin discord_core to core-v3.112.0: the dispatch client posts one guild's sends and deletes one after another, and the dispatch queue no longer ties within a millisecond, so a command's messages keep their order (#1431).
+
 ## [3.17.124] - 2027-01-02
 
 ### Changed
