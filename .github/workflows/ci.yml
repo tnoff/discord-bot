@@ -233,7 +233,7 @@ jobs:
 
       # 0.16.1 reads the seven pods' manifests as one: a metric several of them declare keeps every pod's label values.
       - name: Install observability-lint
-        run: pip install "git+https://github.com/tnoff/observability-lint@v0.17.0"
+        run: pip install "git+https://github.com/tnoff/observability-lint@v0.19.0"
 
       - name: Lint
         run: observability-lint check .

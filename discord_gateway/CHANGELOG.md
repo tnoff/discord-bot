@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.17.124] - 2027-01-02
+
+### Changed
+
+- Bumped davey to v0.2.3
+
 ## [3.17.123] - 2027-01-01
 
 ### Changed
