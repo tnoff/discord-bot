@@ -1,4 +1,10 @@
 # Changelog
+## [0.23.55] - 2027-01-02
+
+### Changed
+
+- Bumped tnoff/dappertable to v1.1.19
+
 ## [0.23.54] - 2027-01-02
 
 ### Changed
