@@ -25,7 +25,7 @@ from discord_db.clients.guild_analytics_client import GuildAnalyticsClient
 from discord_db.clients.markov_client import MarkovClient
 from discord_db.clients.playlist_client import PlaylistClient
 from discord_db.cogs.music_helpers.video_cache_client import VideoCacheClient
-from discord_db.servers.database_server import GUILD_OPTIONAL, NO_GUILD, DatabaseHttpServer
+from discord_db.servers.database_server import DatabaseHttpServer
 
 from testing.db_helpers import fake_engine  #pylint:disable=unused-import
 from testing.db_helpers import async_mock_session
@@ -183,69 +183,12 @@ async def test_a_row_id_route_given_the_wrong_guild_answers_as_for_a_missing_row
         assert await post('add_items', playlist_id=playlist['id'], items=[ITEM], max_size=5, guild_id=GUILD + 1) == []
 
 
-class _Request:
-    '''The two things `_read_body` touches of a request.'''
-    headers: dict = {}
-
-    def __init__(self, body):
-        self._body = body
-
-    async def json(self):
-        '''The JSON body, as the client sent it.'''
-        return self._body
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize('body, expected', [
-    ({'playlist_id': 1}, {'playlist_id': 1, 'guild_id': NO_GUILD}),
-    ({'playlist_id': 1, 'guild_id': None}, {'playlist_id': 1, 'guild_id': NO_GUILD}),
-    ({'playlist_id': 1, 'guild_id': GUILD}, {'playlist_id': 1, 'guild_id': GUILD}),
-    ([1, 2], [1, 2]),
-])
-async def test_a_v3_request_that_names_no_guild_names_the_guild_no_row_belongs_to(body, expected):
-    '''Only while a /v3 spelling is being answered, and only for a body that is an object without a guild.'''
-    seen = []
-
-    async def handler(request):
-        seen.append((await DatabaseHttpServer._read_body(request))[1])  #pylint:disable=protected-access
-        return 'answered'
-
-    assert await DatabaseHttpServer._legacy_guild(handler)(_Request(body)) == 'answered'  #pylint:disable=protected-access
-    assert seen == [expected]
-
-
-@pytest.mark.asyncio
-async def test_a_v4_request_keeps_the_guild_it_names_or_lacks_and_v3_does_not_leak_into_it():
-    '''The default is scoped to the /v3 request: the next request on the same connection reads its body as sent.'''
-    async def handler(request):
-        return (await DatabaseHttpServer._read_body(request))[1]  #pylint:disable=protected-access
-
-    await DatabaseHttpServer._legacy_guild(handler)(_Request({'playlist_id': 1}))  #pylint:disable=protected-access
-    assert await handler(_Request({'playlist_id': 1})) == {'playlist_id': 1}
-    assert GUILD_OPTIONAL.get() is False
-
-
-LEGACY = getattr(database_routes, 'PLAYLIST_V3', None)
-
-
-@pytest.mark.skipif(LEGACY is None, reason='the pinned core has no /v3 playlist group')
-@pytest.mark.asyncio
-async def test_a_v3_row_id_route_serves_a_caller_that_names_no_guild_as_a_row_that_is_not_there(fake_engine):  #pylint:disable=redefined-outer-name
-    '''/v3 left `guild_id` out of the contract; /v4 requires it, and the same body there is a 422.'''
+async def test_a_row_id_route_requires_the_guild_and_v3_is_no_longer_served(fake_engine):  #pylint:disable=redefined-outer-name
+    '''/v4 takes no body without a guild (a 422), and nothing answers the /v3 spelling any more (a 404).'''
     server = await _server(fake_engine)
     async with TestClient(TestServer(server.build_app())) as client:
-        async def post(route, **body):
-            response = await client.post(route.template, json=body)
-            return response.status, (await response.json() if response.status == 200 else None)
-
-        v3 = LEGACY.routes
-        current = database_routes.PLAYLIST.routes
-        status, payload = await post(v3['get_playlist'], playlist_id=1, guild_id=GUILD)
-        assert status == 200 and payload['result']['id'] == 1
-        assert await post(v3['get_playlist'], playlist_id=1) == (200, {'result': None, 'error': None})
-        assert await post(v3['delete_item'], item_id=1) == (200, {'result': False, 'error': None})
-        # A delete of a row that is not the named guild's reports done, as it always has, and touches nothing.
-        assert (await post(v3['delete_playlist'], playlist_id=1))[0] == 200
-        assert (await post(v3['get_playlist'], playlist_id=1, guild_id=GUILD))[1]['result']['id'] == 1
-        assert (await post(current['get_playlist'], playlist_id=1))[0] == 422
-        assert (await post(current['get_playlist'], playlist_id=1, guild_id=GUILD))[0] == 200
+        current = database_routes.PLAYLIST.routes['get_playlist']
+        assert (await client.post(current.template, json={'playlist_id': 1})).status == 422
+        assert (await client.post(current.template, json={'playlist_id': 1, 'guild_id': GUILD})).status == 200
+        assert (await client.post('/v3/database/playlist/get_playlist', json={'playlist_id': 1})).status == 404

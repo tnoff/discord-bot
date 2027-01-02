@@ -215,7 +215,7 @@ are retired.
 |---|---|---|---|
 | `discord-broker` | v3 | — | — |
 | `discord-commands` | v1 | — | — |
-| `discord-db` | v4 | v3 | — |
+| `discord-db` | v4 | — | — |
 | `discord-dispatcher` | v1 | — | — |
 | `discord-downloader` | v2 | — | — |
 | `discord-search` | v4 | — | — |

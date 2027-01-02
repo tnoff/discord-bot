@@ -11,12 +11,10 @@ adds the summaries and the type of each ``result``. Both ends read it: the db po
 (tests/routes/specs/database.py runs every reply) and the commands and broker pods' store clients are tested against a
 stub that serves it, so neither needs the other pod.
 '''
-from dataclasses import replace
 
 from pydantic import BaseModel, create_model
 
 from discord_core.routes import database as database_routes
-from discord_core.types import database_requests
 from discord_core.types.database_requests import REQUESTS
 from discord_core.types.database_wire import DatabaseResponse
 from discord_core.types.guild_analytics import GuildAnalyticsEntry
@@ -80,12 +78,3 @@ CONTRACTS = dict([
     _row(VC, 'links_exist', list[str], 'Which of the given object keys this store still holds a link to.'),
     _row(VC, 'remove_links', int, 'Drop every link to the given objects and return how many were dropped.'),
 ])
-
-# The ten playlist routes /v3 still answers as its own (`guild_id` optional there, required at /v4). Each is its /v4
-# contract with the /v3 request model. Read with getattr: across a core bump the pinned core has neither the group
-# nor the models, and /v3 is the only spelling there is.
-PL3 = getattr(database_routes, 'PLAYLIST_V3', None)
-if PL3 is not None:
-    CONTRACTS.update({
-        route: replace(CONTRACTS[PL.routes[name]], request=database_requests.REQUESTS_V3[(PL3.name, name)])
-        for name, route in PL3.routes.items()})
