@@ -304,7 +304,7 @@ dispatcher), with one pod and one database per shard. It is built and not in use
   `wrong_shard`, which the client raises as `WrongDatabaseShard` (not an outage, and not retried). It is a 200 for the same
   reason every answer is: the client discards the body of any other status. The request span is marked as an error, since it
   means the caller's list of pods differs from the one the pods were started for. A request that names no guild (the fan-out
-  routes, and a `/v3` row-id route that left it out) passes the guard, because there is no guild to judge.
+  routes) passes the guard, because there is no guild to judge.
 - **Start-up.** A shard refuses to start on a database holding a guild of another shard, so a shard cannot be started from a
   copy of the whole unsharded database. Give each shard a database of its own.
 - **Backups.** Each backup key, fixed or timestamped, starts with `shard-<id>-of-<count>-`, so shards sharing a bucket never
@@ -313,9 +313,9 @@ dispatcher), with one pod and one database per shard. It is built and not in use
 **`guild_id` on the row-id routes.** The ten playlist routes keyed by a row id (`get_playlist`, `delete_playlist`,
 `rename_playlist`, `mark_queued`, `get_playlist_size`, `list_items`, `add_items`, `delete_item`, `delete_item_by_index`,
 `record_history_item`) require `guild_id` at `/v4`, since a row id alone does not say which shard holds the row, and a row of
-another guild is treated as not there. Requiring it broke `/v3`, so `/v3` still answers them as routes of their own, where a
-request that names no guild is served as for a row that is not there (None, false, 0 or nothing) and nothing is read or
-written. `/v3` goes once no client calls it ([API versions](../api_versions.md)).
+another guild is treated as not there. Requiring it broke `/v3`, which answered them as routes of their own with the guild
+optional while clients moved to `/v4`; it is retired now ([API versions](../api_versions.md)), and the db answers `/v3` with a
+404.
 
 Not built yet ([#1431](https://github.com/tnoff/discord-bot/issues/1431)): the per-shard layout in the deployment. Resharding
 (changing the count) is out of scope.

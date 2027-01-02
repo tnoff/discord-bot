@@ -150,7 +150,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AddItemsRequestV3'
+              $ref: '#/components/schemas/AddItemsRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -210,7 +210,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/DeleteItemRequestV3'
+              $ref: '#/components/schemas/DeleteItemRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -229,7 +229,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/DeleteItemByIndexRequestV3'
+              $ref: '#/components/schemas/DeleteItemByIndexRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -248,7 +248,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PlaylistRequestV3'
+              $ref: '#/components/schemas/PlaylistRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -305,7 +305,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PlaylistRequestV3'
+              $ref: '#/components/schemas/PlaylistRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -343,7 +343,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PlaylistRequestV3'
+              $ref: '#/components/schemas/PlaylistRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -362,7 +362,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PlaylistRequestV3'
+              $ref: '#/components/schemas/PlaylistRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -400,7 +400,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PlaylistRequestV3'
+              $ref: '#/components/schemas/PlaylistRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -419,7 +419,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RecordHistoryItemRequestV3'
+              $ref: '#/components/schemas/RecordHistoryItemRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -438,7 +438,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RenamePlaylistRequestV3'
+              $ref: '#/components/schemas/RenamePlaylistRequest'
       responses:
         '200':
           description: The `result`, or an `error` when the store failed.
@@ -1067,32 +1067,6 @@ components:
       - guild_id
       title: AddItemsRequest
       type: object
-    AddItemsRequestV3:
-      description: /v3 playlist/add_items
-      properties:
-        playlist_id:
-          title: Playlist Id
-          type: integer
-        items:
-          items:
-            $ref: '#/components/schemas/PlaylistItemWrite'
-          title: Items
-          type: array
-        max_size:
-          title: Max Size
-          type: integer
-        guild_id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Guild Id
-      required:
-      - playlist_id
-      - items
-      - max_size
-      title: AddItemsRequestV3
-      type: object
     CacheKeysRequest:
       description: 'video_cache/links_exist and remove_links: objects by key, whichever guild links them.
         A shard answers for the
@@ -1140,26 +1114,6 @@ components:
       - guild_id
       title: DeleteItemByIndexRequest
       type: object
-    DeleteItemByIndexRequestV3:
-      description: /v3 playlist/delete_item_by_index
-      properties:
-        playlist_id:
-          title: Playlist Id
-          type: integer
-        index:
-          title: Index
-          type: integer
-        guild_id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Guild Id
-      required:
-      - playlist_id
-      - index
-      title: DeleteItemByIndexRequestV3
-      type: object
     DeleteItemRequest:
       description: playlist/delete_item
       properties:
@@ -1173,22 +1127,6 @@ components:
       - item_id
       - guild_id
       title: DeleteItemRequest
-      type: object
-    DeleteItemRequestV3:
-      description: /v3 playlist/delete_item
-      properties:
-        item_id:
-          title: Item Id
-          type: integer
-        guild_id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Guild Id
-      required:
-      - item_id
-      title: DeleteItemRequestV3
       type: object
     EvictLinksRequest:
       description: 'video_cache/evict_links: drop the links over the per-guild limits, or every link with
@@ -1830,22 +1768,6 @@ components:
       - guild_id
       title: PlaylistRequest
       type: object
-    PlaylistRequestV3:
-      description: /v3 playlist/{get,delete}_playlist, mark_queued, get_playlist_size, list_items
-      properties:
-        playlist_id:
-          title: Playlist Id
-          type: integer
-        guild_id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Guild Id
-      required:
-      - playlist_id
-      title: PlaylistRequestV3
-      type: object
     RecordHistoryItemRequest:
       description: playlist/record_history_item
       properties:
@@ -1866,29 +1788,6 @@ components:
       - max_size
       - guild_id
       title: RecordHistoryItemRequest
-      type: object
-    RecordHistoryItemRequestV3:
-      description: /v3 playlist/record_history_item
-      properties:
-        playlist_id:
-          title: Playlist Id
-          type: integer
-        item:
-          $ref: '#/components/schemas/PlaylistItemWrite'
-        max_size:
-          title: Max Size
-          type: integer
-        guild_id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Guild Id
-      required:
-      - playlist_id
-      - item
-      - max_size
-      title: RecordHistoryItemRequestV3
       type: object
     RecordPlayRequest:
       description: guild_analytics/record_play
@@ -1925,26 +1824,6 @@ components:
       - name
       - guild_id
       title: RenamePlaylistRequest
-      type: object
-    RenamePlaylistRequestV3:
-      description: /v3 playlist/rename_playlist
-      properties:
-        playlist_id:
-          title: Playlist Id
-          type: integer
-        name:
-          title: Name
-          type: string
-        guild_id:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          default: null
-          title: Guild Id
-      required:
-      - playlist_id
-      - name
-      title: RenamePlaylistRequestV3
       type: object
     TouchLinkRequest:
       description: 'video_cache/touch_link: a guild used a cached object. The far side creates the guild''s

@@ -1,0 +1,1 @@
+Retire the db API's `/v3` (#1431): `discord_db` lists 3 in `RETIRED_MAJORS` and no longer in `OLDER_MAJORS`, and the `PLAYLIST_V3` route group, the six `*RequestV3` models and `REQUESTS_V3` are gone. Every client has called `/v4` since core 3.111.0, and `/v3` has been at zero in the span metrics.

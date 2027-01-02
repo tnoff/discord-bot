@@ -99,15 +99,6 @@ VIDEO_CACHE = _group(
     'touch_link', 'evict_links', 'links_exist', 'remove_links',
 )
 
-#: The playlist routes keyed by a row id, as /v3 answered them: `guild_id` was optional. /v4 requires it (#1431), which
-#: breaks a v3 client, so they stay answered at /v3 as their own routes (a route with no v4 twin is not aliased)
-#: until /v3 is retired; then this goes, with the handlers' wrapper and the V3 request models. Not in GROUPS, which is
-#: the current major's routes.
-PLAYLIST_V3 = DatabaseGroup('playlist', {
-    name: Route('POST', f'/v3/database/playlist/{name}')
-    for name in ('get_playlist', 'delete_playlist', 'rename_playlist', 'mark_queued', 'get_playlist_size',
-                 'list_items', 'add_items', 'delete_item', 'delete_item_by_index', 'record_history_item')})
-
 #: Every group the tier can serve. A pod serves a subset — see the docstring.
 GROUPS = (GUILD_ANALYTICS, MARKOV, PLAYLIST, VIDEO_CACHE)
 
