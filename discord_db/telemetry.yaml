@@ -149,54 +149,6 @@ spans:
     description: Ask the dispatcher to fetch a channel's message history; it answers
       202 with a request id
     kind: client
-  POST /v3/database/playlist/delete_item:
-    attributes:
-      api_version:
-        values:
-        - v3
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v3/database/playlist/delete_item
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request to delete one playlist item by row id
-    kind: server
-  POST /v3/database/playlist/delete_playlist:
-    attributes:
-      api_version:
-        values:
-        - v3
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v3/database/playlist/delete_playlist
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request to delete a playlist and its items
-    kind: server
-  POST /v3/database/playlist/get_playlist:
-    attributes:
-      api_version:
-        values:
-        - v3
-      http.request.method:
-        values:
-        - POST
-      http.route:
-        values:
-        - /v3/database/playlist/get_playlist
-      http.status_code:
-        values:
-        - '200'
-    description: Serve a request for one playlist by id
-    kind: server
   POST /v4/database/guild_analytics/get_analytics:
     attributes:
       api_version:
